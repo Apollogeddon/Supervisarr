@@ -302,17 +302,20 @@ func lastSearch(t supervisor.TitleStatus) string {
 // newEvent puts a decision in the user's words.
 func newEvent(d store.Decision, now time.Time) event {
 	verbs := map[string][2]string{
-		"add movie":      {"Added", "Would add"},
-		"add show":       {"Added", "Would add"},
-		"request":        {"Put on your watchlist:", "Would put on your watchlist:"},
-		"remove movie":   {"Removed", "Would remove"},
-		"remove show":    {"Removed", "Would remove"},
-		"grab":           {"Fetched", "Would fetch"},
-		"wait":           {"Found nothing for", "Found nothing for"},
-		"clear":          {"Tidied up after", "Would tidy up after"},
-		"swap":           {"Swapped", "Would swap"},
-		"stop fetching":  {"Stopped fetching", "Would stop fetching"},
-		"create library": {"Created the library", "Would create the library"},
+		"add movie":           {"Added", "Would add"},
+		"add show":            {"Added", "Would add"},
+		"request":             {"Put on your watchlist:", "Would put on your watchlist:"},
+		"remove movie":        {"Removed", "Would remove"},
+		"remove show":         {"Removed", "Would remove"},
+		"grab":                {"Fetched", "Would fetch"},
+		"wait":                {"Found nothing for", "Found nothing for"},
+		"clear":               {"Tidied up after", "Would tidy up after"},
+		"swap":                {"Swapped", "Would swap"},
+		"stop fetching":       {"Stopped fetching", "Would stop fetching"},
+		"use hard links":      {"Turned on hard links in", "Would turn on hard links in"},
+		"keep offline titles": {"Stopped Plex emptying the trash on", "Would stop Plex emptying the trash on"},
+		"stop scans":          {"Stopped Plex reading whole files for", "Would stop Plex reading whole files for"},
+		"create library":      {"Created the library", "Would create the library"},
 	}
 	verb, ok := verbs[d.Action]
 	if !ok {

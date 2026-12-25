@@ -43,7 +43,7 @@ type Supervisor struct {
 	store  *store.Store
 	log    *slog.Logger
 	now    func() time.Time
-	told   map[string]bool // what a dry run has already reported
+	told   map[string]bool // what a dry run or a warning has already reported
 	known  map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
@@ -90,6 +90,8 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err := s.findLibraries(ctx); err != nil {
 		return false, fmt.Errorf("find the Plex libraries: %w", err)
 	}
+	// Before anything is added, as Plex starts on a new title at once.
+	s.checkSettings(ctx)
 	titles := s.resolve(ctx, items)
 	s.log.Info("read the watchlist", "titles", len(titles))
 

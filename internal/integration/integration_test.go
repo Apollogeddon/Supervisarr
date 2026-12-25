@@ -155,6 +155,28 @@ func TestRealApps(t *testing.T) {
 			t.Errorf("%d titles left, want 3", n)
 		}
 	})
+	t.Run("turns hard links on and keeps the other settings", func(t *testing.T) {
+		const path = "config/mediamanagement"
+		clients := map[*app]*arr.Client{r.radarr: &arr.NewRadarr(r.radarr.url, apiKey).Client, r.sonarr: &arr.NewSonarr(r.sonarr.url, apiKey).Client}
+		for a, c := range clients {
+			want, got := map[string]any{}, map[string]any{}
+			a.call(t, http.MethodGet, path, nil, &want)
+			want["copyUsingHardlinks"] = false
+			want["minimumFreeSpaceWhenImporting"] = 123 // not the default
+			a.call(t, http.MethodPut, fmt.Sprintf("%s/%v", path, want["id"]), want, nil)
+			if on, err := c.HardLinks(t.Context()); on || err != nil {
+				t.Fatalf("%s: on %v, error %v", a.name, on, err)
+			}
+			if err := c.UseHardLinks(t.Context()); err != nil {
+				t.Fatalf("%s: %v", a.name, err)
+			}
+			want["copyUsingHardlinks"] = true
+			a.call(t, http.MethodGet, path, nil, &got)
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Errorf("%s: got %v, want %v", a.name, got, want)
+			}
+		}
+	})
 	t.Run("grabs what is seeded and leaves what was deleted", func(t *testing.T) {
 		dir := r.pass(t, false, config.Stream, all...)
 		// Not the Bluray releases with 2 or 3 seeders, episode 3 or the other movie.

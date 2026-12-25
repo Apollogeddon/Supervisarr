@@ -111,6 +111,11 @@ func startFakes(t *testing.T) *fakes {
 		defer f.mu.Unlock()
 		write(w, map[string]any{"MediaContainer": map[string]any{"Directory": f.libraries}})
 	})
+	for _, path := range []string{"GET /library/sections/{key}/prefs", "GET /:/prefs"} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
+			write(w, map[string]any{"MediaContainer": map[string]any{}})
+		})
+	}
 	mux.HandleFunc("GET /library/metadata/{key}", func(w http.ResponseWriter, r *http.Request) {
 		k := r.PathValue("key")
 		id := map[byte]string{'m': "tmdb://", 's': "tvdb://"}[k[0]] + k[1:]

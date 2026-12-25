@@ -39,8 +39,8 @@ sonarr:
 # Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
 #
-# Give a library a folder and it's created when Plex doesn't have it. supervisarr never renames,
-# changes or deletes a library.
+# Give a library a folder and it's created when Plex doesn't have it. supervisarr never renames
+# or deletes a library, and only changes how Plex scans the temporary ones.
 #
 # A title goes to the first library of its type whose match fits, so the last one of each type has
 # no match and takes the rest. A match can use genre, language and rating (such as PG), each one
@@ -49,6 +49,13 @@ sonarr:
 # plex:
 #   url: http://plex:32400
 #   language: en-US # of the details in libraries it creates
+#   # Also turn off what reads whole files on the entire server: chapter thumbnails, loudness analysis
+#   # and extensive media analysis. Plex can't do that for the temporary libraries alone.
+#   turn_off_analysis: false
+#   # Also stop Plex emptying its trash after every scan, on the entire server. Otherwise a scan while
+#   # the streams are offline drops them all. The cost is that a title whose file is gone stays, marked
+#   # unavailable, until you empty the trash.
+#   turn_off_auto_trash: false
 # libraries:
 #   # Where titles from the watchlist go.
 #   temporary:

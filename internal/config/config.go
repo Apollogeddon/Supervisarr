@@ -66,6 +66,11 @@ type Plex struct {
 	URL string `yaml:"url"`
 	// Language is that of the details in libraries that are created.
 	Language string `yaml:"language"`
+	// TurnOffAnalysis is for the scans that read whole files and that Plex only has one setting for,
+	// so it changes the libraries that are kept too.
+	TurnOffAnalysis bool `yaml:"turn_off_analysis"`
+	// TurnOffAutoTrash keeps titles in every library while their files can't be seen.
+	TurnOffAutoTrash bool `yaml:"turn_off_auto_trash"`
 }
 
 // Arr is a Radarr or Sonarr server. One without a URL is left out.
