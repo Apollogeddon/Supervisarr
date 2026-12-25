@@ -138,7 +138,8 @@ func startFakes(t *testing.T) *fakes {
 			result("Test Show S01E02 1080p WEB-DL x264-POP", 90, episode2, 5040)
 		if strings.Contains(q.Get("q"), "Finished") {
 			// Only shared as a whole, but for a season that hardly anyone has.
-			results = result("Finished Show S01 1080p WEB-DL x265-GRP", 1, hash(8), 5040) +
+			// Small enough for Sonarr's own search, which has size limits for such short episodes.
+			results = strings.ReplaceAll(result("Finished Show S01 1080p WEB-DL x265-GRP", 1, hash(8), 5040), "1500000000", "300000000") +
 				result(wholeShowName, 40, wholeShow, 5040) +
 				result("Finished Show S01-S03 CAM x264-BAD", 400, hash(9), 5040)
 		}

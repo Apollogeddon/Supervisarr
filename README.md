@@ -18,6 +18,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
 - **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Add**.
 - **Uses the ratings you prefer.** Set `plex.ratings` to `tmdb` and every film library in Plex shows and sorts by TMDB's ratings, as shows already do.
+- **Keeps your favourites.** Press **Keep** on a title's page and it moves to your permanent library. Radarr or Sonarr then downloads it for good, the whole show and new episodes included, and goes on to a better release when one turns up. Set `keep_profile` to give these titles a quality profile of their own. A stream isn't copied: you can go on watching it until you delete it in Plex.
 - **Leaves deleting to you.** It never deletes a file you have unless you ask it to swap it, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps Plex from downloading your streams.** In `stream` mode it turns off what makes Plex read whole files in the libraries for watchlist titles: preview thumbnails, and the detection of intros, credits, ads and voices. Three more, for chapter thumbnails, loudness and extensive media analysis, are for the whole server, so they are only turned off if you set `plex.turn_off_analysis`.
 - **Checks the settings that streaming relies on.** In `stream` mode it turns on hard links in Radarr and Sonarr, as they would otherwise import a stream by copying, and so downloading, all of it. It warns when Plex doesn't allow deleting media, and when Plex empties its trash after every scan, which would drop every stream while your client is offline. Set `plex.turn_off_auto_trash` to have that turned off.
@@ -29,10 +30,10 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 | | |
 | :--- | :--- |
-| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, leaving deleted titles alone, dry-run |
+| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, keeping titles, leaving deleted titles alone, dry-run |
 | **Built, tested against stand-ins** | The web page |
 | **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions (the titles are read from the real Plex, your history and libraries aren't yet) |
-| **Planned** | Following where you are up to in a show, keeping a title for good |
+| **Planned** | Showing the suggestions in Plex itself |
 
 ## What you need
 

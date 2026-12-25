@@ -96,6 +96,8 @@ type Arr struct {
 	// QualityProfile and RootFolder default to the server's first.
 	QualityProfile string `yaml:"quality_profile"`
 	RootFolder     string `yaml:"root_folder"`
+	// KeepProfile is the quality profile that titles you keep change to, or "" to leave it.
+	KeepProfile string `yaml:"keep_profile"`
 }
 
 // Enabled reports whether the server is in use.

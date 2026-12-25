@@ -48,6 +48,8 @@ type Supervisor struct {
 	known     map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
+	// permanent is the root folder of each permanent library, by name.
+	permanent map[string]string
 	// views is every episode that was watched until viewsUntil. Only a pass uses them.
 	views      []plex.Watched
 	viewsUntil time.Time
@@ -104,6 +106,10 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	lib, err := s.library(ctx)
 	if err != nil {
 		return false, err
+	}
+	// First, so that one that has left the watchlist isn't removed instead.
+	if err := s.keep(ctx, lib); err != nil {
+		s.log.Error("could not check for titles to keep", "err", err)
 	}
 	s.add(ctx, titles, lib)
 	s.remove(ctx, titles, lib)

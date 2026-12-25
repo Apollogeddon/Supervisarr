@@ -329,6 +329,56 @@ func TestRealApps(t *testing.T) {
 			t.Errorf("the show is %s with %d ready and %d deleted, error %v", st.State, st.Count(supervisor.Ready), st.Count(supervisor.Deleted), err)
 		}
 	})
+	t.Run("keeps a show and a movie for good", func(t *testing.T) {
+		kept := map[*app]string{r.sonarr: filepath.Join(media, "kept-tv"), r.radarr: filepath.Join(media, "kept-movies")}
+		for a, path := range kept {
+			// Neither app looks for what is gone in a root folder that is empty, as its disk may be missing.
+			if err := os.MkdirAll(filepath.Join(path, "Another"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			a.addRoot(t, path)
+		}
+		r.fakes.addLibrary("Kept Shows", "show", kept[r.sonarr])
+		r.fakes.addLibrary("Kept Movies", "movie", kept[r.radarr])
+		r.libraries.Permanent = []config.Library{{Name: "Kept Shows", Type: config.Shows}, {Name: "Kept Movies", Type: config.Movies}}
+		defer func() { r.libraries.Permanent = nil }()
+		// The movie has left the watchlist, and is kept all the same.
+		s, _ := r.supervisor(t, false, config.Stream, fmt.Sprintf("s%d", finishedShow))
+		if err := errors.Join(s.Keep(t.Context(), "series", 2), s.Keep(t.Context(), "movie", 2)); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		waitFor(t, r.sonarr, "its own search", func() bool {
+			if err := s.Pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, r.fakes.takeGrabs()...)
+			return len(got) > 0
+		})
+		// Sonarr's own search doesn't take the series pack.
+		if want := []string{hash(8)}; !slices.Equal(got, want) {
+			t.Errorf("grabbed %v, want %v", got, want)
+		}
+		type title struct {
+			Path      string
+			Monitored bool
+			Tags      []int
+		}
+		for what, a := range map[string]*app{"series/2": r.sonarr, "movie/2": r.radarr} {
+			var is title
+			a.call(t, http.MethodGet, what, nil, &is)
+			if filepath.Dir(is.Path) != kept[a] || !is.Monitored || len(is.Tags) > 0 {
+				t.Errorf("%s is %+v", what, is)
+			}
+		}
+		// The streams stay where they were, and aren't copied.
+		time.Sleep(3 * time.Second)
+		streams, _ := filepath.Glob(filepath.Join(media, "tv", "Finished Show", "*", "*.mkv"))
+		copies, _ := filepath.Glob(filepath.Join(kept[r.sonarr], "*", "*", "*"))
+		if len(streams) != 5 || len(copies) > 0 {
+			t.Errorf("streams %v, copies %v", streams, copies)
+		}
+	})
 	t.Run("adds titles", func(t *testing.T) {
 		// The apps look a title up online before they add it.
 		for path, a := range map[string]*app{"movie/lookup/tmdb?tmdbId=550": r.radarr, "series/lookup?term=" + url.QueryEscape("tvdb:121361"): r.sonarr} {

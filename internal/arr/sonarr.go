@@ -99,6 +99,28 @@ func (s *Sonarr) RemoveSeries(ctx context.Context, id int) error {
 	return s.do(ctx, callTimeout, http.MethodDelete, "series/"+strconv.Itoa(id), keepFiles, nil, nil)
 }
 
+// Move changes where a show goes, as Radarr's does for a movie.
+func (s *Sonarr) Move(ctx context.Context, id int, p Placement, files bool) error {
+	return s.do(ctx, callTimeout, http.MethodPut, "series/editor", nil, p.edit("seriesIds", id, files), nil)
+}
+
+// Rescan has Sonarr check which files a show has.
+func (s *Sonarr) Rescan(ctx context.Context, id int) error {
+	return s.command(ctx, "RescanSeries", "seriesId", id)
+}
+
+// GetBest has Sonarr find every episode of a show by itself, the ones to come too, and go on looking
+// for better. Specials are left out.
+func (s *Sonarr) GetBest(ctx context.Context, id int) error {
+	err := s.do(ctx, callTimeout, http.MethodPost, "seasonpass", nil, map[string]any{
+		"series": []any{map[string]any{"id": id, "monitored": true}}, "monitoringOptions": map[string]any{"monitor": "all"},
+	}, nil)
+	if err != nil {
+		return err
+	}
+	return s.command(ctx, "SeriesSearch", "seriesId", id)
+}
+
 // Episodes returns every episode of a show.
 func (s *Sonarr) Episodes(ctx context.Context, series int) ([]Episode, error) {
 	var out []Episode
@@ -184,7 +206,8 @@ func (s *Sonarr) ImportFile(ctx context.Context, series int, hash string, f Pack
 			file[k] = v
 		}
 	}
-	// Copy is a hard link when those are on.
+	// Copy is a hard link when those are on. Sonarr may log an error after the import, as it doesn't track
+	// the download any more; the ID is still worth sending, as it says which release the file is from.
 	return s.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "ManualImport", "importMode": "copy", "files": []any{file}}, nil)
 }
 

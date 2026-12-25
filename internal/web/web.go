@@ -45,6 +45,7 @@ type Source interface {
 	Decisions(ctx context.Context, limit int) ([]store.Decision, error)
 	SearchNow(ctx context.Context, kind string, id int) error
 	Swap(ctx context.Context, kind string, id, episode int) error
+	Keep(ctx context.Context, kind string, id int) error
 	StartFrom(ctx context.Context, kind string, id, episode int) error
 	GetAgain(ctx context.Context, kind string, id int) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
@@ -79,6 +80,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))
 	mux.HandleFunc("POST /again", h.guard.protect(h.act(whole(source.GetAgain), "again")))
 	mux.HandleFunc("POST /swap", h.guard.protect(h.act(source.Swap, "swap")))
+	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(source.StartFrom, "start")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
@@ -162,6 +164,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
 			http.Error(w, "There is no file or download to swap any more. Go back and reload the page.", http.StatusConflict)
+			return
+		case errors.Is(err, supervisor.ErrNowhereToKeep):
+			http.Error(w, "There is no permanent library to keep it in. Add one to libraries.permanent in the settings.", http.StatusConflict)
 			return
 		case err != nil:
 			h.log.Error("could not do what the page asked", "action", name, "err", err)
@@ -258,6 +263,8 @@ func doneNotice(done string) string {
 		return "Swapping it. This page changes once another release is found, which can take a few minutes."
 	case "start":
 		return "Starting from there. Episodes are looked for in the next check, which can take a few minutes."
+	case "keep":
+		return "Keeping it. It moves in the next check, and then downloads for good."
 	case "again":
 		return "Getting it again. This page changes once something is found, which can take a few minutes."
 	}
@@ -328,6 +335,7 @@ func newEvent(d store.Decision, now time.Time) event {
 		"wait":                {"Found nothing for", "Found nothing for"},
 		"import":              {"Got from a pack you have:", "Would get from a pack you have:"},
 		"clear":               {"Tidied up after", "Would tidy up after"},
+		"keep":                {"Kept for good:", "Would keep for good:"},
 		"swap":                {"Swapped", "Would swap"},
 		"stop fetching":       {"Stopped fetching", "Would stop fetching"},
 		"use hard links":      {"Turned on hard links in", "Would turn on hard links in"},

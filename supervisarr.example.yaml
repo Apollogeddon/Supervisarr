@@ -30,11 +30,14 @@ radarr:
   # Both default to the first one in Radarr.
   # quality_profile: HD-1080p
   # root_folder: /movies
+  # The profile for titles you press Keep on, such as one that goes on to a Bluray. The same if not set.
+  # keep_profile: Best
 
 sonarr:
   url: http://sonarr:8989
   # quality_profile: HD-1080p
   # root_folder: /tv
+  # keep_profile: Best
 
 # Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
@@ -67,7 +70,8 @@ sonarr:
 #       folder: /streaming/movies
 #     - name: Streaming Shows
 #       type: shows
-#   # Where titles you keep will go. For now they are only checked, as keeping isn't built yet.
+#   # Where titles go when you press Keep. They lose the watchlist tag, so Radarr and Sonarr fetch them
+#   # with the download client that has no tag.
 #   permanent:
 #     - name: Family Movies
 #       type: movies
@@ -85,8 +89,8 @@ sonarr:
 for_you: false
 
 watchlist:
-  # download, for a client such as qBittorrent: gets the first few episodes of a show.
-  # stream, for a client such as distribyted: gets the whole show, as only what you play takes space.
+  # download, for a client such as qBittorrent: stops when disk space runs low.
+  # stream, for a client such as distribyted: can take whole packs, as only what you play takes space.
   mode: download
   # Marks the titles supervisarr manages; it never touches one without it. Give a download client
   # in Radarr and Sonarr the same tag to send these titles to that client.

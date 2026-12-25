@@ -100,6 +100,11 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	return c.do(ctx, callTimeout, http.MethodGet, path, query, nil, out)
 }
 
+// command has the app do something in its own time.
+func (c *Client) command(ctx context.Context, name, key string, value any) error {
+	return c.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": name, key: value}, nil)
+}
+
 // Poster returns the poster of a title, 250 pixels wide if the app has that size.
 func (c *Client) Poster(ctx context.Context, id int) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)

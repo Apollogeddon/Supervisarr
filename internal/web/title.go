@@ -28,6 +28,7 @@ type titlePage struct {
 	Key      []episodeState // the states that its episodes are in
 	Percent  int
 	Known    bool
+	Streams  bool // there is a stream to go on watching
 	Events   []event
 	Swaps    []pickable // of a show
 	Starts   []pickable // the episodes of a show that are out, newest first
@@ -97,6 +98,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		row: newRow(d.TitleStatus, now), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
 		Initials: initials(d.Title), Facts: newFacts(d, now),
 	}
+	p.Streams = d.Streams && d.Has(supervisor.Ready)
 	p.Percent, p.Known = percent(d.Download)
 	if p.Summary == "" {
 		p.Summary = map[supervisor.State]string{
