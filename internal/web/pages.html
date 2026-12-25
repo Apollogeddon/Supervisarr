@@ -16,7 +16,8 @@
 
 {{define "nav"}}<li><a class="nav-link" href="/"{{if eq . "Overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}<span>Overview</span></a></li>
 <li><a class="nav-link" href="/titles"{{if eq . "Titles"}} aria-current="page"{{end}}>{{icon "tv"}}<span>Titles</span></a></li>
-<li><a class="nav-link" href="/activity"{{if eq . "Activity"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Activity</span></a></li>{{end}}
+{{if forYou}}<li><a class="nav-link" href="/for-you"{{if eq . "For You"}} aria-current="page"{{end}}>{{icon "sparkles"}}<span>For You</span></a></li>
+{{end}}<li><a class="nav-link" href="/activity"{{if eq . "Activity"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Activity</span></a></li>{{end}}
 
 {{define "logout"}}<form method="post" action="/logout"><button class="nav-button">{{icon "log-out"}}<span>Log out</span></button></form>{{end}}
 
@@ -59,6 +60,30 @@
 {{define "events"}}<ol class="list">
 {{range .}}<li class="event"><time>{{.When}}</time><div><p class="event-what">{{.What}}</p><p class="event-why">{{.Why}}</p></div></li>
 {{end}}</ol>{{end}}
+
+{{define "foryou"}}{{template "top" "For You"}}
+<div class="dash-top"><h1>For You</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
+{{template "notices" .}}
+{{range .Rows}}<section class="card">
+<header class="card-header"><h2>{{.Heading}}</h2></header>
+<ul class="shelf">
+{{range .Picks}}<li>
+<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/for-you/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
+<h3 class="poster-name">{{.Name}}</h3>
+<p class="poster-about">{{.About}}</p>
+<p class="poster-more">{{.Reason}}</p>
+<form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<button class="btn btn-primary" name="answer" value="add" aria-label="Add {{.Name}} to your watchlist">{{icon "plus"}}Add</button>
+<button class="btn btn-secondary" name="answer" value="seen" aria-label="Seen it: {{.Name}}">{{icon "eye"}}Seen it</button>
+<button class="btn btn-secondary" name="answer" value="no" aria-label="Not interested in {{.Name}}">{{icon "thumbs-down"}}Not interested</button>
+</form>
+</li>
+{{end}}</ul>
+</section>
+{{else}}<div class="card empty">{{icon "sparkles"}}<p>{{.Empty}}</p></div>
+{{end}}
+<div><p class="title-meta">Suggestions come from what you watched, rated and put on your watchlist, and the titles Plex lists as similar. Add puts a title on your Plex watchlist.</p></div>
+{{template "bottom" "For You"}}{{end}}
 
 {{define "overview"}}{{template "top" "Overview"}}
 <div class="dash-top"><h1>Overview</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>

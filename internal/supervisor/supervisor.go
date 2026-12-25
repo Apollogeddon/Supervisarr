@@ -54,6 +54,8 @@ type Supervisor struct {
 	plexHeard, homeHeard contact
 	// shows holds the shows that searches turned up, by TMDB ID.
 	shows map[int]arr.Details
+	// feedErr is why the latest try at a new feed failed.
+	feedErr error
 }
 
 // New returns a supervisor.

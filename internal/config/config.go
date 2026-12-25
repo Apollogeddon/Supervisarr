@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,15 +26,17 @@ const (
 
 // Config is every setting.
 type Config struct {
-	Interval      time.Duration `yaml:"interval"`
-	DryRun        bool          `yaml:"dry_run"`
-	DataDir       string        `yaml:"data_dir"`
-	Listen        string        `yaml:"listen"`
-	Web           Web           `yaml:"web"`
-	Plex          Plex          `yaml:"plex"`
-	Radarr        Arr           `yaml:"radarr"`
-	Sonarr        Arr           `yaml:"sonarr"`
-	Libraries     Libraries     `yaml:"libraries"`
+	Interval  time.Duration `yaml:"interval"`
+	DryRun    bool          `yaml:"dry_run"`
+	DataDir   string        `yaml:"data_dir"`
+	Listen    string        `yaml:"listen"`
+	Web       Web           `yaml:"web"`
+	Plex      Plex          `yaml:"plex"`
+	Radarr    Arr           `yaml:"radarr"`
+	Sonarr    Arr           `yaml:"sonarr"`
+	Libraries Libraries     `yaml:"libraries"`
+	// ForYou turns on the page of suggestions.
+	ForYou        bool          `yaml:"for_you"`
 	Watchlist     Watchlist     `yaml:"watchlist"`
 	HomeAssistant HomeAssistant `yaml:"home_assistant"`
 	Releases      Releases      `yaml:"releases"`
@@ -71,7 +74,19 @@ type Plex struct {
 	TurnOffAnalysis bool `yaml:"turn_off_analysis"`
 	// TurnOffAutoTrash keeps titles in every library while their files can't be seen.
 	TurnOffAutoTrash bool `yaml:"turn_off_auto_trash"`
+	// Ratings is where the server's film libraries take their ratings from, or "" to leave it.
+	Ratings Ratings `yaml:"ratings"`
 }
+
+// Ratings is whose ratings Plex shows and sorts by.
+type Ratings string
+
+// The ratings that Plex can use.
+const (
+	RottenTomatoes Ratings = "rotten_tomatoes"
+	IMDB           Ratings = "imdb"
+	TMDB           Ratings = "tmdb"
+)
 
 // Arr is a Radarr or Sonarr server. One without a URL is left out.
 type Arr struct {
@@ -136,7 +151,7 @@ func Check(path string) error {
 	if err != nil {
 		return err
 	}
-	for _, secret := range []*string{&c.Plex.Token, &c.Radarr.APIKey, &c.Sonarr.APIKey, &c.Web.APIKey} {
+	for _, secret := range []*string{&c.Plex.Token, &c.Radarr.APIKey, &c.Sonarr.APIKey, &c.Web.APIKey, &c.Web.Password} {
 		if *secret == "" {
 			*secret = strings.Repeat("x", minAPIKey)
 		}
@@ -200,6 +215,9 @@ func (c Config) validate() error {
 		"web.api_key is under the minimum of %d characters", minAPIKey)
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
+	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
+	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
+	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")
 	check(c.Interval >= time.Minute, "interval is %s, under the minimum of 1m", c.Interval)
 	check(c.Releases.MinSeeders >= 0, "releases.min_seeders is negative")

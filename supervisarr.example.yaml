@@ -40,7 +40,7 @@ sonarr:
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
 #
 # Give a library a folder and it's created when Plex doesn't have it. supervisarr never renames
-# or deletes a library, and only changes how Plex scans the temporary ones.
+# or deletes a library. It changes how Plex scans the temporary ones, and what you set below.
 #
 # A title goes to the first library of its type whose match fits, so the last one of each type has
 # no match and takes the rest. A match can use genre, language and rating (such as PG), each one
@@ -48,6 +48,9 @@ sonarr:
 #
 # plex:
 #   url: http://plex:32400
+#   # Whose ratings every film library shows and sorts by: tmdb, imdb or rotten_tomatoes. Left alone if
+#   # not set. Shows always have TMDB's. Refresh a library's metadata in Plex to see them on old titles.
+#   ratings: tmdb
 #   language: en-US # of the details in libraries it creates
 #   # Also turn off what reads whole files on the entire server: chapter thumbnails, loudness analysis
 #   # and extensive media analysis. Plex can't do that for the temporary libraries alone.
@@ -76,6 +79,10 @@ sonarr:
 #       match: { genre: anime }
 #     - name: TV Shows
 #       type: shows
+
+# Suggest films and shows on a For You page, once a day. It needs a password for the web page, and no
+# other key. Set plex.url too, or it only knows what is on your watchlist, not what you've watched.
+for_you: false
 
 watchlist:
   # download, for a client such as qBittorrent: gets the first few episodes of a show.

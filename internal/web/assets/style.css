@@ -412,6 +412,26 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
 .links h3 { margin-bottom: 0.35rem; font-size: 1em; font-weight: 600; }
 .links .title-meta { overflow-wrap: anywhere; }
 
+/* ---- For You ---- */
+
+/* a row that scrolls sideways, with part of the next poster showing */
+.shelf {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 188px; gap: 1rem;
+  margin: 0; padding: 1.25rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding: 1.25rem;
+  list-style: none;
+}
+.shelf > li { display: flex; flex-direction: column; min-width: 0; scroll-snap-align: start; }
+.shelf .poster-more { margin-bottom: 0.75rem; }
+.answers { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: auto; }
+.answers .btn { min-height: 44px; padding: 0.5rem 0.4rem; font-size: 0.875rem; }
+.answers .btn:last-child { grid-column: 1 / -1; }
+.answers[aria-busy] { opacity: 0.6; }
+.toast {
+  position: fixed; inset: auto 1rem 1.5rem; z-index: 30; width: fit-content; max-width: 30rem; margin: 0 auto;
+  padding: 0.7rem 1rem; border-radius: var(--radius-sm); background: var(--text); color: var(--surface); box-shadow: var(--shadow-lg);
+}
+.toast:empty { display: none; }
+
 /* ---- A title ---- */
 
 .title-name a, .poster-name a, a.title-name { color: inherit; }
@@ -492,6 +512,9 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
   .links h3 { margin: 0; }
   .links .title-meta { grid-column: 1 / -1; }
   .posters { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 1rem; }
+  .shelf { grid-auto-columns: 172px; padding: 1rem; scroll-padding: 1rem; }
+  /* clear of the buttons */
+  .toast { inset: 64px 1rem auto; }
   .arrival, .soon, .episodes, .none { padding-inline: 1rem; }
   /* only the name and summary fit beside the poster */
   .hero { display: flow-root; }

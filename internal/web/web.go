@@ -32,7 +32,7 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "forYou": func() bool { return false }}).Parse(pagesHTML))
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
@@ -48,6 +48,11 @@ type Source interface {
 	GetAgain(ctx context.Context, kind string, id int) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
+	ForYouOn() bool
+	ForYou(ctx context.Context) (supervisor.ForYou, error)
+	AddSuggested(ctx context.Context, kind, id string) error
+	Dismiss(ctx context.Context, kind, id string, why store.Mark) error
+	SuggestedPoster(ctx context.Context, kind, id string) ([]byte, error)
 }
 
 type handler struct {
@@ -56,12 +61,14 @@ type handler struct {
 	wake   func()
 	now    func() time.Time
 	guard  *guard
+	pages  *template.Template
 }
 
 // New returns the pages' handler, which asks for password. wake is called when a pass should run at
 // once.
 func New(source Source, password string, log *slog.Logger, wake func()) http.Handler {
 	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: newGuard(password)}
+	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
 	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
@@ -71,6 +78,11 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))
 	mux.HandleFunc("POST /again", h.guard.protect(h.act(whole(source.GetAgain), "again")))
 	mux.HandleFunc("POST /swap", h.guard.protect(h.act(source.Swap, "swap")))
+	if source.ForYouOn() {
+		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
+		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
+		mux.HandleFunc("POST /for-you", h.guard.protect(h.answer))
+	}
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
 	mux.HandleFunc("POST /login", h.login)
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +122,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) render(w http.ResponseWriter, status int, name string, data any) {
 	var b bytes.Buffer
-	if err := pages.ExecuteTemplate(&b, name, data); err != nil {
+	if err := h.pages.ExecuteTemplate(&b, name, data); err != nil {
 		h.log.Error("could not draw a page", "page", name, "err", err)
 		http.Error(w, "supervisarr couldn't draw this page. The log has the details.", http.StatusInternalServerError)
 		return
@@ -315,6 +327,7 @@ func newEvent(d store.Decision, now time.Time) event {
 		"use hard links":      {"Turned on hard links in", "Would turn on hard links in"},
 		"keep offline titles": {"Stopped Plex emptying the trash on", "Would stop Plex emptying the trash on"},
 		"stop scans":          {"Stopped Plex reading whole files for", "Would stop Plex reading whole files for"},
+		"use ratings":         {"Changed whose ratings Plex uses in", "Would change whose ratings Plex uses in"},
 		"create library":      {"Created the library", "Would create the library"},
 	}
 	verb, ok := verbs[d.Action]

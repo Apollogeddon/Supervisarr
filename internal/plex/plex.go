@@ -30,6 +30,15 @@ type Client struct {
 	http  *http.Client
 }
 
+// StatusError is a reply that says a request failed.
+type StatusError struct {
+	Method, Path string
+	Code         int
+	Status       string
+}
+
+func (e *StatusError) Error() string { return "plex: " + e.Method + " " + e.Path + ": " + e.Status }
+
 // Item is a title on the watchlist.
 type Item struct {
 	RatingKey string `json:"ratingKey"`
@@ -71,15 +80,20 @@ type container struct {
 
 func (c *Client) get(ctx context.Context, path string, query url.Values) (container, error) {
 	var out container
+	err := c.read(ctx, path, query, &out)
+	return out, err
+}
+
+func (c *Client) read(ctx context.Context, path string, query url.Values, out any) error {
 	res, err := c.do(ctx, http.MethodGet, path, query)
 	if err != nil {
-		return out, err
+		return err
 	}
 	defer func() { _ = res.Body.Close() }()
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		return out, fmt.Errorf("plex: GET %s: %w", path, err)
+	if err := json.NewDecoder(res.Body).Decode(out); err != nil {
+		return fmt.Errorf("plex: GET %s: %w", path, err)
 	}
-	return out, nil
+	return nil
 }
 
 // do sends a request, and returns a successful reply for the caller to close.
@@ -97,7 +111,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values) 
 	}
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated && res.StatusCode != http.StatusNoContent {
 		_ = res.Body.Close()
-		return nil, fmt.Errorf("plex: %s %s: %s", method, path, res.Status)
+		return nil, &StatusError{Method: method, Path: path, Code: res.StatusCode, Status: res.Status}
 	}
 	return res, nil
 }

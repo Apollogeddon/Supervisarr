@@ -1,0 +1,338 @@
+package supervisor
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/plex"
+	"github.com/Apollogeddon/supervisarr/internal/store"
+)
+
+// fakeCatalogue is both plex.tv and the server. Films are "f<tmdb>" there and shows "s<tvdb>".
+type fakeCatalogue struct {
+	similar   map[string][]string
+	watchlist []string
+	shelf     []string
+	held      []obj
+	history   []obj
+	broken    string // the start of the paths that fail
+	added     []string
+	asked     []string
+}
+
+func (f *fakeCatalogue) serve(t *testing.T) string {
+	kind := func(id string) string {
+		if id[0] == 's' {
+			return plex.Show
+		}
+		return plex.Movie
+	}
+	item := func(id string) obj {
+		return obj{"ratingKey": id, "guid": "plex://" + kind(id) + "/" + id, "rating": 7.1, "title": "Title " + id, "type": kind(id), "year": 2020}
+	}
+	items := func(ids []string) []obj {
+		out := []obj{}
+		for _, id := range ids {
+			out = append(out, item(id))
+		}
+		return out
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Plex-Token") != "token" {
+			t.Errorf("%s: no token", r.URL)
+		}
+		f.asked = append(f.asked, r.URL.Path)
+		if f.broken != "" && strings.HasPrefix(r.URL.Path, f.broken) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		reply := func(c obj) { _ = json.NewEncoder(w).Encode(obj{"MediaContainer": c}) }
+		switch r.URL.Path {
+		case "/library/sections":
+			reply(obj{"Directory": []obj{{"key": "1", "type": "movie", "title": "Films"}, {"key": "9", "type": "artist", "title": "Music"}}})
+		case "/library/sections/1/all":
+			reply(obj{"Metadata": f.held})
+		case "/status/sessions/history/all":
+			if r.URL.Query().Get("accountID") != "1" {
+				t.Error("asked for everyone's history")
+			}
+			reply(obj{"totalSize": len(f.history), "Metadata": f.history})
+		case "/library/sections/watchlist/all":
+			reply(obj{"totalSize": len(f.watchlist), "Metadata": items(f.watchlist)})
+		case "/hubs/sections/home":
+			reply(obj{"Hub": []obj{{"key": "/hubs/x?type=1", "title": "Trending"}, {"key": "/hubs/genres", "type": "directory"}, {"key": "https://elsewhere.example/", "title": "Elsewhere"}}})
+		case "/hubs/x":
+			reply(obj{"Metadata": items(f.shelf)})
+		case "/library/search":
+			id := strings.TrimPrefix(r.URL.Query().Get("query"), "Title ")
+			reply(obj{"SearchResults": []obj{{"id": "external", "SearchResult": []obj{{"Metadata": item("f999")}, {"Metadata": item(id)}}}}})
+		case "/actions/addToWatchlist":
+			f.added = append(f.added, r.URL.Query().Get("ratingKey"))
+		default:
+			id, ok := strings.CutPrefix(r.URL.Path, "/library/metadata/")
+			if !ok || id == "f404" {
+				http.NotFound(w, r)
+				return
+			}
+			scheme := "tmdb://"
+			if id[0] == 's' {
+				scheme = "tvdb://"
+			}
+			similar := []obj{}
+			for _, x := range f.similar[id] {
+				similar = append(similar, obj{"guid": "plex://" + kind(x) + "/" + x, "tag": "Title " + x})
+			}
+			reply(obj{"Metadata": []obj{with(item(id), obj{
+				"originallyAvailableAt": "2020-01-01", "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
+				"Genre": []obj{{"tag": "Drama"}}, "Director": []obj{{"tag": "Someone"}}, "Similar": similar,
+				"Rating": []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
+				"Guid":   []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},
+			})}})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func film(id string, extra obj) obj {
+	return with(obj{"ratingKey": "10" + id[1:], "guid": "plex://movie/" + id, "title": "Title " + id, "year": 2020}, extra)
+}
+
+func (f *fakeCatalogue) harness(t *testing.T, r, s *fakeArr, change func(*config.Config)) *harness {
+	t.Helper()
+	url := f.serve(t)
+	h := newHarness(t, r, s, nil, func(c *config.Config) {
+		c.ForYou, c.Plex = true, config.Plex{URL: url, Token: "token"}
+		if change != nil {
+			change(c)
+		}
+	})
+	h.plex = plex.New(url, "token")
+	return h
+}
+
+func (h *harness) refresh(t *testing.T) {
+	t.Helper()
+	if err := h.RefreshForYou(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (h *harness) suggested(t *testing.T) []string {
+	t.Helper()
+	f, err := h.ForYou(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, row := range f.Rows {
+		for _, p := range row.Picks {
+			out = append(out, p.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func lastSeen(daysAgo int) int64 { return testNow.AddDate(0, 0, -daysAgo).Unix() }
+
+func TestForYouLeavesOutWhatYouKnow(t *testing.T) {
+	f := &fakeCatalogue{
+		held:      []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil)},
+		watchlist: []string{"f3"},
+		history: []obj{
+			{"accountID": 1, "type": "movie", "title": "Title f4", "originallyAvailableAt": "2020-01-01", "viewedAt": lastSeen(2)}, // since deleted
+			{"accountID": 7, "type": "movie", "title": "Title f5", "originallyAvailableAt": "2020-01-01", "viewedAt": lastSeen(2)}, // someone else's
+		},
+		similar: map[string][]string{"f1": {"f2", "f3", "f4", "f5", "f6", "f7", "f8", "s20", "f404"}},
+		shelf:   []string{"f1", "f6", "f9", "s21"},
+	}
+	r := &fakeArr{titles: []obj{movie(6, nil)}} // which has no file
+	h := f.harness(t, r, nil, nil)
+	h.refresh(t)
+	// No shows, as there is no Sonarr.
+	equal(t, "suggested", h.suggested(t), []string{"f5", "f7", "f8", "f9"})
+	equal(t, "added", f.added, nil)
+	equal(t, "radarr", r.writes, nil)
+
+	// What was there once isn't suggested after it's gone.
+	f.held, f.watchlist = f.held[:1], nil
+	h.refresh(t)
+	equal(t, "suggested later", h.suggested(t), []string{"f5", "f7", "f8", "f9"})
+
+	got, err := h.ForYou(t.Context())
+	if err != nil || got.Rows[0].Picks[0].Reason != "Because you watched Title f1" || !strings.HasPrefix(got.Rows[0].Picks[0].Poster, smallPosters+"/f") {
+		t.Errorf("got %+v and %v", got.Rows, err)
+	}
+}
+
+func TestForYouLearnsFromTheWatchlistAlone(t *testing.T) {
+	f := &fakeCatalogue{watchlist: []string{"s1"}, similar: map[string][]string{"s1": {"s2", "s3", "s4"}}}
+	h := f.harness(t, nil, &fakeArr{}, func(c *config.Config) { c.Plex.URL = "" })
+	h.refresh(t)
+	equal(t, "suggested", h.suggested(t), []string{"s2", "s3", "s4"})
+}
+
+func TestForYouReadsAboutATitleOnce(t *testing.T) {
+	f := &fakeCatalogue{watchlist: []string{"f1"}, similar: map[string][]string{"f1": {"f2", "f3", "f4"}}}
+	r := &fakeArr{}
+	h := f.harness(t, r, nil, nil)
+	h.refresh(t)
+	h.refresh(t)
+	read := 0
+	for _, path := range f.asked {
+		if strings.HasPrefix(path, "/library/metadata/") {
+			read++
+		}
+	}
+	if read != 4 || r.lookups != 3 {
+		t.Errorf("read %d titles and looked up %d, want 4 and 3", read, r.lookups)
+	}
+}
+
+func some(t *testing.T, change func(*config.Config)) (*fakeCatalogue, *harness) {
+	f := &fakeCatalogue{watchlist: []string{"f1"}, similar: map[string][]string{"f1": {"f2", "f3", "f4", "f5", "f6"}}}
+	h := f.harness(t, &fakeArr{}, nil, change)
+	h.refresh(t)
+	return f, h
+}
+
+func TestAnswersToSuggestions(t *testing.T) {
+	f, h := some(t, nil)
+	ctx := t.Context()
+	for _, err := range []error{
+		h.AddSuggested(ctx, "movie", "f2"), h.Dismiss(ctx, "movie", "f3", store.NotInterested), h.Dismiss(ctx, "movie", "f4", store.Seen),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	equal(t, "added", f.added, []string{"f2"})
+	equal(t, "left", h.suggested(t), []string{"f5", "f6"})
+	marks, err := h.store.Marks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &learner{Supervisor: h.Supervisor, marks: marks}
+	if tastes := l.tastes(); len(tastes) != 1 || tastes[0].ID != "f3" || tastes[0].Like >= 0 {
+		t.Errorf("only what was turned down counts against others, got %+v", tastes)
+	}
+	// Only what was suggested can be added.
+	if err := h.AddSuggested(ctx, "movie", "f77"); !errors.Is(err, ErrUnknownTitle) {
+		t.Errorf("got %v", err)
+	}
+	f.broken = "/actions"
+	if err := h.AddSuggested(ctx, "movie", "f5"); err == nil {
+		t.Error("no error while Plex is down")
+	}
+	equal(t, "still there", h.suggested(t), []string{"f5", "f6"})
+}
+
+func TestDryRunAddsNothing(t *testing.T) {
+	f, h := some(t, func(c *config.Config) { c.DryRun = true })
+	if err := h.AddSuggested(t.Context(), "movie", "f2"); !errors.Is(err, ErrDryRun) {
+		t.Errorf("got %v", err)
+	}
+	equal(t, "added", f.added, nil)
+	if len(h.suggested(t)) != 5 {
+		t.Error("the title is gone, although it wasn't added")
+	}
+	d, err := h.store.Decisions(t.Context(), 5)
+	if err != nil || len(d) != 1 || d[0].Action != "request" || !d[0].DryRun {
+		t.Errorf("decisions %v, error %v", d, err)
+	}
+}
+
+func TestKeepsTheLastGoodFeed(t *testing.T) {
+	for _, path := range []string{"/library/sections/watchlist", "/library/sections", "/status", "/library/metadata"} {
+		t.Run(path, func(t *testing.T) {
+			f, h := some(t, nil)
+			f.broken = path
+			h.clock = h.clock.Add(readAgain + time.Hour) // so that nothing is cached
+			if h.RefreshForYou(t.Context()) == nil {
+				t.Fatal("no error")
+			}
+			if len(h.suggested(t)) != 5 {
+				t.Error("lost the last feed")
+			}
+			if got, _ := h.ForYou(t.Context()); got.Err == nil || !got.At.Equal(testNow) {
+				t.Errorf("the page can't say what went wrong: %v, %v", got.Err, got.At)
+			}
+			f.broken = ""
+			h.refresh(t)
+			if got, _ := h.ForYou(t.Context()); got.Err != nil {
+				t.Errorf("still says %v", got.Err)
+			}
+		})
+	}
+}
+
+func TestForYouDoesWithoutShelves(t *testing.T) {
+	f, h := some(t, nil)
+	f.broken = "/hubs"
+	h.refresh(t)
+	if len(h.suggested(t)) != 5 {
+		t.Error("no suggestions without Plex's shelves")
+	}
+}
+
+func TestRadarrDownKeepsTheLastFeed(t *testing.T) {
+	_, h := some(t, nil)
+	h.radarr.broken = map[string]bool{"GET movie": true}
+	if h.RefreshForYou(t.Context()) == nil || len(h.suggested(t)) != 5 {
+		t.Error("made a feed that may have what Radarr has")
+	}
+}
+
+func TestForYouOff(t *testing.T) {
+	f := &fakeCatalogue{}
+	h := f.harness(t, &fakeArr{}, nil, func(c *config.Config) { c.ForYou = false })
+	h.KeepForYou(t.Context()) // returns at once
+	equal(t, "requests", f.asked, nil)
+}
+
+func TestLike(t *testing.T) {
+	for want, v := range map[string]struct {
+		kind string
+		viewing
+	}{
+		"1.5":  {kindFilm, viewing{rating: 9}},
+		"-1":   {kindShow, viewing{rating: 2, all: true}},
+		"1":    {kindFilm, viewing{}},
+		"0.5":  {kindShow, viewing{viewed: 3}},
+		"0.33": {kindShow, viewing{episodes: map[string]bool{"1x1": true, "1x2": true}}},
+	} {
+		if got := v.like(v.kind); fmt.Sprintf("%.2f", got) != func() string { w, _ := strconv.ParseFloat(want, 64); return fmt.Sprintf("%.2f", w) }() {
+			t.Errorf("got %v, want %s", got, want)
+		}
+	}
+}
+
+func TestUsesTheRatingsThatWerePicked(t *testing.T) {
+	f := newFakeScans()
+	f.settings["/library/sections/1"][ratingsSource] = "rottentomatoes"
+	f.settings["/library/sections/3"][ratingsSource] = "themoviedb"
+	ratings := func(c *config.Config) { c.Plex.Ratings, c.Watchlist.Mode = config.TMDB, config.Download }
+	h := f.harness(t, ratings)
+	h.pass(t)
+	h.pass(t)
+	equal(t, "changes", f.changes, []string{"/library/sections/1"})
+	if got := f.settings["/library/sections/1"][ratingsSource]; got != "themoviedb" {
+		t.Errorf("uses %v", got)
+	}
+
+	f.settings["/library/sections/1"][ratingsSource] = "imdb"
+	f.changes = nil
+	f.harness(t, func(c *config.Config) { ratings(c); c.DryRun = true }).pass(t)
+	f.harness(t, func(c *config.Config) { c.Watchlist.Mode = config.Download }).pass(t)
+	equal(t, "changes in a dry run, or when it isn't set", f.changes, nil)
+}

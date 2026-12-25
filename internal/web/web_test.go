@@ -28,6 +28,26 @@ type fakeSource struct {
 	calls     []string
 	hook      store.Webhook
 	found     []supervisor.Found
+	forYou    *supervisor.ForYou // nil when it's off
+}
+
+func (f *fakeSource) ForYouOn() bool { return f.forYou != nil }
+
+func (f *fakeSource) ForYou(context.Context) (supervisor.ForYou, error) { return *f.forYou, f.err }
+
+func (f *fakeSource) AddSuggested(_ context.Context, kind, id string) error {
+	f.calls = append(f.calls, "add "+kind+" "+id)
+	return f.refuse
+}
+
+func (f *fakeSource) Dismiss(_ context.Context, kind, id string, why store.Mark) error {
+	f.calls = append(f.calls, string(why)+" "+kind+" "+id)
+	return f.refuse
+}
+
+func (f *fakeSource) SuggestedPoster(_ context.Context, kind, id string) ([]byte, error) {
+	f.calls = append(f.calls, "poster "+kind+" "+id)
+	return f.poster, f.err
 }
 
 func (f *fakeSource) Find(_ context.Context, term string) ([]supervisor.Found, error) {

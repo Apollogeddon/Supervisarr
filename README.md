@@ -15,6 +15,8 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
   - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), gets the whole show, as only what you play takes space.
 - **Takes shows as they are shared.** Single episodes, season packs and packs of several seasons all count, and a pack with enough seeders goes first. From a pack of several seasons it takes only the episodes you lack, and never one you deleted. In `download` mode it leaves a pack that is mostly episodes you don't need yet.
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
+- **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Add**.
+- **Uses the ratings you prefer.** Set `plex.ratings` to `tmdb` and every film library in Plex shows and sorts by TMDB's ratings, as shows already do.
 - **Leaves deleting to you.** It never deletes a file you have unless you ask it to swap it, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps Plex from downloading your streams.** In `stream` mode it turns off what makes Plex read whole files in the libraries for watchlist titles: preview thumbnails, and the detection of intros, credits, ads and voices. Three more, for chapter thumbnails, loudness and extensive media analysis, are for the whole server, so they are only turned off if you set `plex.turn_off_analysis`.
 - **Checks the settings that streaming relies on.** In `stream` mode it turns on hard links in Radarr and Sonarr, as they would otherwise import a stream by copying, and so downloading, all of it. It warns when Plex doesn't allow deleting media, and when Plex empties its trash after every scan, which would drop every stream while your client is offline. Set `plex.turn_off_auto_trash` to have that turned off.
@@ -28,7 +30,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 | :--- | :--- |
 | **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, leaving deleted titles alone, dry-run |
 | **Built, tested against stand-ins** | The web page |
-| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries |
+| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions |
 | **Planned** | Following where you are up to in a show, keeping a title for good |
 
 ## What you need
@@ -77,6 +79,27 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 - **Swap release**, on the title's own page, to delete a film or episode that won't play and find another release.
 
 **Activity** lists what supervisarr did and why.
+
+### For You
+
+Set `for_you: true` for a page of suggestions. It needs no key beyond the ones you have. Set `plex.url` as well, so that it learns from your watch history and ratings, and not only your watchlist. The rows are:
+
+- **Top picks for you**
+- **Because you watched …**, for up to three recent favourites
+- **New and popular, for your taste**
+- **Something different**, with well-rated titles outside your usual genres
+
+Each title says why it's there, and has three buttons:
+
+- **Add** puts it on your Plex watchlist, and supervisarr fetches it like any other.
+- **Seen it** hides it.
+- **Not interested** hides it for good, and counts against titles like it.
+
+Suggestions start from the titles Plex lists as similar to the ones you liked, and from what is popular on Plex. They are ranked by simple rules: how many titles you liked lead to one, with recent ones counting for more, then the genres and people they share, and TMDB's rating, unless few people voted. No franchise is in a row twice, and one genre can't fill it. What you've seen, have, had, or have on your watchlist is left out, even after you delete it.
+
+The page is made once a day, which takes a few minutes the first time. If Plex, Radarr or Sonarr doesn't answer, the last one stays and it's tried again within an hour. It asks Plex about titles with your Plex token, as the watchlist does, and Radarr and Sonarr how many people voted. Posters come from Plex and TMDB, without your token. It learns only from the server owner's viewing.
+
+### Records
 
 supervisarr also records how each search ended, what it grabbed and how long each title took to arrive, for a page of insights that is still to come. The records stay in its own database, for 400 days, and a dry run makes none.
 

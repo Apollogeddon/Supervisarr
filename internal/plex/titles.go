@@ -1,0 +1,179 @@
+package plex
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ErrUnknown means that plex.tv has no such title.
+var ErrUnknown = errors.New("plex has no such title")
+
+var plexGUID = regexp.MustCompile(`^plex://(movie|show)/([0-9a-z]+)$`)
+
+// SplitGUID returns the type and ID in a GUID such as plex://movie/5d776..., or "" for any other.
+func SplitGUID(guid string) (kind, id string) {
+	if m := plexGUID.FindStringSubmatch(guid); m != nil {
+		return m[1], m[2]
+	}
+	return "", ""
+}
+
+// Tag is a genre or person.
+type Tag struct {
+	Name string `json:"tag"`
+}
+
+// About is what plex.tv knows about a title.
+type About struct {
+	// These two keep Go from reading them into Guid and Rating, which are lists.
+	GUID   string  `json:"guid"`
+	Rating float64 `json:"rating"`
+
+	Title    string `json:"title"`
+	Type     string `json:"type"` // Movie or Show
+	Year     int    `json:"year"`
+	Released string `json:"originallyAvailableAt"`
+	Thumb    string `json:"thumb"`
+	Genres   []Tag  `json:"Genre"`
+	Makers   []Tag  `json:"Director"`
+	Cast     []Tag  `json:"Role"`
+	Ratings  []struct {
+		Image string  `json:"image"` // names whose it is
+		Value float64 `json:"value"`
+	} `json:"Rating"`
+	Similar []struct {
+		GUID string `json:"guid"`
+	} `json:"Similar"`
+	GUIDs []struct {
+		ID string `json:"id"`
+	} `json:"Guid"`
+}
+
+// Date returns when the title came out, or the zero time.
+func (a About) Date() time.Time {
+	at, err := time.Parse(time.DateOnly, a.Released)
+	if err != nil && a.Year > 0 {
+		return time.Date(a.Year, time.December, 31, 0, 0, 0, 0, time.UTC) // it was out by then
+	}
+	return at
+}
+
+// TMDBScore returns TMDB's rating out of 10, or 0.
+func (a About) TMDBScore() float64 {
+	for _, r := range a.Ratings {
+		if strings.HasPrefix(r.Image, "themoviedb://") {
+			return r.Value
+		}
+	}
+	return 0
+}
+
+// IDs returns the title's TMDB and TVDB IDs, each 0 when Plex has none.
+func (a About) IDs() (tmdb, tvdb int) { return Held{GUIDs: a.GUIDs}.IDs() }
+
+// About returns a title by the ID that plex.tv has it by.
+func (c *Client) About(ctx context.Context, id string) (About, error) {
+	var page struct {
+		MediaContainer struct {
+			Metadata []About `json:"Metadata"`
+		} `json:"MediaContainer"`
+	}
+	err := c.read(ctx, "/library/metadata/"+url.PathEscape(id), url.Values{"includeGuids": {"1"}}, &page)
+	var status *StatusError
+	if errors.As(err, &status) && status.Code == http.StatusNotFound || err == nil && len(page.MediaContainer.Metadata) == 0 {
+		return About{}, ErrUnknown
+	}
+	if err != nil {
+		return About{}, err
+	}
+	return page.MediaContainer.Metadata[0], nil
+}
+
+// Shelf is a row of titles that Plex shows on its Discover page.
+type Shelf struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	Type  string `json:"type"`
+}
+
+// Shelves returns the rows of films and shows on Plex's Discover page, in its order.
+func (c *Client) Shelves(ctx context.Context) ([]Shelf, error) {
+	var page struct {
+		MediaContainer struct {
+			Hub []Shelf `json:"Hub"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.read(ctx, "/hubs/sections/home", nil, &page); err != nil {
+		return nil, err
+	}
+	var out []Shelf
+	for _, s := range page.MediaContainer.Hub {
+		// The others are links to genres and the like, and trailers.
+		if s.Type != "directory" && s.Type != "clip" {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// OnShelf returns the first titles on a shelf.
+func (c *Client) OnShelf(ctx context.Context, s Shelf, most int) ([]Item, error) {
+	at, err := url.Parse(s.Key)
+	// The token must only go to Plex.
+	if err != nil || at.Host != "" || at.Scheme != "" || !strings.HasPrefix(at.Path, "/") {
+		return nil, fmt.Errorf("plex: the shelf %q has no usable address", s.Title)
+	}
+	query := at.Query()
+	query.Set("limit", strconv.Itoa(most))
+	var page struct {
+		MediaContainer struct {
+			Metadata []Item `json:"Metadata"`
+			Hub      []struct {
+				Metadata []Item `json:"Metadata"`
+			} `json:"Hub"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.read(ctx, at.Path, query, &page); err != nil {
+		return nil, err
+	}
+	items := page.MediaContainer.Metadata
+	for _, h := range page.MediaContainer.Hub {
+		items = append(items, h.Metadata...)
+	}
+	return items[:min(len(items), most)], nil
+}
+
+// maxPoster is more than any poster needs.
+const maxPoster = 10 << 20
+
+// posterHosts serve the posters that Plex names.
+var posterHosts = map[string]bool{"image.tmdb.org": true, "metadata-static.plex.tv": true}
+
+// Poster returns the image at an address that Plex or Radarr gave. It sends no token.
+func (c *Client) Poster(ctx context.Context, address string) ([]byte, error) {
+	at, err := url.Parse(address)
+	if err != nil || at.Scheme != "https" || !posterHosts[at.Host] {
+		return nil, errors.New("plex: the poster isn't where posters are kept")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, at.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("plex: poster: %s", res.Status)
+	}
+	return io.ReadAll(io.LimitReader(res.Body, maxPoster))
+}
