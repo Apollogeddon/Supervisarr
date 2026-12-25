@@ -178,7 +178,8 @@ func Build(in Input, size Sizes) []Row {
 		var other []Key
 		for _, k := range all {
 			t := in.Titles[k]
-			if t.Votes >= minVotes && t.Score >= 7.5 && r.genre(t) >= 0 && !slices.ContainsFunc(t.Genres, func(g string) bool { return slices.Contains(r.usual, g) }) {
+			// Nearly everything is also a drama, so sharing a lesser genre is fine, but not the favourite.
+			if t.Votes >= minVotes && t.Score >= 7.5 && r.genre(t) >= 0 && !slices.Contains(r.usual, mainGenre(t)) && !slices.Contains(t.Genres, r.usual[0]) {
 				other = append(other, k)
 			}
 		}

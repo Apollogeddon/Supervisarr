@@ -168,3 +168,22 @@ func TestOneTitleDoesNotFillARow(t *testing.T) {
 		t.Errorf("got %v", from)
 	}
 }
+
+func TestDifferentMayShareALesserGenre(t *testing.T) {
+	tastes := []Taste{watched("Heat", "Comedy", 1), watched("Dark", "Comedy", 1), watched("Up", "Drama", 1)}
+	var titles []Title
+	var ids []string
+	for i, genres := range [][]string{{"Crime", "Drama"}, {"Western"}, {"Crime", "Drama"}, {"Drama", "Crime"}, {"Crime", "Comedy"}} {
+		x := title(fmt.Sprintf("t%d", i), "")
+		x.Genres, x.Score = genres, 8.5-float64(i)/10
+		titles = append(titles, x)
+		ids = append(ids, x.ID)
+	}
+	// Enough others that these aren't all top picks.
+	for i := range 12 {
+		x := title(fmt.Sprintf("c%02d", i), "Comedy")
+		tastes[0].Leads = append(tastes[0].Leads, Lead{x.Key, 1})
+		titles = append(titles, x)
+	}
+	order(t, build(tastes, nil, titles...), "Something different", ids[0], ids[1], ids[2])
+}
