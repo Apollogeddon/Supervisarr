@@ -90,7 +90,7 @@ func TestRanks(t *testing.T) {
 		"one of a franchise, and none that isn't out": {
 			[]Taste{watched("x", "Drama", 1, "a", "b", "c", "d", "e")},
 			[]Title{
-				change(title("a", "Drama"), func(x *Title) { x.Franchise = 9 }), change(title("b", "Drama"), func(x *Title) { x.Franchise = 9 }),
+				change(title("a", "Drama"), func(x *Title) { x.Franchise = "f" }), change(title("b", "Drama"), func(x *Title) { x.Franchise = "f" }),
 				title("c", "Drama"), title("d", "Drama"), change(title("e", "Drama"), func(x *Title) { x.Released = now.AddDate(0, 1, 0) }),
 			},
 			[]string{"a", "c", "d"},

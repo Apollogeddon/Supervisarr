@@ -49,6 +49,10 @@ type About struct {
 		Image string  `json:"image"` // names whose it is
 		Value float64 `json:"value"`
 	} `json:"Rating"`
+	Votes       int `json:"imdbRatingCount"`
+	Collections []struct {
+		GUID string `json:"guid"`
+	} `json:"Collection"`
 	Similar []struct {
 		GUID string `json:"guid"`
 	} `json:"Similar"`
@@ -78,6 +82,9 @@ func (a About) TMDBScore() float64 {
 
 // IDs returns the title's TMDB and TVDB IDs, each 0 when Plex has none.
 func (a About) IDs() (tmdb, tvdb int) { return Held{GUIDs: a.GUIDs}.IDs() }
+
+// MetadataURL serves what Plex knows about titles. Unlike DiscoverURL it lists similar ones.
+const MetadataURL = "https://metadata.provider.plex.tv"
 
 // About returns a title by the ID that plex.tv has it by.
 func (c *Client) About(ctx context.Context, id string) (About, error) {
@@ -157,7 +164,7 @@ const maxPoster = 10 << 20
 // posterHosts serve the posters that Plex names.
 var posterHosts = map[string]bool{"image.tmdb.org": true, "metadata-static.plex.tv": true}
 
-// Poster returns the image at an address that Plex or Radarr gave. It sends no token.
+// Poster returns the image at an address that Plex gave. It sends no token.
 func (c *Client) Poster(ctx context.Context, address string) ([]byte, error) {
 	at, err := url.Parse(address)
 	if err != nil || at.Scheme != "https" || !posterHosts[at.Host] {

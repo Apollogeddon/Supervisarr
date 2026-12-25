@@ -30,7 +30,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 | :--- | :--- |
 | **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, leaving deleted titles alone, dry-run |
 | **Built, tested against stand-ins** | The web page |
-| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions |
+| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions (the titles are read from the real Plex, your history and libraries aren't yet) |
 | **Planned** | Following where you are up to in a show, keeping a title for good |
 
 ## What you need
@@ -97,7 +97,7 @@ Each title says why it's there, and has three buttons:
 
 Suggestions start from the titles Plex lists as similar to the ones you liked, and from what is popular on Plex. They are ranked by simple rules: how many titles you liked lead to one, with recent ones counting for more, then the genres and people they share, and TMDB's rating, unless few people voted. No franchise is in a row twice, and one genre can't fill it. What you've seen, have, had, or have on your watchlist is left out, even after you delete it.
 
-The page is made once a day, which takes a few minutes the first time. If Plex, Radarr or Sonarr doesn't answer, the last one stays and it's tried again within an hour. It asks Plex about titles with your Plex token, as the watchlist does, and Radarr and Sonarr how many people voted. Posters come from Plex and TMDB, without your token. It learns only from the server owner's viewing.
+The page is made once a day, which takes a few minutes the first time. If Plex, Radarr or Sonarr doesn't answer, the last one stays and it's tried again within an hour. It asks Plex about titles with your Plex token, as the watchlist does. Posters come from Plex and TMDB, without your token. It learns only from the server owner's viewing.
 
 ### Records
 

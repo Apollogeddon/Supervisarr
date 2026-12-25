@@ -17,9 +17,9 @@ func answer(t *testing.T, body string) *Client {
 	return New(srv.URL, "secret")
 }
 
-// The shape is that of the example in Plex's own guide to metadata.
+// The shape is what plex.tv sends.
 func TestAbout(t *testing.T) {
-	c := answer(t, `{"MediaContainer": {"Metadata": [{"guid": "plex://movie/5d7768244de0ee001fcc7fed", "rating": 9.3, "type": "movie", "title": "Back to the Future", "year": 1985, "originallyAvailableAt": "1985-07-03",
+	c := answer(t, `{"MediaContainer": {"Metadata": [{"guid": "plex://movie/5d7768244de0ee001fcc7fed", "rating": 9.3, "imdbRatingCount": 1400000, "Collection": [{"guid": "plex://collection/1", "tag": "Back to the Future Collection"}], "type": "movie", "title": "Back to the Future", "year": 1985, "originallyAvailableAt": "1985-07-03",
 		"thumb": "https://image.tmdb.org/t/p/original/a.jpg", "Genre": [{"tag": "Comedy"}], "Role": [{"tag": "Michael J. Fox", "order": 1}], "Director": [{"tag": "Robert Zemeckis"}],
 		"Guid": [{"id": "imdb://tt0088763"}, {"id": "tmdb://105"}, {"id": "tvdb://299"}], "Rating": [{"image": "themoviedb://image.rating", "type": "audience", "value": 8.3}],
 		"Similar": [{"guid": "plex://movie/5d776d1023d5a3001f52001d", "tag": "Back to the Future Part II"}]}]}}`)
@@ -29,7 +29,7 @@ func TestAbout(t *testing.T) {
 	}
 	tmdb, tvdb := a.IDs()
 	kind, id := SplitGUID(a.Similar[0].GUID)
-	if a.Title != "Back to the Future" || a.TMDBScore() != 8.3 || tmdb != 105 || tvdb != 299 || kind != Movie || id != "5d776d1023d5a3001f52001d" ||
+	if a.Title != "Back to the Future" || a.TMDBScore() != 8.3 || a.Votes != 1400000 || a.Collections[0].GUID != "plex://collection/1" || tmdb != 105 || tvdb != 299 || kind != Movie || id != "5d776d1023d5a3001f52001d" ||
 		a.Makers[0].Name != "Robert Zemeckis" || a.Cast[0].Name != "Michael J. Fox" || a.Date().Format(time.DateOnly) != "1985-07-03" {
 		t.Errorf("got %+v", a)
 	}

@@ -214,14 +214,6 @@ type Details struct {
 		Kind string `json:"coverType"`
 		URL  string `json:"remoteUrl"`
 	} `json:"images"`
-	Collection *struct {
-		TMDB int `json:"tmdbId"`
-	} `json:"collection"` // of a film
-	Ratings struct {
-		Votes int                 `json:"votes"` // of a show
-		TMDB  struct{ Votes int } `json:"tmdb"`
-		IMDB  struct{ Votes int } `json:"imdb"`
-	} `json:"ratings"`
 	// The dates are nil until they are known. A show has the last two.
 	Cinemas    *time.Time `json:"inCinemas"`
 	Digital    *time.Time `json:"digitalRelease"`
@@ -249,9 +241,6 @@ func (d Details) TMDBImage(kind string) string {
 	}
 	return ""
 }
-
-// Votes returns how many people rated the title, wherever most did.
-func (d Details) Votes() int { return max(d.Ratings.Votes, d.Ratings.TMDB.Votes, d.Ratings.IMDB.Votes) }
 
 // Quality is the quality of a release or file.
 type Quality struct {

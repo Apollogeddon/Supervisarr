@@ -92,7 +92,7 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 				similar = append(similar, obj{"guid": "plex://" + kind(x) + "/" + x, "tag": "Title " + x})
 			}
 			reply(obj{"Metadata": []obj{with(item(id), obj{
-				"originallyAvailableAt": "2020-01-01", "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
+				"originallyAvailableAt": "2020-01-01", "imdbRatingCount": 5000, "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
 				"Genre": []obj{{"tag": "Drama"}}, "Director": []obj{{"tag": "Someone"}}, "Similar": similar,
 				"Rating": []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
 				"Guid":   []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},
@@ -117,6 +117,7 @@ func (f *fakeCatalogue) harness(t *testing.T, r, s *fakeArr, change func(*config
 		}
 	})
 	h.plex = plex.New(url, "token")
+	h.catalogue = h.plex
 	return h
 }
 
@@ -184,8 +185,7 @@ func TestForYouLearnsFromTheWatchlistAlone(t *testing.T) {
 
 func TestForYouReadsAboutATitleOnce(t *testing.T) {
 	f := &fakeCatalogue{watchlist: []string{"f1"}, similar: map[string][]string{"f1": {"f2", "f3", "f4"}}}
-	r := &fakeArr{}
-	h := f.harness(t, r, nil, nil)
+	h := f.harness(t, &fakeArr{}, nil, nil)
 	h.refresh(t)
 	h.refresh(t)
 	read := 0
@@ -194,8 +194,8 @@ func TestForYouReadsAboutATitleOnce(t *testing.T) {
 			read++
 		}
 	}
-	if read != 4 || r.lookups != 3 {
-		t.Errorf("read %d titles and looked up %d, want 4 and 3", read, r.lookups)
+	if read != 4 {
+		t.Errorf("read %d titles, want 4", read)
 	}
 }
 

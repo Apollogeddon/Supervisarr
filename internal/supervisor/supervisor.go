@@ -36,15 +36,16 @@ const (
 
 // Supervisor runs passes over the watchlist and the library.
 type Supervisor struct {
-	cfg    config.Config
-	plex   *plex.Client
-	radarr *arr.Radarr // nil when not in use
-	sonarr *arr.Sonarr // nil when not in use
-	store  *store.Store
-	log    *slog.Logger
-	now    func() time.Time
-	told   map[string]bool // what a dry run or a warning has already reported
-	known  map[string]config.Details
+	cfg       config.Config
+	plex      *plex.Client
+	radarr    *arr.Radarr  // nil when not in use
+	sonarr    *arr.Sonarr  // nil when not in use
+	catalogue *plex.Client // what plex.tv knows about titles
+	store     *store.Store
+	log       *slog.Logger
+	now       func() time.Time
+	told      map[string]bool // what a dry run or a warning has already reported
+	known     map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
 
@@ -60,7 +61,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, store: st, log: log, now: time.Now, told: map[string]bool{}, known: map[string]config.Details{}, shows: map[int]arr.Details{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, told: map[string]bool{}, known: map[string]config.Details{}, shows: map[int]arr.Details{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 	}

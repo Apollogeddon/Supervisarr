@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
@@ -32,16 +31,15 @@ const (
 	// episodesLiked is how many episodes of a show someone watches once they like it.
 	episodesLiked = 6
 	// Candidates are read about too: the likeliest, and those on Plex's own shelves.
-	maxLikely  = 150
+	maxLikely  = 200
 	maxShelves = 12
 	perShelf   = 15
 )
 
 // Titles beyond those shown take the place of the ones that a button hides, until the next feed.
 var (
-	feedShown  = feed.Sizes{Top: 20, Row: 12}
-	feedKept   = feed.Sizes{Top: 30, Row: 18}
-	feedViewed = feed.Sizes{Top: 50, Row: 25} // before the details are known, which change the order
+	feedShown = feed.Sizes{Top: 20, Row: 12}
+	feedKept  = feed.Sizes{Top: 30, Row: 18}
 )
 
 // ForYou is the feed of suggestions.
@@ -233,21 +231,6 @@ func (s *Supervisor) newFeed(ctx context.Context) ([]feed.Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Radarr and Sonarr know how many people voted, and what belongs to a franchise. They read it
-	// online, so they are only asked about titles that may be shown.
-	likely := map[feed.Key]feed.Title{}
-	for _, row := range feed.Build(in, feedViewed) {
-		for _, p := range row.Picks {
-			t, ok, err := s.lookUp(ctx, p.Title)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				likely[p.Key] = t
-			}
-		}
-	}
-	in.Titles = likely
 	rows := feed.Build(in, feedKept)
 	for _, row := range rows {
 		for i := range row.Picks {
@@ -295,50 +278,12 @@ func cached[T any](ctx context.Context, s *Supervisor, key string, read func() (
 // about reads about a title. One that plex.tv doesn't know has no name.
 func (s *Supervisor) about(ctx context.Context, id string) (plex.About, error) {
 	return cached(ctx, s, "about "+id, func() (plex.About, error) {
-		a, err := s.plex.About(ctx, id)
+		a, err := s.catalogue.About(ctx, id)
 		if errors.Is(err, plex.ErrUnknown) {
 			err = nil
 		}
 		return a, err
 	})
-}
-
-// lookUp adds what Radarr or Sonarr knows about a title. It isn't ok when they couldn't add it.
-func (s *Supervisor) lookUp(ctx context.Context, t feed.Title) (feed.Title, bool, error) {
-	a, err := s.about(ctx, t.ID)
-	if err != nil {
-		return t, false, err
-	}
-	tmdb, tvdb := a.IDs()
-	type known struct {
-		Known            bool
-		Votes, Franchise int
-		Poster           string
-	}
-	k, err := cached(ctx, s, "votes "+t.Kind+" "+t.ID, func() (known, error) {
-		var d arr.Details
-		var err error
-		if t.Kind == kindShow {
-			d, err = s.sonarr.LookUp(ctx, tvdb)
-		} else {
-			d, err = s.radarr.LookUp(ctx, tmdb)
-		}
-		var status *arr.StatusError
-		if errors.Is(err, arr.ErrNotFound) || errors.As(err, &status) && status.Code == 404 {
-			return known{}, nil
-		}
-		k := known{Known: true, Votes: d.Votes()}
-		if d.Collection != nil {
-			k.Franchise = d.Collection.TMDB
-		}
-		if path := d.TMDBImage("poster"); path != "" {
-			k.Poster = smallPosters + path
-		}
-		return k, err
-	})
-	t.Votes, t.Franchise = k.Votes, k.Franchise
-	t.Poster = cmp.Or(k.Poster, t.Poster)
-	return t, k.Known, err
 }
 
 // owned is a title in Radarr or Sonarr, or in a library without Plex's own ID.
@@ -681,12 +626,13 @@ const (
 )
 
 func newTitle(key feed.Key, a plex.About) feed.Title {
-	t := feed.Title{Key: key, Name: a.Title, Year: a.Year, Released: a.Date(), Poster: a.Thumb, Score: a.TMDBScore()}
+	t := feed.Title{Key: key, Name: a.Title, Year: a.Year, Released: a.Date(), Poster: a.Thumb, Score: a.TMDBScore(), Votes: a.Votes}
+	if len(a.Collections) > 0 {
+		t.Franchise = a.Collections[0].GUID
+	}
 	if strings.HasPrefix(t.Poster, tmdbPosters) {
 		t.Poster = smallPosters + t.Poster[strings.LastIndex(t.Poster, "/"):]
 	}
-	// Until Radarr or Sonarr says how many there are, a score is taken at its word.
-	t.Votes = feed.MinVotes
 	for _, g := range a.Genres {
 		t.Genres = append(t.Genres, genreNames(g.Name)...)
 	}

@@ -32,9 +32,9 @@ type Title struct {
 	Poster    string // its address
 	Genres    []string
 	People    []Person
-	Franchise int     // the collection that a film belongs to, or 0
+	Franchise string  // the collection that a film belongs to, or ""
 	Score     float64 // TMDB's, out of 10, or 0
-	Votes     int
+	Votes     int     // on IMDb, as Plex has no count of TMDB's
 }
 
 // How is how a taste is known.
@@ -106,8 +106,8 @@ const (
 	sameGenre = 0.3
 )
 
-// MinVotes is how many votes a review score needs. Under this it says little.
-const MinVotes = 200
+// minVotes is how many votes a review score needs. Under this it says little.
+const minVotes = 200
 
 const (
 	averageScore = 6.5
@@ -175,7 +175,7 @@ func Build(in Input, size Sizes) []Row {
 		var other []Key
 		for _, k := range all {
 			t := in.Titles[k]
-			if t.Votes >= MinVotes && t.Score >= 7.5 && r.genre(t) >= 0 && !slices.ContainsFunc(t.Genres, func(g string) bool { return slices.Contains(r.usual, g) }) {
+			if t.Votes >= minVotes && t.Score >= 7.5 && r.genre(t) >= 0 && !slices.ContainsFunc(t.Genres, func(g string) bool { return slices.Contains(r.usual, g) }) {
 				other = append(other, k)
 			}
 		}
@@ -270,7 +270,7 @@ func (r *ranker) person(t Title) float64 {
 // review is from 0 to 1. A score from few votes counts as average.
 func review(t Title) float64 {
 	score := t.Score
-	if t.Votes < MinVotes || score == 0 {
+	if t.Votes < minVotes || score == 0 {
 		score = averageScore
 	}
 	return min(max((score-5)/3.5, 0), 1)
@@ -309,7 +309,7 @@ func (r *ranker) pick(keys []Key, used map[Key]bool, n int, score func(Title) fl
 		out = append(out, Pick{t, reason(t)})
 		genres[mainGenre(t)]++
 		left = slices.DeleteFunc(left, func(s scored) bool {
-			return s.Key == t.Key || t.Franchise != 0 && s.Franchise == t.Franchise
+			return s.Key == t.Key || t.Franchise != "" && s.Franchise == t.Franchise
 		})
 	}
 	return out
@@ -398,7 +398,7 @@ func (r *ranker) change(t Title) string {
 }
 
 func rated(t Title) string {
-	if t.Votes < MinVotes || t.Score == 0 {
+	if t.Votes < minVotes || t.Score == 0 {
 		return "Something you may have missed"
 	}
 	return fmt.Sprintf("Rated %.1f on TMDB", t.Score)
