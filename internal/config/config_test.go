@@ -46,6 +46,8 @@ func TestRejectsMistakes(t *testing.T) {
 		ok + "watchlist: {mode: both}\n": "watchlist.mode",
 		ok + "interval: 1s\n":            "interval",
 		ok + "dryrun: false\n":           "dryrun",
+		ok + "web: {password: short}\n":  "web.password",
+		ok + "web: {api_key: short}\n":   "web.api_key",
 	} {
 		if _, err := load(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got error %v, want one about %s", yaml, err, want)

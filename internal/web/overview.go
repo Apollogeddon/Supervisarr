@@ -70,6 +70,11 @@ func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 	h.withStatus(w, r, "overview", func(st supervisor.Status, top notices) any { return newOverview(st, top, h.now()) })
 }
 
+// stuck reports whether a title has gone without a release for so long that it needs the user.
+func stuck(t supervisor.TitleStatus, now time.Time) bool {
+	return t.CanSearch() && t.Reason != "" && now.Sub(t.Since) >= stuckAfter
+}
+
 func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 	o := overview{notices: top, Any: len(st.Titles) > 0, Usual: "–"}
 	shows, films := 0, 0
@@ -94,7 +99,7 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 				}
 			}
 		}
-		if waited := now.Sub(t.Since); t.CanSearch() && t.Reason != "" && waited >= stuckAfter {
+		if waited := now.Sub(t.Since); stuck(t, now) {
 			r := newRow(t, now)
 			r.Pill = "Not found in " + span(waited)
 			o.Needs = append(o.Needs, r)

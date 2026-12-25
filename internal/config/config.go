@@ -40,10 +40,16 @@ type Config struct {
 // Web is the web page, which is only served when it has a password.
 type Web struct {
 	Password string `yaml:"password"`
+	// APIKey lets dashboards read counts. They are only served when it's set.
+	APIKey string `yaml:"api_key"`
 }
 
-// minPassword is long enough that guessing over the network is hopeless.
-const minPassword = 12
+// These are long enough that guessing over the network is hopeless. Guesses at a password are also
+// limited, but not those at a key.
+const (
+	minPassword = 12
+	minAPIKey   = 24
+)
 
 // Plex is the account whose watchlist is followed, and its server.
 type Plex struct {
@@ -112,6 +118,7 @@ func Load(path string) (Config, error) {
 		return c, fmt.Errorf("parse %s: %w", path, err)
 	}
 	for name, field := range map[string]*string{
+		"SUPERVISARR_API_KEY":        &c.Web.APIKey,
 		"SUPERVISARR_PASSWORD":       &c.Web.Password,
 		"SUPERVISARR_PLEX_TOKEN":     &c.Plex.Token,
 		"SUPERVISARR_RADARR_API_KEY": &c.Radarr.APIKey,
@@ -148,6 +155,8 @@ func (c Config) validate() error {
 		"watchlist.mode is %q, not download or stream", c.Watchlist.Mode)
 	check(c.Web.Password == "" || len(c.Web.Password) >= minPassword,
 		"web.password is under the minimum of %d characters", minPassword)
+	check(c.Web.APIKey == "" || len(c.Web.APIKey) >= minAPIKey,
+		"web.api_key is under the minimum of %d characters", minAPIKey)
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")
 	check(c.Interval >= time.Minute, "interval is %s, under the minimum of 1m", c.Interval)
 	check(c.Releases.MinSeeders >= 0, "releases.min_seeders is negative")

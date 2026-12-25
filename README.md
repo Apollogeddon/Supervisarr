@@ -71,6 +71,20 @@ supervisarr also records how each search ended, what it grabbed and how long eac
 
 It has no HTTPS of its own, so put it behind a proxy that does if others share your network.
 
+### Dashboards
+
+Homepage's `seerr` widget and Home Assistant's Seerr integration can show supervisarr's numbers. Set `SUPERVISARR_API_KEY` to a random key of at least 24 characters (`openssl rand -hex 32` makes one), and give them that key and supervisarr's address. The key can only read counts:
+
+| Seerr calls it | It counts titles that are |
+| :--- | :--- |
+| Pending | still being looked for |
+| Processing | on their way |
+| Approved | on their way, or not out yet |
+| Available, completed | ready to watch |
+| Open issues | still not found after two days |
+
+The numbers can be a minute old. The rest of Seerr's API isn't there, so apps for making requests don't work, and Home Assistant logs an error at start that it couldn't register its webhook.
+
 ## Development
 
 Every task runs through the pinned [Task](https://taskfile.dev):
