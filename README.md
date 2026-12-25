@@ -73,7 +73,7 @@ It has no HTTPS of its own, so put it behind a proxy that does if others share y
 
 ### Dashboards
 
-Homepage's `seerr` widget and Home Assistant's Seerr integration can show supervisarr's numbers. Set `SUPERVISARR_API_KEY` to a random key of at least 24 characters (`openssl rand -hex 32` makes one), and give them that key and supervisarr's address. The key can only read counts:
+Homepage's `seerr` widget and Home Assistant's Seerr integration can show supervisarr's numbers. Set `SUPERVISARR_API_KEY` to a random key of at least 24 characters (`openssl rand -hex 32` makes one), and give them that key and supervisarr's address. The key can read counts, and set where events go:
 
 | Seerr calls it | It counts titles that are |
 | :--- | :--- |
@@ -83,7 +83,9 @@ Homepage's `seerr` widget and Home Assistant's Seerr integration can show superv
 | Available, completed | ready to watch |
 | Open issues | still not found after two days |
 
-The numbers can be a minute old. The rest of Seerr's API isn't there, so apps for making requests don't work, and Home Assistant logs an error at start that it couldn't register its webhook.
+The numbers can be a minute old. The rest of Seerr's API isn't there, so apps for making requests don't work.
+
+Home Assistant can also hear when a title is ready to watch, or stuck for two days, as the `available` and `failed` events of its Seerr integration. Set `home_assistant.url` to its address as supervisarr reaches it, then reload the integration. Events only ever go to that address. Each is sent once per title, and one that can't be delivered within a day is dropped. Without the setting, Home Assistant logs an error at start that it couldn't register its webhook, and its counts still work.
 
 ## Development
 
