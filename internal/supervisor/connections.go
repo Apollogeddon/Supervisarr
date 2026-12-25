@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/qbit"
 )
 
 // connectTimeout is how long an app may take to say that it's there.
@@ -46,17 +47,17 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	s.mu.Lock()
-	out := make([]Connection, 0, 4) // room for every app, so that adding one moves none
+	out := make([]Connection, 0, 5) // room for every app, so that adding one moves none
 	out = append(out, Connection{Name: "Plex", At: s.plexHeard.at, Err: s.plexHeard.err})
 	home := Connection{Name: "Home Assistant", At: s.homeHeard.at, Err: s.homeHeard.err}
 	s.mu.Unlock()
 
 	var wg sync.WaitGroup
-	ask := func(name string, c *arr.Client) {
+	ask := func(name string, version func(context.Context) (string, error)) {
 		out = append(out, Connection{Name: name})
 		app := &out[len(out)-1] // not out itself, which the next ask changes
 		wg.Go(func() {
-			version, err := c.Version(ctx)
+			version, err := version(ctx)
 			var status *arr.StatusError
 			if errors.As(err, &status) && status.Code == http.StatusUnauthorized {
 				err = ErrWrongKey
@@ -65,10 +66,19 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 		})
 	}
 	if s.radarr != nil {
-		ask("Radarr", &s.radarr.Client)
+		ask("Radarr", s.radarr.Version)
 	}
 	if s.sonarr != nil {
-		ask("Sonarr", &s.sonarr.Client)
+		ask("Sonarr", s.sonarr.Version)
+	}
+	if s.torrents != nil {
+		ask("Torrent client", func(ctx context.Context) (string, error) {
+			version, err := s.torrents.Version(ctx)
+			if errors.Is(err, qbit.ErrLogin) {
+				err = ErrWrongKey
+			}
+			return version, err
+		})
 	}
 	wg.Wait()
 	if s.cfg.HomeAssistant.URL != "" {

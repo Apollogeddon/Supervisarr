@@ -155,7 +155,7 @@ func (s *Sonarr) SearchEpisode(ctx context.Context, episode int) ([]Release, err
 	return s.search(ctx, idQuery("episodeId", episode))
 }
 
-// GrabWanted sends a series pack to the download client for its wanted episodes alone. Sonarr then
+// GrabWanted sends a pack to the download client for its wanted episodes alone. Sonarr then
 // leaves out the others when it imports it.
 func (s *Sonarr) GrabWanted(ctx context.Context, r Release, series int) error {
 	return s.do(ctx, callTimeout, http.MethodPost, "release", nil, map[string]any{
@@ -206,9 +206,15 @@ func (s *Sonarr) ImportFile(ctx context.Context, series int, hash string, f Pack
 			file[k] = v
 		}
 	}
-	// Copy is a hard link when those are on. Sonarr may log an error after the import, as it doesn't track
-	// the download any more; the ID is still worth sending, as it says which release the file is from.
-	return s.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "ManualImport", "importMode": "copy", "files": []any{file}}, nil)
+	return s.importFile(ctx, file)
+}
+
+// ImportParsed is ImportFile for a file that Sonarr hasn't looked at, only at its name. It then
+// doesn't read the others in the folder.
+func (s *Sonarr) ImportParsed(ctx context.Context, series int, hash, path string, p Parsed) error {
+	file := p.file(path, hash)
+	file["seriesId"], file["episodeIds"] = series, p.Episodes
+	return s.importFile(ctx, file)
 }
 
 // Grab is one episode's share of a release that was grabbed.

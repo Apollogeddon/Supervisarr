@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -23,7 +24,11 @@ type Movie struct {
 	Monitored   bool      `json:"monitored"`
 	HasFile     bool      `json:"hasFile"`
 	IsAvailable bool      `json:"isAvailable"`
-	File        struct {
+	Profile     int       `json:"qualityProfileId"`
+	Collection  struct {
+		Title string `json:"title"` // such as Alien Collection
+	} `json:"collection"`
+	File struct {
 		ID      int       `json:"id"`
 		Added   time.Time `json:"dateAdded"`
 		Quality Quality   `json:"quality"`
@@ -112,12 +117,40 @@ func (r *Radarr) SearchMovie(ctx context.Context, id int) ([]Release, error) {
 	return r.search(ctx, idQuery("movieId", id))
 }
 
+// GrabFor sends a release to the download client for a movie that Radarr doesn't see in its name.
+func (r *Radarr) GrabFor(ctx context.Context, rel Release, movie int) error {
+	return r.do(ctx, callTimeout, http.MethodPost, "release", nil, map[string]any{
+		"guid": rel.GUID, "indexerId": rel.IndexerID, "shouldOverride": true, "movieId": movie,
+		"quality": rel.Quality, "languages": rel.Languages,
+	}, nil)
+}
+
+// ImportParsed has Radarr import one file of a download as a movie. See Sonarr's.
+func (r *Radarr) ImportParsed(ctx context.Context, movie int, hash, path string, p Parsed) error {
+	file := p.file(path, hash)
+	file["movieId"] = movie
+	return r.importFile(ctx, file)
+}
+
+// Downloading returns the download with that hash, also when Radarr can't tell which movie it's for.
+func (r *Radarr) Downloading(ctx context.Context, hash string) (Download, bool, error) {
+	records, err := r.queue(ctx)
+	for _, q := range records {
+		if strings.EqualFold(q.Hash, hash) {
+			return q.Download, true, err
+		}
+	}
+	return Download{}, false, err
+}
+
 // QueuedMovies returns the movies that are downloading or waiting to be imported.
 func (r *Radarr) QueuedMovies(ctx context.Context) (Queue, error) {
 	records, err := r.queue(ctx)
 	out := Queue{}
 	for _, q := range records {
-		out[q.MovieID] = q.Download
+		if q.MovieID != 0 { // of something Radarr can't tell
+			out[q.MovieID] = q.Download
+		}
 	}
 	return out, err
 }

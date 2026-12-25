@@ -35,6 +35,8 @@ type Config struct {
 	Radarr    Arr           `yaml:"radarr"`
 	Sonarr    Arr           `yaml:"sonarr"`
 	Libraries Libraries     `yaml:"libraries"`
+	// TorrentClient is the one that Radarr and Sonarr send managed titles to. It's optional.
+	TorrentClient TorrentClient `yaml:"torrent_client"`
 	// ForYou turns on the page of suggestions.
 	ForYou        bool          `yaml:"for_you"`
 	Watchlist     Watchlist     `yaml:"watchlist"`
@@ -98,6 +100,13 @@ type Arr struct {
 	RootFolder     string `yaml:"root_folder"`
 	// KeepProfile is the quality profile that titles you keep change to, or "" to leave it.
 	KeepProfile string `yaml:"keep_profile"`
+}
+
+// TorrentClient is qBittorrent, or another with its API, where the files of a torrent are chosen.
+type TorrentClient struct {
+	URL      string `yaml:"url"`
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
 }
 
 // Enabled reports whether the server is in use.
@@ -181,11 +190,13 @@ func read(path string) (Config, error) {
 		return c, fmt.Errorf("parse %s: %w", path, err)
 	}
 	for name, field := range map[string]*string{
-		"SUPERVISARR_API_KEY":        &c.Web.APIKey,
-		"SUPERVISARR_PASSWORD":       &c.Web.Password,
-		"SUPERVISARR_PLEX_TOKEN":     &c.Plex.Token,
-		"SUPERVISARR_RADARR_API_KEY": &c.Radarr.APIKey,
-		"SUPERVISARR_SONARR_API_KEY": &c.Sonarr.APIKey,
+		"SUPERVISARR_API_KEY":          &c.Web.APIKey,
+		"SUPERVISARR_PASSWORD":         &c.Web.Password,
+		"SUPERVISARR_PLEX_TOKEN":       &c.Plex.Token,
+		"SUPERVISARR_RADARR_API_KEY":   &c.Radarr.APIKey,
+		"SUPERVISARR_SONARR_API_KEY":   &c.Sonarr.APIKey,
+		"SUPERVISARR_TORRENT_USERNAME": &c.TorrentClient.Username,
+		"SUPERVISARR_TORRENT_PASSWORD": &c.TorrentClient.Password,
 	} {
 		if v := os.Getenv(name); v != "" {
 			*field = v
@@ -225,6 +236,8 @@ func (c Config) validate() error {
 		"web.password is under the minimum of %d characters", minPassword)
 	check(c.Web.APIKey == "" || len(c.Web.APIKey) >= minAPIKey,
 		"web.api_key is under the minimum of %d characters", minAPIKey)
+	check(c.TorrentClient.URL == "" || isServer(c.TorrentClient.URL), "torrent_client.url is not an address such as http://qbittorrent:8080")
+	check(c.TorrentClient.URL != "" || c.TorrentClient == TorrentClient{}, "torrent_client needs a url")
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")

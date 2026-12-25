@@ -47,12 +47,14 @@ func TestRejectsMistakes(t *testing.T) {
 		ok + "interval: 1s\n":                     "interval",
 		ok + "dryrun: false\n":                    "dryrun",
 		ok + "home_assistant: {url: http://ha}\n": "web.api_key",
-		ok + "web: {api_key: 123456789012345678901234}\nhome_assistant: {url: ha:8123}\n": "home_assistant.url",
-		ok + "web: {password: short}\n": "web.password",
-		ok + "for_you: true\n":          "SUPERVISARR_PASSWORD",
+		ok + "web: {api_key: 123456789012345678901234}\nhome_assistant: {url: ha:8123}\n":             "home_assistant.url",
+		ok + "torrent_client: {url: qbittorrent}\n":                                                   "torrent_client.url",
+		ok + "torrent_client: {username: me}\n":                                                       "torrent_client needs a url",
+		ok + "web: {password: short}\n":                                                               "web.password",
+		ok + "for_you: true\n":                                                                        "SUPERVISARR_PASSWORD",
 		"plex: {token: p, url: http://p, ratings: metacritic}\nradarr: {url: http://r, api_key: k}\n": "plex.ratings",
 		"plex: {token: p, ratings: tmdb}\nradarr: {url: http://r, api_key: k}\n":                      "plex.url",
-		ok + "web: {api_key: short}\n": "web.api_key",
+		ok + "web: {api_key: short}\n":                                                                "web.api_key",
 	} {
 		if _, err := load(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got error %v, want one about %s", yaml, err, want)

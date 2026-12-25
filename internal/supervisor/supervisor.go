@@ -12,6 +12,7 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
+	"github.com/Apollogeddon/supervisarr/internal/qbit"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -40,6 +41,7 @@ type Supervisor struct {
 	plex      *plex.Client
 	radarr    *arr.Radarr  // nil when not in use
 	sonarr    *arr.Sonarr  // nil when not in use
+	torrents  *qbit.Client // nil when not in use
 	catalogue *plex.Client // what plex.tv knows about titles
 	store     *store.Store
 	log       *slog.Logger
@@ -77,6 +79,9 @@ func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *
 	}
 	if cfg.Sonarr.Enabled() {
 		s.sonarr = arr.NewSonarr(cfg.Sonarr.URL, cfg.Sonarr.APIKey)
+	}
+	if c := cfg.TorrentClient; c.URL != "" {
+		s.torrents = qbit.New(c.URL, c.Username, c.Password)
 	}
 	return s
 }
@@ -134,6 +139,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	full = lib.forMovies.full || lib.forTV.full
 	if err := s.swapStalled(ctx, lib); err != nil {
 		s.log.Error("could not check for stalled downloads", "err", err)
+	}
+	if err := s.chooseQueued(ctx, lib); err != nil {
+		s.log.Error("could not choose the files of the packs on their way", "err", err)
 	}
 	if err := s.clearPacks(ctx, lib); err != nil {
 		s.log.Error("could not check for finished series packs", "err", err)

@@ -141,6 +141,11 @@ func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *lib
 		if s.cfg.DryRun {
 			return true, nil // and not when it goes live, by surprise
 		}
+		if k.Kind == kindShow {
+			if err := s.wholeAgain(ctx, k.ID); err != nil {
+				s.log.Warn("could not get the rest of a pack", "title", t.Title, "err", err)
+			}
+		}
 		letGo(k, lib)
 		if streams {
 			return false, t.Rescan(ctx, t.id)

@@ -47,6 +47,12 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline tim
 		if !s.now().Before(deadline) {
 			return nil
 		}
+		if wait, err := s.fromCollection(ctx, m); err != nil || wait {
+			if err != nil {
+				s.log.Error("could not get a film from a collection", "title", m.Title, "err", err)
+			}
+			continue
+		}
 		if queued.Has(m.ID) {
 			continue
 		}
@@ -91,6 +97,9 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		return err
 	}
 	if found, err = s.withoutSwapped(ctx, kindFilm, m.ID, found); err != nil {
+		return err
+	}
+	if found, err = s.collections(ctx, m, found); err != nil {
 		return err
 	}
 	ranked := rank(found, s.cfg.Releases.MinSeeders)
@@ -387,9 +396,19 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 		why = "most seeders, as no release has enough"
 	}
 	do := func() error { return c.Grab(ctx, r) }
-	if r.Wanted != nil {
-		why += fmt.Sprintf(", for %d episodes of several seasons", len(r.Wanted))
-		do = func() error { return s.sonarr.GrabWanted(ctx, r, t.ID) }
+	switch {
+	case r.Films:
+		why = "a collection with it, as it has no release of its own with enough seeders"
+		do = func() error { return s.grabFilms(ctx, t, r) }
+	case r.Wanted != nil:
+		why += fmt.Sprintf(", for %d of its %d episodes", len(r.Wanted), len(r.Episodes))
+		do = func() error {
+			if err := s.sonarr.GrabWanted(ctx, r, t.ID); err != nil {
+				return err
+			}
+			s.chooseGrabbed(ctx, t.ID, t.Title, r)
+			return nil
+		}
 	}
 	err := s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders), do)
 	if err == nil {

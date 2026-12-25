@@ -39,6 +39,13 @@ sonarr:
   # root_folder: /tv
   # keep_profile: Best
 
+# Optional: the client that Radarr and Sonarr send these titles to, if it's qBittorrent or distribyted.
+# supervisarr then chooses the files in a pack, so you only get the episodes or the film you want. If it
+# has a login, set it with SUPERVISARR_TORRENT_USERNAME and SUPERVISARR_TORRENT_PASSWORD, or here as
+# username and password.
+# torrent_client:
+#   url: http://qbittorrent:8080
+
 # Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
 #

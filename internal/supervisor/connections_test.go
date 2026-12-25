@@ -13,7 +13,7 @@ func TestConnections(t *testing.T) {
 	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	defer refuses.Close()
 	h := newHarness(t, &fakeArr{}, &fakeArr{broken: map[string]bool{"GET system/status": true}}, nil, func(c *config.Config) {
-		c.HomeAssistant.URL = refuses.URL
+		c.HomeAssistant.URL, c.TorrentClient.URL = refuses.URL, refuses.URL
 	})
 	look := func() map[string]Connection {
 		out := map[string]Connection{}
@@ -23,7 +23,7 @@ func TestConnections(t *testing.T) {
 		return out
 	}
 	got := look()
-	if len(got) != 4 || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
+	if len(got) != 5 || !errors.Is(got["Torrent client"].Err, ErrWrongKey) || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
 		t.Errorf("apps: %+v", got)
 	}
 	if p := got["Plex"]; !p.At.IsZero() || p.Err != nil {
