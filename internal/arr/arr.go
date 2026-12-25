@@ -362,12 +362,23 @@ func (q Queue) Has(id int) bool {
 	return ok
 }
 
+// queue returns every record, a page at a time, as whole shows can make for thousands.
 func (c *Client) queue(ctx context.Context) ([]queueRecord, error) {
-	var page struct {
-		Records []queueRecord `json:"records"`
+	var out []queueRecord
+	for n := 1; ; n++ {
+		var page struct {
+			Total   int           `json:"totalRecords"`
+			Records []queueRecord `json:"records"`
+		}
+		query := url.Values{"page": {strconv.Itoa(n)}, "pageSize": {"1000"}}
+		if err := c.get(ctx, "queue", query, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Records...)
+		if len(page.Records) == 0 || len(out) >= page.Total {
+			return out, nil
+		}
 	}
-	err := c.get(ctx, "queue", url.Values{"pageSize": {"1000"}}, &page)
-	return page.Records, err
 }
 
 // DropDownload removes a download from the app and its download client, with what it downloaded.

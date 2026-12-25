@@ -2,9 +2,11 @@ package arr
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -89,5 +91,23 @@ func TestPicksByName(t *testing.T) {
 	// The apps save tags in lower case.
 	if id, err := server(t, reply(`[{"id": 3, "label": "stream"}]`)).Tag(context.Background(), "Stream"); id != 3 || err != nil {
 		t.Errorf("tag: got %d, %v", id, err)
+	}
+}
+
+func TestReadsEveryPageOfTheQueue(t *testing.T) {
+	const total = 2500
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		size, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
+		records := []map[string]int{}
+		for id := (page-1)*size + 1; id <= min(page*size, total); id++ {
+			records = append(records, map[string]int{"id": id, "episodeId": id})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"totalRecords": total, "records": records})
+	}))
+	defer srv.Close()
+	queue, err := NewSonarr(srv.URL, key).QueuedEpisodes(context.Background())
+	if err != nil || len(queue) != total || !queue.Has(total) {
+		t.Errorf("got %d of %d, %v", len(queue), total, err)
 	}
 }
