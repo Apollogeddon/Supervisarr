@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.11.3...v0.12.0) (2026-12-25)
+
+
+### Features
+
+* choose the files in packs and collections ([#35](https://github.com/Apollogeddon/Supervisarr/issues/35)) ([6cc4cbb](https://github.com/Apollogeddon/Supervisarr/commit/6cc4cbb9a394ab71b31693c66b1afcac3af277c0))
+
 ## [0.11.3](https://github.com/Apollogeddon/Supervisarr/compare/v0.11.2...v0.11.3) (2026-12-25)
 
 
