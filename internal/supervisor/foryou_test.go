@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
@@ -335,4 +336,44 @@ func TestUsesTheRatingsThatWerePicked(t *testing.T) {
 	f.harness(t, func(c *config.Config) { ratings(c); c.DryRun = true }).pass(t)
 	f.harness(t, func(c *config.Config) { c.Watchlist.Mode = config.Download }).pass(t)
 	equal(t, "changes in a dry run, or when it isn't set", f.changes, nil)
+}
+
+func TestNewTitleTidiesWhatPlexSends(t *testing.T) {
+	var a plex.About
+	body := `{"title": "Clone High (2023)", "year": 2023, "Genre": [{"tag": "Fantasy"}, {"tag": "Sci-Fi & Fantasy"}, {"tag": "Science Fiction"}]}`
+	if err := json.Unmarshal([]byte(body), &a); err != nil {
+		t.Fatal(err)
+	}
+	got := newTitle(feed.Key{}, a)
+	if got.Name != "Clone High" || !slices.Equal(got.Genres, []string{"Fantasy", "Science Fiction"}) {
+		t.Errorf("got %q with %q", got.Name, got.Genres)
+	}
+}
+
+func TestReadsTrendingShelvesFirstAndPastBrokenOnes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var c obj
+		switch path := r.URL.Path; path {
+		case "/hubs/sections/home":
+			hubs := []obj{{"key": "/hubs/festive"}}
+			for i := range maxShelves {
+				hubs = append(hubs, obj{"key": fmt.Sprintf("/hubs/trend-%d", i)})
+			}
+			c = obj{"Hub": append(hubs, obj{"key": "/hubs/theme"})}
+		case "/hubs/trend-0":
+			http.Redirect(w, r, "/elsewhere", http.StatusFound)
+			return
+		default:
+			c = obj{"Metadata": []obj{{"ratingKey": strings.TrimPrefix(path, "/hubs/"), "type": "movie"}}}
+		}
+		_ = json.NewEncoder(w).Encode(obj{"MediaContainer": c})
+	}))
+	defer srv.Close()
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	h.plex = plex.New(srv.URL, "token")
+	got := h.popular(t.Context(), nil)
+	// The festive one takes the place of the one that failed.
+	if len(got) != maxShelves || got[0].ID != "trend-1" || got[len(got)-1].ID != "festive" {
+		t.Errorf("got %v", got)
+	}
 }

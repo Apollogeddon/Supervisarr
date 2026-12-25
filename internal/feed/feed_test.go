@@ -13,7 +13,7 @@ func key(id string) Key { return Key{Kind: "movie", ID: id} }
 
 // title is a good film from years ago, in one genre.
 func title(id, genre string) Title {
-	return Title{Key: key(id), Name: id, Released: now.AddDate(-5, 0, 0), Genres: []string{genre}, Score: 7.5, Votes: 1000}
+	return Title{Key: key(id), Name: id, Released: now.AddDate(-5, 0, 0), Genres: []string{genre}, Score: 7.5, Votes: 5000}
 }
 
 func watched(id, genre string, daysAgo int, leads ...string) Taste {
@@ -150,5 +150,21 @@ func TestTopPicksLeaveSomeForOtherRows(t *testing.T) {
 	rows := Build(in, Sizes{Top: 20, Row: 12})
 	if len(rows) != 2 || len(rows[0].Picks) != 10 || len(rows[1].Picks) != 10 {
 		t.Errorf("got %d rows", len(rows))
+	}
+}
+
+func TestOneTitleDoesNotFillARow(t *testing.T) {
+	in := Input{Now: now, Tastes: []Taste{watched("Heat", "Drama", 1), watched("Dark", "Drama", 40)}, Titles: map[Key]Title{}}
+	for i := range 40 {
+		x := title(fmt.Sprintf("t%02d", i), "Drama")
+		in.Titles[x.Key] = x
+		in.Tastes[i/20].Leads = append(in.Tastes[i/20].Leads, Lead{x.Key, 1})
+	}
+	from := map[string]int{}
+	for _, p := range Build(in, Sizes{Top: 10, Row: 5})[0].Picks {
+		from[p.Reason]++
+	}
+	if from["Because you watched Dark"] < 4 {
+		t.Errorf("got %v", from)
 	}
 }

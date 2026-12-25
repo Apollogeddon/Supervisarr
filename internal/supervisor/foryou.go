@@ -583,7 +583,13 @@ func (s *Supervisor) popular(ctx context.Context, hidden map[feed.Key]bool) []fe
 		return nil
 	}
 	var lists [][]feed.Key
-	for _, shelf := range shelves[:min(len(shelves), maxShelves)] {
+	// The others are for a season or a theme.
+	others := slices.DeleteFunc(slices.Clone(shelves), trending)
+	shelves = append(slices.DeleteFunc(shelves, func(s plex.Shelf) bool { return !trending(s) }), others...)
+	for _, shelf := range shelves {
+		if len(lists) == maxShelves {
+			break
+		}
 		items, err := s.plex.OnShelf(ctx, shelf, perShelf)
 		if err != nil {
 			s.log.Warn("could not read what is popular on Plex", "shelf", shelf.Title, "err", err)
@@ -598,6 +604,11 @@ func (s *Supervisor) popular(ctx context.Context, hidden map[feed.Key]bool) []fe
 		lists = append(lists, keys)
 	}
 	return takeTurns(lists)
+}
+
+// trending reports whether a shelf is of what many people watch or want now.
+func trending(s plex.Shelf) bool {
+	return strings.Contains(s.Key, "trend") || strings.Contains(s.Key, "top_")
 }
 
 // takeTurns merges lists by taking the first of each, then the second, and so on.
@@ -626,7 +637,7 @@ const (
 )
 
 func newTitle(key feed.Key, a plex.About) feed.Title {
-	t := feed.Title{Key: key, Name: a.Title, Year: a.Year, Released: a.Date(), Poster: a.Thumb, Score: a.TMDBScore(), Votes: a.Votes}
+	t := feed.Title{Key: key, Name: strings.TrimSuffix(a.Title, fmt.Sprintf(" (%d)", a.Year)), Year: a.Year, Released: a.Date(), Poster: a.Thumb, Score: a.TMDBScore(), Votes: a.Votes}
 	if len(a.Collections) > 0 {
 		t.Franchise = a.Collections[0].GUID
 	}
@@ -634,7 +645,12 @@ func newTitle(key feed.Key, a plex.About) feed.Title {
 		t.Poster = smallPosters + t.Poster[strings.LastIndex(t.Poster, "/"):]
 	}
 	for _, g := range a.Genres {
-		t.Genres = append(t.Genres, genreNames(g.Name)...)
+		for _, name := range genreNames(g.Name) {
+			// Plex gives a show both Fantasy and Sci-Fi & Fantasy.
+			if !slices.Contains(t.Genres, name) {
+				t.Genres = append(t.Genres, name)
+			}
+		}
 	}
 	for _, p := range a.Makers {
 		t.People = append(t.People, feed.Person{Name: p.Name, Maker: true})

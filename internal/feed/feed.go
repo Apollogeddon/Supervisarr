@@ -104,10 +104,13 @@ const (
 	popularWeight = 1
 	// sameGenre is taken off for each title in the row with the same main genre.
 	sameGenre = 0.3
+	// sameLead is taken off for each one that the same title led to, or a single show fills the row.
+	sameLead = 0.5
 )
 
-// minVotes is how many votes a review score needs. Under this it says little.
-const minVotes = 200
+// minVotes is how many votes a review score needs. Under this it says little, and a title isn't
+// popular. IMDb has many times the votes of TMDB, so this is low.
+const minVotes = 2000
 
 const (
 	averageScore = 6.5
@@ -166,7 +169,7 @@ func Build(in Input, size Sizes) []Row {
 	}
 	var fresh []Key
 	for _, k := range in.Popular {
-		if t := in.Titles[k]; in.Now.Sub(t.Released) < newFor && r.genre(t) >= 0 {
+		if t := in.Titles[k]; in.Now.Sub(t.Released) < newFor && t.Votes >= minVotes && r.genre(t) >= 0 {
 			fresh = append(fresh, k)
 		}
 	}
@@ -293,9 +296,12 @@ func (r *ranker) pick(keys []Key, used map[Key]bool, n int, score func(Title) fl
 		left = append(left, scored{t, score(t)})
 	}
 	genres := map[string]int{}
+	leads := map[*Taste]int{}
 	var out []Pick
 	for len(out) < n && len(left) > 0 {
-		value := func(s scored) float64 { return s.score - sameGenre*float64(genres[mainGenre(s.Title)]) }
+		value := func(s scored) float64 {
+			return s.score - sameGenre*float64(genres[mainGenre(s.Title)]) - sameLead*float64(leads[r.mainLead(s.Title)])
+		}
 		best := 0
 		for i := range left {
 			if value(left[i]) > value(left[best]) {
@@ -308,11 +314,22 @@ func (r *ranker) pick(keys []Key, used map[Key]bool, n int, score func(Title) fl
 		}
 		out = append(out, Pick{t, reason(t)})
 		genres[mainGenre(t)]++
+		if from := r.mainLead(t); from != nil {
+			leads[from]++
+		}
 		left = slices.DeleteFunc(left, func(s scored) bool {
 			return s.Key == t.Key || t.Franchise != "" && s.Franchise == t.Franchise
 		})
 	}
 	return out
+}
+
+// mainLead returns the taste that leads to a title the most, if any.
+func (r *ranker) mainLead(t Title) *Taste {
+	if links := r.leads[t.Key]; len(links) > 0 {
+		return links[0].from
+	}
+	return nil
 }
 
 func mainGenre(t Title) string {
