@@ -444,12 +444,12 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 			state = Ready
 		case e.Aired == nil || e.Aired.After(s.now()):
 			state = Unaired
+		case p.deleted[e.ID]:
+			state = Deleted // even when it's in a series pack that is on its way
 		case queued.Has(e.ID):
 			state = Coming
 			t.Download.Size += queued[e.ID].Size
 			t.Download.Left += queued[e.ID].Left
-		case p.deleted[e.ID]:
-			state = Deleted
 		case missing[e.ID]:
 			state = Looking
 		}

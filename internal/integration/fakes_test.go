@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -13,9 +14,10 @@ import (
 
 // The info hashes of the releases that should win.
 const (
-	episode1 = "0000000000000000000000000000000000000003"
-	episode2 = "0000000000000000000000000000000000000004"
-	movieWeb = "0000000000000000000000000000000000000006"
+	episode1  = "0000000000000000000000000000000000000003"
+	episode2  = "0000000000000000000000000000000000000004"
+	movieWeb  = "0000000000000000000000000000000000000006"
+	wholeShow = "0000000000000000000000000000000000000007"
 )
 
 const caps = `<caps><server/><limits max="100" default="100"/><searching><search available="yes" supportedParams="q"/>` +
@@ -34,6 +36,16 @@ type fakes struct {
 	grabs      []string
 	torrents   []map[string]any // what qBittorrent has
 	dropped    []string         // the hashes of the torrents deleted from it
+}
+
+// finishTorrent leaves qBittorrent with one torrent that is done.
+func (f *fakes) finishTorrent(name, hash, category, folder string) {
+	f.setTorrent(name, hash, category)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, v := range map[string]any{"state": "uploading", "progress": 1.0, "eta": 0, "save_path": folder, "content_path": filepath.Join(folder, name)} {
+		f.torrents[0][k] = v
+	}
 }
 
 // setTorrent leaves qBittorrent with one stalled torrent.
@@ -116,6 +128,12 @@ func startFakes(t *testing.T) *fakes {
 			result("Test Show S01E01 1080p BluRay x265-GRP", 3, hash(2), 5040) +
 			result("Test Show S01E01 1080p WEB-DL x264-POP", 80, episode1, 5040) +
 			result("Test Show S01E02 1080p WEB-DL x264-POP", 90, episode2, 5040)
+		if strings.Contains(q.Get("q"), "Finished") {
+			// Only shared as a whole, but for a season that hardly anyone has.
+			results = result("Finished Show S01 1080p WEB-DL x265-GRP", 1, hash(8), 5040) +
+				result(wholeShowName, 40, wholeShow, 5040) +
+				result("Finished Show S01-S03 CAM x264-BAD", 400, hash(9), 5040)
+		}
 		if strings.Contains(q.Get("cat"), "2040") {
 			results = result("Test Movie 2020 1080p BluRay x265-GRP", 2, hash(5), 2040) +
 				result("Test Movie 2020 1080p WEB-DL x264-POP", 70, movieWeb, 2040)

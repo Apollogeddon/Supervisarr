@@ -309,6 +309,7 @@ func newEvent(d store.Decision, now time.Time) event {
 		"remove show":    {"Removed", "Would remove"},
 		"grab":           {"Fetched", "Would fetch"},
 		"wait":           {"Found nothing for", "Found nothing for"},
+		"clear":          {"Tidied up after", "Would tidy up after"},
 		"swap":           {"Swapped", "Would swap"},
 		"stop fetching":  {"Stopped fetching", "Would stop fetching"},
 		"create library": {"Created the library", "Would create the library"},

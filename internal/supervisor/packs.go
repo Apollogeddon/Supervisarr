@@ -1,0 +1,156 @@
+package supervisor
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
+)
+
+// Some shows, mostly finished ones, are only shared as a series pack: one torrent with several
+// seasons. Sonarr never takes one by itself, so supervisarr names the episodes it wants from it.
+
+// packAgain is how long to leave a series pack that didn't have an episode it should have had.
+const packAgain = 7 * 24 * time.Hour
+
+// worthIt reports whether to take a pack for the episodes that are wanted from it. One that is mostly
+// unwanted wastes space when every file is downloaded in full.
+func (s *Supervisor) worthIt(wanted, of int) bool {
+	return s.cfg.Watchlist.Mode == config.Stream || 2*wanted >= of
+}
+
+// usable approves the series packs that have an episode in need, and turns down the releases that
+// were swapped out.
+func (s *Supervisor) usable(ctx context.Context, series int, need map[int]bool, releases []arr.Release) ([]arr.Release, error) {
+	if slices.ContainsFunc(releases, arr.Release.SeriesPack) {
+		tried, err := s.tried(ctx, series)
+		if err != nil {
+			return nil, err
+		}
+		for i, r := range releases {
+			if !r.SeriesPack() {
+				continue
+			}
+			var wanted []int
+			for _, e := range r.Episodes {
+				if need[e.ID] && !tried[packed{e.ID, plain(r.Title)}] {
+					wanted = append(wanted, e.ID)
+				}
+			}
+			if len(wanted) > 0 && s.worthIt(len(wanted), len(r.Episodes)) {
+				releases[i].Approved, releases[i].FullSeason, releases[i].Wanted = true, true, wanted
+			}
+		}
+	}
+	return s.withoutSwapped(ctx, kindShow, series, releases)
+}
+
+// packed is an episode in a release.
+type packed struct {
+	episode int
+	release string
+}
+
+// tried returns the episodes that were grabbed lately, by release. One that is needed all the same
+// wasn't in there, and Sonarr doesn't check that for a series pack.
+func (s *Supervisor) tried(ctx context.Context, series int) (map[packed]bool, error) {
+	grabs, err := s.sonarr.Grabs(ctx, series, s.now().Add(-packAgain))
+	if err != nil {
+		return nil, err
+	}
+	show, err := s.store.WantedAgain(ctx, s.key(kindShow, series))
+	if err != nil {
+		return nil, err
+	}
+	out := map[packed]bool{}
+	for _, g := range grabs {
+		again, err := s.store.WantedAgain(ctx, s.key("episode", g.Episode))
+		if err != nil {
+			return nil, err
+		}
+		if !g.At.Before(show) && !g.At.Before(again) {
+			out[packed{g.Episode, plain(g.Release)}] = true
+		}
+	}
+	return out, nil
+}
+
+// cover notes that a series pack is on its way with episodes of any season, so that none of them is
+// searched for before the pack shows up in the queue.
+func (s *Supervisor) cover(ctx context.Context, episodes []int, left, need map[int]bool) {
+	for _, id := range episodes {
+		delete(left, id)
+		delete(need, id)
+		if err := s.store.SetSearched(ctx, s.key("episode", id), s.now()); err != nil {
+			s.log.Error("could not save a search", "episode", id, "err", err)
+		}
+	}
+}
+
+// clearPacks takes the series packs that were imported out of Sonarr's queue. Sonarr expects every
+// episode of a pack, so one with some that weren't wanted, or are missing, would stay there for good
+// and look like it's still on its way.
+func (s *Supervisor) clearPacks(ctx context.Context, lib *library) error {
+	if s.sonarr == nil {
+		return nil
+	}
+	queued, err := s.sonarr.QueuedEpisodes(ctx)
+	if err != nil {
+		return err
+	}
+	packs, seasons, holds := map[string]arr.Download{}, map[string]map[int]bool{}, map[string][]int{}
+	for id, d := range queued {
+		if d.Hash == "" || !d.Finished() {
+			continue
+		}
+		if packs[d.Hash] = d; seasons[d.Hash] == nil {
+			seasons[d.Hash] = map[int]bool{}
+		}
+		seasons[d.Hash][d.Season] = true
+		holds[d.Hash] = append(holds[d.Hash], id)
+	}
+	for hash, d := range packs {
+		i := slices.IndexFunc(lib.series, func(sh arr.Series) bool { return sh.ID == d.Series && managed(sh.Tags, lib.forTV.Tag) })
+		if i < 0 || len(seasons[hash]) < 2 {
+			continue
+		}
+		imported, err := s.sonarr.Imported(ctx, d.Series, hash)
+		if err != nil {
+			return err
+		}
+		if !imported {
+			continue // a real problem, which the user should see in Sonarr
+		}
+		if wait, err := s.stillImporting(ctx, d, holds[hash]); err != nil || wait {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if err := s.act(ctx, "clear", kindShow, lib.series[i].Title, "Sonarr imported what it could from "+d.Name,
+			func() error { return s.sonarr.ClearDownload(ctx, d.QueueID) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stillImporting reports whether Sonarr may yet import an episode of a pack that is wanted: it keeps
+// trying, and a stream can take a while to deliver the start of a file.
+func (s *Supervisor) stillImporting(ctx context.Context, d arr.Download, holds []int) (bool, error) {
+	episodes, err := s.sonarr.Episodes(ctx, d.Series)
+	if err != nil {
+		return false, err
+	}
+	had, err := s.had(ctx, d.Series)
+	if err != nil {
+		return false, err
+	}
+	if !slices.ContainsFunc(episodes, func(e arr.Episode) bool { return !e.HasFile && !had[e.ID] && slices.Contains(holds, e.ID) }) {
+		return false, nil
+	}
+	recent, err := s.sonarr.Grabs(ctx, d.Series, s.now().Add(-retryAfter))
+	return slices.ContainsFunc(recent, func(g arr.Grab) bool { return plain(g.Release) == plain(d.Name) }), err
+}
