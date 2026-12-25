@@ -416,14 +416,21 @@ func TestRealApps(t *testing.T) {
 		// In download mode, as stream mode would go on to search for every episode.
 		r.pass(t, false, config.Download, "m604", "m550", "s121361")
 		movies, shows := r.radarr.titles(t, "movie"), r.sonarr.titles(t, "series")
-		if len(movies) != 2 || len(shows) != 1 {
+		// The movie and the show that were kept are still there.
+		if len(movies) != 2 || len(shows) != 2 {
 			t.Fatalf("got movies %v and shows %v", movies, shows)
 		}
 		for _, x := range append(movies, shows...) {
+			if strings.Contains(x.Path, "/kept-") {
+				if !x.Monitored || len(x.Tags) > 0 {
+					t.Errorf("a kept title is now %+v", x)
+				}
+				continue
+			}
 			if x.Monitored || len(x.Tags) != 1 {
 				t.Errorf("added as %+v, want it tagged and unmonitored", x)
 			}
-			if x.TMDB != deletedMovie && !strings.Contains(x.Path, "/drama-") {
+			if !strings.Contains(x.Path, "/drama-") {
 				t.Errorf("added to %s, want the drama library", x.Path)
 			}
 		}

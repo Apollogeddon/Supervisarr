@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -67,7 +68,7 @@ func (f *fakes) setWatchlist(keys ...string) {
 func (f *fakes) addLibrary(title, kind, path string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.libraries = append(f.libraries, map[string]any{"title": title, "type": kind, "Location": []any{map[string]string{"path": path}}})
+	f.libraries = append(f.libraries, map[string]any{"key": strconv.Itoa(len(f.libraries) + 1), "title": title, "type": kind, "Location": []any{map[string]string{"path": path}}})
 }
 
 // takeGrabs returns the hashes of the torrents added since the last call.
@@ -105,6 +106,9 @@ func startFakes(t *testing.T) *fakes {
 			items = append(items, map[string]string{"ratingKey": k, "title": k, "type": map[byte]string{'m': "movie", 's': "show"}[k[0]]})
 		}
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": len(items), "Metadata": items}})
+	})
+	mux.HandleFunc("GET /library/sections/{key}/all", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": 0}})
 	})
 	mux.HandleFunc("GET /status/sessions/history/all", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": 0}})
