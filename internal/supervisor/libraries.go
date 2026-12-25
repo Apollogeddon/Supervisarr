@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
@@ -23,7 +24,8 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 	if s.shelves != nil || s.cfg.Libraries.Empty() {
 		return nil
 	}
-	libraries, err := plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token).Libraries(ctx)
+	server := plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token)
+	libraries, err := server.Libraries(ctx)
 	if err != nil {
 		return err
 	}
@@ -42,13 +44,14 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 
 	shelves := map[string][]shelf{}
 	usedBy := map[string]string{}
+	var missing []shelf
 	var errs []error
 	find := func(l config.Library) (path string, ok bool) {
 		folders, inUse := roots[l.Type]
 		if !inUse {
 			return "", false
 		}
-		path, err := libraryFolder(libraries, l, folders)
+		path, exists, err := libraryFolder(libraries, l, folders)
 		if err != nil {
 			errs = append(errs, err)
 			return "", false
@@ -57,7 +60,11 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("%q and %q share the folder %s", other, l.Name, path))
 		}
 		usedBy[path] = l.Name
-		s.log.Info("found a library", "library", l.Name, "folder", path)
+		if exists {
+			s.log.Info("found a library", "library", l.Name, "folder", path)
+		} else {
+			missing = append(missing, shelf{Library: l, root: path})
+		}
 		return path, true
 	}
 	for _, l := range s.cfg.Libraries.Temporary {
@@ -71,8 +78,30 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
+	// Only once everything else is right, so a mistake doesn't leave half of them behind.
+	for _, l := range missing {
+		for _, other := range libraries {
+			if other.Shows(l.root) {
+				s.log.Warn("another library shows this folder too, so its titles will be in both until you remove it there",
+					"folder", l.root, "library", other.Title)
+			}
+		}
+		err := s.act(ctx, "create library", l.Name, "Plex has none by that name; it will show "+l.root, func() error {
+			return server.CreateLibrary(ctx, l.Name, plexType(l.Type), l.root, s.cfg.Plex.Language)
+		})
+		if err != nil {
+			return err
+		}
+	}
 	s.shelves = shelves
 	return nil
+}
+
+func plexType(kind string) string {
+	if kind == config.Shows {
+		return plex.Show
+	}
+	return plex.Movie
 }
 
 // choose returns the shelf for a title, or false when no libraries are configured for its type.
@@ -121,18 +150,22 @@ func (s *Supervisor) details(ctx context.Context, t title) (config.Details, erro
 	return d, nil
 }
 
-// libraryFolder returns the root folder that a library shows.
-func libraryFolder(libraries []plex.Library, want config.Library, roots []arr.RootFolder) (string, error) {
-	name, kind := want.Name, plex.Movie
-	if want.Type == config.Shows {
-		kind = plex.Show
+// libraryFolder returns the root folder that a library shows, or is to show if it doesn't exist.
+func libraryFolder(libraries []plex.Library, want config.Library, roots []arr.RootFolder) (path string, exists bool, err error) {
+	name, kind := want.Name, plexType(want.Type)
+	if want.Folder != "" {
+		i := slices.IndexFunc(roots, func(r arr.RootFolder) bool { return r.At(want.Folder) })
+		if i < 0 {
+			return "", false, fmt.Errorf("the folder of %q, %s, is not a root folder in its app", name, want.Folder)
+		}
+		roots = roots[i : i+1]
 	}
 	for _, l := range libraries {
 		if l.Title != name {
 			continue
 		}
 		if l.Type != kind {
-			return "", fmt.Errorf("the library %q holds %ss, not %ss", name, l.Type, kind)
+			return "", true, fmt.Errorf("the library %q holds %ss, not %ss", name, l.Type, kind)
 		}
 		var found, shown []string
 		for _, at := range l.Location {
@@ -145,12 +178,18 @@ func libraryFolder(libraries []plex.Library, want config.Library, roots []arr.Ro
 		}
 		switch len(found) {
 		case 1:
-			return found[0], nil
+			return found[0], true, nil
 		case 0:
-			return "", fmt.Errorf("the library %q shows %v, none of which is a root folder in its app", name, shown)
+			if want.Folder != "" {
+				return "", true, fmt.Errorf("the library %q shows %v, not its folder %s", name, shown, want.Folder)
+			}
+			return "", true, fmt.Errorf("the library %q shows %v, none of which is a root folder in its app", name, shown)
 		default:
-			return "", fmt.Errorf("the library %q shows more than one root folder: %v", name, found)
+			return "", true, fmt.Errorf("the library %q shows more than one root folder: %v", name, found)
 		}
 	}
-	return "", fmt.Errorf("Plex has no library called %q", name) //nolint:staticcheck,revive // Plex is a name
+	if want.Folder != "" {
+		return roots[0].Path, false, nil
+	}
+	return "", false, fmt.Errorf("Plex has no library called %q; give it a folder to have it created", name) //nolint:staticcheck,revive // Plex is a name
 }

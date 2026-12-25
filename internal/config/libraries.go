@@ -26,6 +26,8 @@ type Library struct {
 	Name  string `yaml:"name"`
 	Type  string `yaml:"type"` // Movies or Shows
 	Match Match  `yaml:"match"`
+	// Folder is optional. With it, the library is created when Plex doesn't have it.
+	Folder string `yaml:"folder"`
 }
 
 // Match picks titles by what Radarr or Sonarr know about them. Every rule that is set must hold,
