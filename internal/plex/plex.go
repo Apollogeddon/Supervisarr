@@ -33,9 +33,11 @@ type Client struct {
 // Item is a title on the watchlist.
 type Item struct {
 	RatingKey string `json:"ratingKey"`
-	Title     string `json:"title"`
-	Type      string `json:"type"`
-	Year      int    `json:"year"`
+	// GUID has to be here: without it, Go reads Plex's guid into Guid, which is a list, and fails.
+	GUID  string `json:"guid"`
+	Title string `json:"title"`
+	Type  string `json:"type"`
+	Year  int    `json:"year"`
 }
 
 // New returns a client for the account that owns token.

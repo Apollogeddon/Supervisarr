@@ -192,7 +192,7 @@ func servePlex(t *testing.T, keys ...string) string {
 			if key[1:] != "0" {
 				guids = append(guids, obj{"id": scheme + key[1:]})
 			}
-			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"Metadata": []obj{{"Guid": guids}}}})
+			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"Metadata": []obj{{"guid": "plex://movie/" + key, "Guid": guids}}}})
 			return
 		}
 		if r.URL.Path == "/library/search" {
@@ -203,7 +203,7 @@ func servePlex(t *testing.T, keys ...string) string {
 			}
 			results := []obj{}
 			for _, k := range found {
-				results = append(results, obj{"Metadata": obj{"ratingKey": k, "title": r.URL.Query().Get("query"), "type": kind}})
+				results = append(results, obj{"Metadata": obj{"ratingKey": k, "guid": "plex://movie/" + k, "title": r.URL.Query().Get("query"), "type": kind}})
 			}
 			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"SearchResults": []obj{{"id": "external", "SearchResult": results}}}})
 			return
@@ -215,7 +215,7 @@ func servePlex(t *testing.T, keys ...string) string {
 		start, _ := strconv.Atoi(r.URL.Query().Get("X-Plex-Container-Start"))
 		items := []obj{}
 		for _, k := range keys[start:] {
-			items = append(items, obj{"ratingKey": k, "title": k, "type": map[byte]string{'m': plex.Movie, 's': plex.Show}[k[0]]})
+			items = append(items, obj{"ratingKey": k, "guid": "plex://movie/" + k, "title": k, "type": map[byte]string{'m': plex.Movie, 's': plex.Show}[k[0]]})
 		}
 		_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"totalSize": len(keys), "Metadata": items}})
 	}))

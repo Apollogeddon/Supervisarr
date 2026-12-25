@@ -90,3 +90,19 @@ func TestFindAndAdd(t *testing.T) {
 		t.Errorf("added %q, error %v", added, err)
 	}
 }
+
+// Plex sends both guid and Guid, which Go would read into one field.
+func TestReadsBothKindsOfGUID(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"MediaContainer": {"totalSize": 1, "Metadata": [{"guid": "plex://movie/abc", "ratingKey": "abc", "title": "Heat",
+			"type": "movie", "Guid": [{"id": "imdb://tt1"}, {"id": "tmdb://949"}]}]}}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "secret")
+	if items, err := c.Watchlist(t.Context()); err != nil || len(items) != 1 || items[0].Title != "Heat" {
+		t.Errorf("watchlist: got %v and %v", items, err)
+	}
+	if tmdb, _, err := c.IDs(t.Context(), "abc"); err != nil || tmdb != 949 {
+		t.Errorf("IDs: got %d and %v", tmdb, err)
+	}
+}
