@@ -121,7 +121,8 @@ func TestRealApps(t *testing.T) {
 				t.Skipf("the metadata service can't be reached (status %d)", code)
 			}
 		}
-		r.pass(t, false, config.Stream, "m604", "m550", "s121361")
+		// In download mode, as stream mode would go on to search for every episode.
+		r.pass(t, false, config.Download, "m604", "m550", "s121361")
 		movies, shows := r.radarr.titles(t, "movie"), r.sonarr.titles(t, "series")
 		if len(movies) != 2 || len(shows) != 1 {
 			t.Fatalf("got movies %v and shows %v", movies, shows)
