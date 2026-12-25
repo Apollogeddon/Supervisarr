@@ -41,6 +41,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 - A Plex account
 - Radarr, Sonarr, or both (tested with Radarr 7.1 and Sonarr 5.0), with their indexers and a torrent client set up. Packs of several seasons need Sonarr 5, and a season range in their name, such as `S01-S05`
+- To choose the files in a pack: qBittorrent (tested with 5.3), or a distribyted whose qBittorrent API has `torrents/filePrio`
 - Docker, or Go 1.27 to build it yourself
 
 ## Getting started
