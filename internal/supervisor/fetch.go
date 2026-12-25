@@ -81,7 +81,7 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		if !m.Monitored {
 			return nil
 		}
-		return s.act(ctx, "stop fetching", m.Title, "you deleted it", func() error { return s.radarr.UnmonitorMovie(ctx, m.ID) })
+		return s.act(ctx, "stop fetching", kindFilm, m.Title, "you deleted it", func() error { return s.radarr.UnmonitorMovie(ctx, m.ID) })
 	}
 	target := store.Target{Kind: kindFilm, ID: m.ID, Title: m.Title}
 	found, err := s.radarr.SearchMovie(ctx, m.ID)
@@ -101,7 +101,7 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 	if len(ranked) > 0 {
 		s.retrySoon(ctx, key, nil)
 	}
-	return s.nothing(ctx, m.Title, len(found), len(ranked))
+	return s.nothing(ctx, kindFilm, m.Title, len(found), len(ranked))
 }
 
 func (s *Supervisor) fetchShows(ctx context.Context, lib *library, deadline time.Time) error {
@@ -226,7 +226,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			if len(failed) > 0 {
 				s.retrySoon(ctx, key, e.Aired)
 			}
-			if err := s.nothing(ctx, fmt.Sprintf("%s S%02dE%02d", sh.Title, e.Season, e.Number), len(releases), len(failed)); err != nil {
+			if err := s.nothing(ctx, kindShow, fmt.Sprintf("%s S%02dE%02d", sh.Title, e.Season, e.Number), len(releases), len(failed)); err != nil {
 				return err
 			}
 		}
@@ -262,7 +262,7 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 	if r.Seeders < s.cfg.Releases.MinSeeders {
 		why = "most seeders, as no release has enough"
 	}
-	err := s.act(ctx, "grab", t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders),
+	err := s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders),
 		func() error { return c.Grab(ctx, r) })
 	if err == nil {
 		s.logGrab(ctx, t, r)
@@ -271,12 +271,12 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 }
 
 // nothing records that a search came to nothing.
-func (s *Supervisor) nothing(ctx context.Context, name string, found, failed int) error {
+func (s *Supervisor) nothing(ctx context.Context, kind, name string, found, failed int) error {
 	reason := fmt.Sprintf("no usable release among %d found", found)
 	if failed > 0 {
 		reason = fmt.Sprintf("%d of the %d releases found could not be grabbed", failed, found)
 	}
-	return s.act(ctx, "wait", name, reason, nil)
+	return s.act(ctx, "wait", kind, name, reason, nil)
 }
 
 // key names a search. A dry run keeps its own, so it doesn't delay the first real search.

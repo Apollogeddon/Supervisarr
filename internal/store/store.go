@@ -44,6 +44,7 @@ type Decision struct {
 	At     time.Time
 	DryRun bool
 	Action string
+	Kind   string // movie or series, or empty when it's neither or from before this was kept
 	Title  string
 	Reason string
 }
@@ -59,7 +60,21 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare database in %s: %w", dir, err), db.Close())
 	}
+	if err := upgrade(ctx, db); err != nil {
+		return nil, errors.Join(fmt.Errorf("upgrade database in %s: %w", dir, err), db.Close())
+	}
 	return &Store{db: db}, nil
+}
+
+// upgrade adds the columns that a database from an older version lacks.
+func upgrade(ctx context.Context, db *sql.DB) error {
+	var there bool
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('decisions') WHERE name = 'kind'`).Scan(&there)
+	if err != nil || there {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `ALTER TABLE decisions ADD COLUMN kind TEXT NOT NULL DEFAULT ''`)
+	return err
 }
 
 // Close closes the database.
@@ -124,14 +139,27 @@ func (s *Store) WantAgain(ctx context.Context, key string, at time.Time) error {
 
 // Record saves a decision.
 func (s *Store) Record(ctx context.Context, d Decision) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO decisions (at, dry_run, action, title, reason) VALUES (?, ?, ?, ?, ?)`,
-		d.At.Unix(), d.DryRun, d.Action, d.Title, d.Reason)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO decisions (at, dry_run, action, kind, title, reason) VALUES (?, ?, ?, ?, ?, ?)`,
+		d.At.Unix(), d.DryRun, d.Action, d.Kind, d.Title, d.Reason)
 	return err
 }
 
+const selectDecisions = `SELECT at, dry_run, action, kind, title, reason FROM decisions `
+
 // Decisions returns the latest decisions, newest first.
 func (s *Store) Decisions(ctx context.Context, limit int) ([]Decision, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT at, dry_run, action, title, reason FROM decisions ORDER BY id DESC LIMIT ?`, limit)
+	return s.decisions(ctx, selectDecisions+`ORDER BY id DESC LIMIT ?`, limit)
+}
+
+// DecisionsAbout returns the latest decisions about a title and, for a show, its episodes, which
+// are named after it. Newest first.
+func (s *Store) DecisionsAbout(ctx context.Context, kind, title string, limit int) ([]Decision, error) {
+	return s.decisions(ctx, selectDecisions+`WHERE kind IN (?1, '') AND (title = ?2 OR ?1 = 'series' AND substr(title, 1, length(?2)) = ?2
+		AND substr(title, length(?2) + 1) GLOB ' S[0-9]*E[0-9]*') ORDER BY id DESC LIMIT ?3`, kind, title, limit)
+}
+
+func (s *Store) decisions(ctx context.Context, query string, args ...any) ([]Decision, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +168,7 @@ func (s *Store) Decisions(ctx context.Context, limit int) ([]Decision, error) {
 	for rows.Next() {
 		var d Decision
 		var at int64
-		if err := rows.Scan(&at, &d.DryRun, &d.Action, &d.Title, &d.Reason); err != nil {
+		if err := rows.Scan(&at, &d.DryRun, &d.Action, &d.Kind, &d.Title, &d.Reason); err != nil {
 			return nil, err
 		}
 		d.At = time.Unix(at, 0)

@@ -86,7 +86,7 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 					"folder", l.root, "library", other.Title)
 			}
 		}
-		err := s.act(ctx, "create library", l.Name, "Plex has none by that name; it will show "+l.root, func() error {
+		err := s.act(ctx, "create library", "", l.Name, "Plex has none by that name; it will show "+l.root, func() error {
 			return server.CreateLibrary(ctx, l.Name, plexType(l.Type), l.root, s.cfg.Plex.Language)
 		})
 		if err != nil {

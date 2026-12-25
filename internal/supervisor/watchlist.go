@@ -86,7 +86,11 @@ func (s *Supervisor) add(ctx context.Context, titles []title, lib *library) {
 			reason += "; goes in " + on.Name
 		}
 		// Errors are logged by act, and the next pass tries again.
-		_ = s.act(ctx, "add "+t.Type, t.Title, reason, func() error {
+		kind := kindFilm
+		if t.Type == plex.Show {
+			kind = kindShow
+		}
+		_ = s.act(ctx, "add "+t.Type, kind, t.Title, reason, func() error {
 			if t.Type == plex.Movie {
 				return s.radarr.AddMovie(ctx, t.id, t.Title, t.Year, to)
 			}
@@ -130,13 +134,13 @@ func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) {
 	for _, m := range movies {
 		if !wanted[plex.Movie][m.TMDB] {
 			gone[plex.Movie][m.ID] = true
-			_ = s.act(ctx, "remove movie", m.Title, reason, func() error { return s.radarr.RemoveMovie(ctx, m.ID) })
+			_ = s.act(ctx, "remove movie", kindFilm, m.Title, reason, func() error { return s.radarr.RemoveMovie(ctx, m.ID) })
 		}
 	}
 	for _, sh := range series {
 		if !wanted[plex.Show][sh.TVDB] {
 			gone[plex.Show][sh.ID] = true
-			_ = s.act(ctx, "remove show", sh.Title, reason, func() error { return s.sonarr.RemoveSeries(ctx, sh.ID) })
+			_ = s.act(ctx, "remove show", kindShow, sh.Title, reason, func() error { return s.sonarr.RemoveSeries(ctx, sh.ID) })
 		}
 	}
 	lib.movies = slices.DeleteFunc(lib.movies, func(m arr.Movie) bool { return gone[plex.Movie][m.ID] })

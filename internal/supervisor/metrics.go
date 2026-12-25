@@ -105,7 +105,7 @@ func (s *Supervisor) logWaits(ctx context.Context, lib *library) {
 	}
 	for _, t := range titles {
 		wait, known := waits[s.key(t.kind, t.id)]
-		if wait.Over {
+		if !wait.Ready.IsZero() {
 			continue
 		}
 		if err := s.logWait(ctx, t, known); err != nil {

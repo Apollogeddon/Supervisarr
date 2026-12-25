@@ -66,10 +66,10 @@ func TestShowStates(t *testing.T) {
 	if len(show.Seasons) != 2 || show.State != Coming || !show.CanSearch() || !show.CanGetAgain() || show.Reason == "" {
 		t.Fatalf("%+v", show)
 	}
-	want := []State{Deleted, Ready, Coming, Looking, Later}
+	want := []State{Deleted, Ready, Coming, Looking, Later, Unaired}
 	for i, e := range show.Seasons[0].Episodes {
-		if e != want[i] {
-			t.Errorf("episode %d is %s, not %s", i+1, e, want[i])
+		if e.State != want[i] {
+			t.Errorf("episode %d is %s, not %s", i+1, e.State, want[i])
 		}
 	}
 }
@@ -210,5 +210,39 @@ func TestPoster(t *testing.T) {
 	}
 	if _, err := h.Poster(t.Context(), "other", 1); !errors.Is(err, ErrUnknownTitle) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestDetails(t *testing.T) {
+	// The show and movie share a name, and another show's name starts with it.
+	r := &fakeArr{titles: []obj{movie(1, obj{"title": "Fargo", "added": "2026-06-01T11:00:00Z"})}, single: map[string][]obj{"movie": {release("film", 50)}}}
+	s := &fakeArr{
+		titles:   []obj{series(1, obj{"title": "Fargo"}), series(2, obj{"title": "Fargo Stories"})},
+		episodes: []obj{episode(1, obj{"title": "Pilot"}), episode(2, obj{"airDateUtc": nil})},
+	}
+	h := newHarness(t, r, s, []string{"m1", "s1", "s2"}, nil)
+	h.pass(t)
+	r.titles = []obj{movie(1, obj{"title": "Fargo", "hasFile": true, "movieFile": obj{"dateAdded": "2026-06-01T12:30:00Z"}})}
+	h.pass(t)
+
+	film, err := h.Details(t.Context(), "movie", 1)
+	if err != nil || film.State != Ready || film.Took != 90*time.Minute || len(film.History) != 1 || film.History[0].Action != "grab" || film.Grab == nil {
+		t.Errorf("film: %+v, error %v", film, err)
+	}
+	show, err := h.Details(t.Context(), "series", 1)
+	if err != nil || len(show.History) != 1 || show.History[0].Title != "Fargo S01E01" || show.Reason == "" || show.Took != 0 {
+		t.Errorf("show: %+v, error %v", show, err)
+	}
+	if e := show.Seasons[0].Episodes; len(e) != 2 || e[0].Title != "Pilot" || e[1].State != Unaired || len(show.Aired()[0].Episodes) != 1 {
+		t.Errorf("episodes: %+v", e)
+	}
+	for kind, id := range map[string]int{"movie": 9, "series": 0, "other": 1} {
+		if _, err := h.Details(t.Context(), kind, id); !errors.Is(err, ErrUnknownTitle) {
+			t.Errorf("%s %d: got %v", kind, id, err)
+		}
+	}
+	s.broken = map[string]bool{"GET episode": true}
+	if _, err := h.Details(t.Context(), "series", 1); err == nil || errors.Is(err, ErrUnknownTitle) {
+		t.Errorf("with Sonarr down: %v", err)
 	}
 }

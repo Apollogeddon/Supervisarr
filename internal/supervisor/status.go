@@ -44,10 +44,18 @@ type LastPass struct {
 	Err  error
 }
 
-// Season is the state of each aired episode of a season, in order.
+// Season is the episodes of a season, in order.
 type Season struct {
 	Number   int
-	Episodes []State
+	Episodes []Episode
+}
+
+// Episode is an episode of a season. Aired is nil when there's no date for it yet.
+type Episode struct {
+	Number int
+	Title  string
+	State  State
+	Aired  *time.Time
 }
 
 // TitleStatus is a managed title.
@@ -56,7 +64,7 @@ type TitleStatus struct {
 	ID      int
 	Title   string
 	State   State
-	Seasons []Season // of a show
+	Seasons []Season // of a show, with the episodes that are still to air
 	Reason  string   // why the last search came to nothing
 	// TurnedDown is the most common reason for turning releases down in that search.
 	TurnedDown string
@@ -83,12 +91,29 @@ func (t TitleStatus) Count(state State) int {
 	n := 0
 	for _, season := range t.Seasons {
 		for _, e := range season.Episodes {
-			if e == state {
+			if e.State == state {
 				n++
 			}
 		}
 	}
 	return n
+}
+
+// Aired returns the seasons with only the episodes that have aired.
+func (t TitleStatus) Aired() []Season {
+	var out []Season
+	for _, season := range t.Seasons {
+		var aired []Episode
+		for _, e := range season.Episodes {
+			if e.State != Unaired {
+				aired = append(aired, e)
+			}
+		}
+		if len(aired) > 0 {
+			out = append(out, Season{season.Number, aired})
+		}
+	}
+	return out
 }
 
 // CanGetAgain reports whether the title has something the user deleted.
@@ -116,16 +141,16 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return out, err
 	}
-	reasons := waitReasons(decisions)
+	why := waitReasons(decisions)
 	if s.radarr != nil {
-		movies, err := s.movieStatuses(ctx, reasons)
+		movies, err := s.movieStatuses(ctx, why, 0)
 		if err != nil {
 			out.Problems = append(out.Problems, fmt.Errorf("radarr: %w", err))
 		}
 		out.Titles = append(out.Titles, movies...)
 	}
 	if s.sonarr != nil {
-		shows, err := s.showStatuses(ctx, reasons)
+		shows, err := s.showStatuses(ctx, why, 0)
 		if err != nil {
 			out.Problems = append(out.Problems, fmt.Errorf("sonarr: %w", err))
 		}
@@ -133,6 +158,54 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	}
 	slices.SortStableFunc(out.Titles, func(a, b TitleStatus) int { return b.added.Compare(a.added) })
 	return out, s.addRecords(ctx, &out)
+}
+
+// Details is everything about one title.
+type Details struct {
+	TitleStatus
+	DryRun  bool
+	Took    time.Duration    // until it could first be watched, or 0 if that wasn't recorded
+	History []store.Decision // newest first
+}
+
+// Details reads where one title is up to and what was done about it.
+func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details, error) {
+	out := Details{DryRun: s.cfg.DryRun}
+	if id <= 0 {
+		return out, ErrUnknownTitle
+	}
+	decisions, err := s.Decisions(ctx, recentDecisions)
+	if err != nil {
+		return out, err
+	}
+	why := waitReasons(decisions)
+	var found []TitleStatus
+	switch {
+	case kind == kindFilm && s.radarr != nil:
+		found, err = s.movieStatuses(ctx, why, id)
+	case kind == kindShow && s.sonarr != nil:
+		found, err = s.showStatuses(ctx, why, id)
+	}
+	if err != nil {
+		return out, err
+	}
+	if len(found) == 0 {
+		return out, ErrUnknownTitle
+	}
+	st := Status{Titles: found}
+	if err := s.addRecords(ctx, &st); err != nil {
+		return out, err
+	}
+	out.TitleStatus = st.Titles[0]
+	waits, err := s.store.Waits(ctx)
+	if err != nil {
+		return out, err
+	}
+	if w := waits[s.key(kind, id)]; !w.Ready.IsZero() {
+		out.Took = w.Ready.Sub(w.Since)
+	}
+	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
+	return out, err
 }
 
 // addRecords fills in what only the metrics know.
@@ -182,13 +255,24 @@ func (s *Supervisor) Decisions(ctx context.Context, limit int) ([]store.Decision
 
 var episodeSuffix = regexp.MustCompile(` S\d+E\d+$`)
 
+type about struct{ kind, title string }
+
+type reasons map[about]string
+
+func (r reasons) of(kind, title string) string {
+	if why, ok := r[about{kind, title}]; ok {
+		return why
+	}
+	return r[about{"", title}] // from before decisions had a kind
+}
+
 // waitReasons maps a title to why its latest search came to nothing. Decisions are newest first.
-func waitReasons(decisions []store.Decision) map[string]string {
-	out := map[string]string{}
+func waitReasons(decisions []store.Decision) reasons {
+	out := reasons{}
 	for _, d := range decisions {
-		name := d.Title
+		name := about{d.Kind, d.Title}
 		if d.Action == "wait" {
-			name = episodeSuffix.ReplaceAllString(name, "")
+			name.title = episodeSuffix.ReplaceAllString(d.Title, "")
 		}
 		if _, seen := out[name]; seen {
 			continue
@@ -201,8 +285,10 @@ func waitReasons(decisions []store.Decision) map[string]string {
 	return out
 }
 
-func (s *Supervisor) movieStatuses(ctx context.Context, reasons map[string]string) ([]TitleStatus, error) {
+// movieStatuses returns where every managed movie is up to, or only the one with an ID.
+func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) ([]TitleStatus, error) {
 	movies, err := s.managedMovies(ctx)
+	movies = slices.DeleteFunc(movies, func(m arr.Movie) bool { return only != 0 && m.ID != only })
 	if err != nil || len(movies) == 0 {
 		return nil, err
 	}
@@ -238,7 +324,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, reasons map[string]strin
 				t.State = Deleted
 				break
 			}
-			t.Reason = reasons[m.Title]
+			t.Reason = why.of(kindFilm, m.Title)
 			// A movie added before its release has only been waiting since then.
 			if w, ok := waits[key]; ok {
 				t.Since = w.Since
@@ -263,8 +349,10 @@ func (s *Supervisor) release(m arr.Movie) *Upcoming {
 	return first
 }
 
-func (s *Supervisor) showStatuses(ctx context.Context, reasons map[string]string) ([]TitleStatus, error) {
+// showStatuses returns where every managed show is up to, or only the one with an ID.
+func (s *Supervisor) showStatuses(ctx context.Context, why reasons, only int) ([]TitleStatus, error) {
 	shows, err := s.managedShows(ctx)
+	shows = slices.DeleteFunc(shows, func(sh arr.Series) bool { return only != 0 && sh.ID != only })
 	if err != nil || len(shows) == 0 {
 		return nil, err
 	}
@@ -279,7 +367,7 @@ func (s *Supervisor) showStatuses(ctx context.Context, reasons map[string]string
 			return out, err
 		}
 		if t.CanSearch() {
-			t.Reason = reasons[sh.Title]
+			t.Reason = why.of(kindShow, sh.Title)
 		}
 		out = append(out, t)
 	}
@@ -326,19 +414,18 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.Number, b.Number))
 	})
 	for _, e := range episodes {
-		if e.Season == 0 || e.Aired == nil {
+		if e.Season == 0 {
 			continue
 		}
-		if e.Aired.After(s.now()) {
-			if t.Upcoming == nil || e.Aired.Before(t.Upcoming.At) {
-				t.Upcoming = &Upcoming{At: *e.Aired, Season: e.Season, Episode: e.Number}
-			}
-			continue
+		if e.Aired != nil && e.Aired.After(s.now()) && (t.Upcoming == nil || e.Aired.Before(t.Upcoming.At)) {
+			t.Upcoming = &Upcoming{At: *e.Aired, Season: e.Season, Episode: e.Number}
 		}
 		state := Later
 		switch {
 		case e.HasFile:
 			state = Ready
+		case e.Aired == nil || e.Aired.After(s.now()):
+			state = Unaired
 		case queued.Has(e.ID):
 			state = Coming
 			t.Download.Size += queued[e.ID].Size
@@ -352,7 +439,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 			t.Seasons = append(t.Seasons, Season{Number: e.Season})
 		}
 		last := &t.Seasons[len(t.Seasons)-1]
-		last.Episodes = append(last.Episodes, state)
+		last.Episodes = append(last.Episodes, Episode{e.Number, e.Title, state, e.Aired})
 	}
 	// What still needs doing says most about a show.
 	for _, state := range []State{Coming, Looking, Ready, Deleted} {

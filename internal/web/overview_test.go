@@ -20,7 +20,7 @@ func TestOverview(t *testing.T) {
 	f := &fakeSource{status: supervisor.Status{Usual: 90 * time.Minute, Titles: []supervisor.TitleStatus{
 		{
 			Kind: "series", ID: 1, Title: "The Half Show", State: coming, Download: arr.Download{Size: 200, Left: 50},
-			Seasons:  []supervisor.Season{{Number: 1, Episodes: []supervisor.State{supervisor.Deleted, ready, coming}}},
+			Seasons:  []supervisor.Season{{Number: 1, Episodes: episodes(supervisor.Deleted, ready, coming, supervisor.Unaired)}},
 			Grab:     &store.Grab{At: now.Add(-5 * time.Minute), Quality: "Bluray-1080p", Seeders: 40},
 			Upcoming: &supervisor.Upcoming{At: now.Add(9 * 24 * time.Hour), Season: 2, Episode: 1},
 		},
@@ -74,7 +74,7 @@ func TestOverviewShowsTheNewestThatFit(t *testing.T) {
 }
 
 func TestButtonsGoBackToTheirPage(t *testing.T) {
-	for from, want := range map[string]string{"": "/?done=search", "titles": "/titles?done=search", "//elsewhere": "/?done=search"} {
+	for from, want := range map[string]string{"": "/?done=search", "titles": "/titles?done=search", "title": "/title/movie/1?done=search", "//elsewhere": "/?done=search"} {
 		r := form("/search", map[string][]string{"kind": {"movie"}, "id": {"1"}, "from": {from}})
 		if res, _, _ := send(t, &fakeSource{}, r); res.Header().Get("Location") != want {
 			t.Errorf("from %q: went to %q", from, res.Header().Get("Location"))
