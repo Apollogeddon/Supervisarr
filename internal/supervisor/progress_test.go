@@ -137,6 +137,38 @@ func TestPacksWhenOnlySomeEpisodesAreWanted(t *testing.T) {
 	}
 }
 
+// Sonarr's season search often finds nothing but packs.
+func TestSearchesForEpisodesBeforeTakingAPack(t *testing.T) {
+	season := []obj{pack("season", 90, 1, 2, 3, 4, 5, 6)}
+	for name, tc := range map[string]struct {
+		season []obj
+		single map[string][]obj
+		want   []string
+	}{
+		"both have a single":          {season, singles(50, 1, 2), []string{"e1", "e2"}},
+		"one has none":                {season, singles(50, 1), []string{"season"}},
+		"one has a weak one":          {season, map[string][]obj{"1": {release("e1", 50, 1)}, "2": {release("e2", 1, 2)}}, []string{"season"}},
+		"neither, and a weak pack":    {[]obj{pack("season", 1, 1, 2, 3, 4, 5, 6)}, nil, []string{"season"}},
+		"a series pack, with singles": {[]obj{seriesPack("series", 90, allSix)}, singles(50, 1, 2), []string{"e1", "e2"}},
+		"a series pack, without":      {[]obj{seriesPack("series", 90, allSix)}, singles(50, 2), []string{"series"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var six []obj
+			for _, id := range allSix {
+				six = append(six, episode(id, nil))
+			}
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: six, season: tc.season, single: tc.single}
+			h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{}, t, 2))
+			h.pass(t)
+			h.pass(t)
+			equal(t, "grabs", s.grabs, tc.want)
+			if len(s.searches) != 3 { // the season, then each episode once
+				t.Errorf("searched %v", s.searches)
+			}
+		})
+	}
+}
+
 func TestStartFrom(t *testing.T) {
 	deleted := obj{"episodeId": 5, "eventType": "episodeFileDeleted", "date": testNow.AddDate(0, 0, -9)}
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(), single: singles(50, allSix...), history: []obj{deleted}}

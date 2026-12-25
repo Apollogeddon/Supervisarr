@@ -217,6 +217,10 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		if releases, err = s.usable(ctx, sh.ID, want.need, want.withPacks(releases)); err != nil {
 			return err
 		}
+		best, ok := want.next(rank(releases, s.cfg.Releases.MinSeeders), left, s.cfg.Releases.MinSeeders, nil)
+		if ok && want.part && want.spare(best) {
+			return s.fetchFew(ctx, target, episodes, want, left, releases, deadline)
+		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
 		s.logSearch(ctx, target, releases, grabbed, len(failed), searched)
 	}
@@ -254,6 +258,61 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			if err := s.nothing(ctx, kindShow, episodeName(sh.Title, e), len(releases), len(failed)); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// fetchFew gets a few episodes of a season whose own search found nothing better than a pack that is
+// mostly spare, which is often all Sonarr finds that way. It searches for each episode before
+// choosing, and takes the pack only when one of them has no release with enough seeders.
+func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, episodes []arr.Episode, want season, left map[int]bool, releases []arr.Release, deadline time.Time) error {
+	for _, e := range episodes {
+		if !s.now().Before(deadline) {
+			return nil // they all stay due
+		}
+		found, err := s.sonarr.SearchEpisode(ctx, e.ID)
+		if err != nil {
+			s.logSearch(ctx, t, nil, 0, 0, err)
+			return errors.Join(err, s.searched(ctx, episodes, true))
+		}
+		for _, r := range found {
+			i := slices.IndexFunc(releases, func(have arr.Release) bool { return have.GUID == r.GUID })
+			switch {
+			case i < 0:
+				releases = append(releases, r)
+			case !releases[i].Approved:
+				releases[i] = r
+			}
+		}
+	}
+	releases, err := s.usable(ctx, t.ID, want.need, releases)
+	if err != nil {
+		return err
+	}
+	want.settled = !want.covered(releases, left, s.cfg.Releases.MinSeeders)
+	failed := map[string]bool{}
+	grabbed := s.grabSeason(ctx, t, want, left, failed, releases)
+	s.logSearch(ctx, t, releases, grabbed, len(failed), nil)
+	for _, e := range episodes {
+		if left[e.ID] {
+			if err := s.nothing(ctx, kindShow, episodeName(t.Title, e), len(releases), len(failed)); err != nil {
+				return err
+			}
+		}
+	}
+	return s.searched(ctx, episodes, len(left) > 0 && len(failed) > 0)
+}
+
+// searched notes that episodes were searched for, and with again that they should be tried again soon.
+func (s *Supervisor) searched(ctx context.Context, episodes []arr.Episode, again bool) error {
+	for _, e := range episodes {
+		key := s.key("episode", e.ID)
+		if err := s.store.SetSearched(ctx, key, s.now()); err != nil {
+			return err
+		}
+		if again {
+			s.retrySoon(ctx, key, e.Aired)
 		}
 	}
 	return nil
