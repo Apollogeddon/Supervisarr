@@ -28,6 +28,7 @@ type fakeArr struct {
 	history  []obj
 	files    []obj // episode files
 	season   []obj
+	seasons  map[string][]obj // by season, in place of season
 	single   map[string][]obj // by episode ID, or by "movie"
 	refuse   map[string]bool  // release GUIDs that fail to grab
 	free     int64
@@ -133,6 +134,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 				return
 			}
 			out = f.season
+			if f.seasons != nil {
+				out = f.seasons[q.Get("seasonNumber")]
+			}
 		case q.Has("episodeId"):
 			out = f.single[q.Get("episodeId")]
 		}

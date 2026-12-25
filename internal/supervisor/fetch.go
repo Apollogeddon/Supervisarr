@@ -163,6 +163,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		}
 		due[e.Season] = append(due[e.Season], e)
 	}
+	packs := map[string]arr.Release{}
 	for _, n := range order {
 		if !s.now().Before(deadline) {
 			return nil
@@ -172,7 +173,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		if len(episodes) == 0 {
 			continue
 		}
-		want := season{wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need}
+		want := season{wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need, found: packs}
 		if err := s.fetchSeason(ctx, sh, n, episodes, want, deadline); err != nil {
 			return err
 		}
@@ -199,7 +200,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			return err
 		}
 		searched := err
-		if releases, err = s.usable(ctx, sh.ID, want.need, releases); err != nil {
+		if releases, err = s.usable(ctx, sh.ID, want.need, want.withPacks(releases)); err != nil {
 			return err
 		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
@@ -226,7 +227,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			s.retrySoon(ctx, key, e.Aired)
 			return err
 		}
-		if releases, err = s.usable(ctx, sh.ID, want.need, releases); err != nil {
+		if releases, err = s.usable(ctx, sh.ID, want.need, want.withPacks(releases)); err != nil {
 			return err
 		}
 		before := len(failed)

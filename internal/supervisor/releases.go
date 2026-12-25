@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -26,10 +27,29 @@ func rank(releases []arr.Release, minSeeders int) []arr.Release {
 
 // season is what a choice of releases for one season depends on.
 type season struct {
-	wanted  map[int]bool // episodes to get
-	deleted map[int]bool // episodes the user deleted, which must not come back
-	packs   bool         // whether a season pack is worth its size
-	need    map[int]bool // the whole show's episodes that are still to get, which series packs can cover
+	wanted  map[int]bool           // episodes to get
+	deleted map[int]bool           // episodes the user deleted, which must not come back
+	packs   bool                   // whether a season pack is worth its size
+	need    map[int]bool           // the whole show's episodes that are still to get, which series packs can cover
+	found   map[string]arr.Release // the series packs that this pass found for the show, by GUID
+}
+
+// withPacks adds the series packs found for other seasons, as a search for season 2 often misses a
+// pack named S01-S04. It also notes the new ones.
+func (s season) withPacks(releases []arr.Release) []arr.Release {
+	here := map[string]bool{}
+	for _, r := range releases {
+		here[r.GUID] = true
+		if r.SeriesPack() {
+			s.found[r.GUID] = r
+		}
+	}
+	for _, guid := range slices.Sorted(maps.Keys(s.found)) {
+		if !here[guid] {
+			releases = append(releases, s.found[guid])
+		}
+	}
+	return releases
 }
 
 // neededFrom returns the episodes that a series pack is still needed for, and whether that is all of it.
