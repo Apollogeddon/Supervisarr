@@ -54,14 +54,14 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 	var wg sync.WaitGroup
 	ask := func(name string, c *arr.Client) {
 		out = append(out, Connection{Name: name})
-		i := len(out) - 1
+		app := &out[len(out)-1] // not out itself, which the next ask changes
 		wg.Go(func() {
 			version, err := c.Version(ctx)
 			var status *arr.StatusError
 			if errors.As(err, &status) && status.Code == http.StatusUnauthorized {
 				err = ErrWrongKey
 			}
-			out[i].Version, out[i].Err = version, err
+			app.Version, app.Err = version, err
 		})
 	}
 	if s.radarr != nil {
