@@ -5,6 +5,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -32,7 +33,8 @@ type rig struct {
 	libraries      config.Libraries
 }
 
-func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...string) {
+// pass runs one pass with a new database, and returns the folder it's in.
+func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...string) string {
 	t.Helper()
 	cfg := config.Default()
 	cfg.DryRun = dryRun
@@ -41,8 +43,8 @@ func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...stri
 	cfg.Libraries, cfg.Plex.URL = r.libraries, r.fakes.url
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
 	cfg.Sonarr = config.Arr{URL: r.sonarr.url, APIKey: apiKey}
-	ctx := context.Background()
-	st, err := store.Open(ctx, t.TempDir())
+	ctx, dir := context.Background(), t.TempDir()
+	st, err := store.Open(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +54,22 @@ func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...stri
 	if err := supervisor.New(cfg, plex.New(r.fakes.url, "token"), st, log).Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+// metrics reads what a pass recorded, which shows that the fields it relies on are really there.
+func metrics(t *testing.T, dir, query string) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "supervisarr.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var all sql.NullString
+	if err := db.QueryRowContext(t.Context(), query).Scan(&all); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(all.String, "\n")
 }
 
 func (r rig) wantGrabs(t *testing.T, want ...string) {
@@ -92,7 +110,7 @@ func TestRealApps(t *testing.T) {
 		}
 	})
 	t.Run("grabs what is seeded and leaves what was deleted", func(t *testing.T) {
-		r.pass(t, false, config.Stream, all...)
+		dir := r.pass(t, false, config.Stream, all...)
 		// Not the Bluray releases with 2 or 3 seeders, episode 3 or the other movie.
 		r.wantGrabs(t, episode1, episode2, movieWeb)
 		for _, m := range r.radarr.titles(t, "movie") {
@@ -100,6 +118,21 @@ func TestRealApps(t *testing.T) {
 				t.Error("the deleted movie is still monitored, so Radarr may fetch it again")
 			}
 		}
+		for _, g := range metrics(t, dir, `SELECT group_concat(concat_ws('|', kind, quality, seeders, enough_seeds, indexer), char(10)) FROM grabs`) {
+			if f := strings.Split(g, "|"); len(f) != 5 || !strings.HasPrefix(f[1], "WEBDL-1080p") || f[3] != "1" || f[4] == "" {
+				t.Errorf("recorded the grab as %q", g)
+			}
+		}
+		wantRows := func(query string, want ...string) {
+			if got := metrics(t, dir, query); !slices.Equal(got, want) {
+				t.Errorf("recorded %q, want %q", got, want)
+			}
+		}
+		wantRows(`SELECT group_concat(concat_ws('|', kind, season, found, approved, outcome), char(10)) FROM search_log`,
+			"movie|0|2|2|grabbed", "series|1|4|4|grabbed")
+		// All of them were out when they were added, so that's when they started waiting.
+		wantRows(`SELECT group_concat(concat_ws('|', key, datetime(since, 'unixepoch')), char(10)) FROM (SELECT * FROM waits ORDER BY key)`,
+			"movie/1|2026-01-01 00:00:00", "movie/2|2026-01-01 00:00:00", "series/1|2026-01-01 00:00:00")
 	})
 	t.Run("download mode agrees", func(t *testing.T) {
 		r.pass(t, false, config.Download, all...)

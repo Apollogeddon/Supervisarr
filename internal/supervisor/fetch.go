@@ -9,6 +9,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // fetch finds releases for managed titles that are missing files, newest title first.
@@ -82,17 +83,21 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		}
 		return s.act(ctx, "stop fetching", m.Title, "you deleted it", func() error { return s.radarr.UnmonitorMovie(ctx, m.ID) })
 	}
+	target := store.Target{Kind: kindFilm, ID: m.ID, Title: m.Title}
 	found, err := s.radarr.SearchMovie(ctx, m.ID)
 	if err != nil {
+		s.logSearch(ctx, target, nil, 0, 0, err)
 		return err
 	}
 	ranked := rank(found, s.cfg.Releases.MinSeeders)
 	ranked = ranked[:min(len(ranked), maxFailedGrabs)]
-	for _, r := range ranked {
-		if s.grab(ctx, &s.radarr.Client, m.Title, r) == nil {
+	for i, r := range ranked {
+		if s.grab(ctx, &s.radarr.Client, target, r) == nil {
+			s.logSearch(ctx, target, found, 1, i, nil)
 			return nil
 		}
 	}
+	s.logSearch(ctx, target, found, 0, len(ranked), nil)
 	if len(ranked) > 0 {
 		s.retrySoon(ctx, key, nil)
 	}
@@ -182,13 +187,16 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		want.wanted[e.ID], left[e.ID] = true, true
 	}
 	if len(episodes) > 1 {
+		target := store.Target{Kind: kindShow, ID: sh.ID, Title: sh.Title, Season: n}
 		releases, err := s.sonarr.SearchSeason(ctx, sh.ID, n)
 		// Sonarr searches an airing anime season episode by episode, which can run too long;
 		// each episode is then searched for below.
 		if err != nil && (!errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil) {
+			s.logSearch(ctx, target, nil, 0, 0, err)
 			return err
 		}
-		s.grabSeason(ctx, sh.Title, want, left, failed, releases)
+		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
+		s.logSearch(ctx, target, releases, grabbed, len(failed), err)
 	}
 	for _, e := range episodes {
 		key := s.key("episode", e.ID)
@@ -204,12 +212,16 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		if err := s.store.SetSearched(ctx, key, s.now()); err != nil {
 			return err
 		}
+		target := store.Target{Kind: kindShow, ID: sh.ID, Title: sh.Title, Season: n, Episode: e.Number}
 		releases, err := s.sonarr.SearchEpisode(ctx, e.ID)
 		if err != nil {
+			s.logSearch(ctx, target, nil, 0, 0, err)
 			s.retrySoon(ctx, key, e.Aired)
 			return err
 		}
-		s.grabSeason(ctx, sh.Title, want, left, failed, releases)
+		before := len(failed)
+		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
+		s.logSearch(ctx, target, releases, grabbed, len(failed)-before, nil)
 		if left[e.ID] {
 			if len(failed) > 0 {
 				s.retrySoon(ctx, key, e.Aired)
@@ -223,31 +235,39 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 }
 
 // grabSeason grabs releases, best first, and takes the episodes they cover out of left. It adds
-// those that fail to failed, so that a later search doesn't try them again.
-func (s *Supervisor) grabSeason(ctx context.Context, name string, want season, left map[int]bool, failed map[string]bool, releases []arr.Release) {
+// those that fail to failed, so that a later search doesn't try them again, and returns how many
+// it grabbed.
+func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season, left map[int]bool, failed map[string]bool, releases []arr.Release) int {
+	grabbed := 0
 	ranked := rank(releases, s.cfg.Releases.MinSeeders)
 	for len(left) > 0 && len(failed) < maxFailedGrabs {
 		r, ok := want.next(ranked, left, s.cfg.Releases.MinSeeders, failed)
 		if !ok {
-			return
+			break
 		}
-		if s.grab(ctx, &s.sonarr.Client, name, r) != nil {
+		if s.grab(ctx, &s.sonarr.Client, t, r) != nil {
 			failed[r.GUID] = true
 			continue
 		}
+		grabbed++
 		for _, e := range r.Episodes {
 			delete(left, e.ID)
 		}
 	}
+	return grabbed
 }
 
-func (s *Supervisor) grab(ctx context.Context, c *arr.Client, name string, r arr.Release) error {
+func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r arr.Release) error {
 	why := "best release with enough seeders"
 	if r.Seeders < s.cfg.Releases.MinSeeders {
 		why = "most seeders, as no release has enough"
 	}
-	return s.act(ctx, "grab", name, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders),
+	err := s.act(ctx, "grab", t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders),
 		func() error { return c.Grab(ctx, r) })
+	if err == nil {
+		s.logGrab(ctx, t, r)
+	}
+	return err
 }
 
 // nothing records that a search came to nothing.

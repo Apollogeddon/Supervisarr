@@ -26,6 +26,7 @@ type fakeArr struct {
 	episodes []obj
 	queue    []obj
 	history  []obj
+	files    []obj // episode files
 	season   []obj
 	single   map[string][]obj // by episode ID, or by "movie"
 	refuse   map[string]bool  // release GUIDs that fail to grab
@@ -71,6 +72,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 		return obj{"genres": f.genres}
 	})
 	reply("episode", func(*http.Request) any { return f.episodes })
+	reply("episodefile", func(*http.Request) any { return f.files })
 	reply("queue", func(*http.Request) any { return obj{"records": f.queue} })
 	reply("history/movie", func(*http.Request) any { return f.history })
 	reply("history/series", func(*http.Request) any { return f.history })
@@ -173,6 +175,7 @@ type harness struct {
 	*Supervisor
 	radarr, sonarr *fakeArr
 	clock          time.Time
+	dir            string // of the database
 }
 
 var testNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
@@ -194,12 +197,13 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 	if change != nil {
 		change(&cfg)
 	}
-	st, err := store.Open(context.Background(), t.TempDir())
+	dir := t.TempDir()
+	st, err := store.Open(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	h := &harness{radarr: radarr, sonarr: sonarr, clock: testNow}
+	h := &harness{radarr: radarr, sonarr: sonarr, clock: testNow, dir: dir}
 	h.Supervisor = New(cfg, plex.New(servePlex(t, watchlist...), "token"), st, slog.New(slog.DiscardHandler))
 	if sonarr != nil && sonarr.slow {
 		h.Supervisor.sonarr.SearchTimeout = 200 * time.Millisecond

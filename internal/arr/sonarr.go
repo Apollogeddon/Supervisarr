@@ -27,6 +27,11 @@ type Series struct {
 	Title string    `json:"title"`
 	Tags  []int     `json:"tags"`
 	Added time.Time `json:"added"`
+	// FirstAired is nil until a date is known.
+	FirstAired *time.Time `json:"firstAired"`
+	Statistics struct {
+		Files int `json:"episodeFileCount"`
+	} `json:"statistics"`
 }
 
 // Episode is an episode of a show. Season 0 holds its specials.
@@ -91,6 +96,21 @@ func (s *Sonarr) Episodes(ctx context.Context, series int) ([]Episode, error) {
 	var out []Episode
 	err := s.get(ctx, "episode", idQuery("seriesId", series), &out)
 	return out, err
+}
+
+// FirstFile returns when the oldest file of a show was added, or the zero time without files.
+func (s *Sonarr) FirstFile(ctx context.Context, series int) (time.Time, error) {
+	var files []struct {
+		Added time.Time `json:"dateAdded"`
+	}
+	err := s.get(ctx, "episodefile", idQuery("seriesId", series), &files)
+	var first time.Time
+	for _, f := range files {
+		if first.IsZero() || f.Added.Before(first) {
+			first = f.Added
+		}
+	}
+	return first, err
 }
 
 // SearchSeason returns the releases for a season: packs and single episodes.

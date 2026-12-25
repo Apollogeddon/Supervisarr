@@ -178,6 +178,14 @@ type Release struct {
 	Seeders    int    `json:"seeders"`
 	Approved   bool   `json:"approved"`
 	FullSeason bool   `json:"fullSeason"`
+	Indexer    string `json:"indexer"`
+	Quality    struct {
+		Quality struct {
+			Name string `json:"name"`
+		} `json:"quality"`
+	} `json:"quality"`
+	// Rejections is why the app didn't approve the release.
+	Rejections []string `json:"rejections"`
 	Episodes   []struct {
 		ID int `json:"id"`
 	} `json:"mappedEpisodeInfo"`

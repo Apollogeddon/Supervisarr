@@ -23,6 +23,9 @@ type Movie struct {
 	Monitored   bool      `json:"monitored"`
 	HasFile     bool      `json:"hasFile"`
 	IsAvailable bool      `json:"isAvailable"`
+	File        struct {
+		Added time.Time `json:"dateAdded"`
+	} `json:"movieFile"`
 }
 
 // Placement is where and how a title is added.
