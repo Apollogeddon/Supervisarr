@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.11.0...v0.11.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **fetch:** look for single episodes before settling for a season pack ([#28](https://github.com/Apollogeddon/Supervisarr/issues/28)) ([553bd25](https://github.com/Apollogeddon/Supervisarr/commit/553bd25a323bf81cd106d0d1528538c7396f8cff))
+
 ## [0.11.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.10.0...v0.11.0) (2026-12-25)
 
 
