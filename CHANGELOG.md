@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.4.0...v0.5.0) (2026-12-25)
+
+
+### Features
+
+* add an overview with posters, progress and what is coming up ([#11](https://github.com/Apollogeddon/Supervisarr/issues/11)) ([bd9811d](https://github.com/Apollogeddon/Supervisarr/commit/bd9811d460874f55f7592c8d5dc1cfa6f6d80eb1))
+
 ## [0.4.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.3.0...v0.4.0) (2026-12-25)
 
 
