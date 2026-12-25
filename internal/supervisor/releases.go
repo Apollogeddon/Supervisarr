@@ -97,6 +97,13 @@ func (s season) spare(r arr.Release) bool {
 	return !all
 }
 
+// needsSpare reports whether some of the episodes in left have nothing better than a spare pack.
+func (s season) needsSpare(releases []arr.Release, left map[int]bool, minSeeders int) bool {
+	return !s.covered(releases, left, minSeeders) && slices.ContainsFunc(releases, func(r arr.Release) bool {
+		return r.Approved && s.spare(r) && s.fits(r, left)
+	})
+}
+
 // covered reports whether releases with enough seeders have every episode in left without a spare pack.
 func (s season) covered(releases []arr.Release, left map[int]bool, minSeeders int) bool {
 	has := map[int]bool{}

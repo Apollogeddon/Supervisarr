@@ -151,6 +151,11 @@ func TestSearchesForEpisodesBeforeTakingAPack(t *testing.T) {
 		"neither, and a weak pack":    {[]obj{pack("season", 1, 1, 2, 3, 4, 5, 6)}, nil, []string{"season"}},
 		"a series pack, with singles": {[]obj{seriesPack("series", 90, allSix)}, singles(50, 1, 2), []string{"e1", "e2"}},
 		"a series pack, without":      {[]obj{seriesPack("series", 90, allSix)}, singles(50, 2), []string{"series"}},
+		// A single and then a pack for the rest would get the first episode twice.
+		"the season search has one":     {[]obj{release("e1", 50, 1), season[0]}, singles(50, 1, 2), []string{"e1", "e2"}},
+		"and the other has none":        {[]obj{release("e1", 50, 1), season[0]}, singles(50, 1), []string{"season"}},
+		"with a series pack":            {[]obj{release("e1", 50, 1), seriesPack("series", 90, allSix)}, singles(50, 1), []string{"series"}},
+		"with a series pack and single": {[]obj{release("e1", 50, 1), seriesPack("series", 90, allSix)}, singles(50, 1, 2), []string{"e1", "e2"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var six []obj
@@ -271,4 +276,15 @@ func TestTakesMoreFromAPackThatIsThere(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Half a short season isn't a small part of it, but a series pack is still mostly spare.
+func TestSearchesForEpisodesOfAShortSeason(t *testing.T) {
+	s := &fakeArr{
+		titles: []obj{series(1, nil)}, episodes: threeSeasons(),
+		season: []obj{seriesPack("series", 90, allSix)}, single: singles(50, 1, 2),
+	}
+	h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{}, t, 2))
+	h.pass(t)
+	equal(t, "grabs", s.grabs, []string{"e1", "e2"})
 }

@@ -1,10 +1,12 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -136,8 +138,10 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if err != nil {
 		return err
 	}
+	missing := s.plan(episodes, nil, from).missing
+	s.logProgress(sh.Title, from, missing)
 	// The history only matters when something is missing, which for most shows nothing is.
-	if len(s.plan(episodes, nil, from).missing) == 0 {
+	if len(missing) == 0 {
 		return nil
 	}
 	had, err := s.had(ctx, sh.ID)
@@ -195,6 +199,29 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	return nil
 }
 
+// logProgress notes where the user is up to in a show and what that leaves to get, once until it changes.
+func (s *Supervisor) logProgress(title string, from store.Place, missing []arr.Episode) {
+	if s.ahead() == 0 {
+		return
+	}
+	at := "the start"
+	if from.Season > 0 {
+		at = fmt.Sprintf("S%02dE%02d", from.Season, from.Episode)
+		if from.Seen {
+			at = "after " + at
+		}
+	}
+	var get []string
+	for _, e := range missing {
+		get = append(get, fmt.Sprintf("S%02dE%02d", e.Season, e.Number))
+	}
+	next := cmp.Or(strings.Join(get, " "), "nothing")
+	if state := at + ", " + next; s.progress[title] != state {
+		s.progress[title] = state
+		s.log.Info("show progress", "title", title, "from", at, "missing", next)
+	}
+}
+
 func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool, from store.Place) plan {
 	return planEpisodes(episodes, had, from, s.ahead(), s.now())
 }
@@ -217,8 +244,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		if releases, err = s.usable(ctx, sh.ID, want.need, want.withPacks(releases)); err != nil {
 			return err
 		}
-		best, ok := want.next(rank(releases, s.cfg.Releases.MinSeeders), left, s.cfg.Releases.MinSeeders, nil)
-		if ok && want.part && want.spare(best) {
+		if s.ahead() > 0 && want.needsSpare(releases, left, s.cfg.Releases.MinSeeders) {
 			return s.fetchFew(ctx, target, episodes, want, left, releases, deadline)
 		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
@@ -263,8 +289,8 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 	return nil
 }
 
-// fetchFew gets a few episodes of a season whose own search found nothing better than a pack that is
-// mostly spare, which is often all Sonarr finds that way. It searches for each episode before
+// fetchFew gets episodes of a season whose own search left some of them to a pack with spare episodes,
+// which is often all Sonarr finds that way. It searches for each episode before
 // choosing, and takes the pack only when one of them has no release with enough seeders.
 func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, episodes []arr.Episode, want season, left map[int]bool, releases []arr.Release, deadline time.Time) error {
 	for _, e := range episodes {
