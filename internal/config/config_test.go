@@ -41,11 +41,14 @@ func TestEnvironmentTurnsDryRunOff(t *testing.T) {
 func TestRejectsMistakes(t *testing.T) {
 	const ok = "plex: {token: p}\nradarr: {url: http://r, api_key: k}\n"
 	for yaml, want := range map[string]string{
-		"plex: {token: p}\n":             "radarr.url or sonarr.url",
-		"radarr: {url: http://r}\n":      "radarr.api_key",
-		ok + "watchlist: {mode: both}\n": "watchlist.mode",
-		ok + "interval: 1s\n":            "interval",
-		ok + "dryrun: false\n":           "dryrun",
+		"plex: {token: p}\n":                         "radarr.url or sonarr.url",
+		"radarr: {url: http://r}\n":                  "radarr.api_key",
+		ok + "watchlist: {mode: both}\n":             "watchlist.mode",
+		ok + "interval: 1s\n":                        "interval",
+		ok + "libraries: {temporary: {movies: A}}\n": "plex.url",
+		"plex: {token: p, url: http://p}\nradarr: {url: http://r, api_key: k, root_folder: /m}\nlibraries: {temporary: {movies: A}}\n":        "not both",
+		"plex: {token: p, url: http://p}\nradarr: {url: http://r, api_key: k}\nlibraries: {temporary: {movies: A}, permanent: {movies: A}}\n": "same library twice",
+		ok + "dryrun: false\n": "dryrun",
 	} {
 		if _, err := load(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got error %v, want one about %s", yaml, err, want)

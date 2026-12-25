@@ -135,14 +135,26 @@ type RootFolder struct {
 	FreeSpace *int64 `json:"freeSpace"`
 }
 
+// At reports whether the folder is the one at path.
+func (f RootFolder) At(path string) bool {
+	return strings.TrimRight(f.Path, "/") == strings.TrimRight(path, "/")
+}
+
+// RootFolders returns every root folder.
+func (c *Client) RootFolders(ctx context.Context) ([]RootFolder, error) {
+	var folders []RootFolder
+	err := c.get(ctx, "rootfolder", nil, &folders)
+	return folders, err
+}
+
 // RootFolder returns the folder at path, or the first when path is empty.
 func (c *Client) RootFolder(ctx context.Context, path string) (RootFolder, error) {
-	var folders []RootFolder
-	if err := c.get(ctx, "rootfolder", nil, &folders); err != nil {
+	folders, err := c.RootFolders(ctx)
+	if err != nil {
 		return RootFolder{}, err
 	}
 	for _, f := range folders {
-		if path == "" || strings.TrimRight(f.Path, "/") == strings.TrimRight(path, "/") {
+		if path == "" || f.At(path) {
 			return f, nil
 		}
 	}

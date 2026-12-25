@@ -30,6 +30,7 @@ type fakeArr struct {
 	single   map[string][]obj // by episode ID, or by "movie"
 	refuse   map[string]bool  // release GUIDs that fail to grab
 	free     int64
+	roots    []string // root folders, or only /tv
 	noTag    bool
 	slow     bool // season searches never answer
 	unknown  bool // Sonarr's lookup finds nothing
@@ -67,7 +68,16 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("history/movie", func(*http.Request) any { return f.history })
 	reply("history/series", func(*http.Request) any { return f.history })
 	reply("qualityprofile", func(*http.Request) any { return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default"}} })
-	reply("rootfolder", func(*http.Request) any { return []obj{{"path": "/tv", "freeSpace": f.free}} })
+	reply("rootfolder", func(*http.Request) any {
+		out := []obj{}
+		for _, path := range f.roots {
+			out = append(out, obj{"path": path, "freeSpace": f.free})
+		}
+		if len(out) == 0 {
+			return []obj{{"path": "/tv", "freeSpace": f.free}}
+		}
+		return out
+	})
 	reply("tag", func(*http.Request) any {
 		if f.noTag {
 			return []obj{}

@@ -23,7 +23,7 @@ const (
 	Show  = "show"
 )
 
-// Client talks to Plex.
+// Client talks to Plex: to plex.tv for the watchlist, or to a server for its libraries.
 type Client struct {
 	base  string
 	token string
@@ -49,7 +49,8 @@ func New(base, token string) *Client {
 
 type container struct {
 	MediaContainer struct {
-		TotalSize *int `json:"totalSize"`
+		TotalSize *int      `json:"totalSize"`
+		Directory []Library `json:"Directory"`
 		Metadata  []struct {
 			Item
 			GUIDs []struct {
@@ -109,6 +110,21 @@ func (c *Client) Watchlist(ctx context.Context) ([]Item, error) {
 			return items, nil
 		}
 	}
+}
+
+// Library is a library on a Plex server.
+type Library struct {
+	Title    string `json:"title"`
+	Type     string `json:"type"` // Movie or Show, among others
+	Location []struct {
+		Path string `json:"path"`
+	} `json:"Location"`
+}
+
+// Libraries returns the libraries on a server.
+func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
+	page, err := c.get(ctx, "/library/sections", nil)
+	return page.MediaContainer.Directory, err
 }
 
 // IDs returns a title's TMDB and TVDB IDs, each 0 when Plex has none.

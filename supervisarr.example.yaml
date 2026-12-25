@@ -24,6 +24,21 @@ sonarr:
   # quality_profile: HD-1080p
   # root_folder: /tv
 
+# Optional: the names of your Plex libraries, in place of root_folder above. supervisarr looks up
+# each one's folder, which must also be a root folder in Radarr or Sonarr, under the same path.
+# plex:
+#   url: http://plex:32400
+# libraries:
+#   # Where titles from the watchlist go. Anime goes with shows.
+#   temporary:
+#     movies: Streaming Movies
+#     shows: Streaming Shows
+#   # Where titles you keep will go. For now they are only checked, as keeping isn't built yet.
+#   permanent:
+#     movies: Movies
+#     shows: TV Shows
+#     anime: Anime
+
 watchlist:
   # download, for a client such as qBittorrent: gets the first few episodes of a show.
   # stream, for a client such as distribyted: gets the whole show, as only what you play takes space.

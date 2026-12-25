@@ -41,6 +41,7 @@ type Supervisor struct {
 	log    *slog.Logger
 	now    func() time.Time
 	told   map[string]bool // what a dry run has already reported
+	placed bool            // whether the libraries' folders have been found
 }
 
 // New returns a supervisor.
@@ -62,6 +63,9 @@ func (s *Supervisor) Pass(ctx context.Context) error {
 	items, err := s.plex.Watchlist(ctx)
 	if err != nil {
 		return fmt.Errorf("read the watchlist: %w", err)
+	}
+	if err := s.findLibraries(ctx); err != nil {
+		return fmt.Errorf("find the Plex libraries: %w", err)
 	}
 	titles := s.resolve(ctx, items)
 	s.log.Info("read the watchlist", "titles", len(titles))
