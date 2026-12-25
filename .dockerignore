@@ -1,0 +1,7 @@
+.git
+.github
+dist
+public
+resources/_gen
+coverage.out
+junit-report.xml

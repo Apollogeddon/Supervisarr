@@ -1,0 +1,179 @@
+// Package supervisor decides what to fetch, and has Radarr and Sonarr do it.
+package supervisor
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/plex"
+	"github.com/Apollogeddon/supervisarr/internal/store"
+)
+
+const (
+	// searchBudget is how long a pass keeps starting searches, so a long backlog can't hold up
+	// the watchlist.
+	searchBudget = 4 * time.Minute
+	// A title without a release is searched for again after retryAfter, or after retryNew while
+	// the episode is younger than newFor and releases are still appearing.
+	retryAfter = 6 * time.Hour
+	retryNew   = time.Hour
+	newFor     = 48 * time.Hour
+	// maxFailedGrabs is how many releases may fail to grab before a title waits for its retry.
+	maxFailedGrabs = 3
+	// keepDecisions is how long decisions stay in the database.
+	keepDecisions = 90 * 24 * time.Hour
+)
+
+// Supervisor runs passes over the watchlist and the library.
+type Supervisor struct {
+	cfg    config.Config
+	plex   *plex.Client
+	radarr *arr.Radarr // nil when not in use
+	sonarr *arr.Sonarr // nil when not in use
+	store  *store.Store
+	log    *slog.Logger
+	now    func() time.Time
+	told   map[string]bool // what a dry run has already reported
+}
+
+// New returns a supervisor.
+func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
+	s := &Supervisor{cfg: cfg, plex: p, store: st, log: log, now: time.Now, told: map[string]bool{}}
+	if cfg.Radarr.Enabled() {
+		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
+	}
+	if cfg.Sonarr.Enabled() {
+		s.sonarr = arr.NewSonarr(cfg.Sonarr.URL, cfg.Sonarr.APIKey)
+	}
+	return s
+}
+
+// Pass brings Radarr and Sonarr in line with the watchlist, then finds releases for what is
+// missing. It returns an error when it couldn't see enough to act; a problem with one title is
+// logged instead, and doesn't stop the rest.
+func (s *Supervisor) Pass(ctx context.Context) error {
+	items, err := s.plex.Watchlist(ctx)
+	if err != nil {
+		return fmt.Errorf("read the watchlist: %w", err)
+	}
+	titles := s.resolve(ctx, items)
+	s.log.Info("read the watchlist", "titles", len(titles))
+
+	lib, err := s.library(ctx)
+	if err != nil {
+		return err
+	}
+	s.add(ctx, titles, lib)
+	s.remove(ctx, titles, lib)
+	if !s.cfg.DryRun {
+		// Read again, for what was just added and removed.
+		if lib, err = s.library(ctx); err != nil {
+			return err
+		}
+	}
+	if err := s.fetch(ctx, lib); err != nil {
+		return err
+	}
+	return s.store.Prune(ctx, s.now().Add(-keepDecisions))
+}
+
+// act records a decision and carries it out, or only records it in dry-run mode.
+func (s *Supervisor) act(ctx context.Context, action, title, reason string, do func() error) error {
+	if !s.cfg.DryRun && do != nil {
+		if err := do(); err != nil {
+			s.log.Error("could not "+action, "title", title, "err", err)
+			return err
+		}
+	}
+	if s.cfg.DryRun {
+		// Nothing changed, so every pass comes to the same decisions.
+		key := action + "\n" + title + "\n" + reason
+		if s.told[key] {
+			return nil
+		}
+		s.told[key] = true
+	}
+	s.log.Info(action, "title", title, "reason", reason, "dry_run", s.cfg.DryRun)
+	err := s.store.Record(ctx, store.Decision{At: s.now(), DryRun: s.cfg.DryRun, Action: action, Title: title, Reason: reason})
+	if err != nil {
+		// The action itself is done, so this must not read as a failure to do it.
+		s.log.Error("could not record a decision", "title", title, "err", err)
+	}
+	return nil
+}
+
+// place is where and how one app gets its titles.
+type place struct {
+	arr.Placement      // Tag is 0 until the tag exists
+	full          bool // too little free space to download
+}
+
+// library is what Radarr and Sonarr have.
+type library struct {
+	movies           []arr.Movie
+	series           []arr.Series
+	forMovies, forTV place
+}
+
+func (s *Supervisor) library(ctx context.Context) (*library, error) {
+	lib := &library{}
+	var err error
+	if s.radarr != nil {
+		if lib.movies, err = s.radarr.Movies(ctx); err != nil {
+			return nil, fmt.Errorf("radarr: %w", err)
+		}
+		if lib.forMovies, err = s.place(ctx, &s.radarr.Client, s.cfg.Radarr); err != nil {
+			return nil, fmt.Errorf("radarr: %w", err)
+		}
+	}
+	if s.sonarr != nil {
+		if lib.series, err = s.sonarr.Series(ctx); err != nil {
+			return nil, fmt.Errorf("sonarr: %w", err)
+		}
+		if lib.forTV, err = s.place(ctx, &s.sonarr.Client, s.cfg.Sonarr); err != nil {
+			return nil, fmt.Errorf("sonarr: %w", err)
+		}
+	}
+	return lib, nil
+}
+
+func (s *Supervisor) place(ctx context.Context, c *arr.Client, cfg config.Arr) (place, error) {
+	var p place
+	var err error
+	if p.Tag, err = c.Tag(ctx, s.cfg.Watchlist.Tag); err != nil {
+		return p, err
+	}
+	if p.Tag == 0 && !s.cfg.DryRun {
+		if p.Tag, err = c.CreateTag(ctx, s.cfg.Watchlist.Tag); err != nil {
+			return p, err
+		}
+	}
+	if p.Profile, err = c.QualityProfile(ctx, cfg.QualityProfile); err != nil {
+		return p, err
+	}
+	root, err := c.RootFolder(ctx, cfg.RootFolder)
+	p.Root, p.full = root.Path, s.isFull(root)
+	return p, err
+}
+
+// isFull reports whether downloads must wait for free space.
+func (s *Supervisor) isFull(root arr.RootFolder) bool {
+	if s.cfg.Watchlist.Mode != config.Download || root.FreeSpace == nil {
+		return false
+	}
+	free := float64(*root.FreeSpace) / 1e9
+	if free >= s.cfg.Download.MinFreeSpaceGB {
+		return false
+	}
+	s.log.Warn("not fetching: too little free space", "folder", root.Path,
+		"free_gb", int(free), "min_free_space_gb", s.cfg.Download.MinFreeSpaceGB)
+	return true
+}
+
+// managed reports whether a title is supervisarr's.
+func managed(tags []int, tag int) bool { return tag != 0 && slices.Contains(tags, tag) }

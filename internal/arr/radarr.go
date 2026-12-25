@@ -1,0 +1,90 @@
+package arr
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// Radarr is a Radarr server.
+type Radarr struct{ Client }
+
+// NewRadarr returns a client for the server at base.
+func NewRadarr(base, key string) *Radarr { return &Radarr{newClient(base, key)} }
+
+// Movie is a movie in Radarr.
+type Movie struct {
+	ID          int       `json:"id"`
+	TMDB        int       `json:"tmdbId"`
+	Title       string    `json:"title"`
+	Tags        []int     `json:"tags"`
+	Added       time.Time `json:"added"`
+	Monitored   bool      `json:"monitored"`
+	HasFile     bool      `json:"hasFile"`
+	IsAvailable bool      `json:"isAvailable"`
+}
+
+// Placement is where and how a title is added.
+type Placement struct {
+	Profile int
+	Root    string
+	Tag     int
+}
+
+// Movies returns every movie.
+func (r *Radarr) Movies(ctx context.Context) ([]Movie, error) {
+	var out []Movie
+	err := r.get(ctx, "movie", nil, &out)
+	return out, err
+}
+
+// AddMovie adds a movie without searching for it. It is unmonitored, as Radarr would otherwise
+// fetch releases by itself and bring back what the user deleted.
+func (r *Radarr) AddMovie(ctx context.Context, tmdb int, title string, year int, p Placement) error {
+	return r.do(ctx, callTimeout, http.MethodPost, "movie", nil, map[string]any{
+		"tmdbId": tmdb, "title": title, "year": year,
+		"qualityProfileId": p.Profile, "rootFolderPath": p.Root, "tags": []int{p.Tag},
+		"monitored": false, "addOptions": map[string]any{"searchForMovie": false},
+	}, nil)
+}
+
+// RemoveMovie removes a movie and keeps its files.
+func (r *Radarr) RemoveMovie(ctx context.Context, id int) error {
+	return r.do(ctx, callTimeout, http.MethodDelete, "movie/"+strconv.Itoa(id), keepFiles, nil, nil)
+}
+
+// UnmonitorMovie stops Radarr from fetching a movie by itself.
+func (r *Radarr) UnmonitorMovie(ctx context.Context, id int) error {
+	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil,
+		map[string]any{"movieIds": []int{id}, "monitored": false}, nil)
+}
+
+// SearchMovie returns the releases for a movie.
+func (r *Radarr) SearchMovie(ctx context.Context, id int) ([]Release, error) {
+	return r.search(ctx, idQuery("movieId", id))
+}
+
+// QueuedMovies returns the movies that are downloading or waiting to be imported.
+func (r *Radarr) QueuedMovies(ctx context.Context) (map[int]bool, error) {
+	records, err := r.queue(ctx)
+	out := map[int]bool{}
+	for _, q := range records {
+		out[q.MovieID] = true
+	}
+	return out, err
+}
+
+// MovieHadFile reports whether a movie ever had a file.
+func (r *Radarr) MovieHadFile(ctx context.Context, id int) (bool, error) {
+	var history []historyRecord
+	if err := r.get(ctx, "history/movie", idQuery("movieId", id), &history); err != nil {
+		return false, err
+	}
+	for _, h := range history {
+		if h.hadFile() {
+			return true, nil
+		}
+	}
+	return false, nil
+}

@@ -1,0 +1,61 @@
+# supervisarr
+
+A Plex companion for Radarr and Sonarr that decides what to fetch.
+
+Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or Sonarr and picks a release that will actually download: the best quality with enough seeders, or the most seeded one when nothing good has enough.
+
+> **Early days.** supervisarr is new and still being built. It starts in dry-run mode, where it logs what it would do and changes nothing.
+
+## What it does
+
+- **Follows your watchlist.** New titles are added to Radarr and Sonarr. A title you already have is left alone.
+- **Chooses by seeders as well as quality.** Radarr and Sonarr still decide what is acceptable and score it, with your own quality profiles.
+- **Works with both kinds of download client.**
+  - `download` mode, for a client such as qBittorrent, gets the first few episodes of a show, and stops when disk space runs low.
+  - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), gets the whole show, as only what you play takes space.
+- **Leaves deleting to you.** It never deletes a file, and never fetches a title again after you delete it, in Plex or anywhere else. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
+- **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
+- **Is careful.** It removes nothing when the watchlist comes back empty, incomplete or suspiciously short. Every decision is logged with its reason.
+
+Planned next: following where you are up to in a show, replacing downloads that stall, a button to keep a title for good, and a web page.
+
+## What you need
+
+- A Plex account
+- Radarr, Sonarr, or both (tested with Radarr 7.1 and Sonarr 5.0), with their indexers and a torrent client set up
+- Docker, or Go 1.27 to build it yourself
+
+## Getting started
+
+There is no release yet, so for now build the image yourself with `docker build -t ghcr.io/apollogeddon/supervisarr:latest .`.
+
+1. Copy [`supervisarr.example.yaml`](supervisarr.example.yaml) to `config/supervisarr.yaml` and set the addresses of Radarr and Sonarr. The file explains every setting.
+2. Make a `data` folder that user 65532 can write to, for the database.
+3. Start it. You need your [Plex token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/), and the API keys from Settings → General in Radarr and Sonarr.
+
+   ```bash
+   docker run -d --name supervisarr \
+     -v ./config:/config:ro -v ./data:/data \
+     -e SUPERVISARR_PLEX_TOKEN -e SUPERVISARR_RADARR_API_KEY -e SUPERVISARR_SONARR_API_KEY \
+     ghcr.io/apollogeddon/supervisarr:latest
+   ```
+
+4. Read the log. Once you are happy with what it would do, set `dry_run: false` and restart it.
+
+To send these titles to their own download client, give that client the same tag as `watchlist.tag` in Radarr and Sonarr.
+
+`GET /healthz` on port 8787 returns 503 once the last good pass is too long ago.
+
+## Development
+
+Every task runs through the pinned [Task](https://taskfile.dev):
+
+```bash
+go tool -modfile=.forgego/task/go.mod task lint type test
+```
+
+`go run ./cmd/supervisarr -config supervisarr.yaml -once` runs a single pass.
+
+## Licence
+
+[GPL-3.0](LICENSE)

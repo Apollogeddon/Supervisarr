@@ -1,0 +1,117 @@
+package arr
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+)
+
+// ErrNotFound means that Sonarr doesn't know a show.
+var ErrNotFound = errors.New("not found")
+
+// Sonarr is a Sonarr server.
+type Sonarr struct{ Client }
+
+// NewSonarr returns a client for the server at base.
+func NewSonarr(base, key string) *Sonarr { return &Sonarr{newClient(base, key)} }
+
+// Series is a show in Sonarr.
+type Series struct {
+	ID    int       `json:"id"`
+	TVDB  int       `json:"tvdbId"`
+	Title string    `json:"title"`
+	Tags  []int     `json:"tags"`
+	Added time.Time `json:"added"`
+}
+
+// Episode is an episode of a show. Season 0 holds its specials.
+type Episode struct {
+	ID      int        `json:"id"`
+	Season  int        `json:"seasonNumber"`
+	Number  int        `json:"episodeNumber"`
+	HasFile bool       `json:"hasFile"`
+	Aired   *time.Time `json:"airDateUtc"`
+}
+
+// Series returns every show.
+func (s *Sonarr) Series(ctx context.Context) ([]Series, error) {
+	var out []Series
+	err := s.get(ctx, "series", nil, &out)
+	return out, err
+}
+
+// AddSeries adds a show without searching for it, unmonitored for the reason AddMovie gives.
+func (s *Sonarr) AddSeries(ctx context.Context, tvdb int, p Placement) error {
+	// Sonarr wants its own lookup result back, with fields that aren't modelled here.
+	var found []map[string]json.RawMessage
+	if err := s.get(ctx, "series/lookup", url.Values{"term": {"tvdb:" + strconv.Itoa(tvdb)}}, &found); err != nil {
+		return err
+	}
+	if len(found) == 0 {
+		return fmt.Errorf("tvdb %d: %w", tvdb, ErrNotFound)
+	}
+	series := map[string]any{}
+	for k, v := range found[0] {
+		series[k] = v
+	}
+	for k, v := range map[string]any{
+		"qualityProfileId": p.Profile, "rootFolderPath": p.Root, "tags": []int{p.Tag},
+		"monitored": false, "seasonFolder": true,
+		"addOptions": map[string]any{"searchForMissingEpisodes": false, "monitor": "all"},
+	} {
+		series[k] = v
+	}
+	return s.do(ctx, callTimeout, http.MethodPost, "series", nil, series, nil)
+}
+
+// RemoveSeries removes a show and keeps its files.
+func (s *Sonarr) RemoveSeries(ctx context.Context, id int) error {
+	return s.do(ctx, callTimeout, http.MethodDelete, "series/"+strconv.Itoa(id), keepFiles, nil, nil)
+}
+
+// Episodes returns every episode of a show.
+func (s *Sonarr) Episodes(ctx context.Context, series int) ([]Episode, error) {
+	var out []Episode
+	err := s.get(ctx, "episode", idQuery("seriesId", series), &out)
+	return out, err
+}
+
+// SearchSeason returns the releases for a season: packs and single episodes.
+func (s *Sonarr) SearchSeason(ctx context.Context, series, season int) ([]Release, error) {
+	q := idQuery("seriesId", series)
+	q.Set("seasonNumber", strconv.Itoa(season))
+	return s.search(ctx, q)
+}
+
+// SearchEpisode returns the releases for an episode.
+func (s *Sonarr) SearchEpisode(ctx context.Context, episode int) ([]Release, error) {
+	return s.search(ctx, idQuery("episodeId", episode))
+}
+
+// QueuedEpisodes returns the episodes that are downloading or waiting to be imported.
+func (s *Sonarr) QueuedEpisodes(ctx context.Context) (map[int]bool, error) {
+	records, err := s.queue(ctx)
+	out := map[int]bool{}
+	for _, q := range records {
+		out[q.EpisodeID] = true
+	}
+	return out, err
+}
+
+// EpisodesThatHadFiles returns the episodes of a show that ever had a file.
+func (s *Sonarr) EpisodesThatHadFiles(ctx context.Context, series int) (map[int]bool, error) {
+	var history []historyRecord
+	err := s.get(ctx, "history/series", idQuery("seriesId", series), &history)
+	out := map[int]bool{}
+	for _, h := range history {
+		if h.hadFile() {
+			out[h.EpisodeID] = true
+		}
+	}
+	return out, err
+}

@@ -1,0 +1,20 @@
+lefthook: go tool -modfile=.forgego/lefthook/go.mod lefthook
+
+pre-commit:
+  commands:
+    format:
+      glob: "*.go"
+      run: go tool -modfile=.forgego/golangci-lint/go.mod golangci-lint fmt {staged_files}
+      stage_fixed: true
+    sync-check:
+      run: go tool -modfile=.forgego/task/go.mod task sync-check
+pre-push:
+  commands:
+    lint:
+      glob: "*.go"
+      run: go tool -modfile=.forgego/golangci-lint/go.mod golangci-lint run
+commit-msg:
+  commands:
+    conventional-commit:
+      # single-quoted: on Windows lefthook runs this inside sh -c "...", where double quotes end early and sh drops backslashes
+      run: go tool -modfile=.forgego/task/go.mod task commit-msg -- '{1}'

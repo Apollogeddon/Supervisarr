@@ -1,0 +1,259 @@
+package supervisor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
+)
+
+// fetch finds releases for managed titles that are missing files, newest title first.
+func (s *Supervisor) fetch(ctx context.Context, lib *library) error {
+	deadline := s.now().Add(searchBudget)
+	if s.radarr != nil && !lib.forMovies.full {
+		if err := s.fetchMovies(ctx, lib, deadline); err != nil {
+			return fmt.Errorf("radarr: %w", err)
+		}
+	}
+	if s.sonarr != nil && !lib.forTV.full {
+		if err := s.fetchShows(ctx, lib, deadline); err != nil {
+			return fmt.Errorf("sonarr: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline time.Time) error {
+	movies := slices.DeleteFunc(slices.Clone(lib.movies), func(m arr.Movie) bool {
+		return !managed(m.Tags, lib.forMovies.Tag) || m.HasFile || !m.IsAvailable
+	})
+	if len(movies) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(movies, func(a, b arr.Movie) int { return b.Added.Compare(a.Added) })
+	queued, err := s.radarr.QueuedMovies(ctx)
+	if err != nil {
+		return err
+	}
+	for _, m := range movies {
+		if !s.now().Before(deadline) {
+			return nil
+		}
+		if queued[m.ID] {
+			continue
+		}
+		if err := s.fetchMovie(ctx, m); err != nil {
+			s.log.Error("could not search", "title", m.Title, "err", err)
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) error {
+	key := s.key("movie", m.ID)
+	if due, err := s.due(ctx, key, nil); err != nil || !due {
+		return err
+	}
+	if err := s.store.SetSearched(ctx, key, s.now()); err != nil {
+		return err
+	}
+	deleted, err := s.radarr.MovieHadFile(ctx, m.ID)
+	if err != nil {
+		return err
+	}
+	if deleted {
+		if !m.Monitored {
+			return nil
+		}
+		return s.act(ctx, "stop fetching", m.Title, "you deleted it", func() error { return s.radarr.UnmonitorMovie(ctx, m.ID) })
+	}
+	found, err := s.radarr.SearchMovie(ctx, m.ID)
+	if err != nil {
+		return err
+	}
+	ranked := rank(found, s.cfg.Releases.MinSeeders)
+	ranked = ranked[:min(len(ranked), maxFailedGrabs)]
+	for _, r := range ranked {
+		if s.grab(ctx, &s.radarr.Client, m.Title, r) == nil {
+			return nil
+		}
+	}
+	return s.nothing(ctx, m.Title, len(found), len(ranked))
+}
+
+func (s *Supervisor) fetchShows(ctx context.Context, lib *library, deadline time.Time) error {
+	shows := slices.DeleteFunc(slices.Clone(lib.series), func(sh arr.Series) bool { return !managed(sh.Tags, lib.forTV.Tag) })
+	if len(shows) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(shows, func(a, b arr.Series) int { return b.Added.Compare(a.Added) })
+	queued, err := s.sonarr.QueuedEpisodes(ctx)
+	if err != nil {
+		return err
+	}
+	for _, sh := range shows {
+		if !s.now().Before(deadline) {
+			return nil
+		}
+		if err := s.fetchShow(ctx, sh, queued, deadline); err != nil {
+			s.log.Error("could not search", "title", sh.Title, "err", err)
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued map[int]bool, deadline time.Time) error {
+	episodes, err := s.sonarr.Episodes(ctx, sh.ID)
+	if err != nil {
+		return err
+	}
+	// The history only matters when something is missing, which for most shows nothing is.
+	if len(s.plan(episodes, nil).missing) == 0 {
+		return nil
+	}
+	had, err := s.sonarr.EpisodesThatHadFiles(ctx, sh.ID)
+	if err != nil {
+		return err
+	}
+	p := s.plan(episodes, had)
+
+	// By season, in the order they're watched.
+	var order []int
+	due := map[int][]arr.Episode{}
+	for _, e := range p.missing {
+		if queued[e.ID] {
+			continue
+		}
+		ok, err := s.due(ctx, s.key("episode", e.ID), e.Aired)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if len(due[e.Season]) == 0 {
+			order = append(order, e.Season)
+		}
+		due[e.Season] = append(due[e.Season], e)
+	}
+	for _, n := range order {
+		if !s.now().Before(deadline) {
+			return nil
+		}
+		// A pack that is mostly unwanted wastes space when every file is downloaded in full.
+		packs := s.cfg.Watchlist.Mode == config.Stream || 2*len(due[n]) >= p.aired[n]
+		if err := s.fetchSeason(ctx, sh, n, due[n], p.deleted, packs, deadline); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool) plan {
+	return planEpisodes(episodes, had, s.cfg.Watchlist.Mode, s.cfg.Download.Ahead, s.now())
+}
+
+func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, episodes []arr.Episode, deleted map[int]bool, packs bool, deadline time.Time) error {
+	want := season{wanted: map[int]bool{}, deleted: deleted, packs: packs}
+	left, failed := map[int]bool{}, map[string]bool{}
+	for _, e := range episodes {
+		want.wanted[e.ID], left[e.ID] = true, true
+	}
+	if len(episodes) > 1 {
+		releases, err := s.sonarr.SearchSeason(ctx, sh.ID, n)
+		// Sonarr searches an airing anime season episode by episode, which can run too long;
+		// each episode is then searched for below.
+		if err != nil && (!errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil) {
+			return err
+		}
+		s.grabSeason(ctx, sh.Title, want, left, failed, releases)
+	}
+	for _, e := range episodes {
+		key := s.key("episode", e.ID)
+		if !left[e.ID] {
+			if err := s.store.SetSearched(ctx, key, s.now()); err != nil {
+				return err
+			}
+			continue
+		}
+		if !s.now().Before(deadline) {
+			continue // not searched for on its own yet, so it stays due
+		}
+		if err := s.store.SetSearched(ctx, key, s.now()); err != nil {
+			return err
+		}
+		releases, err := s.sonarr.SearchEpisode(ctx, e.ID)
+		if err != nil {
+			return err
+		}
+		s.grabSeason(ctx, sh.Title, want, left, failed, releases)
+		if left[e.ID] {
+			if err := s.nothing(ctx, fmt.Sprintf("%s S%02dE%02d", sh.Title, e.Season, e.Number), len(releases), len(failed)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// grabSeason grabs releases, best first, and takes the episodes they cover out of left. It adds
+// those that fail to failed, so that a later search doesn't try them again.
+func (s *Supervisor) grabSeason(ctx context.Context, name string, want season, left map[int]bool, failed map[string]bool, releases []arr.Release) {
+	ranked := rank(releases, s.cfg.Releases.MinSeeders)
+	for len(left) > 0 && len(failed) < maxFailedGrabs {
+		r, ok := want.next(ranked, left, s.cfg.Releases.MinSeeders, failed)
+		if !ok {
+			return
+		}
+		if s.grab(ctx, &s.sonarr.Client, name, r) != nil {
+			failed[r.GUID] = true
+			continue
+		}
+		for _, e := range r.Episodes {
+			delete(left, e.ID)
+		}
+	}
+}
+
+func (s *Supervisor) grab(ctx context.Context, c *arr.Client, name string, r arr.Release) error {
+	why := "best release with enough seeders"
+	if r.Seeders < s.cfg.Releases.MinSeeders {
+		why = "most seeders, as no release has enough"
+	}
+	return s.act(ctx, "grab", name, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders),
+		func() error { return c.Grab(ctx, r) })
+}
+
+// nothing records that a search came to nothing.
+func (s *Supervisor) nothing(ctx context.Context, name string, found, failed int) error {
+	reason := fmt.Sprintf("no usable release among %d found", found)
+	if failed > 0 {
+		reason = fmt.Sprintf("%d of the %d releases found could not be grabbed", failed, found)
+	}
+	return s.act(ctx, "wait", name, reason, nil)
+}
+
+// key names a search. A dry run keeps its own, so it doesn't delay the first real search.
+func (s *Supervisor) key(kind string, id int) string {
+	if s.cfg.DryRun {
+		kind = "dry-run/" + kind
+	}
+	return fmt.Sprintf("%s/%d", kind, id)
+}
+
+// due reports whether it's time to search for key again. aired is nil for a movie.
+func (s *Supervisor) due(ctx context.Context, key string, aired *time.Time) (bool, error) {
+	last, err := s.store.LastSearch(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	wait := retryAfter
+	if aired != nil && s.now().Sub(*aired) < newFor {
+		wait = retryNew
+	}
+	return s.now().Sub(last) >= wait, nil
+}

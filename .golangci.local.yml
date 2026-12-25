@@ -1,0 +1,34 @@
+# This project's changes to forgego's golangci-lint config (.forgego/golangci.yml).
+# Mappings merge key by key, lists gain the items listed here, and any other value
+# replaces the base one. Run `task sync` after editing to regenerate .golangci.yml.
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+    - errcheck
+    - gosec
+    - revive
+    - forbidigo
+
+  settings:
+    gosec:
+      excludes:
+        # The config file's path comes from whoever starts supervisarr.
+        - G304
+
+    forbidigo:
+      forbid:
+        - pattern: 'fmt\.Print(ln|f)?'
+          msg: "use slog instead of fmt.Print*"
+
+    revive:
+      rules:
+        - name: var-naming
+
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec

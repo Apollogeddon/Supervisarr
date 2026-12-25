@@ -1,0 +1,67 @@
+version: '3'
+vars:
+  TASK: go tool -modfile=.forgego/task/go.mod task
+  GOVULNCHECK: go tool -modfile=.forgego/govulncheck/go.mod govulncheck
+  FORGEGO: go tool -modfile=.forgego/forgego/go.mod forgego
+  LEFTHOOK: go tool -modfile=.forgego/lefthook/go.mod lefthook
+  GOLANGCI_LINT: go tool -modfile=.forgego/golangci-lint/go.mod golangci-lint
+  VERSION: dev
+  GOTESTSUM: go tool -modfile=.forgego/gotestsum/go.mod gotestsum
+tasks:
+  security:
+    desc: Report known vulnerabilities the code calls
+    cmds:
+      - '{{.GOVULNCHECK}} ./...'
+  sync:
+    desc: Refresh the files forgego manages in .forgego/ and .golangci.yml
+    cmds:
+      - '{{.FORGEGO}} sync'
+  sync-check:
+    desc: Fail if a file forgego manages is out of date
+    cmds:
+      - '{{.FORGEGO}} sync --check'
+  hooks:
+    desc: Install the git hooks
+    cmds:
+      - '{{.LEFTHOOK}} install'
+  lint:
+    desc: Format, then lint and fix what can be fixed
+    cmds:
+      - '{{.GOLANGCI_LINT}} fmt'
+      - '{{.GOLANGCI_LINT}} run --fix'
+  format:
+    desc: Format the code
+    cmds:
+      - '{{.GOLANGCI_LINT}} fmt'
+  type:
+    desc: Type-check and vet every package
+    cmds:
+      - go vet ./...
+  build:
+    desc: Build the binary into dist/
+    cmds:
+      - go build -trimpath -ldflags "-X main.version={{.VERSION}}" -o dist/supervisarr{{exeExt}} ./cmd/supervisarr
+  start:
+    desc: Run the service
+    cmds:
+      - go run ./cmd/supervisarr {{.CLI_ARGS}}
+  release:snapshot:
+    desc: Build every release binary into dist/ without publishing
+    cmds:
+      - go run github.com/goreleaser/goreleaser/v2@v2.18.2 release --snapshot --clean
+  test:
+    desc: Run the tests with coverage and a JUnit report
+    cmds:
+      - '{{.GOTESTSUM}} --junitfile junit-report.xml -- -coverprofile=coverage.out -covermode=atomic ./...'
+  commit-msg:
+    desc: Check a commit message file against Conventional Commits
+    cmds:
+      - '{{.FORGEGO}} commit-msg {{.CLI_ARGS}}'
+  docker:build:
+    desc: Build the image
+    cmds:
+      - docker build -t supervisarr .
+  docker:run:
+    desc: Run the image
+    cmds:
+      - docker run --rm supervisarr
