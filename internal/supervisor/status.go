@@ -52,6 +52,7 @@ type Season struct {
 
 // Episode is an episode of a season. Aired is nil when there's no date for it yet.
 type Episode struct {
+	ID     int
 	Number int
 	Title  string
 	State  State
@@ -118,6 +119,11 @@ func (t TitleStatus) Aired() []Season {
 
 // CanGetAgain reports whether the title has something the user deleted.
 func (t TitleStatus) CanGetAgain() bool { return t.State == Deleted || t.Count(Deleted) > 0 }
+
+// CanSwap reports whether the title has a file or a download.
+func (t TitleStatus) CanSwap() bool {
+	return t.State == Ready || t.State == Coming || t.Count(Ready) > 0
+}
 
 // CanSearch reports whether the title is waiting for a search.
 func (t TitleStatus) CanSearch() bool { return t.State == Looking || t.Count(Looking) > 0 }
@@ -380,11 +386,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 	if err != nil {
 		return t, err
 	}
-	since, err := s.store.WantedAgain(ctx, s.key(kindShow, sh.ID))
-	if err != nil {
-		return t, err
-	}
-	had, err := s.sonarr.EpisodesThatHadFiles(ctx, sh.ID, since)
+	had, err := s.had(ctx, sh.ID)
 	if err != nil {
 		return t, err
 	}
@@ -439,7 +441,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 			t.Seasons = append(t.Seasons, Season{Number: e.Season})
 		}
 		last := &t.Seasons[len(t.Seasons)-1]
-		last.Episodes = append(last.Episodes, Episode{e.Number, e.Title, state, e.Aired})
+		last.Episodes = append(last.Episodes, Episode{e.ID, e.Number, e.Title, state, e.Aired})
 	}
 	// What still needs doing says most about a show.
 	for _, state := range []State{Coming, Looking, Ready, Deleted} {

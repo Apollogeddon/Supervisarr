@@ -284,11 +284,6 @@ type row map[string]any
 // insert writes straight to the app's database, as its API only adds titles that it finds online.
 func (a *app) insert(t *testing.T, table string, rows ...row) {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(a.data, strings.ToLower(a.name)+".db")+"?_pragma=busy_timeout(10000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
 	for _, r := range rows {
 		var names, marks []string
 		var values []any
@@ -296,9 +291,19 @@ func (a *app) insert(t *testing.T, table string, rows ...row) {
 			names, marks, values = append(names, `"`+k+`"`), append(marks, "?"), append(values, v)
 		}
 		query := fmt.Sprintf(`INSERT INTO "%s" (%s) VALUES (%s)`, table, strings.Join(names, ","), strings.Join(marks, ","))
-		if _, err := db.Exec(query, values...); err != nil {
-			t.Fatalf("%s: %s: %v", a.name, table, err)
-		}
+		a.exec(t, query, values...)
+	}
+}
+
+func (a *app) exec(t *testing.T, query string, values ...any) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(a.data, strings.ToLower(a.name)+".db")+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(query, values...); err != nil {
+		t.Fatalf("%s: %s: %v", a.name, query, err)
 	}
 }
 
@@ -346,6 +351,42 @@ func seedSonarr(t *testing.T, a *app, root string) {
 	}
 	const episodeFileDeleted = 5
 	a.insert(t, "History", row{"EpisodeId": 3, "SeriesId": 1, "SourceTitle": "x", "Date": added, "Quality": quality, "Data": "{}", "EventType": episodeFileDeleted, "Languages": "[1]"})
+}
+
+// seedEpisodeFile gives episode 1 a file that was downloaded as a release.
+func seedEpisodeFile(t *testing.T, a *app, path, hash string) {
+	t.Helper()
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte("x"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	a.insert(t, "EpisodeFiles", row{
+		"Id": 1, "SeriesId": 1, "SeasonNumber": 1, "RelativePath": filepath.Base(path), "Size": 1, "DateAdded": added,
+		"Quality": quality, "Languages": "[1]", "IndexerFlags": 0, "ReleaseType": 1,
+	})
+	a.exec(t, `UPDATE "Episodes" SET "EpisodeFileId" = 1 WHERE "Id" = 1`)
+	const grabbed, imported = 1, 3
+	for _, event := range []int{grabbed, imported} {
+		a.insert(t, "History", row{
+			"EpisodeId": 1, "SeriesId": 1, "SourceTitle": "Test Show S01E01 1080p WEB-DL x264-POP", "Date": added, "Quality": quality,
+			"Data": "{}", "EventType": event, "Languages": "[1]", "DownloadId": strings.ToUpper(hash),
+		})
+	}
+}
+
+// waitForQueue waits for the app to notice what the torrent client has.
+func waitForQueue(t *testing.T, a *app) {
+	t.Helper()
+	a.call(t, http.MethodPost, "command", map[string]string{"name": "RefreshMonitoredDownloads"}, nil)
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		var page struct {
+			Records []row `json:"records"`
+		}
+		if a.call(t, http.MethodGet, "queue", nil, &page); len(page.Records) > 0 {
+			t.Logf("%s shows the stalled torrent as %v, %v", a.name, page.Records[0]["status"], page.Records[0]["errorMessage"])
+			return
+		}
+	}
+	t.Fatalf("%s never noticed the torrent", a.name)
 }
 
 func clean(title string) string { return strings.ToLower(strings.ReplaceAll(title, " ", "")) }

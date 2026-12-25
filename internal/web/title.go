@@ -29,6 +29,13 @@ type titlePage struct {
 	Percent  int
 	Known    bool
 	Events   []event
+	Swaps    []swappable // of a show
+}
+
+// swappable is an episode with a file or download.
+type swappable struct {
+	ID   int
+	Name string
 }
 
 type fact struct{ Name, Value string }
@@ -95,6 +102,9 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		out := season{Number: s.Number}
 		for _, e := range s.Episodes {
 			out.Episodes = append(out.Episodes, newEpisode(e, now))
+			if e.State == supervisor.Ready || e.State == supervisor.Coming {
+				p.Swaps = append(p.Swaps, swappable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")})
+			}
 		}
 		p.Seasons = append(p.Seasons, out)
 	}

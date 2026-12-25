@@ -38,6 +38,16 @@ type rig struct {
 // pass runs one pass with a new database, and returns the folder it's in.
 func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...string) string {
 	t.Helper()
+	s, dir := r.supervisor(t, dryRun, mode, watchlist...)
+	if err := s.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// supervisor returns one with a new database, and the folder that's in.
+func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist ...string) (*supervisor.Supervisor, string) {
+	t.Helper()
 	cfg := config.Default()
 	cfg.DryRun = dryRun
 	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag}
@@ -50,13 +60,10 @@ func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = st.Close() }()
+	t.Cleanup(func() { _ = st.Close() })
 	log := slog.New(slog.NewTextHandler(t.Output(), nil))
 	r.fakes.setWatchlist(watchlist...)
-	if err := supervisor.New(cfg, plex.New(r.fakes.url, "token"), st, log).Pass(ctx); err != nil {
-		t.Fatal(err)
-	}
-	return dir
+	return supervisor.New(cfg, plex.New(r.fakes.url, "token"), st, log), dir
 }
 
 // metrics reads what a pass recorded, which shows that the fields it relies on are really there.
@@ -154,6 +161,36 @@ func TestRealApps(t *testing.T) {
 	t.Run("download mode agrees", func(t *testing.T) {
 		r.pass(t, false, config.Download, all...)
 		r.wantGrabs(t, episode1, episode2, movieWeb)
+	})
+	t.Run("swaps a download", func(t *testing.T) {
+		s, _ := r.supervisor(t, false, config.Stream, all...)
+		r.fakes.setTorrent("Test Movie 2020 1080p WEB-DL x264-POP", movieWeb, "radarr")
+		waitForQueue(t, r.radarr)
+		if err := s.Swap(t.Context(), "movie", 1, 0); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{movieWeb + " true"}; !slices.Equal(r.fakes.dropped, want) {
+			t.Errorf("dropped %v, want %v", r.fakes.dropped, want)
+		}
+		if err := s.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		r.wantGrabs(t, episode1, episode2, hash(5)) // the other release of the movie
+	})
+	t.Run("swaps an episode's file", func(t *testing.T) {
+		s, _ := r.supervisor(t, false, config.Stream, all...)
+		path := filepath.Join(media, "tv", "Test Show", "e1.mkv")
+		seedEpisodeFile(t, r.sonarr, path, episode1)
+		if err := s.Swap(t.Context(), "series", 1, 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the file is still there: %v", err)
+		}
+		if err := s.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		r.wantGrabs(t, hash(2), episode2, movieWeb) // the other release of episode 1, and not the deleted 3
 	})
 	t.Run("removes a title and keeps its files", func(t *testing.T) {
 		r.pass(t, false, config.Stream, "m604")

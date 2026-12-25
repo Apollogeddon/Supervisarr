@@ -24,6 +24,7 @@ type Movie struct {
 	HasFile     bool      `json:"hasFile"`
 	IsAvailable bool      `json:"isAvailable"`
 	File        struct {
+		ID      int       `json:"id"`
 		Added   time.Time `json:"dateAdded"`
 		Quality Quality   `json:"quality"`
 	} `json:"movieFile"`
@@ -89,10 +90,28 @@ func (r *Radarr) QueuedMovies(ctx context.Context) (Queue, error) {
 	return out, err
 }
 
+// DeleteMovieFile deletes a file.
+func (r *Radarr) DeleteMovieFile(ctx context.Context, file int) error {
+	return r.do(ctx, callTimeout, http.MethodDelete, "moviefile/"+strconv.Itoa(file), nil, nil, nil)
+}
+
+func (r *Radarr) history(ctx context.Context, id int) ([]historyRecord, error) {
+	var out []historyRecord
+	err := r.get(ctx, "history/movie", idQuery("movieId", id), &out)
+	return out, err
+}
+
+// ReleaseNames returns the names of the release that a download is, or that the movie's file came
+// from when hash is empty.
+func (r *Radarr) ReleaseNames(ctx context.Context, id int, hash string) ([]string, error) {
+	history, err := r.history(ctx, id)
+	return releaseNames(history, 0, hash), err
+}
+
 // MovieHadFile reports whether a movie has had a file since then.
 func (r *Radarr) MovieHadFile(ctx context.Context, id int, since time.Time) (bool, error) {
-	var history []historyRecord
-	if err := r.get(ctx, "history/movie", idQuery("movieId", id), &history); err != nil {
+	history, err := r.history(ctx, id)
+	if err != nil {
 		return false, err
 	}
 	for _, h := range history {

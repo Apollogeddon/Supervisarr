@@ -48,7 +48,7 @@ type Supervisor struct {
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
 
-	mu   sync.Mutex
+	mu   sync.Mutex // guards told and last, which the web page uses during a pass
 	last LastPass
 }
 
@@ -102,6 +102,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	}
 	s.logWaits(ctx, lib)
 	full = lib.forMovies.full || lib.forTV.full
+	if err := s.swapStalled(ctx, lib); err != nil {
+		s.log.Error("could not check for stalled downloads", "err", err)
+	}
 	if err := s.fetch(ctx, lib); err != nil {
 		return full, err
 	}
@@ -120,10 +123,13 @@ func (s *Supervisor) act(ctx context.Context, action, kind, title, reason string
 	if s.cfg.DryRun {
 		// Nothing changed, so every pass comes to the same decisions.
 		key := action + "\n" + kind + "\n" + title + "\n" + reason
-		if s.told[key] {
+		s.mu.Lock()
+		told := s.told[key]
+		s.told[key] = true
+		s.mu.Unlock()
+		if told {
 			return nil
 		}
-		s.told[key] = true
 	}
 	s.log.Info(action, "title", title, "reason", reason, "dry_run", s.cfg.DryRun)
 	err := s.store.Record(ctx, store.Decision{At: s.now(), DryRun: s.cfg.DryRun, Action: action, Kind: kind, Title: title, Reason: reason})
