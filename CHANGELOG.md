@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.6.0...v0.7.0) (2026-12-25)
+
+
+### Features
+
+* let dashboards read counts through Seerr's API ([#17](https://github.com/Apollogeddon/Supervisarr/issues/17)) ([f704cfc](https://github.com/Apollogeddon/Supervisarr/commit/f704cfcd78be3b38e6f960097bcd0e9ffd9f003f))
+* swap stalled downloads and releases that won't play ([#15](https://github.com/Apollogeddon/Supervisarr/issues/15)) ([441bc00](https://github.com/Apollogeddon/Supervisarr/commit/441bc00a224a47f7c7ce329ff6f1adbcc7312bad))
+
 ## [0.6.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.5.0...v0.6.0) (2026-12-25)
 
 
