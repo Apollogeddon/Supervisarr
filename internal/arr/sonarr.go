@@ -115,13 +115,13 @@ func (s *Sonarr) QueuedEpisodes(ctx context.Context) (map[int]bool, error) {
 	return out, err
 }
 
-// EpisodesThatHadFiles returns the episodes of a show that ever had a file.
-func (s *Sonarr) EpisodesThatHadFiles(ctx context.Context, series int) (map[int]bool, error) {
+// EpisodesThatHadFiles returns the episodes of a show that have had a file since then.
+func (s *Sonarr) EpisodesThatHadFiles(ctx context.Context, series int, since time.Time) (map[int]bool, error) {
 	var history []historyRecord
 	err := s.get(ctx, "history/series", idQuery("seriesId", series), &history)
 	out := map[int]bool{}
 	for _, h := range history {
-		if h.hadFile() {
+		if h.hadFile(since) {
 			out[h.EpisodeID] = true
 		}
 	}

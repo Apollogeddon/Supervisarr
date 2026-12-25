@@ -1,0 +1,98 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.}} · supervisarr</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/style.css">
+</head>{{end}}
+
+{{define "brand"}}<span class="brand-mark">{{icon "clipboard-check"}}</span> supervisarr{{end}}
+
+{{define "nav"}}<li><a class="nav-link" href="/"{{if eq . "Titles"}} aria-current="page"{{end}}>{{icon "tv"}}<span>Titles</span></a></li>
+<li><a class="nav-link" href="/activity"{{if eq . "Activity"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Activity</span></a></li>{{end}}
+
+{{define "logout"}}<form method="post" action="/logout"><button class="nav-button">{{icon "log-out"}}<span>Log out</span></button></form>{{end}}
+
+{{define "top"}}{{template "head" .}}
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
+<aside class="sidebar" aria-label="Main">
+<a class="brand" href="/">{{template "brand"}}</a>
+<nav><ul class="nav">{{template "nav" .}}</ul></nav>
+<div class="sidebar-foot">{{template "logout"}}</div>
+</aside>
+<div class="main">
+<header class="topbar">
+<a class="brand" href="/">{{template "brand"}}</a>
+<nav><ul class="nav">{{template "nav" .}}<li>{{template "logout"}}</li></ul></nav>
+</header>
+<main id="main" class="content">{{end}}
+
+{{define "bottom"}}</main>
+</div>
+</div>
+</body>
+</html>
+{{end}}
+
+{{define "titles"}}{{template "top" "Titles"}}
+<div class="dash-top"><h1>Titles</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
+{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span></div>{{end}}
+{{if .DryRun}}<div class="alert">{{icon "info"}}<span><strong>This is a dry run.</strong> Nothing in Plex, Radarr or Sonarr is changed until you set <code>dry_run: false</code>.</span></div>{{end}}
+{{range .Warnings}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.}}</span></div>{{end}}
+{{if .Groups}}
+<section class="status-line" aria-label="Totals">
+{{range .Totals}}{{if .Titles}}<a class="status-item" href="#{{.State}}">{{else}}<div class="status-item">{{end}}<p class="status-label">{{.Name}}</p><p class="status-value">{{len .Titles}}</p>{{if .Titles}}</a>{{else}}</div>{{end}}{{end}}
+</section>
+{{else}}
+<div class="card empty">{{icon "tv"}}<p>No titles yet. Add a film or show to your Plex watchlist and it turns up here after the next check.</p></div>
+{{end}}
+{{range .Groups}}
+<section class="card" id="{{.State}}">
+<header class="card-header"><h2>{{icon .Icon}}{{.Name}}</h2><span class="card-meta">{{.Count}}</span></header>
+<ul class="list">
+{{range .Titles}}<li class="title">
+<div>
+<h3 class="title-name">{{.Title}}</h3>
+{{if .Seasons}}<div class="pieces" aria-hidden="true">{{range .Seasons}}{{range $i, $e := .Episodes}}<i class="{{$e}}{{if not $i}} first{{end}}"></i>{{end}}{{end}}</div>
+<p class="title-meta">{{.Summary}}</p>{{end}}
+{{if .Detail}}<p class="health"><span class="pill {{.Tone}}">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>{{end}}
+</div>
+{{if or .CanSearch .Again}}<div class="title-actions">
+{{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
+{{if .Again}}<form method="post" action="/again"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
+</div>{{end}}
+</li>
+{{end}}</ul>
+</section>
+{{end}}
+{{template "bottom"}}{{end}}
+
+{{define "activity"}}{{template "top" "Activity"}}
+<div class="dash-top"><h1>Activity</h1><p class="verdict">What supervisarr did and why, newest first.</p></div>
+{{if .}}<section class="card"><ol class="list">
+{{range .}}<li class="event"><time>{{.When}}</time><div><p class="event-what">{{.What}}</p><p class="event-why">{{.Why}}</p></div></li>
+{{end}}</ol></section>
+{{else}}<div class="card empty">{{icon "scroll-text"}}<p>Nothing yet. What supervisarr does with your watchlist is listed here.</p></div>{{end}}
+{{template "bottom"}}{{end}}
+
+{{define "login"}}{{template "head" "Log in"}}
+<body>
+<main class="login">
+<div class="card login-card">
+<div class="brand">{{template "brand"}}</div>
+<p>Log in to see your titles.</p>
+{{with .}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.}}</span></div>{{end}}
+<form method="post" action="/login">
+<div class="field"><label for="password">Password</label><input class="input" type="password" id="password" name="password" autocomplete="current-password" autofocus required></div>
+<button class="btn btn-primary">Log in</button>
+</form>
+</div>
+</main>
+</body>
+</html>
+{{end}}

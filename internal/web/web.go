@@ -1,0 +1,328 @@
+// Package web serves the page that shows where each title is up to.
+package web
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/store"
+	"github.com/Apollogeddon/supervisarr/internal/supervisor"
+)
+
+const (
+	loadTimeout = 45 * time.Second
+	// shownDecisions is how many decisions Activity lists.
+	shownDecisions = 200
+)
+
+//go:embed pages.html
+var pagesHTML string
+
+//go:embed assets
+var assets embed.FS
+
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon}).Parse(pagesHTML))
+
+func icon(name string) template.HTML {
+	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
+		`stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` + iconPaths[name] + `</svg>`)
+}
+
+// Source is what the page shows and acts on.
+type Source interface {
+	Status(ctx context.Context) (supervisor.Status, error)
+	Decisions(ctx context.Context, limit int) ([]store.Decision, error)
+	SearchNow(ctx context.Context, kind string, id int) error
+	GetAgain(ctx context.Context, kind string, id int) error
+}
+
+type handler struct {
+	source Source
+	log    *slog.Logger
+	wake   func()
+	now    func() time.Time
+	guard  *guard
+}
+
+// New returns the pages' handler, which asks for password. wake is called when a pass should run at
+// once.
+func New(source Source, password string, log *slog.Logger, wake func()) http.Handler {
+	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: newGuard(password)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", h.guard.protect(h.titles))
+	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
+	mux.HandleFunc("POST /search", h.guard.protect(h.act(source.SearchNow, "search")))
+	mux.HandleFunc("POST /again", h.guard.protect(h.act(source.GetAgain, "again")))
+	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
+	mux.HandleFunc("POST /login", h.login)
+	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
+		h.guard.logout(r)
+		setCookie(w, r, "")
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	})
+	mux.Handle("GET /assets/", http.FileServerFS(assets))
+	// Browsers send the cookie along with some requests that other sites make.
+	return secure(http.NewCrossOriginProtection().Handler(mux))
+}
+
+func secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cache-Control", "no-store")
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			h.Set("Cache-Control", "max-age=3600")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *handler) login(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	session, problem, status := h.guard.login(r.PostFormValue("password"))
+	if problem != "" {
+		h.render(w, status, "login", problem)
+		return
+	}
+	setCookie(w, r, session)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (h *handler) render(w http.ResponseWriter, status int, name string, data any) {
+	var b bytes.Buffer
+	if err := pages.ExecuteTemplate(&b, name, data); err != nil {
+		h.log.Error("could not draw a page", "page", name, "err", err)
+		http.Error(w, "supervisarr couldn't draw this page. The log has the details.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = b.WriteTo(w)
+}
+
+func (h *handler) act(do func(context.Context, string, int) error, name string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+		id, err := strconv.Atoi(r.PostFormValue("id"))
+		if err != nil {
+			http.Error(w, "That title has no valid ID. Go back and reload the page.", http.StatusBadRequest)
+			return
+		}
+		err = do(r.Context(), r.PostFormValue("kind"), id)
+		switch {
+		case errors.Is(err, supervisor.ErrUnknownTitle):
+			http.Error(w, "That title is no longer here. Go back and reload the page.", http.StatusNotFound)
+			return
+		case err != nil:
+			h.log.Error("could not do what the page asked", "action", name, "err", err)
+			http.Error(w, "Radarr or Sonarr didn't answer. Go back and try again; the log has the details.", http.StatusBadGateway)
+			return
+		}
+		h.wake()
+		http.Redirect(w, r, "/?done="+name, http.StatusSeeOther)
+	}
+}
+
+// group is a heading and the titles under it.
+type group struct {
+	State  supervisor.State
+	Name   string
+	Icon   string
+	Titles []row
+}
+
+// Count is how many titles there are, in words.
+func (g group) Count() string { return plural(len(g.Titles), "title") }
+
+type row struct {
+	supervisor.TitleStatus
+	Summary    string
+	Pill, Tone string
+	Detail     string
+	Again      string // the label of the button that gets deleted files again
+}
+
+type event struct {
+	What, Why, When string
+}
+
+type view struct {
+	Notice   string
+	DryRun   bool
+	Warnings []string
+	Checked  string
+	Totals   []group // the states most worth counting, even when empty
+	Groups   []group
+}
+
+func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
+	defer cancel()
+	st, err := h.source.Status(ctx)
+	if err != nil {
+		h.unreadable(w, err)
+		return
+	}
+	h.render(w, http.StatusOK, "titles", h.view(st, r.URL.Query().Get("done")))
+}
+
+func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
+	decisions, err := h.source.Decisions(r.Context(), shownDecisions)
+	if err != nil {
+		h.unreadable(w, err)
+		return
+	}
+	var events []event
+	for _, d := range decisions {
+		events = append(events, newEvent(d, h.now()))
+	}
+	h.render(w, http.StatusOK, "activity", events)
+}
+
+func (h *handler) unreadable(w http.ResponseWriter, err error) {
+	h.log.Error("could not load a page", "err", err)
+	http.Error(w, "supervisarr couldn't read its database. The log has the details.", http.StatusInternalServerError)
+}
+
+func (h *handler) view(st supervisor.Status, done string) view {
+	now := h.now()
+	v := view{DryRun: st.DryRun, Checked: "The first check of your watchlist is still running."}
+	switch done {
+	case "search":
+		v.Notice = "Searching now. Reload in a few minutes to see what it found."
+	case "again":
+		v.Notice = "Getting it again. Reload in a few minutes to see what it found."
+	}
+	if !st.Last.At.IsZero() {
+		v.Checked = "Watchlist checked " + ago(now.Sub(st.Last.At)) + "."
+		if st.Last.Err != nil {
+			v.Checked = ""
+			v.Warnings = append(v.Warnings, "The last check, "+ago(now.Sub(st.Last.At))+", didn't finish: "+st.Last.Err.Error())
+		}
+	}
+	if st.Last.Full {
+		v.Warnings = append(v.Warnings, "Downloads are on hold, as there is too little free space. Delete something you've finished with.")
+	}
+	for _, p := range st.Problems {
+		v.Warnings = append(v.Warnings, "Some titles are missing from this page: "+p.Error())
+	}
+	for _, g := range []group{
+		{State: supervisor.Looking, Name: "Still looking", Icon: "search"},
+		{State: supervisor.Coming, Name: "On its way", Icon: "download"},
+		{State: supervisor.Ready, Name: "Ready to watch", Icon: "circle-check"},
+		{State: supervisor.Unaired, Name: "Not out yet", Icon: "clock"},
+		{State: supervisor.Deleted, Name: "Deleted", Icon: "trash-2"},
+	} {
+		for _, t := range st.Titles {
+			if t.State == g.State {
+				g.Titles = append(g.Titles, newRow(t, now))
+			}
+		}
+		if g.State != supervisor.Deleted {
+			v.Totals = append(v.Totals, g)
+		}
+		if len(g.Titles) > 0 {
+			v.Groups = append(v.Groups, g)
+		}
+	}
+	return v
+}
+
+func newRow(t supervisor.TitleStatus, now time.Time) row {
+	r := row{TitleStatus: t}
+	var parts []string
+	for _, c := range []struct {
+		state supervisor.State
+		words string
+	}{
+		{supervisor.Ready, "ready"},
+		{supervisor.Coming, "on the way"},
+		{supervisor.Looking, "to find"},
+		{supervisor.Later, "for later"},
+		{supervisor.Deleted, "deleted"},
+	} {
+		if n := t.Count(c.state); n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, c.words))
+		}
+	}
+	if len(parts) > 0 {
+		r.Summary = "Episodes: " + strings.Join(parts, " · ")
+	}
+	if t.CanGetAgain() {
+		r.Again = "Get again"
+		if len(t.Seasons) > 0 {
+			r.Again = "Get deleted episodes again"
+		}
+	}
+	if t.CanSearch() {
+		r.Pill, r.Tone, r.Detail = "Next in line", "tone-wait", "It's searched for in the next check."
+		if wait := t.Next.Sub(now); wait > 0 {
+			r.Pill, r.Detail = "Waiting", "Searches again in "+span(wait)+"."
+		}
+		if t.Reason != "" {
+			r.Pill, r.Tone = "Nothing found", "tone-warn"
+			r.Detail = "Last search: " + t.Reason + ". " + r.Detail
+		}
+	}
+	return r
+}
+
+// newEvent puts a decision in the user's words.
+func newEvent(d store.Decision, now time.Time) event {
+	verbs := map[string][2]string{
+		"add movie":      {"Added", "Would add"},
+		"add show":       {"Added", "Would add"},
+		"remove movie":   {"Removed", "Would remove"},
+		"remove show":    {"Removed", "Would remove"},
+		"grab":           {"Fetched", "Would fetch"},
+		"wait":           {"Found nothing for", "Found nothing for"},
+		"stop fetching":  {"Stopped fetching", "Would stop fetching"},
+		"create library": {"Created the library", "Would create the library"},
+	}
+	verb, ok := verbs[d.Action]
+	if !ok {
+		verb = [2]string{d.Action + ":", "Would " + d.Action + ":"}
+	}
+	i := 0
+	if d.DryRun {
+		i = 1
+	}
+	return event{What: verb[i] + " " + d.Title, Why: d.Reason, When: ago(now.Sub(d.At))}
+}
+
+func ago(d time.Duration) string {
+	if d < time.Minute {
+		return "just now"
+	}
+	return span(d) + " ago"
+}
+
+// span is a length of time in its largest unit.
+func span(d time.Duration) string {
+	n, unit := int(d.Round(time.Minute)/time.Minute), "minute"
+	switch {
+	case d >= 48*time.Hour:
+		n, unit = int(d/(24*time.Hour)), "day"
+	case d >= 90*time.Minute:
+		n, unit = int(d.Round(time.Hour)/time.Hour), "hour"
+	}
+	return plural(max(n, 1), unit)
+}
+
+func plural(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
+}

@@ -89,6 +89,36 @@ func TestRunsServesHealthAndStops(t *testing.T) {
 	}
 }
 
+// The page is only there with a password.
+func TestWebPage(t *testing.T) {
+	for _, password := range []string{"", "long enough password"} {
+		t.Setenv("SUPERVISARR_PASSWORD", password)
+		config, plexURL, listen, passes, _ := setup(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- run(ctx, config, plexURL, false, slog.New(slog.DiscardHandler)) }()
+		status := 0
+		for end := time.Now().Add(10 * time.Second); (status == 0 || passes.Load() == 0) && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			req, _ := http.NewRequest(http.MethodGet, "http://"+listen+"/login", nil)
+			if res, err := http.DefaultClient.Do(req); err == nil {
+				status = res.StatusCode
+				_ = res.Body.Close()
+			}
+		}
+		want := http.StatusOK
+		if password == "" {
+			want = http.StatusNotFound
+		}
+		if status != want {
+			t.Errorf("password %q: status %d, not %d", password, status, want)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestOnce(t *testing.T) {
 	config, plexURL, _, passes, down := setup(t)
 	var out bytes.Buffer

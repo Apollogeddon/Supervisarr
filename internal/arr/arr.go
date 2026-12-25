@@ -210,12 +210,16 @@ func (c *Client) queue(ctx context.Context) ([]queueRecord, error) {
 }
 
 type historyRecord struct {
-	EpisodeID int    `json:"episodeId"`
-	EventType string `json:"eventType"`
+	EpisodeID int       `json:"episodeId"`
+	EventType string    `json:"eventType"`
+	Date      time.Time `json:"date"`
 }
 
-// hadFile reports whether an event means that there was a file.
-func (h historyRecord) hadFile() bool {
+// hadFile reports whether an event since then means that there was a file.
+func (h historyRecord) hadFile(since time.Time) bool {
+	if h.Date.Before(since) {
+		return false
+	}
 	switch h.EventType {
 	case "downloadFolderImported", "seriesFolderImported", "episodeFileDeleted", "movieFileDeleted":
 		return true
