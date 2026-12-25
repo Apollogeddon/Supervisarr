@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
 )
 
 // afterSwap covers the time that Radarr or Sonarr takes to record that a file was deleted, so that
@@ -257,14 +258,16 @@ func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) 
 	return out, nil
 }
 
-// trying is a download that should be moving.
+// trying is a download that should be moving, or that the app can't import.
 type trying struct {
 	kind        string
 	id, episode int
+	hash        string
 	stalled     bool
+	refused     bool
 }
 
-// swapStalled swaps the downloads that haven't moved for too long.
+// swapStalled swaps the downloads that haven't moved for too long, and streams that can't be imported.
 func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 	after := s.cfg.Releases.StalledAfter
 	if after == 0 {
@@ -274,20 +277,38 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 	if err != nil {
 		return err
 	}
-	stalled := 0
+	stalled, moving := 0, 0
 	for _, d := range downloads {
-		if d.stalled {
+		switch {
+		case d.refused:
+		case d.stalled:
 			stalled++
+		default:
+			moving++
 		}
 	}
-	if stalled > 1 && stalled == len(downloads) {
+	offline := stalled > 1 && moving == 0
+	if offline {
 		s.log.Warn("not swapping: every download has stalled, which looks like the download client's connection", "downloads", stalled)
-		return nil
 	}
-	why := "no progress for " + strings.TrimSuffix(strings.TrimSuffix(after.String(), "0s"), "0m") + " with"
+	period := strings.TrimSuffix(strings.TrimSuffix(after.String(), "0s"), "0m")
 	for _, d := range downloads {
-		if !d.stalled || d.id == 0 {
+		if !d.stalled || d.id == 0 || offline && !d.refused {
 			continue
+		}
+		why := "no progress for " + period + " with"
+		if d.refused {
+			why = "could not be imported for " + period + ":"
+			if d.kind == kindShow {
+				// The episodes that did import still play from the download.
+				imported, err := s.sonarr.Imported(ctx, d.id, d.hash)
+				if err != nil {
+					return err
+				}
+				if imported {
+					continue
+				}
+			}
 		}
 		it, err := s.item(ctx, d.kind, d.id, d.episode)
 		if err == nil && it.download != nil {
@@ -300,17 +321,24 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 	return nil
 }
 
-// watchDownloads returns every download that should be moving, once each. Those that aren't
+// watchDownloads returns every download that should be moving or can't be imported, once each. Those that aren't
 // supervisarr's have no ID: they only help to tell a dead release from a dead connection.
 func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after time.Duration) (map[string]trying, error) {
 	out := map[string]trying{}
 	see := func(d arr.Download, t trying) error {
-		if _, seen := out[d.Hash]; seen && t.id == 0 || d.Hash == "" || !d.Trying() {
+		// A download that takes up disk space is worth importing by hand, but a stream isn't.
+		streams := s.cfg.Watchlist.Mode == config.Stream
+		t.hash, t.refused = d.Hash, d.Refused() && streams
+		// Another try at an import can take longer than a pass, and mustn't start the clock again.
+		again := d.State == "importing" && streams
+		if _, seen := out[d.Hash]; seen && t.id == 0 || d.Hash == "" || !d.Trying() && !t.refused && !again {
 			return nil
 		}
 		since, err := s.store.SeeProgress(ctx, s.key(t.kind, 0)+"/"+d.Hash, int64(d.Left), s.now(), max(3*s.cfg.Interval, longPass))
 		t.stalled = s.now().Sub(since) >= after
-		out[d.Hash] = t
+		if !again {
+			out[d.Hash] = t
+		}
 		return err
 	}
 	if s.radarr != nil {

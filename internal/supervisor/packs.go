@@ -11,7 +11,8 @@ import (
 )
 
 // Some shows, mostly finished ones, are only shared as a series pack: one torrent with several
-// seasons. Sonarr never takes one by itself, so supervisarr names the episodes it wants from it.
+// seasons. Sonarr never takes one by itself, so supervisarr names the episodes it wants from it. With
+// a torrent client configured it does the same for a pack of one season.
 
 // packAgain is how long to leave a series pack that didn't have an episode it should have had.
 const packAgain = 7 * 24 * time.Hour
@@ -19,19 +20,24 @@ const packAgain = 7 * 24 * time.Hour
 // worthIt reports whether to take a pack for the episodes that are wanted from it. One that is mostly
 // unwanted wastes space when every file is downloaded in full.
 func (s *Supervisor) worthIt(wanted, of int) bool {
-	return s.cfg.Watchlist.Mode == config.Stream || 2*wanted >= of
+	return s.torrents != nil || s.cfg.Watchlist.Mode == config.Stream || 2*wanted >= of
 }
 
-// usable approves the series packs that have an episode in need, and turns down the releases that
+// inPart reports whether a release is a pack that can be taken for some of its episodes.
+func (s *Supervisor) inPart(r arr.Release) bool {
+	return r.SeriesPack() || s.torrents != nil && r.Hash != "" && r.Pack()
+}
+
+// usable approves the packs that have an episode in need, and turns down the releases that
 // were swapped out.
 func (s *Supervisor) usable(ctx context.Context, series int, need map[int]bool, releases []arr.Release) ([]arr.Release, error) {
-	if slices.ContainsFunc(releases, arr.Release.SeriesPack) {
+	if slices.ContainsFunc(releases, s.inPart) {
 		tried, err := s.tried(ctx, series)
 		if err != nil {
 			return nil, err
 		}
 		for i, r := range releases {
-			if !r.SeriesPack() {
+			if !s.inPart(r) {
 				continue
 			}
 			var wanted []int
@@ -40,6 +46,11 @@ func (s *Supervisor) usable(ctx context.Context, series int, need map[int]bool, 
 					wanted = append(wanted, e.ID)
 				}
 			}
+			if r.Approved && len(wanted) == len(r.Episodes) {
+				continue // Sonarr can have all of it
+			}
+			// Or Sonarr would get all of one that nothing is wanted from.
+			releases[i].Approved = false
 			if len(wanted) > 0 && s.worthIt(len(wanted), len(r.Episodes)) {
 				releases[i].Approved, releases[i].FullSeason, releases[i].Wanted = true, true, wanted
 			}
@@ -90,7 +101,7 @@ func (s *Supervisor) cover(ctx context.Context, episodes []int, left, need map[i
 	}
 }
 
-// clearPacks takes the series packs that were imported out of Sonarr's queue. Sonarr expects every
+// clearPacks takes the packs that were imported out of Sonarr's queue. Sonarr expects every
 // episode of a pack, so one with some that weren't wanted, or are missing, would stay there for good
 // and look like it's still on its way.
 func (s *Supervisor) clearPacks(ctx context.Context, lib *library) error {
@@ -114,7 +125,7 @@ func (s *Supervisor) clearPacks(ctx context.Context, lib *library) error {
 	}
 	for hash, d := range packs {
 		i := slices.IndexFunc(lib.series, func(sh arr.Series) bool { return sh.ID == d.Series && managed(sh.Tags, lib.forTV.Tag) })
-		if i < 0 || len(seasons[hash]) < 2 {
+		if i < 0 || len(seasons[hash]) < 2 && (s.torrents == nil || len(holds[hash]) < 2) {
 			continue
 		}
 		imported, err := s.sonarr.Imported(ctx, d.Series, hash)
@@ -199,6 +210,15 @@ func (s *Supervisor) fromPacks(ctx context.Context, sh arr.Series, episodes []ar
 		}
 		if slices.ContainsFunc(turnedDown, func(name string) bool { return plain(name) == plain(p.Name) }) {
 			continue
+		}
+		if s.torrents != nil {
+			done, err := s.fromTorrent(ctx, sh, p, fresh, need)
+			if err != nil {
+				s.log.Warn("could not choose from a pack", "title", sh.Title, "pack", p.Name, "err", err)
+			}
+			if done || err != nil {
+				continue
+			}
 		}
 		files, err := s.sonarr.FilesIn(ctx, sh.ID, p.Path)
 		if err != nil {

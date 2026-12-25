@@ -267,16 +267,21 @@ type Release struct {
 	Approved   bool    `json:"approved"`
 	FullSeason bool    `json:"fullSeason"`
 	Indexer    string  `json:"indexer"`
+	Hash       string  `json:"infoHash"` // of its torrent, if the indexer says
 	Quality    Quality `json:"quality"`
 	// Rejections is why the app didn't approve the release.
 	Rejections []string `json:"rejections"`
+	Minutes    float64  `json:"ageMinutes"` // since it was posted
+	Score      int      `json:"customFormatScore"`
 	Episodes   []struct {
 		ID int `json:"id"`
 	} `json:"mappedEpisodeInfo"`
 	Languages json.RawMessage `json:"languages"`
 
-	// Wanted is set on a series pack: the IDs of the episodes to grab it for.
+	// Wanted is set on a pack that is only taken for some episodes: their IDs.
 	Wanted []int `json:"-"`
+	// Films is set on a collection of films that is taken for one of them.
+	Films bool `json:"-"`
 }
 
 // seriesPack is how Sonarr turns down every release with more than one season. It leaves them for
@@ -293,14 +298,21 @@ var besideThePoint = []string{
 // SeriesPack reports whether the release has more than one season, and nothing else is wrong with
 // it: its quality, size and seeders are what the app accepts.
 func (r Release) SeriesPack() bool {
-	found := false
-	for _, why := range r.Rejections {
-		if !slices.ContainsFunc(besideThePoint, func(start string) bool { return strings.HasPrefix(why, start) }) {
-			return false
-		}
-		found = found || strings.HasPrefix(why, seriesPack)
-	}
-	return found
+	return r.Pack() && slices.ContainsFunc(r.Rejections, func(why string) bool { return strings.HasPrefix(why, seriesPack) })
+}
+
+// Pack reports whether the release has whole seasons, and nothing is wrong with it but that some of
+// its episodes aren't needed.
+func (r Release) Pack() bool {
+	return r.FullSeason && !slices.ContainsFunc(r.Rejections, func(why string) bool {
+		return !slices.ContainsFunc(besideThePoint, func(start string) bool { return strings.HasPrefix(why, start) })
+	})
+}
+
+// UnknownMovie reports whether all that Radarr has against the release is that it can't tell which
+// movie it is, as with a collection. It hasn't looked at the quality then.
+func (r Release) UnknownMovie() bool {
+	return len(r.Rejections) == 1 && (strings.HasPrefix(r.Rejections[0], "Unknown Movie") || strings.HasPrefix(r.Rejections[0], "Unable to parse release"))
 }
 
 // search returns the releases for a title in the app's own order, best quality and score first.
@@ -333,6 +345,7 @@ type Download struct {
 	Path    string `json:"outputPath"` // where its files are, once it has them
 	Status  string `json:"status"`
 	State   string `json:"trackedDownloadState"`
+	Health  string `json:"trackedDownloadStatus"`
 	Series  int    `json:"seriesId"`     // of an episode
 	Season  int    `json:"seasonNumber"` // of an episode
 }
@@ -340,6 +353,12 @@ type Download struct {
 // Finished reports whether the download is done and it's the app's turn, or the app gave up on it.
 // Sonarr goes back and forth between the two while it can't import everything.
 func (d Download) Finished() bool { return d.State == "importPending" || d.State == "importBlocked" }
+
+// Refused reports whether the app has the whole download but can't import it, rather than not having
+// got to it yet.
+func (d Download) Refused() bool {
+	return d.Finished() && (d.Health == "warning" || d.Health == "error")
+}
 
 // Trying reports whether the download client is meant to be downloading it right now, rather than
 // having it paused, waiting for its turn or finished.
@@ -362,12 +381,23 @@ func (q Queue) Has(id int) bool {
 	return ok
 }
 
+// queue returns every record, a page at a time, as whole shows can make for thousands.
 func (c *Client) queue(ctx context.Context) ([]queueRecord, error) {
-	var page struct {
-		Records []queueRecord `json:"records"`
+	var out []queueRecord
+	for n := 1; ; n++ {
+		var page struct {
+			Total   int           `json:"totalRecords"`
+			Records []queueRecord `json:"records"`
+		}
+		query := url.Values{"page": {strconv.Itoa(n)}, "pageSize": {"1000"}, "includeUnknownMovieItems": {"true"}}
+		if err := c.get(ctx, "queue", query, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Records...)
+		if len(page.Records) == 0 || len(out) >= page.Total {
+			return out, nil
+		}
 	}
-	err := c.get(ctx, "queue", url.Values{"pageSize": {"1000"}}, &page)
-	return page.Records, err
 }
 
 // DropDownload removes a download from the app and its download client, with what it downloaded.

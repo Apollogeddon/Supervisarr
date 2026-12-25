@@ -170,3 +170,52 @@ func TestLeavesDownloadsThatOnlyLookStalled(t *testing.T) {
 		})
 	}
 }
+
+func TestSwapsAStreamThatCannotBeImported(t *testing.T) {
+	refused := obj{"status": "completed", "sizeleft": 0, "trackedDownloadState": "importPending", "trackedDownloadStatus": "warning"}
+	for name, tt := range map[string]struct {
+		extra    obj
+		imported bool
+		change   func(*config.Config)
+		want     bool
+	}{
+		"refused":                       {want: true},
+		"only waiting its turn":         {extra: obj{"trackedDownloadStatus": "ok"}},
+		"a pack with episodes that did": {imported: true},
+		"in download mode":              {change: func(c *config.Config) { c.Watchlist.Mode = config.Download }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &fakeArr{
+				titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil)},
+				queue:   []obj{with(with(queued(4, obj{"seriesId": 1, "episodeId": 1}), refused), tt.extra)},
+				history: []obj{event("grabbed", "odd", "AA", 1, "2026-06-01T00:00:00Z")},
+			}
+			if tt.imported {
+				s.history = append(s.history, event("downloadFolderImported", "odd", "AA", 2, "2026-06-01T01:00:00Z"))
+			}
+			h := newHarness(t, nil, s, []string{"s1"}, tt.change)
+			s.onDelete = func() { s.queue = nil }
+			for i := range 6*3 + 1 {
+				if len(s.writes) != 0 {
+					t.Fatalf("swapped too early: %v", s.writes)
+				}
+				// Sonarr tries again now and then, for over an hour here.
+				state := "importPending"
+				if i >= 6 && i < 12 {
+					state = "importing"
+				}
+				s.queue[0]["trackedDownloadState"] = state
+				h.pass(t)
+				h.clock = h.clock.Add(20 * time.Minute)
+			}
+			var want []string
+			if tt.want {
+				want = []string{"DELETE queue/4" + dropQuery}
+			}
+			equal(t, "writes", s.writes, want)
+			if d, _ := h.Decisions(t.Context(), 9); tt.want && (len(d) == 0 || !slices.ContainsFunc(d, func(d store.Decision) bool { return d.Reason == "could not be imported for 6h: odd" })) {
+				t.Errorf("decisions: %+v", d)
+			}
+		})
+	}
+}

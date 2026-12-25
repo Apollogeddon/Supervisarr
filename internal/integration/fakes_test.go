@@ -2,10 +2,12 @@ package integration
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,10 +17,11 @@ import (
 
 // The info hashes of the releases that should win.
 const (
-	episode1  = "0000000000000000000000000000000000000003"
-	episode2  = "0000000000000000000000000000000000000004"
-	movieWeb  = "0000000000000000000000000000000000000006"
-	wholeShow = "0000000000000000000000000000000000000007"
+	episode1   = "0000000000000000000000000000000000000003"
+	episode2   = "0000000000000000000000000000000000000004"
+	movieWeb   = "0000000000000000000000000000000000000006"
+	wholeShow  = "0000000000000000000000000000000000000007"
+	collection = "0000000000000000000000000000000000000010"
 )
 
 const caps = `<caps><server/><limits max="100" default="100"/><searching><search available="yes" supportedParams="q"/>` +
@@ -36,6 +39,9 @@ type fakes struct {
 	categories map[string]map[string]string
 	grabs      []string
 	torrents   []map[string]any // what qBittorrent has
+	films      string           // the title of a collection that the indexer has as well
+	files      []map[string]any // of the torrent
+	folder     string           // where those are
 	dropped    []string         // the hashes of the torrents deleted from it
 }
 
@@ -46,6 +52,21 @@ func (f *fakes) finishTorrent(name, hash, category, folder string) {
 	defer f.mu.Unlock()
 	for k, v := range map[string]any{"state": "uploading", "progress": 1.0, "eta": 0, "save_path": folder, "content_path": filepath.Join(folder, name)} {
 		f.torrents[0][k] = v
+	}
+}
+
+// setFiles has qBittorrent know the files of its torrent, which are in folder.
+func (f *fakes) setFiles(t *testing.T, folder string, video []byte, names ...string) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.folder, f.files = folder, nil
+	for i, name := range names {
+		path := filepath.Join(folder, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, video, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		f.files = append(f.files, map[string]any{"index": i, "name": name, "size": len(video), "progress": 1, "priority": 1})
 	}
 }
 
@@ -150,6 +171,11 @@ func startFakes(t *testing.T) *fakes {
 		if strings.Contains(q.Get("cat"), "2040") {
 			results = result("Test Movie 2020 1080p BluRay x265-GRP", 2, hash(5), 2040) +
 				result("Test Movie 2020 1080p WEB-DL x264-POP", 70, movieWeb, 2040)
+			f.mu.Lock()
+			if f.films != "" {
+				results = result(f.films, 60, collection, 2040)
+			}
+			f.mu.Unlock()
 		}
 		_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><rss xmlns:torznab="http://torznab.com/schemas/2015/feed" version="2.0"><channel>%s</channel></rss>`, results)
 	})
@@ -168,6 +194,28 @@ func startFakes(t *testing.T) *fakes {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		write(w, append([]map[string]any{}, f.torrents...))
+	})
+	mux.HandleFunc("/api/v2/torrents/files", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		write(w, f.files)
+	})
+	// As distribyted does, it takes the files that aren't wanted out of the folder.
+	mux.HandleFunc("/api/v2/torrents/filePrio", func(_ http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for id := range strings.SplitSeq(r.FormValue("id"), "|") {
+			i, _ := strconv.Atoi(id)
+			f.files[i]["priority"], _ = strconv.Atoi(r.FormValue("priority"))
+			path := filepath.Join(f.folder, f.files[i]["name"].(string))
+			from, to := path, path+".hidden"
+			if f.files[i]["priority"] != 0 {
+				from, to = to, from
+			}
+			if err := os.Rename(from, to); err != nil {
+				t.Error(err)
+			}
+		}
 	})
 	mux.HandleFunc("/api/v2/torrents/delete", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()

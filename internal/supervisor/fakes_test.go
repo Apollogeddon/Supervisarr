@@ -46,8 +46,10 @@ type fakeArr struct {
 	writes   []string
 	bodies   []obj
 	grabs    []string
-	inPack   []obj // the files of a pack from before
-	wanted   []any // the episodes that each grab was for, or nil for all of them
+	delays   []obj          // its delay profiles
+	names    map[string]obj // what it makes of file names
+	inPack   []obj          // the files of a pack from before
+	wanted   []any          // the episodes that each grab was for, or nil for all of them
 	searches []string
 }
 
@@ -80,6 +82,13 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("movie/lookup", func(*http.Request) any {
 		return []obj{{"title": "One", "tmdbId": 1}, {"title": "Two", "tmdbId": 2}}
 	})
+	reply("parse", func(r *http.Request) any {
+		name := r.URL.Query().Get("title")
+		if p, ok := f.names[name]; ok {
+			return p
+		}
+		return obj{"title": name}
+	})
 	reply("manualimport", func(r *http.Request) any {
 		if r.URL.Query().Get("folder") != "/downloads/pack" || r.URL.Query().Has("seriesId") {
 			t.Errorf("looked in %s", r.URL)
@@ -92,7 +101,14 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("queue", func(*http.Request) any { return obj{"records": f.queue} })
 	reply("history/movie", func(*http.Request) any { return f.history })
 	reply("history/series", func(*http.Request) any { return f.history })
-	reply("qualityprofile", func(*http.Request) any { return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default"}} })
+	reply("delayprofile", func(*http.Request) any { return append([]obj{}, f.delays...) })
+	reply("qualityprofile", func(*http.Request) any {
+		return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default", "items": []obj{
+			{"allowed": true, "quality": obj{"id": 7}},
+			{"allowed": false, "quality": obj{"id": 1}},
+			{"allowed": true, "items": []obj{{"allowed": true, "quality": obj{"id": 3}}}},
+		}}}
+	})
 	reply("rootfolder", func(*http.Request) any {
 		out := []obj{}
 		for _, path := range f.roots {
@@ -250,6 +266,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 	cfg.DryRun = false
 	cfg.Watchlist = config.Watchlist{Mode: config.Stream, Tag: "stream"}
 	cfg.Stream.Ahead = 0
+	cfg.Releases.SearchGap = 0
 	for _, a := range []struct {
 		fake *fakeArr
 		cfg  *config.Arr

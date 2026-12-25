@@ -38,7 +38,8 @@ type rig struct {
 	radarr, sonarr *app
 	fakes          *fakes
 	libraries      config.Libraries
-	ahead          int // episodes of a show in stream mode, or 0 for all of them
+	ahead          int  // episodes of a show in stream mode, or 0 for all of them
+	torrents       bool // whether supervisarr chooses the files in the torrent client
 }
 
 // pass runs one pass with a new database, and returns the folder it's in.
@@ -61,6 +62,9 @@ func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist .
 	cfg.Libraries, cfg.Plex.URL = r.libraries, r.fakes.url
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
 	cfg.Sonarr = config.Arr{URL: r.sonarr.url, APIKey: apiKey}
+	if r.torrents {
+		cfg.TorrentClient = config.TorrentClient{URL: r.fakes.url}
+	}
 	ctx, dir := context.Background(), t.TempDir()
 	st, err := store.Open(ctx, dir)
 	if err != nil {

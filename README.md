@@ -10,11 +10,13 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 - **Follows your watchlist.** New titles are added to Radarr and Sonarr. A title you already have is left alone.
 - **Chooses by seeders as well as quality.** Radarr and Sonarr still decide what is acceptable and score it, with your own quality profiles.
+- **Waits as long as you do.** A release that is newer than the delay profile for these titles allows is left until the next search, unless it scores high enough to skip the wait.
 - **Works with both kinds of download client.**
-  - `download` mode, for a client such as qBittorrent, stops when disk space runs low, and leaves a pack that is mostly episodes you don't need yet.
+  - `download` mode, for a client such as qBittorrent, stops when disk space runs low, and leaves a pack that is mostly episodes you don't need yet, unless it can choose the files.
   - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), takes such a pack when single episodes have too few seeders, as only what you play takes space.
 - **Gets the next episodes, not the whole show.** It has the next 3 ready from the last one you watched in Plex, even if that was before you added the show, and gets more as you watch. On a show's page, **Start from** picks any other episode, or the latest 3. Set `ahead` for another number, or to 0 in `stream` mode for the whole show.
 - **Takes shows as they are shared.** Single episodes, season packs and packs of several seasons all count, and a pack with enough seeders goes first when you want all of it. When you only want the next few episodes, it looks for each one before settling for a pack. From a pack of several seasons it takes only the episodes you lack, and never one you deleted. When you need more of them, it has Sonarr import them from the pack you already have.
+- **Takes only the files you want.** Give it your torrent client as `torrent_client` and it chooses the files in a pack: the next episodes, or one film of a collection. qBittorrent doesn't download the others, and distribyted leaves them out of its folders. As you watch, it turns on the next file and has Sonarr import that, without another search. Radarr and Sonarr still find, fetch and import everything. A collection is only taken when a film has no release of its own with enough seeders.
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
 - **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Add**.
 - **Uses the ratings you prefer.** Set `plex.ratings` to `tmdb` and every film library in Plex shows and sorts by TMDB's ratings, as shows already do.
@@ -30,7 +32,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 | | |
 | :--- | :--- |
-| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, keeping titles, leaving deleted titles alone, dry-run |
+| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, choosing files in packs and collections, keeping titles, leaving deleted titles alone, dry-run |
 | **Built, tested against stand-ins** | The web page |
 | **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions (the titles are read from the real Plex, your history and libraries aren't yet) |
 | **Planned** | Showing the suggestions in Plex itself |
@@ -39,6 +41,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 - A Plex account
 - Radarr, Sonarr, or both (tested with Radarr 7.1 and Sonarr 5.0), with their indexers and a torrent client set up. Packs of several seasons need Sonarr 5, and a season range in their name, such as `S01-S05`
+- To choose the files in a pack: qBittorrent (tested with 5.3), or a distribyted whose qBittorrent API has `torrents/filePrio`
 - Docker, or Go 1.27 to build it yourself
 
 ## Getting started
