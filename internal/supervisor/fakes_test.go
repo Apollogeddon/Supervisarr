@@ -45,6 +45,7 @@ type fakeArr struct {
 	writes   []string
 	bodies   []obj
 	grabs    []string
+	wanted   []any // the episodes that each grab was for, or nil for all of them
 	searches []string
 }
 
@@ -144,6 +145,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 		if path == "release" {
 			guid, _ := body["guid"].(string)
 			f.grabs = append(f.grabs, guid)
+			f.wanted = append(f.wanted, body["episodeIds"])
 			if f.refuse[guid] {
 				w.WriteHeader(http.StatusConflict)
 			}
@@ -291,6 +293,12 @@ func release(guid string, seeders any, episodes ...int) obj {
 
 func pack(guid string, seeders any, episodes ...int) obj {
 	return with(release(guid, seeders, episodes...), obj{"fullSeason": true})
+}
+
+// seriesPack is turned down the way Sonarr does it, with any other reasons it has.
+func seriesPack(guid string, seeders any, episodes []int, reasons ...string) obj {
+	why := append([]string{"Multi-season release, not grabbed automatically. Grab it from interactive search to import all seasons"}, reasons...)
+	return with(pack(guid, seeders, episodes...), obj{"approved": false, "rejections": why})
 }
 
 func with(o, extra obj) obj {

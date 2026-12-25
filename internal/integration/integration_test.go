@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
@@ -28,6 +29,9 @@ const (
 	keptMovie    = 603
 	deletedMovie = 604
 	show         = 81189
+	finishedShow = 90001
+
+	wholeShowName = "Finished Show S01-S03 1080p BluRay x265-GRP"
 )
 
 type rig struct {
@@ -242,6 +246,73 @@ func TestRealApps(t *testing.T) {
 		}
 		if _, err := os.Stat(file); err != nil {
 			t.Errorf("the file is gone: %v", err)
+		}
+	})
+	t.Run("gets a finished show from one series pack", func(t *testing.T) {
+		kept := seedFinishedShow(t, r.sonarr, filepath.Join(media, "tv"))
+		watchlist := []string{"m604", fmt.Sprintf("s%d", finishedShow)}
+		s, _ := r.supervisor(t, false, config.Stream, watchlist...)
+		if err := s.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		r.wantGrabs(t, wholeShow)
+
+		video, err := os.ReadFile("testdata/episode.mkv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		downloads := t.TempDir()
+		for i := range 9 {
+			path := filepath.Join(downloads, wholeShowName, fmt.Sprintf("Season %d", i/3+1), fmt.Sprintf("Finished Show S0%dE0%d 1080p BluRay x265-GRP.mkv", i/3+1, i%3+1))
+			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, video, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.fakes.finishTorrent(wholeShowName, wholeShow, "tv-sonarr", downloads)
+		sonarr := arr.NewSonarr(r.sonarr.url, apiKey)
+		allThere := func() bool {
+			episodes, err := sonarr.Episodes(t.Context(), 2)
+			return err == nil && !slices.ContainsFunc(episodes, func(e arr.Episode) bool { return e.ID != 13 && !e.HasFile })
+		}
+		waitFor(t, r.sonarr, "the import", func() bool {
+			q, err := sonarr.QueuedEpisodes(t.Context())
+			return err == nil && len(q) > 0 && q[12].Finished() && allThere()
+		})
+		episodes, err := sonarr.Episodes(t.Context(), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range episodes {
+			if e.HasFile != (e.ID != 13) {
+				t.Errorf("episode %d has a file: %v", e.ID, e.HasFile)
+			}
+		}
+		if b, err := os.ReadFile(kept); string(b) != "x" {
+			t.Errorf("the episode that was there has changed: %d bytes, %v", len(b), err)
+		}
+
+		dropped := len(r.fakes.dropped)
+		waitFor(t, r.sonarr, "a tidy queue", func() bool {
+			if err := s.Pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			q, err := sonarr.QueuedEpisodes(t.Context())
+			return err == nil && len(q) == 0
+		})
+		r.wantGrabs(t)
+		for range 2 { // it must not come back while the torrent client still has it
+			waitFor(t, r.sonarr, "an empty queue", func() bool {
+				q, err := sonarr.QueuedEpisodes(t.Context())
+				return err == nil && len(q) == 0
+			})
+			time.Sleep(3 * time.Second)
+		}
+		if len(r.fakes.dropped) != dropped {
+			t.Error("the torrent was removed")
+		}
+		st, err := s.Details(t.Context(), "series", 2)
+		if err != nil || st.State != supervisor.Ready || st.Count(supervisor.Ready) != 8 || st.Count(supervisor.Deleted) != 1 {
+			t.Errorf("the show is %s with %d ready and %d deleted, error %v", st.State, st.Count(supervisor.Ready), st.Count(supervisor.Deleted), err)
 		}
 	})
 	t.Run("adds titles", func(t *testing.T) {

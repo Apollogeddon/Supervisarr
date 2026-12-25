@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -129,6 +131,42 @@ func (s *Sonarr) SearchSeason(ctx context.Context, series, season int) ([]Releas
 // SearchEpisode returns the releases for an episode.
 func (s *Sonarr) SearchEpisode(ctx context.Context, episode int) ([]Release, error) {
 	return s.search(ctx, idQuery("episodeId", episode))
+}
+
+// GrabWanted sends a series pack to the download client for its wanted episodes alone. Sonarr then
+// leaves out the others when it imports it.
+func (s *Sonarr) GrabWanted(ctx context.Context, r Release, series int) error {
+	return s.do(ctx, callTimeout, http.MethodPost, "release", nil, map[string]any{
+		"guid": r.GUID, "indexerId": r.IndexerID, "shouldOverride": true, "seriesId": series, "episodeIds": r.Wanted,
+		"quality": r.Quality, "languages": r.Languages,
+	}, nil)
+}
+
+// Grab is one episode's share of a release that was grabbed.
+type Grab struct {
+	Episode int
+	Release string
+	At      time.Time
+}
+
+// Grabs returns what was grabbed for a show since then.
+func (s *Sonarr) Grabs(ctx context.Context, series int, since time.Time) ([]Grab, error) {
+	history, err := s.history(ctx, series)
+	var out []Grab
+	for _, h := range history {
+		if h.EventType == "grabbed" && !h.Date.Before(since) {
+			out = append(out, Grab{h.EpisodeID, h.Source, h.Date})
+		}
+	}
+	return out, err
+}
+
+// Imported reports whether any episode of a show came from a download.
+func (s *Sonarr) Imported(ctx context.Context, series int, hash string) (bool, error) {
+	history, err := s.history(ctx, series)
+	return slices.ContainsFunc(history, func(h historyRecord) bool {
+		return h.EventType == "downloadFolderImported" && strings.EqualFold(h.Hash, hash)
+	}), err
 }
 
 // QueuedEpisodes returns the episodes that are downloading or waiting to be imported.

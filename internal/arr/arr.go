@@ -245,8 +245,12 @@ func (d Details) TMDBImage(kind string) string {
 // Quality is the quality of a release or file.
 type Quality struct {
 	Quality struct {
-		Name string `json:"name"` // such as Bluray-1080p
+		ID         int    `json:"id"`
+		Name       string `json:"name"` // such as Bluray-1080p
+		Source     string `json:"source,omitempty"`
+		Resolution int    `json:"resolution,omitempty"`
 	} `json:"quality"`
+	Revision json.RawMessage `json:"revision,omitempty"`
 }
 
 // Release is a search result.
@@ -264,6 +268,34 @@ type Release struct {
 	Episodes   []struct {
 		ID int `json:"id"`
 	} `json:"mappedEpisodeInfo"`
+	Languages json.RawMessage `json:"languages"`
+
+	// Wanted is set on a series pack: the IDs of the episodes to grab it for.
+	Wanted []int `json:"-"`
+}
+
+// seriesPack is how Sonarr turns down every release with more than one season. It leaves them for
+// the user to grab by hand, and imports them all the same.
+const seriesPack = "Multi-season release, not grabbed automatically"
+
+// besideThePoint starts the reasons that Sonarr has against a series pack because of the episodes
+// that it isn't needed for: those that are there already, or on their way, or of another season.
+var besideThePoint = []string{
+	seriesPack, "Existing file ", "Episode file on disk contains more episodes", "Season pack does not meet the upgrade criteria",
+	"Release in queue ", "Full season pack", "Episode wasn't requested", "Wrong season",
+}
+
+// SeriesPack reports whether the release has more than one season, and nothing else is wrong with
+// it: its quality, size and seeders are what the app accepts.
+func (r Release) SeriesPack() bool {
+	found := false
+	for _, why := range r.Rejections {
+		if !slices.ContainsFunc(besideThePoint, func(start string) bool { return strings.HasPrefix(why, start) }) {
+			return false
+		}
+		found = found || strings.HasPrefix(why, seriesPack)
+	}
+	return found
 }
 
 // search returns the releases for a title in the app's own order, best quality and score first.
@@ -294,8 +326,14 @@ type Download struct {
 	Hash    string `json:"downloadId"`
 	Name    string `json:"title"`
 	Status  string `json:"status"`
-	Series  int    `json:"seriesId"` // of an episode
+	State   string `json:"trackedDownloadState"`
+	Series  int    `json:"seriesId"`     // of an episode
+	Season  int    `json:"seasonNumber"` // of an episode
 }
+
+// Finished reports whether the download is done and it's the app's turn, or the app gave up on it.
+// Sonarr goes back and forth between the two while it can't import everything.
+func (d Download) Finished() bool { return d.State == "importPending" || d.State == "importBlocked" }
 
 // Trying reports whether the download client is meant to be downloading it right now, rather than
 // having it paused, waiting for its turn or finished.
@@ -331,6 +369,12 @@ func (c *Client) queue(ctx context.Context) ([]queueRecord, error) {
 func (c *Client) DropDownload(ctx context.Context, queueID int) error {
 	return c.do(ctx, callTimeout, http.MethodDelete, "queue/"+strconv.Itoa(queueID),
 		url.Values{"removeFromClient": {"true"}, "blocklist": {"false"}, "skipRedownload": {"true"}}, nil, nil)
+}
+
+// ClearDownload has the app stop watching a finished download, which stays in the download client.
+func (c *Client) ClearDownload(ctx context.Context, queueID int) error {
+	return c.do(ctx, callTimeout, http.MethodDelete, "queue/"+strconv.Itoa(queueID),
+		url.Values{"removeFromClient": {"false"}, "blocklist": {"false"}, "skipRedownload": {"true"}}, nil, nil)
 }
 
 type historyRecord struct {

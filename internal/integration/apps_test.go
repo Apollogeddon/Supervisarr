@@ -373,6 +373,51 @@ func seedEpisodeFile(t *testing.T, a *app, path, hash string) {
 	}
 }
 
+// seedFinishedShow adds a show with three seasons of three episodes, IDs 11 to 19. It has the first
+// episode, and the user deleted the third.
+func seedFinishedShow(t *testing.T, a *app, root string) (file string) {
+	t.Helper()
+	a.insert(t, "Series", row{
+		"Id": 2, "TvdbId": finishedShow, "TvRageId": 0, "Title": "Finished Show", "TitleSlug": "finished-show", "CleanTitle": "finishedshow", "SortTitle": "finished show",
+		"Status": 1, "Images": "[]", "Path": filepath.Join(root, "Finished Show"), "Monitored": 0, "SeasonFolder": 1, "Runtime": 3, "SeriesType": 0,
+		"UseSceneNumbering": 0, "Seasons": `[{"seasonNumber":1,"monitored":true},{"seasonNumber":2,"monitored":true},{"seasonNumber":3,"monitored":true}]`,
+		"Actors": "[]", "Ratings": "{}", "Genres": "[]", "QualityProfileId": 1, "Tags": "[1]", "Added": added, "TvMazeId": 0, "OriginalLanguage": 1,
+		"Year": 2020, "LastInfoSync": refreshed, "FirstAired": "2020-01-01 00:00:00Z",
+	})
+	for i := range 9 {
+		season, number := i/3+1, i%3+1
+		day := fmt.Sprintf("202%d-01-0%d", season, number)
+		a.insert(t, "Episodes", row{
+			"Id": 11 + i, "SeriesId": 2, "SeasonNumber": season, "EpisodeNumber": number, "Title": fmt.Sprintf("E%d", number), "EpisodeFileId": 0, "Monitored": 0,
+			"AirDateUtc": day + " 00:00:00Z", "AirDate": day, "Images": "[]", "UnverifiedSceneNumbering": 0, "Runtime": 3,
+		})
+	}
+	const episodeFileDeleted = 5
+	a.insert(t, "History", row{"EpisodeId": 13, "SeriesId": 2, "SourceTitle": "x", "Date": added, "Quality": quality, "Data": "{}", "EventType": episodeFileDeleted, "Languages": "[1]"})
+	file = filepath.Join(root, "Finished Show", "e1.mkv")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte("x"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	a.insert(t, "EpisodeFiles", row{
+		"Id": 11, "SeriesId": 2, "SeasonNumber": 1, "RelativePath": filepath.Base(file), "Size": 1, "DateAdded": added,
+		"Quality": quality, "Languages": "[1]", "IndexerFlags": 0, "ReleaseType": 1,
+	})
+	a.exec(t, `UPDATE "Episodes" SET "EpisodeFileId" = 11 WHERE "Id" = 11`)
+	return file
+}
+
+// waitFor refreshes the app's downloads until done.
+func waitFor(t *testing.T, a *app, what string, done func() bool) {
+	t.Helper()
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
+		a.call(t, http.MethodPost, "command", map[string]string{"name": "RefreshMonitoredDownloads"}, nil)
+		if done() {
+			return
+		}
+	}
+	t.Fatalf("%s: no sign of %s", a.name, what)
+}
+
 // waitForQueue waits for the app to notice what the torrent client has.
 func waitForQueue(t *testing.T, a *app) {
 	t.Helper()

@@ -29,12 +29,30 @@ type season struct {
 	wanted  map[int]bool // episodes to get
 	deleted map[int]bool // episodes the user deleted, which must not come back
 	packs   bool         // whether a season pack is worth its size
+	need    map[int]bool // the whole show's episodes that are still to get, which series packs can cover
+}
+
+// neededFrom returns the episodes that a series pack is still needed for, and whether that is all of it.
+func (s season) neededFrom(r arr.Release) (needed []int, all bool) {
+	for _, id := range r.Wanted {
+		if s.need[id] {
+			needed = append(needed, id)
+		}
+	}
+	return needed, len(needed) == len(r.Episodes)
 }
 
 // next returns the best release for the episodes still left to cover, leaving out those in failed.
 func (s season) next(ranked []arr.Release, left map[int]bool, minSeeders int, failed map[string]bool) (arr.Release, bool) {
 	fits := func(r arr.Release) bool {
-		if failed[r.GUID] || r.FullSeason && !s.packs {
+		if failed[r.GUID] {
+			return false
+		}
+		if r.Wanted != nil {
+			needed, _ := s.neededFrom(r)
+			return slices.ContainsFunc(needed, func(id int) bool { return left[id] })
+		}
+		if r.FullSeason && !s.packs {
 			return false
 		}
 		useful := false
@@ -47,15 +65,26 @@ func (s season) next(ranked []arr.Release, left map[int]bool, minSeeders int, fa
 		}
 		return useful
 	}
-	// A well-seeded pack covers everything at once, so it goes before single episodes.
-	for _, r := range ranked {
-		if r.FullSeason && r.Seeders >= minSeeders && fits(r) {
-			return r, true
-		}
+	// A series pack with episodes that aren't needed is a last resort, though still better than a
+	// release that hardly anyone has.
+	spare := func(r arr.Release) bool {
+		_, all := s.neededFrom(r)
+		return r.Wanted != nil && !all
 	}
-	for _, r := range ranked {
-		if fits(r) {
-			return r, true
+	seeded := func(r arr.Release) bool { return r.Seeders >= minSeeders }
+	for _, good := range []func(arr.Release) bool{
+		// A well-seeded pack covers everything at once, so it goes before single episodes.
+		func(r arr.Release) bool { return r.FullSeason && seeded(r) && !spare(r) },
+		func(r arr.Release) bool { return seeded(r) && !spare(r) },
+		func(arr.Release) bool { return true },
+	} {
+		for _, r := range ranked {
+			if good(r) && fits(r) {
+				if r.Wanted != nil {
+					r.Wanted, _ = s.neededFrom(r)
+				}
+				return r, true
+			}
 		}
 	}
 	return arr.Release{}, false

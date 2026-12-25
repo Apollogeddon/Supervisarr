@@ -106,8 +106,16 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 	if it, err = it.with(queued, e.ID); err != nil {
 		return it, err
 	}
-	// Everything that goes along with it must be found again too.
+	had, err := s.had(ctx, id)
+	if err != nil {
+		return item{}, err
+	}
+	// Everything that goes along with it must be found again too, but not what the user deleted,
+	// which a series pack can have in it.
 	for _, other := range episodes {
+		if other.ID != e.ID && !other.HasFile && had[other.ID] {
+			continue
+		}
 		if other.ID == e.ID || it.download == nil && other.HasFile && other.FileID == e.FileID ||
 			it.download != nil && queued.Has(other.ID) && queued[other.ID].Hash == it.download.Hash {
 			it.keys = append(it.keys, s.key("episode", other.ID))
@@ -118,7 +126,8 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 
 // with adds the item's download, which is what gets swapped when there's a file as well.
 func (it item) with(queued arr.Queue, id int) (item, error) {
-	if d, ok := queued[id]; ok {
+	// A pack that is still in the queue after its import has the files of other episodes too.
+	if d, ok := queued[id]; ok && (it.file == 0 || !d.Finished()) {
 		it.download, it.file = &d, 0
 	} else if it.file == 0 {
 		return it, ErrNothingToSwap

@@ -113,6 +113,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err := s.swapStalled(ctx, lib); err != nil {
 		s.log.Error("could not check for stalled downloads", "err", err)
 	}
+	if err := s.clearPacks(ctx, lib); err != nil {
+		s.log.Error("could not check for finished series packs", "err", err)
+	}
 	if err := s.fetch(ctx, lib); err != nil {
 		return full, err
 	}
