@@ -51,6 +51,11 @@ func episodes(states ...supervisor.State) []supervisor.Episode {
 	return out
 }
 
+func (f *fakeSource) Swap(_ context.Context, kind string, id, episode int) error {
+	f.calls = append(f.calls, fmt.Sprintf("swap %s %d %d", kind, id, episode))
+	return f.err
+}
+
 func (f *fakeSource) SearchNow(_ context.Context, kind string, id int) error {
 	f.calls = append(f.calls, fmt.Sprintf("search %s %d", kind, id))
 	return f.err
@@ -104,7 +109,7 @@ func TestNeedsALogin(t *testing.T) {
 	f := &fakeSource{}
 	h := New(f, password, slog.New(slog.DiscardHandler), func() { t.Error("woken") })
 	for _, cookie := range []string{"", "made-up"} {
-		for _, r := range []*http.Request{get("/"), get("/titles"), get("/title/movie/1"), get("/poster/movie/1"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1")} {
+		for _, r := range []*http.Request{get("/"), get("/titles"), get("/title/movie/1"), get("/poster/movie/1"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1"), post("/swap", "movie", "1")} {
 			r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
 			res := httptest.NewRecorder()
 			h.ServeHTTP(res, r)

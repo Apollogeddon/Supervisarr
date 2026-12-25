@@ -38,6 +38,7 @@ type fakeArr struct {
 	genres   []string // of every title that is looked up
 	lookups  int
 	onSearch func()
+	onDelete func()          // of a file or download
 	broken   map[string]bool // "METHOD path" of the calls that fail
 
 	writes   []string
@@ -128,6 +129,14 @@ func (f *fakeArr) serve(t *testing.T) string {
 			f.grabs = append(f.grabs, guid)
 			if f.refuse[guid] {
 				w.WriteHeader(http.StatusConflict)
+			}
+			return
+		}
+		what, _, _ := strings.Cut(path, "/")
+		if r.Method == http.MethodDelete && (what == "queue" || what == "moviefile" || what == "episodefile") {
+			f.writes = append(f.writes, "DELETE "+path+"?"+r.URL.RawQuery)
+			if f.onDelete != nil {
+				f.onDelete()
 			}
 			return
 		}

@@ -89,6 +89,9 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		s.logSearch(ctx, target, nil, 0, 0, err)
 		return err
 	}
+	if found, err = s.withoutSwapped(ctx, kindFilm, m.ID, found); err != nil {
+		return err
+	}
 	ranked := rank(found, s.cfg.Releases.MinSeeders)
 	ranked = ranked[:min(len(ranked), maxFailedGrabs)]
 	for i, r := range ranked {
@@ -134,11 +137,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if len(s.plan(episodes, nil).missing) == 0 {
 		return nil
 	}
-	since, err := s.store.WantedAgain(ctx, s.key("series", sh.ID))
-	if err != nil {
-		return err
-	}
-	had, err := s.sonarr.EpisodesThatHadFiles(ctx, sh.ID, since)
+	had, err := s.had(ctx, sh.ID)
 	if err != nil {
 		return err
 	}
@@ -195,8 +194,12 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			s.logSearch(ctx, target, nil, 0, 0, err)
 			return err
 		}
+		searched := err
+		if releases, err = s.withoutSwapped(ctx, kindShow, sh.ID, releases); err != nil {
+			return err
+		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
-		s.logSearch(ctx, target, releases, grabbed, len(failed), err)
+		s.logSearch(ctx, target, releases, grabbed, len(failed), searched)
 	}
 	for _, e := range episodes {
 		key := s.key("episode", e.ID)
@@ -219,6 +222,9 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			s.retrySoon(ctx, key, e.Aired)
 			return err
 		}
+		if releases, err = s.withoutSwapped(ctx, kindShow, sh.ID, releases); err != nil {
+			return err
+		}
 		before := len(failed)
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
 		s.logSearch(ctx, target, releases, grabbed, len(failed)-before, nil)
@@ -226,7 +232,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			if len(failed) > 0 {
 				s.retrySoon(ctx, key, e.Aired)
 			}
-			if err := s.nothing(ctx, kindShow, fmt.Sprintf("%s S%02dE%02d", sh.Title, e.Season, e.Number), len(releases), len(failed)); err != nil {
+			if err := s.nothing(ctx, kindShow, episodeName(sh.Title, e), len(releases), len(failed)); err != nil {
 				return err
 			}
 		}

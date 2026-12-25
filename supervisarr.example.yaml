@@ -73,6 +73,9 @@ watchlist:
 releases:
   # The best release with at least this many seeders wins, or the most seeded if none has.
   min_seeders: 10
+  # Swap a download for another release after this long without progress, or never with 0. It leaves
+  # them all alone when every download has stopped, as that is more likely the client's connection.
+  stalled_after: 6h
 
 # In download mode only.
 download:

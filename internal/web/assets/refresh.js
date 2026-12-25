@@ -1,7 +1,7 @@
 // Keeps the page current. It waits while the page is hidden or something on it has the focus, so
 // nothing moves under the reader's hands.
 const main = document.getElementById("main");
-const busy = () => document.hidden || main.contains(document.activeElement) || !getSelection().isCollapsed;
+const busy = () => document.hidden || main.querySelector("details[open]") || main.contains(document.activeElement) || !getSelection().isCollapsed;
 
 async function refresh() {
   if (busy()) return;

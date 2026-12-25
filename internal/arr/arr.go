@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -242,6 +243,24 @@ type queueRecord struct {
 type Download struct {
 	Size float64 `json:"size"`
 	Left float64 `json:"sizeleft"`
+	// QueueID is the app's ID for it. The episodes of a season pack each have their own.
+	QueueID int    `json:"id"`
+	Hash    string `json:"downloadId"`
+	Name    string `json:"title"`
+	Status  string `json:"status"`
+	Series  int    `json:"seriesId"` // of an episode
+}
+
+// Trying reports whether the download client is meant to be downloading it right now, rather than
+// having it paused, waiting for its turn or finished.
+func (d Download) Trying() bool {
+	switch d.Status {
+	case "downloading", "warning":
+		return d.Size == 0 || d.Left > 0
+	case "queued": // which is also how the apps show a torrent that never got its metadata
+		return d.Size == 0
+	}
+	return false
 }
 
 // Queue holds what is downloading or waiting to be imported, by movie or episode ID.
@@ -261,7 +280,16 @@ func (c *Client) queue(ctx context.Context) ([]queueRecord, error) {
 	return page.Records, err
 }
 
+// DropDownload removes a download from the app and its download client, with what it downloaded.
+// The app neither blocklists it nor looks for another.
+func (c *Client) DropDownload(ctx context.Context, queueID int) error {
+	return c.do(ctx, callTimeout, http.MethodDelete, "queue/"+strconv.Itoa(queueID),
+		url.Values{"removeFromClient": {"true"}, "blocklist": {"false"}, "skipRedownload": {"true"}}, nil, nil)
+}
+
 type historyRecord struct {
+	Source    string    `json:"sourceTitle"`
+	Hash      string    `json:"downloadId"`
 	EpisodeID int       `json:"episodeId"`
 	EventType string    `json:"eventType"`
 	Date      time.Time `json:"date"`
@@ -277,6 +305,30 @@ func (h historyRecord) hadFile(since time.Time) bool {
 		return true
 	}
 	return false
+}
+
+// releaseNames returns the names that a download was grabbed under. Without a hash, it's the
+// download that the latest file came from, of one episode if that isn't 0.
+func releaseNames(history []historyRecord, episode int, hash string) []string {
+	var names []string
+	if hash == "" {
+		var latest historyRecord
+		for _, h := range history {
+			if h.EventType == "downloadFolderImported" && (episode == 0 || h.EpisodeID == episode) && h.Date.After(latest.Date) {
+				latest = h
+			}
+		}
+		if latest.Source != "" {
+			names = append(names, latest.Source)
+		}
+		hash = latest.Hash
+	}
+	for _, h := range history {
+		if h.EventType == "grabbed" && hash != "" && strings.EqualFold(h.Hash, hash) && !slices.Contains(names, h.Source) {
+			names = append(names, h.Source)
+		}
+	}
+	return names
 }
 
 func idQuery(name string, id int) url.Values { return url.Values{name: {strconv.Itoa(id)}} }

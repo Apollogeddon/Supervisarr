@@ -153,9 +153,14 @@
 {{if .Known}}<p class="title-meta">{{.Percent}}% downloaded</p><progress class="meter" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
 {{if .Detail}}<p class="health"><span class="pill {{.Tone}}">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>{{end}}
 {{with .Facts}}<dl class="facts">{{range .}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>{{end}}
-{{if or .CanSearch .Again}}<div class="title-actions">
+{{if or .CanSearch .Again .CanSwap}}<div class="title-actions">
 {{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary">{{icon "search"}}Search now</button></form>{{end}}
 {{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
+{{if .CanSwap}}<details class="swap"><summary class="btn btn-secondary">{{icon "repeat-2"}}Swap release</summary>
+<form method="post" action="/swap"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<p>For a release that won't play or is the wrong one. This deletes it and looks for another, so there may be nothing to watch until one is found.</p>
+{{with .Swaps}}<label for="episode">Episode</label><select id="episode" name="episode">{{range .}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
+<button class="btn btn-danger">{{icon "trash-2"}}Delete and find another</button></form></details>{{end}}
 </div>{{end}}
 </div>
 </section>

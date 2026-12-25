@@ -76,6 +76,8 @@ type Watchlist struct {
 // Releases is how one release is chosen over another.
 type Releases struct {
 	MinSeeders int `yaml:"min_seeders"`
+	// StalledAfter is how long a download may go without progress before it's swapped, or 0 for ever.
+	StalledAfter time.Duration `yaml:"stalled_after"`
 }
 
 // DownloadRules apply in download mode only, where every episode costs disk space.
@@ -94,7 +96,7 @@ func Default() Config {
 		Listen:    ":8787",
 		Plex:      Plex{Language: "en-US"},
 		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr"},
-		Releases:  Releases{MinSeeders: 10},
+		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour},
 		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
 	}
 }
@@ -149,6 +151,8 @@ func (c Config) validate() error {
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")
 	check(c.Interval >= time.Minute, "interval is %s, under the minimum of 1m", c.Interval)
 	check(c.Releases.MinSeeders >= 0, "releases.min_seeders is negative")
+	check(c.Releases.StalledAfter == 0 || c.Releases.StalledAfter >= time.Hour,
+		"releases.stalled_after is %s, under the minimum of 1h; 0 turns it off", c.Releases.StalledAfter)
 	check(c.Download.Ahead >= 1, "download.ahead is %d, under the minimum of 1", c.Download.Ahead)
 	check(c.Download.MinFreeSpaceGB >= 0, "download.min_free_space_gb is negative")
 	return errors.Join(errs...)

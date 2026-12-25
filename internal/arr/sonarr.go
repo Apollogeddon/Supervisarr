@@ -41,6 +41,7 @@ type Episode struct {
 	Number  int        `json:"episodeNumber"`
 	Title   string     `json:"title"`
 	HasFile bool       `json:"hasFile"`
+	FileID  int        `json:"episodeFileId"`
 	Aired   *time.Time `json:"airDateUtc"`
 }
 
@@ -136,14 +137,32 @@ func (s *Sonarr) QueuedEpisodes(ctx context.Context) (Queue, error) {
 	return out, err
 }
 
-// EpisodesThatHadFiles returns the episodes of a show that have had a file since then.
-func (s *Sonarr) EpisodesThatHadFiles(ctx context.Context, series int, since time.Time) (map[int]bool, error) {
-	var history []historyRecord
-	err := s.get(ctx, "history/series", idQuery("seriesId", series), &history)
-	out := map[int]bool{}
+// DeleteEpisodeFile deletes a file, which can hold more than one episode.
+func (s *Sonarr) DeleteEpisodeFile(ctx context.Context, file int) error {
+	return s.do(ctx, callTimeout, http.MethodDelete, "episodefile/"+strconv.Itoa(file), nil, nil, nil)
+}
+
+func (s *Sonarr) history(ctx context.Context, series int) ([]historyRecord, error) {
+	var out []historyRecord
+	err := s.get(ctx, "history/series", idQuery("seriesId", series), &out)
+	return out, err
+}
+
+// ReleaseNames returns the names of the release that a download is, or that the episode's file came
+// from when hash is empty.
+func (s *Sonarr) ReleaseNames(ctx context.Context, series, episode int, hash string) ([]string, error) {
+	history, err := s.history(ctx, series)
+	return releaseNames(history, episode, hash), err
+}
+
+// EpisodesThatHadFiles returns the episodes of a show that have had a file since then, and when
+// each last did.
+func (s *Sonarr) EpisodesThatHadFiles(ctx context.Context, series int, since time.Time) (map[int]time.Time, error) {
+	history, err := s.history(ctx, series)
+	out := map[int]time.Time{}
 	for _, h := range history {
-		if h.hadFile(since) {
-			out[h.EpisodeID] = true
+		if h.hadFile(since) && !h.Date.Before(out[h.EpisodeID]) {
+			out[h.EpisodeID] = h.Date
 		}
 	}
 	return out, err

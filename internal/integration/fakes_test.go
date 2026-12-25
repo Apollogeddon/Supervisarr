@@ -32,6 +32,18 @@ type fakes struct {
 	libraries  []any
 	categories map[string]map[string]string
 	grabs      []string
+	torrents   []map[string]any // what qBittorrent has
+	dropped    []string         // the hashes of the torrents deleted from it
+}
+
+// setTorrent leaves qBittorrent with one stalled torrent.
+func (f *fakes) setTorrent(name, hash, category string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.torrents = []map[string]any{{
+		"hash": hash, "name": name, "category": category, "state": "stalledDL", "size": 1000, "progress": 0.4, "eta": 8640000,
+		"save_path": "/tmp", "content_path": "/tmp/" + name, "ratio": 0, "seeding_time": 0,
+	}}
 }
 
 func (f *fakes) setWatchlist(keys ...string) {
@@ -121,7 +133,18 @@ func startFakes(t *testing.T) *fakes {
 	text("app/version", "v5.1.0")
 	text("app/webapiVersion", "2.11.4")
 	text("app/preferences", `{"dht": true, "save_path": "/tmp"}`)
-	text("torrents/info", "[]")
+	mux.HandleFunc("/api/v2/torrents/info", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		write(w, append([]map[string]any{}, f.torrents...))
+	})
+	mux.HandleFunc("/api/v2/torrents/delete", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.torrents = nil
+		f.dropped = append(f.dropped, strings.ToLower(r.FormValue("hashes"))+" "+r.FormValue("deleteFiles"))
+		_, _ = w.Write([]byte("Ok."))
+	})
 	text("", "Ok.")
 	mux.HandleFunc("/api/v2/torrents/createCategory", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()

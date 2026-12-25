@@ -3,6 +3,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"errors"
@@ -42,6 +43,7 @@ type Source interface {
 	Status(ctx context.Context) (supervisor.Status, error)
 	Decisions(ctx context.Context, limit int) ([]store.Decision, error)
 	SearchNow(ctx context.Context, kind string, id int) error
+	Swap(ctx context.Context, kind string, id, episode int) error
 	GetAgain(ctx context.Context, kind string, id int) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
@@ -65,8 +67,9 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
 	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
-	mux.HandleFunc("POST /search", h.guard.protect(h.act(source.SearchNow, "search")))
-	mux.HandleFunc("POST /again", h.guard.protect(h.act(source.GetAgain, "again")))
+	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))
+	mux.HandleFunc("POST /again", h.guard.protect(h.act(whole(source.GetAgain), "again")))
+	mux.HandleFunc("POST /swap", h.guard.protect(h.act(source.Swap, "swap")))
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
 	mux.HandleFunc("POST /login", h.login)
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +119,15 @@ func (h *handler) render(w http.ResponseWriter, status int, name string, data an
 	_, _ = b.WriteTo(w)
 }
 
-func (h *handler) act(do func(context.Context, string, int) error, name string) http.HandlerFunc {
+// action does something to a title, or to one episode of it when episode isn't 0.
+type action func(ctx context.Context, kind string, id, episode int) error
+
+// whole is an action that is only for a whole title.
+func whole(do func(context.Context, string, int) error) action {
+	return func(ctx context.Context, kind string, id, _ int) error { return do(ctx, kind, id) }
+}
+
+func (h *handler) act(do action, name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
 		id, err := strconv.Atoi(r.PostFormValue("id"))
@@ -124,10 +135,18 @@ func (h *handler) act(do func(context.Context, string, int) error, name string) 
 			http.Error(w, "That title has no valid ID. Go back and reload the page.", http.StatusBadRequest)
 			return
 		}
-		err = do(r.Context(), r.PostFormValue("kind"), id)
+		episode, err := strconv.Atoi(cmp.Or(r.PostFormValue("episode"), "0"))
+		if err != nil {
+			http.Error(w, "That episode has no valid ID. Go back and reload the page.", http.StatusBadRequest)
+			return
+		}
+		err = do(r.Context(), r.PostFormValue("kind"), id, episode)
 		switch {
 		case errors.Is(err, supervisor.ErrUnknownTitle):
 			http.Error(w, "That title is no longer here. Go back and reload the page.", http.StatusNotFound)
+			return
+		case errors.Is(err, supervisor.ErrNothingToSwap):
+			http.Error(w, "There is no file or download to swap any more. Go back and reload the page.", http.StatusConflict)
 			return
 		case err != nil:
 			h.log.Error("could not do what the page asked", "action", name, "err", err)
@@ -240,6 +259,8 @@ func doneNotice(done string) string {
 	switch done {
 	case "search":
 		return "Searching now. This page changes once something is found, which can take a few minutes."
+	case "swap":
+		return "Swapping it. This page changes once another release is found, which can take a few minutes."
 	case "again":
 		return "Getting it again. This page changes once something is found, which can take a few minutes."
 	}
@@ -328,6 +349,7 @@ func newEvent(d store.Decision, now time.Time) event {
 		"remove show":    {"Removed", "Would remove"},
 		"grab":           {"Fetched", "Would fetch"},
 		"wait":           {"Found nothing for", "Found nothing for"},
+		"swap":           {"Swapped", "Would swap"},
 		"stop fetching":  {"Stopped fetching", "Would stop fetching"},
 		"create library": {"Created the library", "Would create the library"},
 	}
