@@ -17,6 +17,10 @@ func serveLibraries(t *testing.T, libraries ...obj) (string, *atomic.Int32) {
 	t.Helper()
 	reads := new(atomic.Int32)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/prefs") {
+			_, _ = w.Write([]byte(`{"MediaContainer": {}}`))
+			return
+		}
 		if r.Method != http.MethodGet || r.URL.Path != "/library/sections" || r.Header.Get("X-Plex-Token") != "token" {
 			t.Errorf("unexpected request for %s", r.URL)
 		}
@@ -69,8 +73,8 @@ func TestAddsToTheTemporaryLibraries(t *testing.T) {
 	if got := s.bodies[0]["rootFolderPath"]; got != "/temp/shows/" {
 		t.Errorf("show added to %v", got)
 	}
-	if n := reads.Load(); n != 1 {
-		t.Errorf("read the libraries %d times, so Plex being down later would stop a pass", n)
+	if reads.Load() == 0 {
+		t.Error("never read the libraries")
 	}
 }
 

@@ -51,6 +51,7 @@ type container struct {
 	MediaContainer struct {
 		TotalSize *int      `json:"totalSize"`
 		Directory []Library `json:"Directory"`
+		Setting   []Setting `json:"Setting"`
 		Metadata  []struct {
 			Item
 			GUIDs []struct {
@@ -165,6 +166,8 @@ func (c *Client) AddToWatchlist(ctx context.Context, ratingKey string) error {
 
 // Library is a library on a Plex server.
 type Library struct {
+	Key      string `json:"key"`
+	Agent    string `json:"agent"`
 	Title    string `json:"title"`
 	Type     string `json:"type"` // Movie or Show, among others
 	Location []struct {

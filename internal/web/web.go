@@ -311,6 +311,7 @@ func newEvent(d store.Decision, now time.Time) event {
 		"wait":           {"Found nothing for", "Found nothing for"},
 		"swap":           {"Swapped", "Would swap"},
 		"stop fetching":  {"Stopped fetching", "Would stop fetching"},
+		"stop scans":     {"Stopped Plex reading whole files for", "Would stop Plex reading whole files for"},
 		"create library": {"Created the library", "Would create the library"},
 	}
 	verb, ok := verbs[d.Action]
