@@ -23,6 +23,7 @@ type fakeSource struct {
 	decisions []store.Decision
 	err       error
 	poster    []byte
+	details   supervisor.Details
 	calls     []string
 }
 
@@ -35,6 +36,19 @@ func (f *fakeSource) Status(context.Context) (supervisor.Status, error) { return
 func (f *fakeSource) Poster(_ context.Context, kind string, id int) ([]byte, error) {
 	f.calls = append(f.calls, fmt.Sprintf("poster %s %d", kind, id))
 	return f.poster, f.err
+}
+
+func (f *fakeSource) Details(_ context.Context, kind string, id int) (supervisor.Details, error) {
+	f.calls = append(f.calls, fmt.Sprintf("details %s %d", kind, id))
+	return f.details, f.err
+}
+
+func episodes(states ...supervisor.State) []supervisor.Episode {
+	var out []supervisor.Episode
+	for i, s := range states {
+		out = append(out, supervisor.Episode{Number: i + 1, State: s})
+	}
+	return out
 }
 
 func (f *fakeSource) SearchNow(_ context.Context, kind string, id int) error {
@@ -90,7 +104,7 @@ func TestNeedsALogin(t *testing.T) {
 	f := &fakeSource{}
 	h := New(f, password, slog.New(slog.DiscardHandler), func() { t.Error("woken") })
 	for _, cookie := range []string{"", "made-up"} {
-		for _, r := range []*http.Request{get("/"), get("/titles"), get("/poster/movie/1"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1")} {
+		for _, r := range []*http.Request{get("/"), get("/titles"), get("/title/movie/1"), get("/poster/movie/1"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1")} {
 			r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
 			res := httptest.NewRecorder()
 			h.ServeHTTP(res, r)
@@ -204,7 +218,7 @@ func TestPage(t *testing.T) {
 		Titles: []supervisor.TitleStatus{
 			{Kind: "movie", ID: 1, Title: "<script>alert(1)</script>", State: supervisor.Looking, Reason: "no usable release among 3 found", Next: now.Add(5*time.Hour + time.Minute)},
 			{Kind: "series", ID: 2, Title: "A show", State: supervisor.Ready, Seasons: []supervisor.Season{
-				{Number: 1, Episodes: []supervisor.State{supervisor.Ready, supervisor.Deleted}}, {Number: 2, Episodes: []supervisor.State{supervisor.Later}},
+				{Number: 1, Episodes: episodes(supervisor.Ready, supervisor.Deleted)}, {Number: 2, Episodes: episodes(supervisor.Later)},
 			}},
 			{Kind: "movie", ID: 3, Title: "Gone", State: supervisor.Deleted},
 		},

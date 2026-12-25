@@ -39,6 +39,7 @@ type Episode struct {
 	ID      int        `json:"id"`
 	Season  int        `json:"seasonNumber"`
 	Number  int        `json:"episodeNumber"`
+	Title   string     `json:"title"`
 	HasFile bool       `json:"hasFile"`
 	Aired   *time.Time `json:"airDateUtc"`
 }

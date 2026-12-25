@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -165,15 +166,12 @@ func (s *Store) Took(ctx context.Context, t time.Time) ([]time.Duration, error) 
 	return out, rows.Err()
 }
 
-// Wait is how long a title has been waited for.
-type Wait struct {
-	Since time.Time
-	Over  bool
-}
+// Wait is how long a title has been waited for. Ready is zero until it's over.
+type Wait struct{ Since, Ready time.Time }
 
 // Waits returns every wait that is recorded.
 func (s *Store) Waits(ctx context.Context) (map[string]Wait, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key, since, ready IS NOT NULL FROM waits`)
+	rows, err := s.db.QueryContext(ctx, `SELECT key, since, ready FROM waits`)
 	if err != nil {
 		return nil, err
 	}
@@ -182,11 +180,14 @@ func (s *Store) Waits(ctx context.Context) (map[string]Wait, error) {
 	for rows.Next() {
 		var key string
 		var since int64
-		var w Wait
-		if err := rows.Scan(&key, &since, &w.Over); err != nil {
+		var ready sql.NullInt64
+		if err := rows.Scan(&key, &since, &ready); err != nil {
 			return nil, err
 		}
-		w.Since = time.Unix(since, 0)
+		w := Wait{Since: time.Unix(since, 0)}
+		if ready.Valid {
+			w.Ready = time.Unix(ready.Int64, 0)
+		}
 		out[key] = w
 	}
 	return out, rows.Err()

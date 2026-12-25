@@ -44,6 +44,7 @@ type Source interface {
 	SearchNow(ctx context.Context, kind string, id int) error
 	GetAgain(ctx context.Context, kind string, id int) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
+	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
 }
 
 type handler struct {
@@ -61,6 +62,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
 	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
+	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
 	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(source.SearchNow, "search")))
@@ -134,8 +136,11 @@ func (h *handler) act(do func(context.Context, string, int) error, name string) 
 		}
 		h.wake()
 		page := "/"
-		if r.PostFormValue("from") == "titles" {
+		switch r.PostFormValue("from") {
+		case "titles":
 			page = "/titles"
+		case "title":
+			page = titlePath(r.PostFormValue("kind"), id)
 		}
 		http.Redirect(w, r, page+"?done="+name, http.StatusSeeOther)
 	}
@@ -213,13 +218,7 @@ func (h *handler) unreadable(w http.ResponseWriter, err error) {
 }
 
 func newNotices(st supervisor.Status, done string, now time.Time) notices {
-	v := notices{DryRun: st.DryRun, Checked: "The first check of your watchlist is still running."}
-	switch done {
-	case "search":
-		v.Notice = "Searching now. This page changes once something is found, which can take a few minutes."
-	case "again":
-		v.Notice = "Getting it again. This page changes once something is found, which can take a few minutes."
-	}
+	v := notices{DryRun: st.DryRun, Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
 	if !st.Last.At.IsZero() {
 		v.Checked = "Watchlist checked " + ago(now.Sub(st.Last.At)) + "."
 		if st.Last.Err != nil {
@@ -234,6 +233,17 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 		v.Warnings = append(v.Warnings, "Some titles are missing from this page: "+p.Error())
 	}
 	return v
+}
+
+// doneNotice says what the button that was just pressed does.
+func doneNotice(done string) string {
+	switch done {
+	case "search":
+		return "Searching now. This page changes once something is found, which can take a few minutes."
+	case "again":
+		return "Getting it again. This page changes once something is found, which can take a few minutes."
+	}
+	return ""
 }
 
 func (h *handler) view(st supervisor.Status, top notices) view {

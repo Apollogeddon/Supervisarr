@@ -56,13 +56,14 @@ type poster struct {
 
 // arrival is a title on its way. Percent is only known when Known is set.
 type arrival struct {
+	Path                string
 	Title, Part, Detail string
 	Percent             int
 	Known               bool
 }
 
 type soon struct {
-	Day, Title, Part string
+	Path, Day, Title, Part string
 }
 
 func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
@@ -135,8 +136,9 @@ func newPoster(t supervisor.TitleStatus, ready int) poster {
 		p.More = t.Quality
 		return p
 	}
-	p.About, p.Have = "Show, "+plural(len(t.Seasons), "season"), ready
-	for _, s := range t.Seasons {
+	aired := t.Aired()
+	p.About, p.Have = "Show, "+plural(len(aired), "season"), ready
+	for _, s := range aired {
 		p.Of += len(s.Episodes)
 	}
 	// Deleted episodes are the ones the user has finished with.
@@ -163,7 +165,7 @@ func initials(title string) string {
 }
 
 func newArrival(t supervisor.TitleStatus, now time.Time) arrival {
-	a := arrival{Title: t.Title, Part: "Film"}
+	a := arrival{Path: titlePath(t.Kind, t.ID), Title: t.Title, Part: "Film"}
 	if n := t.Count(supervisor.Coming); n > 0 {
 		a.Part = plural(n, "episode")
 	}
@@ -190,7 +192,7 @@ func newSoon(titles []supervisor.TitleStatus, now time.Time) []soon {
 	var out []soon
 	slices.SortStableFunc(titles, func(a, b supervisor.TitleStatus) int { return a.Upcoming.At.Compare(b.Upcoming.At) })
 	for _, t := range titles {
-		s := soon{Day: day(t.Upcoming.At, now), Title: t.Title, Part: "Film, home release"}
+		s := soon{Path: titlePath(t.Kind, t.ID), Day: day(t.Upcoming.At, now), Title: t.Title, Part: "Film, home release"}
 		if u := t.Upcoming; u.Episode > 0 {
 			s.Part = fmt.Sprintf("Season %d, episode %d", u.Season, u.Episode)
 		}

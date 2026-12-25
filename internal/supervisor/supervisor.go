@@ -108,8 +108,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions), s.now().Add(-keepMetrics))
 }
 
-// act records a decision and carries it out, or only records it in dry-run mode.
-func (s *Supervisor) act(ctx context.Context, action, title, reason string, do func() error) error {
+// act records a decision and carries it out, or only records it in dry-run mode. kind is empty when
+// it isn't about a title.
+func (s *Supervisor) act(ctx context.Context, action, kind, title, reason string, do func() error) error {
 	if !s.cfg.DryRun && do != nil {
 		if err := do(); err != nil {
 			s.log.Error("could not "+action, "title", title, "err", err)
@@ -118,14 +119,14 @@ func (s *Supervisor) act(ctx context.Context, action, title, reason string, do f
 	}
 	if s.cfg.DryRun {
 		// Nothing changed, so every pass comes to the same decisions.
-		key := action + "\n" + title + "\n" + reason
+		key := action + "\n" + kind + "\n" + title + "\n" + reason
 		if s.told[key] {
 			return nil
 		}
 		s.told[key] = true
 	}
 	s.log.Info(action, "title", title, "reason", reason, "dry_run", s.cfg.DryRun)
-	err := s.store.Record(ctx, store.Decision{At: s.now(), DryRun: s.cfg.DryRun, Action: action, Title: title, Reason: reason})
+	err := s.store.Record(ctx, store.Decision{At: s.now(), DryRun: s.cfg.DryRun, Action: action, Kind: kind, Title: title, Reason: reason})
 	if err != nil {
 		// The action itself is done, so this must not read as a failure to do it.
 		s.log.Error("could not record a decision", "title", title, "err", err)

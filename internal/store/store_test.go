@@ -80,3 +80,25 @@ func TestWaitsForALock(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestUpgradesAnOlderDatabase(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	s := open(t, dir)
+	for _, query := range []string{`ALTER TABLE decisions DROP COLUMN kind`, `INSERT INTO decisions (at, dry_run, action, title, reason) VALUES (1, 0, 'grab', 'Old', 'R')`} {
+		if _, err := s.db.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, dir)
+	if err := s.Record(ctx, Decision{Action: "wait", Kind: "series", Title: "Old S01E02"}); err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]int{"series": 2, "movie": 1} {
+		if d, err := s.DecisionsAbout(ctx, kind, "Old", 9); len(d) != want || err != nil {
+			t.Errorf("%s: %v %v", kind, d, err)
+		}
+	}
+}

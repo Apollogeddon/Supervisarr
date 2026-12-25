@@ -384,12 +384,54 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
 .soon { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; padding: 0.75rem 1.25rem; }
 .soon-day { color: var(--text-3); font-size: 0.875rem; line-height: 1.6; }
 
+/* ---- A title ---- */
+
+.title-name a, .poster-name a, a.title-name { color: inherit; }
+.posters > li { position: relative; }
+/* the whole tile is the link */
+.poster-name a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm); }
+.poster-name a:focus-visible { box-shadow: none; }
+.poster-name a:focus-visible::after { box-shadow: var(--focus); }
+
+.back a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 24px; font-weight: 500; }
+.hero { display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: start; gap: 1.5rem; }
+.hero .poster { margin: 0; }
+.hero h1 { font-size: 1.6rem; overflow-wrap: anywhere; }
+.hero-text > * + * { margin-top: 0.9rem; }
+.hero-text > .verdict { margin-top: 0.3rem; }
+.hero-text > .title-actions { justify-content: flex-start; }
+.hero-text > .meter { margin-top: 0.3rem; max-width: 24rem; }
+.facts { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; margin-bottom: 0; }
+.facts > div { min-width: 0; }
+.facts dt { color: var(--text-3); font-size: 0.8125rem; }
+.facts dd { margin: 0.1rem 0 0; font-weight: 550; overflow-wrap: anywhere; }
+
+.episodes { display: grid; gap: 1rem; padding: 1.1rem 1.25rem; }
+.season { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: start; gap: 0.5rem 1rem; }
+.season h3 { font-size: 1em; font-weight: 600; line-height: 36px; }
+.season ol { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.season li {
+  position: relative; display: grid; place-items: center; min-width: 36px; height: 36px; padding: 0 4px;
+  border: 1px solid; border-radius: var(--radius-sm); font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.key { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 0.8125rem; }
+.key li { display: inline-flex; align-items: center; gap: 0.45rem; }
+.key i { width: 12px; height: 12px; border: 1px solid; border-radius: 3px; }
+:is(.season li, .key i).ready { border-color: transparent; background: color-mix(in srgb, var(--data) 82%, #000); color: var(--surface); }
+:is(.season li, .key i).coming { border-color: var(--data); background: var(--data-soft); color: var(--text); }
+:is(.season li, .key i).looking { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+:is(.season li, .key i).later { border-color: var(--border-strong); background: none; color: var(--text-2); }
+:is(.season li, .key i).deleted { border-color: var(--surface-2); background: var(--surface-2); color: var(--text-3); }
+:is(.season li, .key i).unaired { border-color: var(--border-strong); border-style: dashed; background: none; color: var(--text-3); }
+.none { padding: 1.1rem 1.25rem; color: var(--text-2); }
+
 /* ---- Activity ---- */
 
 .event { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.15rem 1rem; padding: 0.75rem 1.25rem; overflow-wrap: anywhere; }
 .event time { color: var(--text-3); font-size: 0.875rem; }
 .event-what { font-weight: 550; }
 .event-why { color: var(--text-2); font-size: 0.875rem; }
+.event-why::first-letter { text-transform: uppercase; }
 
 @media (max-width: 599.98px) {
   .status-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -401,7 +443,14 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
   .title { grid-template-columns: minmax(0, 1fr); padding: 1rem; }
   .title-actions { justify-content: flex-start; }
   .posters { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 1rem; }
-  .arrival, .soon { padding-inline: 1rem; }
+  .arrival, .soon, .episodes, .none { padding-inline: 1rem; }
+  /* only the name and summary fit beside the poster */
+  .hero { display: flow-root; }
+  .hero .poster { float: left; width: 110px; margin: 0 1rem 1rem 0; }
+  .hero-text > :nth-child(n + 3) { clear: left; }
+  .hero h1 { font-size: 1.35rem; }
+  .season { grid-template-columns: minmax(0, 1fr); }
+  .season h3 { line-height: 1.4; }
   .event { grid-template-columns: minmax(0, 1fr); padding: 0.75rem 1rem; }
 }
 

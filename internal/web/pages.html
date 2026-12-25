@@ -18,7 +18,9 @@
 
 {{define "logout"}}<form method="post" action="/logout"><button class="nav-button">{{icon "log-out"}}<span>Log out</span></button></form>{{end}}
 
-{{define "top"}}{{template "head" .}}
+{{define "top"}}{{template "head" .}}{{template "frame" .}}{{end}}
+
+{{define "frame"}}
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="shell">
@@ -50,6 +52,12 @@
 
 {{define "search"}}<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
 
+{{define "poster"}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>{{end}}
+
+{{define "events"}}<ol class="list">
+{{range .}}<li class="event"><time>{{.When}}</time><div><p class="event-what">{{.What}}</p><p class="event-why">{{.Why}}</p></div></li>
+{{end}}</ol>{{end}}
+
 {{define "overview"}}{{template "top" "Overview"}}
 <div class="dash-top"><h1>Overview</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
 {{template "notices" .}}
@@ -66,7 +74,7 @@
 <ul class="list">
 {{range .Needs}}<li class="title">
 <div>
-<h3 class="title-name">{{.Title}}</h3>
+<h3 class="title-name"><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
 <p class="health"><span class="pill tone-warn">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>
 </div>
 <div class="title-actions">{{template "search" .}}</div>
@@ -77,8 +85,8 @@
 <header class="card-header"><h2>{{icon "circle-check"}}Ready to watch</h2><span class="card-meta">{{if gt .ReadyCount (len .Ready)}}<a href="/titles">Newest {{len .Ready}} of {{.ReadyTitles}}</a>{{else}}{{.ReadyTitles}}{{end}}</span></header>
 <ul class="posters">
 {{range .Ready}}<li>
-<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
-<h3 class="poster-name">{{.Title}}</h3>
+{{template "poster" .}}
+<h3 class="poster-name"><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
 <p class="poster-about">{{.About}}</p>
 {{with .More}}<p class="poster-more">{{.}}</p>{{end}}
 {{if .Of}}<progress class="meter" value="{{.Have}}" max="{{.Of}}" aria-hidden="true"></progress>{{end}}
@@ -90,7 +98,7 @@
 <header class="card-header"><h2>{{icon "download"}}On its way</h2><span class="card-meta">{{.WayTitles}}</span></header>
 <ul class="list">
 {{range .Way}}<li class="arrival">
-<p class="arrival-top"><span class="title-name">{{.Title}}</span><span class="card-meta">{{.Part}}{{if .Known}}, {{.Percent}}%{{end}}</span></p>
+<p class="arrival-top"><a class="title-name" href="{{.Path}}">{{.Title}}</a><span class="card-meta">{{.Part}}{{if .Known}}, {{.Percent}}%{{end}}</span></p>
 {{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
 {{with .Detail}}<p class="title-meta">{{.}}</p>{{end}}
 </li>
@@ -99,7 +107,7 @@
 {{if .Soon}}<section class="card">
 <header class="card-header"><h2>{{icon "calendar"}}Coming up</h2><span class="card-meta">Next two weeks</span></header>
 <ul class="list">
-{{range .Soon}}<li class="soon"><span class="soon-day">{{.Day}}</span><div><p class="title-name">{{.Title}}</p><p class="event-why">{{.Part}}</p></div></li>
+{{range .Soon}}<li class="soon"><span class="soon-day">{{.Day}}</span><div><p class="title-name"><a href="{{.Path}}">{{.Title}}</a></p><p class="event-why">{{.Part}}</p></div></li>
 {{end}}</ul>
 </section>{{end}}
 </div>{{end}}
@@ -119,8 +127,8 @@
 <ul class="list">
 {{range .Titles}}<li class="title">
 <div>
-<h3 class="title-name">{{.Title}}</h3>
-{{if .Seasons}}<div class="pieces" aria-hidden="true">{{range .Seasons}}{{range $i, $e := .Episodes}}<i class="{{$e}}{{if not $i}} first{{end}}"></i>{{end}}{{end}}</div>
+<h3 class="title-name"><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
+{{if .Seasons}}<div class="pieces" aria-hidden="true">{{range .Aired}}{{range $i, $e := .Episodes}}<i class="{{$e.State}}{{if not $i}} first{{end}}"></i>{{end}}{{end}}</div>
 <p class="title-meta">{{.Summary}}</p>{{end}}
 {{if .Detail}}<p class="health"><span class="pill {{.Tone}}">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>{{end}}
 </div>
@@ -134,11 +142,43 @@
 {{end}}
 {{template "bottom" "Titles"}}{{end}}
 
+{{define "title"}}{{template "head" .Title}}{{template "frame" "Titles"}}
+<p class="back"><a href="/titles">{{icon "arrow-left"}}All titles</a></p>
+{{template "notices" .}}
+<section class="hero">
+{{template "poster" .}}
+<div class="hero-text">
+<h1>{{.Title}}</h1>
+<p class="verdict">{{.Summary}}</p>
+{{if .Known}}<p class="title-meta">{{.Percent}}% downloaded</p><progress class="meter" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
+{{if .Detail}}<p class="health"><span class="pill {{.Tone}}">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>{{end}}
+{{with .Facts}}<dl class="facts">{{range .}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>{{end}}
+{{if or .CanSearch .Again}}<div class="title-actions">
+{{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary">{{icon "search"}}Search now</button></form>{{end}}
+{{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
+</div>{{end}}
+</div>
+</section>
+{{if .Seasons}}<section class="card">
+<header class="card-header"><h2>{{icon "tv"}}Episodes</h2></header>
+<div class="episodes">
+{{range .Seasons}}<div class="season"><h3>Season {{.Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}"><span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span></li>{{end}}</ol></div>
+{{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
+</div>
+</section>{{end}}
+<section class="card">
+<header class="card-header"><h2>{{icon "scroll-text"}}What happened</h2>{{if .Events}}<span class="card-meta">Newest first</span>{{end}}</header>
+{{if .Events}}{{template "events" .Events}}{{else}}<p class="none">Nothing in the last 90 days.</p>{{end}}
+</section>
+{{template "bottom" "Titles"}}{{end}}
+
+{{define "gone"}}{{template "top" "Titles"}}
+<div class="card empty">{{icon "tv"}}<p>This title isn't here any more. It may have left your watchlist. <a href="/titles">See all titles</a></p></div>
+{{template "bottom" "Titles"}}{{end}}
+
 {{define "activity"}}{{template "top" "Activity"}}
 <div class="dash-top"><h1>Activity</h1><p class="verdict">What supervisarr did and why, newest first.</p></div>
-{{if .}}<section class="card"><ol class="list">
-{{range .}}<li class="event"><time>{{.When}}</time><div><p class="event-what">{{.What}}</p><p class="event-why">{{.Why}}</p></div></li>
-{{end}}</ol></section>
+{{if .}}<section class="card">{{template "events" .}}</section>
 {{else}}<div class="card empty">{{icon "scroll-text"}}<p>Nothing yet. What supervisarr does with your watchlist is listed here.</p></div>{{end}}
 {{template "bottom" "Activity"}}{{end}}
 
