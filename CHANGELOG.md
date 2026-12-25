@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.8.0...v0.9.0) (2026-12-25)
+
+
+### Features
+
+* answer more of Seerr's API, with search and requests ([#21](https://github.com/Apollogeddon/Supervisarr/issues/21)) ([2825973](https://github.com/Apollogeddon/Supervisarr/commit/2825973e3e9b8d3bac41b3e70eb9e8e86ea5fbee))
+* filter titles, show connections and check a config file ([#20](https://github.com/Apollogeddon/Supervisarr/issues/20)) ([d319d10](https://github.com/Apollogeddon/Supervisarr/commit/d319d1085062049216aed3ea66b338ccc015bfd9))
+
 ## [0.8.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.7.0...v0.8.0) (2026-12-25)
 
 
