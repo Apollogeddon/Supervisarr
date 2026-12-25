@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
-	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -146,10 +145,12 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	// By season, in the order they're watched.
 	var order []int
 	due := map[int][]arr.Episode{}
+	need := map[int]bool{}
 	for _, e := range p.missing {
 		if queued.Has(e.ID) {
 			continue
 		}
+		need[e.ID] = true
 		ok, err := s.due(ctx, s.key("episode", e.ID), e.Aired)
 		if err != nil {
 			return err
@@ -166,9 +167,13 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		if !s.now().Before(deadline) {
 			return nil
 		}
-		// A pack that is mostly unwanted wastes space when every file is downloaded in full.
-		packs := s.cfg.Watchlist.Mode == config.Stream || 2*len(due[n]) >= p.aired[n]
-		if err := s.fetchSeason(ctx, sh, n, due[n], p.deleted, packs, deadline); err != nil {
+		// A series pack for an earlier season may have covered some of this one.
+		episodes := slices.DeleteFunc(due[n], func(e arr.Episode) bool { return !need[e.ID] })
+		if len(episodes) == 0 {
+			continue
+		}
+		want := season{wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need}
+		if err := s.fetchSeason(ctx, sh, n, episodes, want, deadline); err != nil {
 			return err
 		}
 	}
@@ -179,8 +184,7 @@ func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool) plan {
 	return planEpisodes(episodes, had, s.cfg.Watchlist.Mode, s.cfg.Download.Ahead, s.now())
 }
 
-func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, episodes []arr.Episode, deleted map[int]bool, packs bool, deadline time.Time) error {
-	want := season{wanted: map[int]bool{}, deleted: deleted, packs: packs}
+func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, episodes []arr.Episode, want season, deadline time.Time) error {
 	left, failed := map[int]bool{}, map[string]bool{}
 	for _, e := range episodes {
 		want.wanted[e.ID], left[e.ID] = true, true
@@ -195,7 +199,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			return err
 		}
 		searched := err
-		if releases, err = s.withoutSwapped(ctx, kindShow, sh.ID, releases); err != nil {
+		if releases, err = s.usable(ctx, sh.ID, want.need, releases); err != nil {
 			return err
 		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
@@ -222,7 +226,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			s.retrySoon(ctx, key, e.Aired)
 			return err
 		}
-		if releases, err = s.withoutSwapped(ctx, kindShow, sh.ID, releases); err != nil {
+		if releases, err = s.usable(ctx, sh.ID, want.need, releases); err != nil {
 			return err
 		}
 		before := len(failed)
@@ -256,8 +260,13 @@ func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season
 			continue
 		}
 		grabbed++
+		if r.Wanted != nil {
+			s.cover(ctx, r.Wanted, left, want.need)
+			continue
+		}
 		for _, e := range r.Episodes {
 			delete(left, e.ID)
+			delete(want.need, e.ID)
 		}
 	}
 	return grabbed
@@ -268,8 +277,12 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 	if r.Seeders < s.cfg.Releases.MinSeeders {
 		why = "most seeders, as no release has enough"
 	}
-	err := s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders),
-		func() error { return c.Grab(ctx, r) })
+	do := func() error { return c.Grab(ctx, r) }
+	if r.Wanted != nil {
+		why += fmt.Sprintf(", for %d episodes of several seasons", len(r.Wanted))
+		do = func() error { return s.sonarr.GrabWanted(ctx, r, t.ID) }
+	}
+	err := s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders), do)
 	if err == nil {
 		s.logGrab(ctx, t, r)
 	}

@@ -13,6 +13,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Works with both kinds of download client.**
   - `download` mode, for a client such as qBittorrent, gets the first few episodes of a show, and stops when disk space runs low.
   - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), gets the whole show, as only what you play takes space.
+- **Takes shows as they are shared.** Single episodes, season packs and packs of several seasons all count, and a pack with enough seeders goes first. From a pack of several seasons it takes only the episodes you lack, and never one you deleted. In `download` mode it leaves a pack that is mostly episodes you don't need yet.
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
 - **Leaves deleting to you.** It never deletes a file you have unless you ask it to swap it, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release, unless every download has stopped, as that is more likely your connection. For a stream that won't play, press **Swap release**. A release that was swapped isn't picked for that title again.
@@ -31,7 +32,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 ## What you need
 
 - A Plex account
-- Radarr, Sonarr, or both (tested with Radarr 7.1 and Sonarr 5.0), with their indexers and a torrent client set up
+- Radarr, Sonarr, or both (tested with Radarr 7.1 and Sonarr 5.0), with their indexers and a torrent client set up. Packs of several seasons need Sonarr 5, and a season range in their name, such as `S01-S05`
 - Docker, or Go 1.27 to build it yourself
 
 ## Getting started
