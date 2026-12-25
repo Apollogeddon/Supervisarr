@@ -11,6 +11,10 @@ interval: 5m
 data_dir: /data
 listen: ":8787"
 
+# The web page, on the same address, shows what is ready or stuck, and why. It is off until
+# SUPERVISARR_PASSWORD, or web.password here, is set to at least 12 characters. Sign in with any
+# user name. It has no HTTPS of its own, so put it behind a proxy that does if others share the network.
+
 # Set the secrets with SUPERVISARR_PLEX_TOKEN, SUPERVISARR_RADARR_API_KEY and
 # SUPERVISARR_SONARR_API_KEY, or here as plex.token, radarr.api_key and sonarr.api_key.
 radarr:

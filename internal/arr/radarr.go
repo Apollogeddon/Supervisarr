@@ -82,14 +82,14 @@ func (r *Radarr) QueuedMovies(ctx context.Context) (map[int]bool, error) {
 	return out, err
 }
 
-// MovieHadFile reports whether a movie ever had a file.
-func (r *Radarr) MovieHadFile(ctx context.Context, id int) (bool, error) {
+// MovieHadFile reports whether a movie has had a file since then.
+func (r *Radarr) MovieHadFile(ctx context.Context, id int, since time.Time) (bool, error) {
 	var history []historyRecord
 	if err := r.get(ctx, "history/movie", idQuery("movieId", id), &history); err != nil {
 		return false, err
 	}
 	for _, h := range history {
-		if h.hadFile() {
+		if h.hadFile(since) {
 			return true, nil
 		}
 	}

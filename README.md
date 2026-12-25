@@ -14,7 +14,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
   - `download` mode, for a client such as qBittorrent, gets the first few episodes of a show, and stops when disk space runs low.
   - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), gets the whole show, as only what you play takes space.
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
-- **Leaves deleting to you.** It never deletes a file, and never fetches a title again after you delete it, in Plex or anywhere else. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
+- **Leaves deleting to you.** It never deletes a file, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
 - **Is careful.** It removes nothing when the watchlist comes back empty, incomplete or suspiciously short. Every decision is logged with its reason.
 
@@ -23,8 +23,9 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 | | |
 | :--- | :--- |
 | **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing releases, both client modes, leaving deleted titles alone, dry-run |
+| **Built, tested against stand-ins** | The web page |
 | **Built, not yet tried with a real Plex** | Reading the watchlist, finding libraries |
-| **Planned** | Following where you are up to in a show, replacing downloads that stall, keeping a title for good, a web page |
+| **Planned** | Following where you are up to in a show, replacing downloads that stall, keeping a title for good |
 
 ## What you need
 
@@ -33,8 +34,6 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - Docker, or Go 1.27 to build it yourself
 
 ## Getting started
-
-There is no release yet, so for now build the image yourself with `docker build -t ghcr.io/apollogeddon/supervisarr:latest .`.
 
 1. Copy [`supervisarr.example.yaml`](supervisarr.example.yaml) to `config/supervisarr.yaml` and set the addresses of Radarr and Sonarr. The file explains every setting.
 2. Make a `data` folder that user 65532 can write to, for the database.
@@ -52,6 +51,15 @@ There is no release yet, so for now build the image yourself with `docker build 
 To send these titles to their own download client, give that client the same tag as `watchlist.tag` in Radarr and Sonarr.
 
 `GET /healthz` on port 8787 returns 503 once the last good pass is too long ago.
+
+## The web page
+
+Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787. Any user name works. For each title from your watchlist it shows whether it is ready, on its way or still being looked for, and why. From there you can:
+
+- **Search now**, instead of waiting for the next search.
+- **Get again**, to bring back what you deleted.
+
+It has no HTTPS of its own, so put it behind a proxy that does if others share your network.
 
 ## Development
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -44,6 +45,9 @@ type Supervisor struct {
 	known  map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
+
+	mu   sync.Mutex
+	last LastPass
 }
 
 // New returns a supervisor.
@@ -62,32 +66,43 @@ func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *
 // missing. It returns an error when it couldn't see enough to act; a problem with one title is
 // logged instead, and doesn't stop the rest.
 func (s *Supervisor) Pass(ctx context.Context) error {
+	full, err := s.pass(ctx)
+	if ctx.Err() == nil {
+		s.mu.Lock()
+		s.last = LastPass{At: s.now(), Full: full, Err: err}
+		s.mu.Unlock()
+	}
+	return err
+}
+
+func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	items, err := s.plex.Watchlist(ctx)
 	if err != nil {
-		return fmt.Errorf("read the watchlist: %w", err)
+		return false, fmt.Errorf("read the watchlist: %w", err)
 	}
 	if err := s.findLibraries(ctx); err != nil {
-		return fmt.Errorf("find the Plex libraries: %w", err)
+		return false, fmt.Errorf("find the Plex libraries: %w", err)
 	}
 	titles := s.resolve(ctx, items)
 	s.log.Info("read the watchlist", "titles", len(titles))
 
 	lib, err := s.library(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.add(ctx, titles, lib)
 	s.remove(ctx, titles, lib)
 	if !s.cfg.DryRun {
 		// Read again, for what was just added and removed.
 		if lib, err = s.library(ctx); err != nil {
-			return err
+			return false, err
 		}
 	}
+	full = lib.forMovies.full || lib.forTV.full
 	if err := s.fetch(ctx, lib); err != nil {
-		return err
+		return full, err
 	}
-	return s.store.Prune(ctx, s.now().Add(-keepDecisions))
+	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions))
 }
 
 // act records a decision and carries it out, or only records it in dry-run mode.

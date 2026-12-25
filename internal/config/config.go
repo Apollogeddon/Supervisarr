@@ -27,6 +27,7 @@ type Config struct {
 	DryRun    bool          `yaml:"dry_run"`
 	DataDir   string        `yaml:"data_dir"`
 	Listen    string        `yaml:"listen"`
+	Web       Web           `yaml:"web"`
 	Plex      Plex          `yaml:"plex"`
 	Radarr    Arr           `yaml:"radarr"`
 	Sonarr    Arr           `yaml:"sonarr"`
@@ -35,6 +36,14 @@ type Config struct {
 	Releases  Releases      `yaml:"releases"`
 	Download  DownloadRules `yaml:"download"`
 }
+
+// Web is the web page, which is only served when it has a password.
+type Web struct {
+	Password string `yaml:"password"`
+}
+
+// minPassword is long enough that guessing over the network is hopeless.
+const minPassword = 12
 
 // Plex is the account whose watchlist is followed, and its server.
 type Plex struct {
@@ -101,6 +110,7 @@ func Load(path string) (Config, error) {
 		return c, fmt.Errorf("parse %s: %w", path, err)
 	}
 	for name, field := range map[string]*string{
+		"SUPERVISARR_PASSWORD":       &c.Web.Password,
 		"SUPERVISARR_PLEX_TOKEN":     &c.Plex.Token,
 		"SUPERVISARR_RADARR_API_KEY": &c.Radarr.APIKey,
 		"SUPERVISARR_SONARR_API_KEY": &c.Sonarr.APIKey,
@@ -134,6 +144,8 @@ func (c Config) validate() error {
 	check(!hasType(c.Libraries.Temporary, Shows) || c.Sonarr.RootFolder == "", "set a temporary shows library or sonarr.root_folder, not both")
 	check(c.Watchlist.Mode == Download || c.Watchlist.Mode == Stream,
 		"watchlist.mode is %q, not download or stream", c.Watchlist.Mode)
+	check(c.Web.Password == "" || len(c.Web.Password) >= minPassword,
+		"web.password is under the minimum of %d characters", minPassword)
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")
 	check(c.Interval >= time.Minute, "interval is %s, under the minimum of 1m", c.Interval)
 	check(c.Releases.MinSeeders >= 0, "releases.min_seeders is negative")

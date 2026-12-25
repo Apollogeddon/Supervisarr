@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS searches (
 	key TEXT PRIMARY KEY,
 	at  INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS against (
+	key TEXT PRIMARY KEY,
+	at  INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS decisions (
 	id      INTEGER PRIMARY KEY,
 	at      INTEGER NOT NULL,
@@ -89,6 +93,32 @@ func (s *Store) LastSearch(ctx context.Context, key string) (time.Time, error) {
 // SetSearched records a search for key.
 func (s *Store) SetSearched(ctx context.Context, key string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO searches VALUES (?, ?)`, key, at.Unix())
+	return err
+}
+
+// ForgetSearches makes every key due for a search again.
+func (s *Store) ForgetSearches(ctx context.Context, keys ...string) error {
+	for _, key := range keys {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM searches WHERE key = ?`, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// WantedAgain is when the user last asked for a deleted title back, or the zero time.
+func (s *Store) WantedAgain(ctx context.Context, key string) (time.Time, error) {
+	var at int64
+	err := s.db.QueryRowContext(ctx, `SELECT at FROM against WHERE key = ?`, key).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	return time.Unix(at, 0), err
+}
+
+// WantAgain records that the user asked for a deleted title back.
+func (s *Store) WantAgain(ctx context.Context, key string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO against VALUES (?, ?)`, key, at.Unix())
 	return err
 }
 

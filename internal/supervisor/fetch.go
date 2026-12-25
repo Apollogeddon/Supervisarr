@@ -68,7 +68,11 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 			s.retrySoon(ctx, key, nil)
 		}
 	}()
-	deleted, err := s.radarr.MovieHadFile(ctx, m.ID)
+	since, err := s.store.WantedAgain(ctx, key)
+	if err != nil {
+		return err
+	}
+	deleted, err := s.radarr.MovieHadFile(ctx, m.ID, since)
 	if err != nil {
 		return err
 	}
@@ -125,7 +129,11 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued map[in
 	if len(s.plan(episodes, nil).missing) == 0 {
 		return nil
 	}
-	had, err := s.sonarr.EpisodesThatHadFiles(ctx, sh.ID)
+	since, err := s.store.WantedAgain(ctx, s.key("series", sh.ID))
+	if err != nil {
+		return err
+	}
+	had, err := s.sonarr.EpisodesThatHadFiles(ctx, sh.ID, since)
 	if err != nil {
 		return err
 	}

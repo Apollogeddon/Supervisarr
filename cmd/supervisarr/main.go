@@ -18,6 +18,7 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
+	"github.com/Apollogeddon/supervisarr/internal/web"
 )
 
 // version is set by the build.
@@ -61,7 +62,16 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	monitor := health.New(3*cfg.Interval + 10*time.Minute)
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", monitor)
-	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	wake := make(chan struct{}, 1)
+	if cfg.Web.Password != "" {
+		mux.Handle("/", web.New(sup, cfg.Web.Password, log, func() {
+			select {
+			case wake <- struct{}{}:
+			default: // a pass is already due
+			}
+		}))
+	}
+	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	defer func() { _ = srv.Close() }()
@@ -81,6 +91,7 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 		case err := <-failed:
 			return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
 		case <-tick.C:
+		case <-wake:
 		}
 	}
 }
