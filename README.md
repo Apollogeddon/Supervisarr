@@ -22,7 +22,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Leaves deleting to you.** It never deletes a file you have unless you ask it to swap it, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps Plex from downloading your streams.** In `stream` mode it turns off what makes Plex read whole files in the libraries for watchlist titles: preview thumbnails, and the detection of intros, credits, ads and voices. Three more, for chapter thumbnails, loudness and extensive media analysis, are for the whole server, so they are only turned off if you set `plex.turn_off_analysis`.
 - **Checks the settings that streaming relies on.** In `stream` mode it turns on hard links in Radarr and Sonarr, as they would otherwise import a stream by copying, and so downloading, all of it. It warns when Plex doesn't allow deleting media, and when Plex empties its trash after every scan, which would drop every stream while your client is offline. Set `plex.turn_off_auto_trash` to have that turned off.
-- **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release, unless every download has stopped, as that is more likely your connection. For a stream that won't play, press **Swap release**. A release that was swapped isn't picked for that title again.
+- **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release, unless every download has stopped, as that is more likely your connection. For a stream that won't play, press **Swap**. A release that was swapped isn't picked for that title again.
 - **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
 - **Is careful.** It removes nothing when the watchlist comes back empty, incomplete or suspiciously short. Every decision is logged with its reason.
 
@@ -78,7 +78,7 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.
-- **Swap release**, on the title's own page, to delete a film or episode that won't play and find another release.
+- **Swap**, on the title's own page, to delete a film or episode that won't play and find another release.
 
 **Activity** lists what supervisarr did and why.
 

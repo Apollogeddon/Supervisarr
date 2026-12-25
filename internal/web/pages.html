@@ -193,7 +193,7 @@
 {{if or .CanSearch .Again .CanSwap .Starts .KeepsIn}}<div class="title-actions">
 {{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary">{{icon "search"}}Search now</button></form>{{end}}
 {{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
-{{if .Starts}}<details class="swap"><summary class="btn btn-secondary">{{icon "play"}}Start from</summary>
+{{if .Starts}}<details class="swap" name="actions"><summary class="btn btn-secondary">{{icon "play"}}Start from</summary>
 <div class="starts">
 <p>Only the next few episodes are fetched, and more as you watch. Pick where to start, whatever you watched before.</p>
 {{if .Latest}}<form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode" value="{{.Latest}}"><button class="btn btn-primary">Latest 3 episodes</button></form>{{end}}
@@ -201,12 +201,12 @@
 <label for="start">Episode</label><select id="start" name="episode">{{range .Starts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
 <button class="btn btn-secondary">Start from this episode</button></form>
 </div></details>{{end}}
-{{if .KeepsIn}}<details class="swap"><summary class="btn btn-secondary">{{icon "heart"}}Keep</summary>
+{{if .KeepsIn}}<details class="swap" name="actions"><summary class="btn btn-secondary">{{icon "heart"}}Keep</summary>
 <form method="post" action="/keep"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
 <p>{{if .Seasons}}Moves this show to {{.KeepsIn}}. Sonarr then downloads every episode for good in the best quality it finds, and new ones as they air. A long show takes a lot of disk space.{{else}}Moves this film to {{.KeepsIn}}. Radarr then downloads it for good in the best quality it finds.{{end}}</p>
 {{if .Streams}}<p>You can go on watching the stream until you delete it in Plex.</p>{{end}}
 <button class="btn btn-primary">Keep in {{.KeepsIn}}</button></form></details>{{end}}
-{{if .CanSwap}}<details class="swap"><summary class="btn btn-secondary">{{icon "repeat-2"}}Swap release</summary>
+{{if .CanSwap}}<details class="swap" name="actions"><summary class="btn btn-secondary">{{icon "repeat-2"}}Swap</summary>
 <form method="post" action="/swap"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
 <p>For a release that won't play or is the wrong one. This deletes it and looks for another, so there may be nothing to watch until one is found.</p>
 {{with .Swaps}}<label for="episode">Episode</label><select id="episode" name="episode">{{range .}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
