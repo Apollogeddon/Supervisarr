@@ -1,0 +1,152 @@
+// Package plex reads the watchlist of a Plex account.
+package plex
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// DiscoverURL serves Plex's watchlists.
+const DiscoverURL = "https://discover.provider.plex.tv"
+
+const pageSize = 50
+
+// Item types.
+const (
+	Movie = "movie"
+	Show  = "show"
+)
+
+// Client talks to Plex: to plex.tv for the watchlist, or to a server for its libraries.
+type Client struct {
+	base  string
+	token string
+	http  *http.Client
+}
+
+// Item is a title on the watchlist.
+type Item struct {
+	RatingKey string `json:"ratingKey"`
+	Title     string `json:"title"`
+	Type      string `json:"type"`
+	Year      int    `json:"year"`
+}
+
+// New returns a client for the account that owns token.
+func New(base, token string) *Client {
+	return &Client{base: base, token: token, http: &http.Client{
+		Timeout: 30 * time.Second,
+		// A redirect would carry the token to another host.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+type container struct {
+	MediaContainer struct {
+		TotalSize *int      `json:"totalSize"`
+		Directory []Library `json:"Directory"`
+		Metadata  []struct {
+			Item
+			GUIDs []struct {
+				ID string `json:"id"`
+			} `json:"Guid"`
+		} `json:"Metadata"`
+	} `json:"MediaContainer"`
+}
+
+func (c *Client) get(ctx context.Context, path string, query url.Values) (container, error) {
+	var out container
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path+"?"+query.Encode(), nil)
+	if err != nil {
+		return out, err
+	}
+	req.Header.Set("Accept", "application/json")
+	// In a header, as an error quotes the URL.
+	req.Header.Set("X-Plex-Token", c.token)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return out, fmt.Errorf("plex: GET %s: %s", path, res.Status)
+	}
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return out, fmt.Errorf("plex: GET %s: %w", path, err)
+	}
+	return out, nil
+}
+
+// Watchlist returns every title on the watchlist, or an error if it can't be sure it has them all:
+// a title that is missing here is taken as removed.
+func (c *Client) Watchlist(ctx context.Context) ([]Item, error) {
+	var items []Item
+	for {
+		page, err := c.get(ctx, "/library/sections/watchlist/all", url.Values{
+			"X-Plex-Container-Start": {strconv.Itoa(len(items))},
+			"X-Plex-Container-Size":  {strconv.Itoa(pageSize)},
+		})
+		if err != nil {
+			return nil, err
+		}
+		got := page.MediaContainer.Metadata
+		for _, m := range got {
+			items = append(items, m.Item)
+		}
+		total := page.MediaContainer.TotalSize
+		switch {
+		case total != nil && len(items) >= *total:
+			return items, nil
+		case total != nil && len(got) == 0:
+			return nil, fmt.Errorf("plex: the watchlist stopped at %d of %d titles", len(items), *total)
+		// Without a total only a short page marks the end.
+		case total == nil && len(got) < pageSize:
+			return items, nil
+		}
+	}
+}
+
+// Library is a library on a Plex server.
+type Library struct {
+	Title    string `json:"title"`
+	Type     string `json:"type"` // Movie or Show, among others
+	Location []struct {
+		Path string `json:"path"`
+	} `json:"Location"`
+}
+
+// Libraries returns the libraries on a server.
+func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
+	page, err := c.get(ctx, "/library/sections", nil)
+	return page.MediaContainer.Directory, err
+}
+
+// IDs returns a title's TMDB and TVDB IDs, each 0 when Plex has none.
+func (c *Client) IDs(ctx context.Context, ratingKey string) (tmdb, tvdb int, err error) {
+	page, err := c.get(ctx, "/library/metadata/"+url.PathEscape(ratingKey), nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, m := range page.MediaContainer.Metadata {
+		for _, g := range m.GUIDs {
+			scheme, id, _ := strings.Cut(g.ID, "://")
+			n, err := strconv.Atoi(id)
+			if err != nil {
+				continue // an IMDb ID, which neither app needs
+			}
+			switch scheme {
+			case "tmdb":
+				tmdb = n
+			case "tvdb":
+				tvdb = n
+			}
+		}
+	}
+	return tmdb, tvdb, nil
+}

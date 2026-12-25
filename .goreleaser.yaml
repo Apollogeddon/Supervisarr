@@ -1,0 +1,33 @@
+# Builds and attaches the release binaries. Try it locally with: task release:snapshot
+version: 2
+project_name: supervisarr
+
+builds:
+  - id: supervisarr
+    main: ./cmd/supervisarr
+    binary: supervisarr
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+checksum:
+  name_template: checksums.txt
+
+# release-please writes the release notes and creates the release as a draft; GoReleaser
+# attaches the files and publishes it, as a published release may be immutable
+changelog:
+  disable: true
+release:
+  mode: keep-existing
+  use_existing_draft: true

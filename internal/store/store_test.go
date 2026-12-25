@@ -1,0 +1,82 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func open(t *testing.T, dir string) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func TestSurvivesARestart(t *testing.T) {
+	ctx, dir, now := context.Background(), t.TempDir(), time.Unix(1_800_000_000, 0)
+	s := open(t, dir)
+	for _, err := range []error{
+		s.SavePlexIDs(ctx, "abc", 1, 2), s.SetSearched(ctx, "movie/1", now),
+		s.Record(ctx, Decision{At: now, Action: "grab", Title: "T", Reason: "R"}), s.Close(),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s = open(t, dir)
+	if tmdb, tvdb, ok, err := s.PlexIDs(ctx, "abc"); tmdb != 1 || tvdb != 2 || !ok || err != nil {
+		t.Errorf("IDs: %d %d %v %v", tmdb, tvdb, ok, err)
+	}
+	if at, err := s.LastSearch(ctx, "movie/1"); !at.Equal(now) || err != nil {
+		t.Errorf("search: %v %v", at, err)
+	}
+	if d, err := s.Decisions(ctx, 5); len(d) != 1 || d[0].Reason != "R" || !d[0].At.Equal(now) || err != nil {
+		t.Errorf("decisions: %v %v", d, err)
+	}
+}
+
+func TestUnknownIsNotAnError(t *testing.T) {
+	s := open(t, t.TempDir())
+	if _, _, ok, err := s.PlexIDs(context.Background(), "x"); ok || err != nil {
+		t.Errorf("IDs: %v %v", ok, err)
+	}
+	if at, err := s.LastSearch(context.Background(), "x"); !at.IsZero() || err != nil {
+		t.Errorf("search: %v %v", at, err)
+	}
+}
+
+func TestFolderThatIsNotThere(t *testing.T) {
+	if _, err := Open(context.Background(), filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("no error")
+	}
+}
+
+func TestWaitsForALock(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := open(t, dir), open(t, dir)
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO searches VALUES ('held', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- b.SetSearched(ctx, "waiting", time.Unix(1, 0)) }()
+	select {
+	case err := <-done:
+		t.Fatalf("did not wait: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}

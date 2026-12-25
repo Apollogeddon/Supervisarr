@@ -1,0 +1,154 @@
+package integration
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// The info hashes of the releases that should win.
+const (
+	episode1 = "0000000000000000000000000000000000000003"
+	episode2 = "0000000000000000000000000000000000000004"
+	movieWeb = "0000000000000000000000000000000000000006"
+)
+
+const caps = `<caps><server/><limits max="100" default="100"/><searching><search available="yes" supportedParams="q"/>` +
+	`<tv-search available="yes" supportedParams="q,season,ep"/><movie-search available="yes" supportedParams="q"/></searching>` +
+	`<categories><category id="5000" name="TV"><subcat id="5040" name="HD"/></category>` +
+	`<category id="2000" name="Movies"><subcat id="2040" name="HD"/></category></categories></caps>`
+
+// fakes stands in for Plex, an indexer and qBittorrent, on one address.
+type fakes struct {
+	url string
+
+	mu         sync.Mutex
+	watchlist  []string
+	libraries  []any
+	categories map[string]map[string]string
+	grabs      []string
+}
+
+func (f *fakes) setWatchlist(keys ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.watchlist = keys
+}
+
+func (f *fakes) addLibrary(title, kind, path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.libraries = append(f.libraries, map[string]any{"title": title, "type": kind, "Location": []any{map[string]string{"path": path}}})
+}
+
+// takeGrabs returns the hashes of the torrents added since the last call.
+func (f *fakes) takeGrabs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.grabs
+	f.grabs = nil
+	return out
+}
+
+func result(title string, seeders int, id string, category int) string {
+	magnet := "magnet:?xt=urn:btih:" + id + "&amp;dn=x"
+	attr := func(name string, value any) string {
+		return fmt.Sprintf(`<torznab:attr name="%s" value="%v"/>`, name, value)
+	}
+	return fmt.Sprintf(`<item><title>%s</title><guid>%s</guid><pubDate>Mon, 01 Dec 2025 10:00:00 +0000</pubDate><size>1500000000</size><link>%s</link>`+
+		`<enclosure url="%s" length="1500000000" type="application/x-bittorrent"/>`, title, id, magnet, magnet) +
+		attr("category", category) + attr("seeders", seeders) + attr("peers", seeders+1) + attr("infohash", id) + `</item>`
+}
+
+func hash(n int) string { return fmt.Sprintf("%040x", n) }
+
+func startFakes(t *testing.T) *fakes {
+	t.Helper()
+	f := &fakes{categories: map[string]map[string]string{}}
+	mux := http.NewServeMux()
+	write := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
+
+	mux.HandleFunc("GET /library/sections/watchlist/all", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		items := []map[string]string{}
+		for _, k := range f.watchlist {
+			items = append(items, map[string]string{"ratingKey": k, "title": k, "type": map[byte]string{'m': "movie", 's': "show"}[k[0]]})
+		}
+		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": len(items), "Metadata": items}})
+	})
+	mux.HandleFunc("GET /library/sections", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		write(w, map[string]any{"MediaContainer": map[string]any{"Directory": f.libraries}})
+	})
+	mux.HandleFunc("GET /library/metadata/{key}", func(w http.ResponseWriter, r *http.Request) {
+		k := r.PathValue("key")
+		id := map[byte]string{'m': "tmdb://", 's': "tvdb://"}[k[0]] + k[1:]
+		write(w, map[string]any{"MediaContainer": map[string]any{"Metadata": []any{map[string]any{"Guid": []any{map[string]string{"id": id}}}}}})
+	})
+
+	mux.HandleFunc("GET /api", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		q := r.URL.Query()
+		if q.Get("t") == "caps" {
+			_, _ = w.Write([]byte(caps))
+			return
+		}
+		results := result("Test Show S01 1080p BluRay x265-GRP", 2, hash(1), 5040) +
+			result("Test Show S01E01 1080p BluRay x265-GRP", 3, hash(2), 5040) +
+			result("Test Show S01E01 1080p WEB-DL x264-POP", 80, episode1, 5040) +
+			result("Test Show S01E02 1080p WEB-DL x264-POP", 90, episode2, 5040)
+		if strings.Contains(q.Get("cat"), "2040") {
+			results = result("Test Movie 2020 1080p BluRay x265-GRP", 2, hash(5), 2040) +
+				result("Test Movie 2020 1080p WEB-DL x264-POP", 70, movieWeb, 2040)
+		}
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><rss xmlns:torznab="http://torznab.com/schemas/2015/feed" version="2.0"><channel>%s</channel></rss>`, results)
+	})
+
+	text := func(path, body string) {
+		mux.HandleFunc("/api/v2/"+path, func(w http.ResponseWriter, _ *http.Request) {
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "x", Path: "/"})
+			_, _ = w.Write([]byte(body))
+		})
+	}
+	text("auth/login", "Ok.")
+	text("app/version", "v5.1.0")
+	text("app/webapiVersion", "2.11.4")
+	text("app/preferences", `{"dht": true, "save_path": "/tmp"}`)
+	text("torrents/info", "[]")
+	text("", "Ok.")
+	mux.HandleFunc("/api/v2/torrents/createCategory", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		name := r.FormValue("category")
+		f.categories[name] = map[string]string{"name": name, "savePath": ""}
+		_, _ = w.Write([]byte("Ok."))
+	})
+	mux.HandleFunc("/api/v2/torrents/categories", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		write(w, f.categories)
+	})
+	mux.HandleFunc("/api/v2/torrents/add", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		magnet, err := url.Parse(r.FormValue("urls"))
+		if err != nil {
+			t.Errorf("added %q", r.FormValue("urls"))
+			return
+		}
+		f.grabs = append(f.grabs, strings.ToLower(strings.TrimPrefix(magnet.Query().Get("xt"), "urn:btih:")))
+		_, _ = w.Write([]byte("Ok."))
+	})
+
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	f.url = srv.URL
+	return f
+}

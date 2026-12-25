@@ -1,0 +1,73 @@
+# Every setting with its default, apart from the addresses. Leave out Radarr or Sonarr to do
+# without movies or shows.
+
+# Show what would happen without doing it. Turn it off once the log looks right.
+dry_run: true
+
+# How often to check the watchlist.
+interval: 5m
+
+# Where the database goes, and the address of the health check (/healthz).
+data_dir: /data
+listen: ":8787"
+
+# Set the secrets with SUPERVISARR_PLEX_TOKEN, SUPERVISARR_RADARR_API_KEY and
+# SUPERVISARR_SONARR_API_KEY, or here as plex.token, radarr.api_key and sonarr.api_key.
+radarr:
+  url: http://radarr:7878
+  # Both default to the first one in Radarr.
+  # quality_profile: HD-1080p
+  # root_folder: /movies
+
+sonarr:
+  url: http://sonarr:8989
+  # quality_profile: HD-1080p
+  # root_folder: /tv
+
+# Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
+# folder, which must also be a root folder in Radarr or Sonarr, under the same path.
+#
+# A title goes to the first library of its type whose match fits, so the last one of each type has
+# no match and takes the rest. A match can use genre, language and rating (such as PG), each one
+# value or a list, as Radarr and Sonarr show them. A title must fit every rule in a match.
+#
+# plex:
+#   url: http://plex:32400
+# libraries:
+#   # Where titles from the watchlist go.
+#   temporary:
+#     - name: Streaming Movies
+#       type: movies
+#     - name: Streaming Shows
+#       type: shows
+#   # Where titles you keep will go. For now they are only checked, as keeping isn't built yet.
+#   permanent:
+#     - name: Family Movies
+#       type: movies
+#       match: { rating: [G, PG] }
+#     - name: Movies
+#       type: movies
+#     - name: Anime
+#       type: shows
+#       match: { genre: anime }
+#     - name: TV Shows
+#       type: shows
+
+watchlist:
+  # download, for a client such as qBittorrent: gets the first few episodes of a show.
+  # stream, for a client such as distribyted: gets the whole show, as only what you play takes space.
+  mode: download
+  # Marks the titles supervisarr manages; it never touches one without it. Give a download client
+  # in Radarr and Sonarr the same tag to send these titles to that client.
+  tag: supervisarr
+
+releases:
+  # The best release with at least this many seeders wins, or the most seeded if none has.
+  min_seeders: 10
+
+# In download mode only.
+download:
+  # How many episodes of a show to have ready.
+  ahead: 3
+  # Stop fetching when the root folder has less free space than this.
+  min_free_space_gb: 50

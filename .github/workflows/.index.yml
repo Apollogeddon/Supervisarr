@@ -1,0 +1,108 @@
+name: index
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+  # sent by the merge pipeline, as a merge it makes starts no push run on main
+  repository_dispatch:
+    types: [auto-merged]
+  # weekly, for the patch pipeline; a manual or dispatched run refreshes too
+  schedule:
+    - cron: '17 3 * * 1'
+
+concurrency:
+  # a pull request's newer run replaces its older one; every other run has a group of its own, so a run on
+  # main, running or queued, is never cancelled and a release is never created without being published
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# every job asks for what it needs
+permissions: {}
+
+jobs:
+  # release-please, on main; a GitHub App's token, when one is set, lets its release pull request run the checks
+  version:
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'schedule' }}
+    uses: apollogeddon/forgego/.github/workflows/version.yml@main
+    with:
+      app_client_id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+    secrets:
+      APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    permissions:
+      contents: write
+      pull-requests: write
+
+  # a pull request's checks, and on main a release's, before it ships
+  service:
+    needs: version
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.version.outputs.new_release_published == 'true') }}
+    uses: apollogeddon/forgego/.github/workflows/service.yml@main
+    permissions:
+      contents: read
+      pull-requests: write
+
+  # supervisarr against real Radarr and Sonarr servers, which the service pipeline's tests only fake
+  integration:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go tool -modfile=.forgego/task/go.mod task test:integration
+
+  docker:
+    needs: [version, service]
+    if: ${{ !cancelled() && needs.service.result == 'success' }}
+    uses: apollogeddon/forgego/.github/workflows/docker.yml@main
+    with:
+      push: ${{ needs.version.outputs.new_release_published == 'true' }}
+      version: ${{ needs.version.outputs.version }}
+    permissions:
+      contents: read
+      packages: write
+
+  # the release's binaries, built by GoReleaser, attached to the GitHub release and attested
+  publish:
+    needs: [version, service]
+    if: ${{ !cancelled() && needs.service.result == 'success' && needs.version.outputs.new_release_published == 'true' }}
+    uses: apollogeddon/forgego/.github/workflows/publish.yml@main
+    with:
+      tag_name: ${{ needs.version.outputs.tag_name }}
+      attest: ${{ github.event.repository.private == false }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+  # weekly, on a manual run or after a Dependabot merge, forgego's files refreshed through a pull request; the release GitHub App's token, when one is set, lets it run the checks
+  patch:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch' }}
+    uses: apollogeddon/forgego/.github/workflows/patch.yml@main
+    with:
+      app_client_id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+    secrets:
+      APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    permissions:
+      contents: write
+      pull-requests: write
+
+  # Dependabot's pull requests: a review request, and a squash merge when the checks passed
+  merge:
+    needs: [service, docker, integration]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
+    uses: apollogeddon/forgego/.github/workflows/merge.yml@main
+    with:
+      checks_passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    permissions:
+      contents: write
+      pull-requests: write

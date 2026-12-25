@@ -1,0 +1,247 @@
+package supervisor
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/plex"
+	"github.com/Apollogeddon/supervisarr/internal/store"
+)
+
+type obj = map[string]any
+
+// fakeArr is a Radarr or Sonarr server with canned replies. It records every write and search.
+type fakeArr struct {
+	titles   []obj // movies or series
+	episodes []obj
+	queue    []obj
+	history  []obj
+	season   []obj
+	single   map[string][]obj // by episode ID, or by "movie"
+	refuse   map[string]bool  // release GUIDs that fail to grab
+	free     int64
+	roots    []string // root folders, or only /tv
+	noTag    bool
+	slow     bool     // season searches never answer
+	unknown  bool     // Sonarr's lookup finds nothing
+	genres   []string // of every title that is looked up
+	lookups  int
+	onSearch func()
+	broken   map[string]bool // "METHOD path" of the calls that fail
+
+	writes   []string
+	bodies   []obj
+	grabs    []string
+	searches []string
+}
+
+func (f *fakeArr) serve(t *testing.T) string {
+	t.Helper()
+	mux := http.NewServeMux()
+	reply := func(pattern string, body func(*http.Request) any) {
+		mux.HandleFunc("GET /api/v3/"+pattern, func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Api-Key") != "key" {
+				t.Errorf("%s: no API key", r.URL.Path)
+			}
+			_ = json.NewEncoder(w).Encode(body(r))
+		})
+	}
+	titles := func(*http.Request) any { return f.titles }
+	reply("movie", titles)
+	reply("series", titles)
+	reply("series/lookup", func(r *http.Request) any {
+		f.lookups++
+		if f.unknown {
+			return []obj{}
+		}
+		return []obj{{"title": "Looked up", "tvdbId": 2, "genres": f.genres, "seasons": []obj{{"seasonNumber": 1}}}}
+	})
+	reply("movie/lookup/tmdb", func(*http.Request) any {
+		f.lookups++
+		return obj{"genres": f.genres}
+	})
+	reply("episode", func(*http.Request) any { return f.episodes })
+	reply("queue", func(*http.Request) any { return obj{"records": f.queue} })
+	reply("history/movie", func(*http.Request) any { return f.history })
+	reply("history/series", func(*http.Request) any { return f.history })
+	reply("qualityprofile", func(*http.Request) any { return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default"}} })
+	reply("rootfolder", func(*http.Request) any {
+		out := []obj{}
+		for _, path := range f.roots {
+			out = append(out, obj{"path": path, "freeSpace": f.free})
+		}
+		if len(out) == 0 {
+			return []obj{{"path": "/tv", "freeSpace": f.free}}
+		}
+		return out
+	})
+	reply("tag", func(*http.Request) any {
+		if f.noTag {
+			return []obj{}
+		}
+		return []obj{{"id": 7, "label": "stream"}}
+	})
+	mux.HandleFunc("GET /api/v3/release", func(w http.ResponseWriter, r *http.Request) {
+		f.searches = append(f.searches, r.URL.RawQuery)
+		if f.onSearch != nil {
+			f.onSearch()
+		}
+		q := r.URL.Query()
+		out := f.single["movie"]
+		switch {
+		case q.Has("seasonNumber"):
+			if f.slow {
+				<-r.Context().Done()
+				return
+			}
+			out = f.season
+		case q.Has("episodeId"):
+			out = f.single[q.Get("episodeId")]
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	})
+	mux.HandleFunc("/api/v3/", func(w http.ResponseWriter, r *http.Request) {
+		var body obj
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		path := strings.TrimPrefix(r.URL.Path, "/api/v3/")
+		if path == "release" {
+			guid, _ := body["guid"].(string)
+			f.grabs = append(f.grabs, guid)
+			if f.refuse[guid] {
+				w.WriteHeader(http.StatusConflict)
+			}
+			return
+		}
+		if r.Method == http.MethodDelete && r.URL.Query().Get("deleteFiles") != "false" {
+			t.Errorf("%s would delete files", r.URL)
+		}
+		if r.Method == http.MethodDelete {
+			_, id, _ := strings.Cut(path, "/")
+			f.titles = slices.DeleteFunc(slices.Clone(f.titles), func(o obj) bool { return fmt.Sprint(o["id"]) == id })
+		}
+		f.writes = append(f.writes, r.Method+" "+path)
+		f.bodies = append(f.bodies, body)
+		_, _ = w.Write([]byte(`{"id": 7}`))
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.broken[r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api/v3/")] {
+			http.Error(w, "restarting", http.StatusServiceUnavailable)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// servePlex serves a watchlist whose rating keys are "m<tmdb>" for movies and "s<tvdb>" for
+// shows. An ID of 0 is one that Plex doesn't know.
+func servePlex(t *testing.T, keys ...string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if key, ok := strings.CutPrefix(r.URL.Path, "/library/metadata/"); ok {
+			scheme := map[byte]string{'m': "tmdb://", 's': "tvdb://"}[key[0]]
+			guids := []obj{{"id": "imdb://tt1"}}
+			if key[1:] != "0" {
+				guids = append(guids, obj{"id": scheme + key[1:]})
+			}
+			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"Metadata": []obj{{"Guid": guids}}}})
+			return
+		}
+		start, _ := strconv.Atoi(r.URL.Query().Get("X-Plex-Container-Start"))
+		items := []obj{}
+		for _, k := range keys[start:] {
+			items = append(items, obj{"ratingKey": k, "title": k, "type": map[byte]string{'m': plex.Movie, 's': plex.Show}[k[0]]})
+		}
+		_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"totalSize": len(keys), "Metadata": items}})
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+type harness struct {
+	*Supervisor
+	radarr, sonarr *fakeArr
+	clock          time.Time
+}
+
+var testNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+// newHarness returns a live supervisor in stream mode; change adjusts its config.
+func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, change func(*config.Config)) *harness {
+	t.Helper()
+	cfg := config.Default()
+	cfg.DryRun = false
+	cfg.Watchlist = config.Watchlist{Mode: config.Stream, Tag: "stream"}
+	for _, a := range []struct {
+		fake *fakeArr
+		cfg  *config.Arr
+	}{{radarr, &cfg.Radarr}, {sonarr, &cfg.Sonarr}} {
+		if a.fake != nil {
+			*a.cfg = config.Arr{URL: a.fake.serve(t), APIKey: "key", QualityProfile: "default"}
+		}
+	}
+	if change != nil {
+		change(&cfg)
+	}
+	st, err := store.Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	h := &harness{radarr: radarr, sonarr: sonarr, clock: testNow}
+	h.Supervisor = New(cfg, plex.New(servePlex(t, watchlist...), "token"), st, slog.New(slog.DiscardHandler))
+	if sonarr != nil && sonarr.slow {
+		h.Supervisor.sonarr.SearchTimeout = 200 * time.Millisecond
+	}
+	h.now = func() time.Time { return h.clock }
+	return h
+}
+
+func (h *harness) pass(t *testing.T) {
+	t.Helper()
+	if err := h.Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func movie(id int, extra obj) obj {
+	return with(obj{"id": id, "tmdbId": id, "title": "M", "tags": []int{7}, "isAvailable": true}, extra)
+}
+
+func series(id int, extra obj) obj {
+	return with(obj{"id": id, "tvdbId": id, "title": "S", "tags": []int{7}}, extra)
+}
+
+func episode(id int, extra obj) obj {
+	return with(obj{"id": id, "seasonNumber": 1, "episodeNumber": id, "airDateUtc": "2020-01-01T00:00:00Z"}, extra)
+}
+
+func release(guid string, seeders any, episodes ...int) obj {
+	mapped := []obj{}
+	for _, e := range episodes {
+		mapped = append(mapped, obj{"id": e})
+	}
+	return obj{"guid": guid, "indexerId": 1, "title": guid, "seeders": seeders, "approved": true, "mappedEpisodeInfo": mapped}
+}
+
+func pack(guid string, seeders any, episodes ...int) obj {
+	return with(release(guid, seeders, episodes...), obj{"fullSeason": true})
+}
+
+func with(o, extra obj) obj {
+	for k, v := range extra {
+		o[k] = v
+	}
+	return o
+}

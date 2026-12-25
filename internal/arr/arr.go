@@ -1,0 +1,229 @@
+// Package arr talks to Radarr and Sonarr, whose APIs share most of their shape.
+package arr
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const callTimeout = 60 * time.Second
+
+// Client is what Radarr and Sonarr have in common.
+type Client struct {
+	base string
+	key  string
+	http *http.Client
+	// SearchTimeout is how long a search may take, as it waits on every indexer.
+	SearchTimeout time.Duration
+}
+
+func newClient(base, key string) Client {
+	return Client{base: strings.TrimRight(base, "/"), key: key, SearchTimeout: 2 * time.Minute, http: &http.Client{
+		// A redirect would carry the key to another host.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+// StatusError is a reply other than success.
+type StatusError struct {
+	Method, Path string
+	Code         int
+	Body         string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%s %s: status %d: %s", e.Method, e.Path, e.Code, e.Body)
+}
+
+func (c *Client) do(ctx context.Context, timeout time.Duration, method, path string, query url.Values, in, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	u := c.base + "/api/v3/" + path
+	if len(query) > 0 {
+		u += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Api-Key", c.key)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 300))
+		return &StatusError{Method: method, Path: path, Code: res.StatusCode, Body: string(b)}
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.NewDecoder(res.Body).Decode(out); err != nil {
+		return fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	return nil
+}
+
+func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
+	return c.do(ctx, callTimeout, http.MethodGet, path, query, nil, out)
+}
+
+// Tag returns the ID of the tag called label, or 0 when there is none.
+func (c *Client) Tag(ctx context.Context, label string) (int, error) {
+	var tags []struct {
+		ID    int    `json:"id"`
+		Label string `json:"label"`
+	}
+	if err := c.get(ctx, "tag", nil, &tags); err != nil {
+		return 0, err
+	}
+	for _, t := range tags {
+		if strings.EqualFold(t.Label, label) {
+			return t.ID, nil
+		}
+	}
+	return 0, nil
+}
+
+// CreateTag creates a tag and returns its ID.
+func (c *Client) CreateTag(ctx context.Context, label string) (int, error) {
+	var tag struct {
+		ID int `json:"id"`
+	}
+	err := c.do(ctx, callTimeout, http.MethodPost, "tag", nil, map[string]string{"label": label}, &tag)
+	return tag.ID, err
+}
+
+// QualityProfile returns the ID of the profile called name, or of the first when name is empty.
+func (c *Client) QualityProfile(ctx context.Context, name string) (int, error) {
+	var profiles []struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := c.get(ctx, "qualityprofile", nil, &profiles); err != nil {
+		return 0, err
+	}
+	for _, p := range profiles {
+		if name == "" || p.Name == name {
+			return p.ID, nil
+		}
+	}
+	return 0, fmt.Errorf("no quality profile called %q", name)
+}
+
+// RootFolder is where an app keeps its titles.
+type RootFolder struct {
+	Path      string `json:"path"`
+	FreeSpace *int64 `json:"freeSpace"`
+}
+
+// At reports whether the folder is the one at path.
+func (f RootFolder) At(path string) bool {
+	return strings.TrimRight(f.Path, "/") == strings.TrimRight(path, "/")
+}
+
+// RootFolders returns every root folder.
+func (c *Client) RootFolders(ctx context.Context) ([]RootFolder, error) {
+	var folders []RootFolder
+	err := c.get(ctx, "rootfolder", nil, &folders)
+	return folders, err
+}
+
+// RootFolder returns the folder at path, or the first when path is empty.
+func (c *Client) RootFolder(ctx context.Context, path string) (RootFolder, error) {
+	folders, err := c.RootFolders(ctx)
+	if err != nil {
+		return RootFolder{}, err
+	}
+	for _, f := range folders {
+		if path == "" || f.At(path) {
+			return f, nil
+		}
+	}
+	return RootFolder{}, fmt.Errorf("no root folder at %q", path)
+}
+
+// Details is what an app knows about a title that it may not have yet.
+type Details struct {
+	Genres        []string `json:"genres"`
+	Certification string   `json:"certification"`
+	Language      struct {
+		Name string `json:"name"`
+	} `json:"originalLanguage"`
+}
+
+// Release is a search result.
+type Release struct {
+	GUID       string `json:"guid"`
+	IndexerID  int    `json:"indexerId"`
+	Title      string `json:"title"`
+	Seeders    int    `json:"seeders"`
+	Approved   bool   `json:"approved"`
+	FullSeason bool   `json:"fullSeason"`
+	Episodes   []struct {
+		ID int `json:"id"`
+	} `json:"mappedEpisodeInfo"`
+}
+
+// search returns the releases for a title in the app's own order, best quality and score first.
+func (c *Client) search(ctx context.Context, query url.Values) ([]Release, error) {
+	var out []Release
+	err := c.do(ctx, c.SearchTimeout, http.MethodGet, "release", query, nil, &out)
+	return out, err
+}
+
+// Grab sends a release from an earlier search to the download client.
+func (c *Client) Grab(ctx context.Context, r Release) error {
+	return c.do(ctx, callTimeout, http.MethodPost, "release", nil,
+		map[string]any{"guid": r.GUID, "indexerId": r.IndexerID}, nil)
+}
+
+type queueRecord struct {
+	MovieID   int `json:"movieId"`
+	EpisodeID int `json:"episodeId"`
+}
+
+func (c *Client) queue(ctx context.Context) ([]queueRecord, error) {
+	var page struct {
+		Records []queueRecord `json:"records"`
+	}
+	err := c.get(ctx, "queue", url.Values{"pageSize": {"1000"}}, &page)
+	return page.Records, err
+}
+
+type historyRecord struct {
+	EpisodeID int    `json:"episodeId"`
+	EventType string `json:"eventType"`
+}
+
+// hadFile reports whether an event means that there was a file.
+func (h historyRecord) hadFile() bool {
+	switch h.EventType {
+	case "downloadFolderImported", "seriesFolderImported", "episodeFileDeleted", "movieFileDeleted":
+		return true
+	}
+	return false
+}
+
+func idQuery(name string, id int) url.Values { return url.Values{name: {strconv.Itoa(id)}} }
+
+// keepFiles is how a title is removed: its files are the user's to delete.
+var keepFiles = url.Values{"deleteFiles": {"false"}, "addImportListExclusion": {"false"}}
