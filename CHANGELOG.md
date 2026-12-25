@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.9.0...v0.10.0) (2026-12-25)
+
+
+### Features
+
+* get shows from packs of several seasons ([#23](https://github.com/Apollogeddon/Supervisarr/issues/23)) ([c590691](https://github.com/Apollogeddon/Supervisarr/commit/c5906916421b184d95a4e216320c89a8522a4473))
+* keep plex and the arrs from downloading whole streams ([#24](https://github.com/Apollogeddon/Supervisarr/issues/24)) ([a43d7c5](https://github.com/Apollogeddon/Supervisarr/commit/a43d7c546bacb267a51f4fb364c7e590a2fc5b19))
+
 ## [0.9.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.8.0...v0.9.0) (2026-12-25)
 
 
