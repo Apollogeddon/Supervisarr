@@ -32,6 +32,7 @@ type season struct {
 	packs   bool                   // whether a season pack is worth its size
 	need    map[int]bool           // the whole show's episodes that are still to get, which series packs can cover
 	part    bool                   // whether a season pack is mostly episodes that aren't wanted yet
+	settled bool                   // whether such a pack is no longer a last resort, as single episodes won't do
 	found   map[string]arr.Release // the series packs that this pass found for the show, by GUID
 }
 
@@ -63,47 +64,68 @@ func (s season) neededFrom(r arr.Release) (needed []int, all bool) {
 	return needed, len(needed) == len(r.Episodes)
 }
 
+// fits reports whether a release has any of the episodes in left, and nothing it shouldn't.
+func (s season) fits(r arr.Release, left map[int]bool) bool {
+	if r.Wanted != nil {
+		needed, _ := s.neededFrom(r)
+		return slices.ContainsFunc(needed, func(id int) bool { return left[id] })
+	}
+	if r.FullSeason && !s.packs {
+		return false
+	}
+	useful := false
+	for _, e := range r.Episodes {
+		// Skip a release that repeats an episode grabbed here, or brings back a deleted one.
+		if s.deleted[e.ID] || s.wanted[e.ID] && !left[e.ID] {
+			return false
+		}
+		useful = useful || left[e.ID]
+	}
+	return useful
+}
+
+// spare reports whether a release is a pack with episodes that aren't needed. That is a last resort,
+// though still better than a release that hardly anyone has.
+func (s season) spare(r arr.Release) bool {
+	if s.settled {
+		return false
+	}
+	if r.Wanted == nil {
+		return r.FullSeason && s.part
+	}
+	_, all := s.neededFrom(r)
+	return !all
+}
+
+// covered reports whether releases with enough seeders have every episode in left without a spare pack.
+func (s season) covered(releases []arr.Release, left map[int]bool, minSeeders int) bool {
+	has := map[int]bool{}
+	for _, r := range releases {
+		if r.Approved && r.Seeders >= minSeeders && !s.spare(r) && s.fits(r, left) {
+			for _, e := range r.Episodes {
+				has[e.ID] = true
+			}
+		}
+	}
+	for id := range left {
+		if !has[id] {
+			return false
+		}
+	}
+	return true
+}
+
 // next returns the best release for the episodes still left to cover, leaving out those in failed.
 func (s season) next(ranked []arr.Release, left map[int]bool, minSeeders int, failed map[string]bool) (arr.Release, bool) {
-	fits := func(r arr.Release) bool {
-		if failed[r.GUID] {
-			return false
-		}
-		if r.Wanted != nil {
-			needed, _ := s.neededFrom(r)
-			return slices.ContainsFunc(needed, func(id int) bool { return left[id] })
-		}
-		if r.FullSeason && !s.packs {
-			return false
-		}
-		useful := false
-		for _, e := range r.Episodes {
-			// Skip a release that repeats an episode grabbed here, or brings back a deleted one.
-			if s.deleted[e.ID] || s.wanted[e.ID] && !left[e.ID] {
-				return false
-			}
-			useful = useful || left[e.ID]
-		}
-		return useful
-	}
-	// A pack with episodes that aren't needed is a last resort, though still better than a
-	// release that hardly anyone has.
-	spare := func(r arr.Release) bool {
-		if r.Wanted == nil {
-			return r.FullSeason && s.part
-		}
-		_, all := s.neededFrom(r)
-		return !all
-	}
 	seeded := func(r arr.Release) bool { return r.Seeders >= minSeeders }
 	for _, good := range []func(arr.Release) bool{
 		// A well-seeded pack covers everything at once, so it goes before single episodes.
-		func(r arr.Release) bool { return r.FullSeason && seeded(r) && !spare(r) },
-		func(r arr.Release) bool { return seeded(r) && !spare(r) },
+		func(r arr.Release) bool { return r.FullSeason && seeded(r) && !s.spare(r) },
+		func(r arr.Release) bool { return seeded(r) && !s.spare(r) },
 		func(arr.Release) bool { return true },
 	} {
 		for _, r := range ranked {
-			if good(r) && fits(r) {
+			if good(r) && !failed[r.GUID] && s.fits(r, left) {
 				if r.Wanted != nil {
 					r.Wanted, _ = s.neededFrom(r)
 				}
