@@ -99,8 +99,7 @@ func TestWebPage(t *testing.T) {
 		go func() { done <- run(ctx, config, plexURL, false, slog.New(slog.DiscardHandler)) }()
 		status := 0
 		for end := time.Now().Add(10 * time.Second); (status == 0 || passes.Load() == 0) && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-			req, _ := http.NewRequest(http.MethodGet, "http://"+listen+"/", nil)
-			req.SetBasicAuth("me", password)
+			req, _ := http.NewRequest(http.MethodGet, "http://"+listen+"/login", nil)
 			if res, err := http.DefaultClient.Do(req); err == nil {
 				status = res.StatusCode
 				_ = res.Body.Close()

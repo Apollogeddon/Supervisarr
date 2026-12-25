@@ -54,10 +54,12 @@ To send these titles to their own download client, give that client the same tag
 
 ## The web page
 
-Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787. Any user name works. For each title from your watchlist it shows whether it is ready, on its way or still being looked for, and why. From there you can:
+Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787. For each title from your watchlist it shows whether it is ready, on its way or still being looked for, and why. From there you can:
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.
+
+**Activity** lists what supervisarr did and why.
 
 It has no HTTPS of its own, so put it behind a proxy that does if others share your network.
 

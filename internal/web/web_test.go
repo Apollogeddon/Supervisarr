@@ -19,9 +19,14 @@ import (
 const password = "correct horse battery"
 
 type fakeSource struct {
-	status supervisor.Status
-	err    error
-	calls  []string
+	status    supervisor.Status
+	decisions []store.Decision
+	err       error
+	calls     []string
+}
+
+func (f *fakeSource) Decisions(context.Context, int) ([]store.Decision, error) {
+	return f.decisions, f.err
 }
 
 func (f *fakeSource) Status(context.Context) (supervisor.Status, error) { return f.status, f.err }
@@ -36,38 +41,121 @@ func (f *fakeSource) GetAgain(_ context.Context, kind string, id int) error {
 	return f.err
 }
 
+// send makes a request as someone who has logged in.
 func send(t *testing.T, f *fakeSource, r *http.Request) (res *httptest.ResponseRecorder, body string, woken int) {
 	t.Helper()
+	h := New(f, password, slog.New(slog.DiscardHandler), func() { woken++ })
+	r.AddCookie(logIn(t, h))
 	res = httptest.NewRecorder()
-	New(f, password, slog.New(slog.DiscardHandler), func() { woken++ }).ServeHTTP(res, r)
+	h.ServeHTTP(res, r)
 	return res, res.Body.String(), woken
 }
 
-func get(path string) *http.Request {
-	r := httptest.NewRequest(http.MethodGet, path, nil)
-	r.SetBasicAuth("me", password)
+func logIn(t *testing.T, h http.Handler) *http.Cookie {
+	t.Helper()
+	res := try(h, password)
+	c, err := http.ParseSetCookie(res.Header().Get("Set-Cookie"))
+	if err != nil || res.Code != http.StatusSeeOther || !c.HttpOnly || c.Secure {
+		t.Fatalf("login: status %d, cookie %v, error %v", res.Code, c, err)
+	}
+	return c
+}
+
+func try(h http.Handler, given string) *httptest.ResponseRecorder {
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, form("/login", url.Values{"password": {given}}))
+	return res
+}
+
+func get(path string) *http.Request { return httptest.NewRequest(http.MethodGet, path, nil) }
+
+func form(path string, values url.Values) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	return r
 }
 
 func post(path, kind, id string) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(url.Values{"kind": {kind}, "id": {id}}.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Sec-Fetch-Site", "same-origin")
-	r.SetBasicAuth("me", password)
-	return r
+	return form(path, url.Values{"kind": {kind}, "id": {id}})
 }
 
-func TestAsksForThePassword(t *testing.T) {
-	for _, given := range []string{"", "wrong", password + "x"} {
-		for _, path := range []string{"/", "/style.css", "/search", "/again"} {
-			f := &fakeSource{}
-			r := post(path, "movie", "1")
-			r.SetBasicAuth("me", given)
-			res, _, woken := send(t, f, r)
-			if res.Code != http.StatusUnauthorized || len(f.calls) > 0 || woken > 0 {
-				t.Errorf("%q on %s: status %d, calls %v", given, path, res.Code, f.calls)
+func TestNeedsALogin(t *testing.T) {
+	f := &fakeSource{}
+	h := New(f, password, slog.New(slog.DiscardHandler), func() { t.Error("woken") })
+	for _, cookie := range []string{"", "made-up"} {
+		for _, r := range []*http.Request{get("/"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1")} {
+			r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
+			res := httptest.NewRecorder()
+			h.ServeHTTP(res, r)
+			if res.Code != http.StatusSeeOther || res.Header().Get("Location") != "/login" || len(f.calls) > 0 {
+				t.Errorf("%s with cookie %q: status %d, calls %v", r.URL, cookie, res.Code, f.calls)
 			}
 		}
+	}
+}
+
+func TestLogout(t *testing.T) {
+	h := New(&fakeSource{}, password, slog.New(slog.DiscardHandler), func() {})
+	c := logIn(t, h)
+	for i, want := range []int{http.StatusOK, http.StatusSeeOther, http.StatusSeeOther} {
+		r := get("/activity")
+		if i == 1 {
+			r = form("/logout", nil)
+		}
+		r.AddCookie(c)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, r)
+		if res.Code != want {
+			t.Errorf("step %d: status %d", i, res.Code)
+		}
+	}
+}
+
+func TestWrongPasswords(t *testing.T) {
+	h := New(&fakeSource{}, password, slog.New(slog.DiscardHandler), func() {})
+	for range maxFailures {
+		if res := try(h, "wrong"); res.Code != http.StatusUnauthorized || res.Header().Get("Set-Cookie") != "" {
+			t.Fatalf("status %d", res.Code)
+		}
+	}
+	if res := try(h, password); res.Code != http.StatusTooManyRequests {
+		t.Errorf("after %d failures: status %d", maxFailures, res.Code)
+	}
+}
+
+func TestSessionsRunOut(t *testing.T) {
+	g := newGuard(password)
+	clock := time.Now()
+	g.now = func() time.Time { return clock }
+	session, _, _ := g.login(password)
+	r := get("/")
+	r.AddCookie(&http.Cookie{Name: cookieName, Value: session})
+	for _, step := range []struct {
+		after time.Duration
+		want  bool
+	}{{sessionFor - time.Hour, true}, {sessionFor - time.Hour, true}, {sessionFor + time.Hour, false}} {
+		clock = clock.Add(step.after)
+		if g.valid(r) != step.want {
+			t.Errorf("after %s: valid is %v", step.after, !step.want)
+		}
+	}
+	for range maxFailures {
+		g.login("wrong")
+	}
+	clock = clock.Add(failureWindow)
+	if _, problem, _ := g.login(password); problem != "" {
+		t.Errorf("still locked out: %s", problem)
+	}
+}
+
+func TestSecureCookieOverHTTPS(t *testing.T) {
+	r := form("/login", url.Values{"password": {password}})
+	r.Header.Set("X-Forwarded-Proto", "https")
+	res := httptest.NewRecorder()
+	New(&fakeSource{}, password, slog.New(slog.DiscardHandler), func() {}).ServeHTTP(res, r)
+	if c := res.Header().Get("Set-Cookie"); !strings.Contains(c, "Secure") {
+		t.Errorf("cookie %q", c)
 	}
 }
 
@@ -114,11 +202,6 @@ func TestPage(t *testing.T) {
 			}},
 			{Kind: "movie", ID: 3, Title: "Gone", State: supervisor.Deleted},
 		},
-		Decisions: []store.Decision{
-			{At: now.Add(-50 * time.Hour), Action: "add movie", Title: "Old", Reason: "why"},
-			{At: now, DryRun: true, Action: "grab", Title: "New"},
-			{At: now, Action: "other", Title: "Odd"},
-		},
 		Problems: []error{errors.New("sonarr: gone")},
 	}}
 	res, body, _ := send(t, f, get("/?done=again"))
@@ -128,8 +211,8 @@ func TestPage(t *testing.T) {
 	for _, want := range []string{
 		"dry run", "3 minutes ago, didn&#39;t finish: plex is down", "too little free space", "sonarr: gone", "Getting it again",
 		"&lt;script&gt;", "Last search: no usable release among 3 found. Searches again in 5 hours.",
-		"Episodes: 1 ready, 1 for later, 1 deleted", "Get deleted episodes again", ">Get again<",
-		"Added Old", "2 days ago", "Would fetch New", "other: Odd",
+		"Episodes: 1 ready · 1 for later · 1 deleted", "Get deleted episodes again", "</svg>Get again<",
+		"Nothing found", `href="#looking"`, "<svg",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -149,5 +232,31 @@ func TestEmptyAndFailedPages(t *testing.T) {
 	}
 	if res, body, _ := send(t, &fakeSource{err: errors.New("private")}, get("/")); res.Code != http.StatusInternalServerError || strings.Contains(body, "private") {
 		t.Errorf("failed page: %d %s", res.Code, body)
+	}
+}
+
+func TestActivity(t *testing.T) {
+	now := time.Now()
+	f := &fakeSource{decisions: []store.Decision{
+		{At: now, DryRun: true, Action: "grab", Title: "New"},
+		{At: now, Action: "other", Title: "Odd"},
+		{At: now.Add(-50 * time.Hour), Action: "add movie", Title: "Old", Reason: "why"},
+	}}
+	_, body, _ := send(t, f, get("/activity"))
+	for _, want := range []string{"Added Old", "why", "2 days ago", "Would fetch New", "other: Odd"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in the page", want)
+		}
+	}
+	if _, body, _ := send(t, &fakeSource{}, get("/activity")); !strings.Contains(body, "Nothing yet") {
+		t.Error("no words for an empty list")
+	}
+}
+
+func TestAssets(t *testing.T) {
+	for path, kind := range map[string]string{"style.css": "text/css", "inter.woff2": "font/woff2", "favicon.svg": "image/svg+xml"} {
+		if res, _, _ := send(t, &fakeSource{}, get("/assets/"+path)); res.Code != http.StatusOK || !strings.HasPrefix(res.Header().Get("Content-Type"), kind) {
+			t.Errorf("%s: %d %s", path, res.Code, res.Header().Get("Content-Type"))
+		}
 	}
 }

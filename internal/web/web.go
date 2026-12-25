@@ -4,9 +4,7 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
-	_ "embed" // the page and its style
+	"embed"
 	"errors"
 	"fmt"
 	"html/template"
@@ -22,21 +20,27 @@ import (
 
 const (
 	loadTimeout = 45 * time.Second
-	// shownDecisions is how many decisions the page lists.
-	shownDecisions = 30
+	// shownDecisions is how many decisions Activity lists.
+	shownDecisions = 200
 )
 
-//go:embed page.html
-var pageHTML string
+//go:embed pages.html
+var pagesHTML string
 
-//go:embed style.css
-var styleCSS []byte
+//go:embed assets
+var assets embed.FS
 
-var page = template.Must(template.New("page").Parse(pageHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon}).Parse(pagesHTML))
+
+func icon(name string) template.HTML {
+	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
+		`stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` + iconPaths[name] + `</svg>`)
+}
 
 // Source is what the page shows and acts on.
 type Source interface {
 	Status(ctx context.Context) (supervisor.Status, error)
+	Decisions(ctx context.Context, limit int) ([]store.Decision, error)
 	SearchNow(ctx context.Context, kind string, id int) error
 	GetAgain(ctx context.Context, kind string, id int) error
 }
@@ -46,47 +50,65 @@ type handler struct {
 	log    *slog.Logger
 	wake   func()
 	now    func() time.Time
+	guard  *guard
 }
 
-// New returns the page's handler, which asks for password. wake is called when a pass should run
-// at once.
+// New returns the pages' handler, which asks for password. wake is called when a pass should run at
+// once.
 func New(source Source, password string, log *slog.Logger, wake func()) http.Handler {
-	h := &handler{source: source, log: log, wake: wake, now: time.Now}
+	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: newGuard(password)}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", h.show)
-	mux.HandleFunc("GET /style.css", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		_, _ = w.Write(styleCSS)
+	mux.HandleFunc("GET /{$}", h.guard.protect(h.titles))
+	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
+	mux.HandleFunc("POST /search", h.guard.protect(h.act(source.SearchNow, "search")))
+	mux.HandleFunc("POST /again", h.guard.protect(h.act(source.GetAgain, "again")))
+	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
+	mux.HandleFunc("POST /login", h.login)
+	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
+		h.guard.logout(r)
+		setCookie(w, r, "")
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
 	})
-	mux.HandleFunc("POST /search", h.act(source.SearchNow, "search"))
-	mux.HandleFunc("POST /again", h.act(source.GetAgain, "again"))
-	// Browsers send the password along with requests that other sites make.
-	return secure(signIn(password, http.NewCrossOriginProtection().Handler(mux)))
+	mux.Handle("GET /assets/", http.FileServerFS(assets))
+	// Browsers send the cookie along with some requests that other sites make.
+	return secure(http.NewCrossOriginProtection().Handler(mux))
 }
 
 func secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			h.Set("Cache-Control", "max-age=3600")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-func signIn(password string, next http.Handler) http.Handler {
-	want := sha256.Sum256([]byte(password))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, given, _ := r.BasicAuth()
-		got := sha256.Sum256([]byte(given))
-		if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="supervisarr", charset="UTF-8"`)
-			http.Error(w, "Sign in with any user name and the password from SUPERVISARR_PASSWORD.", http.StatusUnauthorized)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+func (h *handler) login(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	session, problem, status := h.guard.login(r.PostFormValue("password"))
+	if problem != "" {
+		h.render(w, status, "login", problem)
+		return
+	}
+	setCookie(w, r, session)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (h *handler) render(w http.ResponseWriter, status int, name string, data any) {
+	var b bytes.Buffer
+	if err := pages.ExecuteTemplate(&b, name, data); err != nil {
+		h.log.Error("could not draw a page", "page", name, "err", err)
+		http.Error(w, "supervisarr couldn't draw this page. The log has the details.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = b.WriteTo(w)
 }
 
 func (h *handler) act(do func(context.Context, string, int) error, name string) http.HandlerFunc {
@@ -114,15 +136,21 @@ func (h *handler) act(do func(context.Context, string, int) error, name string) 
 
 // group is a heading and the titles under it.
 type group struct {
+	State  supervisor.State
 	Name   string
+	Icon   string
 	Titles []row
 }
 
+// Count is how many titles there are, in words.
+func (g group) Count() string { return plural(len(g.Titles), "title") }
+
 type row struct {
 	supervisor.TitleStatus
-	Summary string
-	Detail  string
-	Again   string // the label of the button that gets deleted files again
+	Summary    string
+	Pill, Tone string
+	Detail     string
+	Again      string // the label of the button that gets deleted files again
 }
 
 type event struct {
@@ -134,27 +162,37 @@ type view struct {
 	DryRun   bool
 	Warnings []string
 	Checked  string
+	Totals   []group // the states most worth counting, even when empty
 	Groups   []group
-	Events   []event
 }
 
-func (h *handler) show(w http.ResponseWriter, r *http.Request) {
+func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
 	defer cancel()
 	st, err := h.source.Status(ctx)
 	if err != nil {
-		h.log.Error("could not load the page", "err", err)
-		http.Error(w, "supervisarr couldn't read its database. The log has the details.", http.StatusInternalServerError)
+		h.unreadable(w, err)
 		return
 	}
-	var b bytes.Buffer
-	if err := page.Execute(&b, h.view(st, r.URL.Query().Get("done"))); err != nil {
-		h.log.Error("could not draw the page", "err", err)
-		http.Error(w, "supervisarr couldn't draw this page. The log has the details.", http.StatusInternalServerError)
+	h.render(w, http.StatusOK, "titles", h.view(st, r.URL.Query().Get("done")))
+}
+
+func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
+	decisions, err := h.source.Decisions(r.Context(), shownDecisions)
+	if err != nil {
+		h.unreadable(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = b.WriteTo(w)
+	var events []event
+	for _, d := range decisions {
+		events = append(events, newEvent(d, h.now()))
+	}
+	h.render(w, http.StatusOK, "activity", events)
+}
+
+func (h *handler) unreadable(w http.ResponseWriter, err error) {
+	h.log.Error("could not load a page", "err", err)
+	http.Error(w, "supervisarr couldn't read its database. The log has the details.", http.StatusInternalServerError)
 }
 
 func (h *handler) view(st supervisor.Status, done string) view {
@@ -179,28 +217,24 @@ func (h *handler) view(st supervisor.Status, done string) view {
 	for _, p := range st.Problems {
 		v.Warnings = append(v.Warnings, "Some titles are missing from this page: "+p.Error())
 	}
-	for _, g := range []struct {
-		state supervisor.State
-		name  string
-	}{
-		{supervisor.Looking, "Still looking"},
-		{supervisor.Coming, "On its way"},
-		{supervisor.Ready, "Ready to watch"},
-		{supervisor.Unaired, "Not out yet"},
-		{supervisor.Deleted, "Deleted"},
+	for _, g := range []group{
+		{State: supervisor.Looking, Name: "Still looking", Icon: "search"},
+		{State: supervisor.Coming, Name: "On its way", Icon: "download"},
+		{State: supervisor.Ready, Name: "Ready to watch", Icon: "circle-check"},
+		{State: supervisor.Unaired, Name: "Not out yet", Icon: "clock"},
+		{State: supervisor.Deleted, Name: "Deleted", Icon: "trash-2"},
 	} {
-		out := group{Name: g.name}
 		for _, t := range st.Titles {
-			if t.State == g.state {
-				out.Titles = append(out.Titles, newRow(t, now))
+			if t.State == g.State {
+				g.Titles = append(g.Titles, newRow(t, now))
 			}
 		}
-		if len(out.Titles) > 0 {
-			v.Groups = append(v.Groups, out)
+		if g.State != supervisor.Deleted {
+			v.Totals = append(v.Totals, g)
 		}
-	}
-	for _, d := range st.Decisions[:min(len(st.Decisions), shownDecisions)] {
-		v.Events = append(v.Events, newEvent(d, now))
+		if len(g.Titles) > 0 {
+			v.Groups = append(v.Groups, g)
+		}
 	}
 	return v
 }
@@ -223,7 +257,7 @@ func newRow(t supervisor.TitleStatus, now time.Time) row {
 		}
 	}
 	if len(parts) > 0 {
-		r.Summary = "Episodes: " + strings.Join(parts, ", ")
+		r.Summary = "Episodes: " + strings.Join(parts, " · ")
 	}
 	if t.CanGetAgain() {
 		r.Again = "Get again"
@@ -232,13 +266,13 @@ func newRow(t supervisor.TitleStatus, now time.Time) row {
 		}
 	}
 	if t.CanSearch() {
-		if t.Reason != "" {
-			r.Detail = "Last search: " + t.Reason + ". "
-		}
+		r.Pill, r.Tone, r.Detail = "Next in line", "tone-wait", "It's searched for in the next check."
 		if wait := t.Next.Sub(now); wait > 0 {
-			r.Detail += "Searches again in " + span(wait) + "."
-		} else {
-			r.Detail += "Next in line for a search."
+			r.Pill, r.Detail = "Waiting", "Searches again in "+span(wait)+"."
+		}
+		if t.Reason != "" {
+			r.Pill, r.Tone = "Nothing found", "tone-warn"
+			r.Detail = "Last search: " + t.Reason + ". " + r.Detail
 		}
 	}
 	return r
@@ -283,9 +317,12 @@ func span(d time.Duration) string {
 	case d >= 90*time.Minute:
 		n, unit = int(d.Round(time.Hour)/time.Hour), "hour"
 	}
-	n = max(n, 1)
-	if n > 1 {
-		unit += "s"
+	return plural(max(n, 1), unit)
+}
+
+func plural(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
 	}
-	return fmt.Sprintf("%d %s", n, unit)
+	return fmt.Sprintf("%d %s", n, noun)
 }

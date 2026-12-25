@@ -80,11 +80,10 @@ func (t TitleStatus) CanSearch() bool { return t.State == Looking || t.Count(Loo
 
 // Status is what the web page shows.
 type Status struct {
-	DryRun    bool
-	Last      LastPass
-	Titles    []TitleStatus // newest first
-	Decisions []store.Decision
-	Problems  []error // apps that could not be read
+	DryRun   bool
+	Last     LastPass
+	Titles   []TitleStatus // newest first
+	Problems []error       // apps that could not be read
 }
 
 // Status reads where every managed title is up to. It's safe to call during a pass.
@@ -92,11 +91,11 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	s.mu.Lock()
 	out := Status{DryRun: s.cfg.DryRun, Last: s.last}
 	s.mu.Unlock()
-	var err error
-	if out.Decisions, err = s.store.Decisions(ctx, recentDecisions); err != nil {
+	decisions, err := s.Decisions(ctx, recentDecisions)
+	if err != nil {
 		return out, err
 	}
-	reasons := waitReasons(out.Decisions)
+	reasons := waitReasons(decisions)
 	if s.radarr != nil {
 		movies, err := s.movieStatuses(ctx, reasons)
 		if err != nil {
@@ -113,6 +112,11 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	}
 	slices.SortStableFunc(out.Titles, func(a, b TitleStatus) int { return b.added.Compare(a.added) })
 	return out, nil
+}
+
+// Decisions returns the latest decisions, newest first.
+func (s *Supervisor) Decisions(ctx context.Context, limit int) ([]store.Decision, error) {
+	return s.store.Decisions(ctx, limit)
 }
 
 var episodeSuffix = regexp.MustCompile(` S\d+E\d+$`)
