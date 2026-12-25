@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 )
 
@@ -53,29 +52,6 @@ func on(scans []scan, settings []plex.Setting) []scan {
 	})
 }
 
-// stopScans keeps Plex from reading whole files in the libraries for streams. It checks on every
-// pass, as a new library starts with all of it on. A failure is only logged, as it must not hold up
-// the rest.
-func (s *Supervisor) stopScans(ctx context.Context) {
-	if s.cfg.Watchlist.Mode != config.Stream || len(s.cfg.Libraries.Temporary) == 0 {
-		return
-	}
-	server := plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token)
-	libraries, err := server.Libraries(ctx)
-	if err != nil {
-		s.log.Error("could not check what Plex scans", "err", err)
-		return
-	}
-	for _, l := range libraries {
-		streams := func(want config.Library) bool { return want.Name == l.Title && plexType(want.Type) == l.Type }
-		if !slices.ContainsFunc(s.cfg.Libraries.Temporary, streams) {
-			continue
-		}
-		s.stopLibraryScans(ctx, server, l)
-	}
-	s.stopServerScans(ctx, server)
-}
-
 func (s *Supervisor) stopLibraryScans(ctx context.Context, server *plex.Client, l plex.Library) {
 	settings, err := server.Settings(ctx, l)
 	if err != nil {
@@ -99,34 +75,17 @@ func (s *Supervisor) stopLibraryScans(ctx context.Context, server *plex.Client, 
 	})
 }
 
-func (s *Supervisor) stopServerScans(ctx context.Context, server *plex.Client) {
-	settings, err := server.ServerSettings(ctx)
-	if err != nil {
-		s.log.Error("could not check what Plex scans", "err", err)
-		return
-	}
+func (s *Supervisor) stopServerScans(ctx context.Context, server *plex.Client, settings []plex.Setting) {
 	found := on(serverScans, settings)
 	if len(found) == 0 {
 		return
 	}
 	if !s.cfg.Plex.TurnOffAnalysis {
-		if !s.toldScans {
-			s.log.Warn("Plex still reads whole files for some things, which downloads streams in full; set plex.turn_off_analysis to turn them off for the whole server",
-				"for", names(found))
-			s.toldScans = true
-		}
+		s.warnOnce("Plex still reads whole files for some things, which downloads streams in full; set plex.turn_off_analysis to turn them off for the whole server",
+			"for", names(found))
 		return
 	}
-	off := map[string]string{}
-	for _, x := range found {
-		off[x.setting] = x.off
-	}
-	_ = s.act(ctx, "stop scans", "", "the whole server", "turned off "+names(found), func() error {
-		if err := server.ChangeServer(ctx, off); err != nil {
-			return err
-		}
-		return stillOn(server.ServerSettings(ctx))(serverScans)
-	})
+	s.turnOffServer(ctx, server, "stop scans", "turned off "+names(found), found)
 }
 
 // stillOn checks settings that were read again after a change.

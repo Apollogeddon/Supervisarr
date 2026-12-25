@@ -52,6 +52,10 @@ sonarr:
 #   # Also turn off what reads whole files on the entire server: chapter thumbnails, loudness analysis
 #   # and extensive media analysis. Plex can't do that for the temporary libraries alone.
 #   turn_off_analysis: false
+#   # Also stop Plex emptying its trash after every scan, on the entire server. Otherwise a scan while
+#   # the streams are offline drops them all. The cost is that a title whose file is gone stays, marked
+#   # unavailable, until you empty the trash.
+#   turn_off_auto_trash: false
 # libraries:
 #   # Where titles from the watchlist go.
 #   temporary:

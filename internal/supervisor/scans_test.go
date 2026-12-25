@@ -1,8 +1,10 @@
 package supervisor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,7 +33,7 @@ func newFakeScans() *fakeScans {
 	return &fakeScans{settings: map[string]map[string]any{
 		"/library/sections/1": library(), "/library/sections/2": show,
 		"/library/sections/3": library(), "/library/sections/4": library(), "/library/sections/5": library(),
-		"/:": {"GenerateChapterThumbBehavior": "scheduled", "LoudnessAnalysisBehavior": "never", "ButlerTaskDeepMediaAnalysis": true, "GenerateBIFBehavior": "asap"},
+		"/:": {"GenerateChapterThumbBehavior": "scheduled", "LoudnessAnalysisBehavior": "never", "ButlerTaskDeepMediaAnalysis": true, "GenerateBIFBehavior": "asap", "autoEmptyTrash": true, "allowMediaDeletion": false},
 	}}
 }
 
@@ -131,14 +133,63 @@ func TestStopsScansOfTheServerWhenAsked(t *testing.T) {
 	if server["GenerateChapterThumbBehavior"] != "never" || server["ButlerTaskDeepMediaAnalysis"] != "0" {
 		t.Errorf("settings %v", server)
 	}
+	if server["autoEmptyTrash"] != true || server["allowMediaDeletion"] != false {
+		t.Errorf("changed more than was asked for: %v", server)
+	}
 	if server["GenerateBIFBehavior"] != "asap" {
 		t.Error("turned off preview thumbnails for every library")
 	}
 }
 
+func TestStopsEmptyingTheTrashWhenAsked(t *testing.T) {
+	f := newFakeScans()
+	h := f.harness(t, func(c *config.Config) { c.Plex.TurnOffAutoTrash = true })
+	h.pass(t)
+	h.pass(t)
+	equal(t, "changes", f.changes, []string{"/library/sections/1", "/library/sections/2", "/:/prefs"})
+	server := f.settings["/:"]
+	if server["autoEmptyTrash"] != "0" || server["ButlerTaskDeepMediaAnalysis"] != true || server["allowMediaDeletion"] != false {
+		t.Errorf("settings %v", server)
+	}
+}
+
+func TestWarnsOnceAboutServerSettings(t *testing.T) {
+	f := newFakeScans()
+	h := f.harness(t, nil)
+	var log bytes.Buffer
+	h.log = slog.New(slog.NewTextHandler(&log, nil))
+	h.pass(t)
+	h.pass(t)
+	for _, want := range []string{"plex.turn_off_analysis", "plex.turn_off_auto_trash", "Allow media deletion"} {
+		if n := strings.Count(log.String(), want); n != 1 {
+			t.Errorf("mentioned %s %d times", want, n)
+		}
+	}
+}
+
+func TestTurnsOnHardLinks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*config.Config)
+		copies bool
+	}{
+		"live":      {func(*config.Config) {}, false},
+		"dry run":   {func(c *config.Config) { c.DryRun = true }, true},
+		"downloads": {func(c *config.Config) { c.Watchlist.Mode = config.Download }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, s := &fakeArr{copies: true}, &fakeArr{copies: true}
+			h := newHarness(t, r, s, []string{"m1"}, tc.change)
+			h.pass(t)
+			if r.copies != tc.copies || s.copies != tc.copies {
+				t.Errorf("copies: Radarr %v, Sonarr %v, want %v", r.copies, s.copies, tc.copies)
+			}
+		})
+	}
+}
+
 func TestLeavesScansAlone(t *testing.T) {
 	for name, change := range map[string]func(*config.Config){
-		"dry run":   func(c *config.Config) { c.DryRun, c.Plex.TurnOffAnalysis = true, true },
+		"dry run":   func(c *config.Config) { c.DryRun, c.Plex.TurnOffAnalysis, c.Plex.TurnOffAutoTrash = true, true, true },
 		"downloads": func(c *config.Config) { c.Watchlist.Mode, c.Plex.TurnOffAnalysis = config.Download, true },
 	} {
 		t.Run(name, func(t *testing.T) {

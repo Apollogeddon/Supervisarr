@@ -33,6 +33,7 @@ type fakeArr struct {
 	free     int64
 	roots    []string // root folders, or only /tv
 	noTag    bool
+	copies   bool     // hard links are off
 	slow     bool     // season searches never answer
 	unknown  bool     // Sonarr's lookup finds nothing
 	genres   []string // of every title that is looked up
@@ -92,6 +93,17 @@ func (f *fakeArr) serve(t *testing.T) string {
 			return []obj{{"path": "/tv", "freeSpace": f.free}}
 		}
 		return out
+	})
+	reply("config/mediamanagement", func(*http.Request) any {
+		return obj{"id": 1, "copyUsingHardlinks": !f.copies, "recycleBin": "/bin"}
+	})
+	mux.HandleFunc("PUT /api/v3/config/mediamanagement/1", func(_ http.ResponseWriter, r *http.Request) {
+		var body obj
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["recycleBin"] != "/bin" {
+			t.Errorf("lost the other settings: %v", body)
+		}
+		f.copies = body["copyUsingHardlinks"] != true
 	})
 	reply("tag", func(*http.Request) any {
 		if f.noTag {
