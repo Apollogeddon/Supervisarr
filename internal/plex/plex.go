@@ -62,25 +62,35 @@ type container struct {
 
 func (c *Client) get(ctx context.Context, path string, query url.Values) (container, error) {
 	var out container
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path+"?"+query.Encode(), nil)
+	res, err := c.do(ctx, http.MethodGet, path, query)
 	if err != nil {
 		return out, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return out, fmt.Errorf("plex: GET %s: %w", path, err)
+	}
+	return out, nil
+}
+
+// do sends a request, and returns a successful reply for the caller to close.
+func (c *Client) do(ctx context.Context, method, path string, query url.Values) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path+"?"+query.Encode(), nil)
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	// In a header, as an error quotes the URL.
 	req.Header.Set("X-Plex-Token", c.token)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return out, fmt.Errorf("plex: GET %s: %s", path, res.Status)
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
+		_ = res.Body.Close()
+		return nil, fmt.Errorf("plex: %s %s: %s", method, path, res.Status)
 	}
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		return out, fmt.Errorf("plex: GET %s: %w", path, err)
-	}
-	return out, nil
+	return res, nil
 }
 
 // Watchlist returns every title on the watchlist, or an error if it can't be sure it has them all:
@@ -121,10 +131,36 @@ type Library struct {
 	} `json:"Location"`
 }
 
+// Shows reports whether the library shows folder.
+func (l Library) Shows(folder string) bool {
+	for _, at := range l.Location {
+		if strings.TrimRight(at.Path, "/") == strings.TrimRight(folder, "/") {
+			return true
+		}
+	}
+	return false
+}
+
 // Libraries returns the libraries on a server.
 func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
 	page, err := c.get(ctx, "/library/sections", nil)
 	return page.MediaContainer.Directory, err
+}
+
+// CreateLibrary adds a library of Movie or Show titles that shows folder. It uses Plex's own
+// agents, as Plex does by default.
+func (c *Client) CreateLibrary(ctx context.Context, name, kind, folder, language string) error {
+	agent, scanner := "tv.plex.agents.movie", "Plex Movie"
+	if kind == Show {
+		agent, scanner = "tv.plex.agents.series", "Plex TV Series"
+	}
+	res, err := c.do(ctx, http.MethodPost, "/library/sections", url.Values{
+		"name": {name}, "type": {kind}, "agent": {agent}, "scanner": {scanner}, "language": {language}, "location": {folder},
+	})
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
 }
 
 // IDs returns a title's TMDB and TVDB IDs, each 0 when Plex has none.

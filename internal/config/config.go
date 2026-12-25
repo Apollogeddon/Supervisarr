@@ -41,6 +41,8 @@ type Plex struct {
 	Token string `yaml:"token"`
 	// URL is only needed to look up Libraries.
 	URL string `yaml:"url"`
+	// Language is that of the details in libraries that are created.
+	Language string `yaml:"language"`
 }
 
 // Arr is a Radarr or Sonarr server. One without a URL is left out.
@@ -81,6 +83,7 @@ func Default() Config {
 		DryRun:    true,
 		DataDir:   "/data",
 		Listen:    ":8787",
+		Plex:      Plex{Language: "en-US"},
 		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr"},
 		Releases:  Releases{MinSeeders: 10},
 		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},

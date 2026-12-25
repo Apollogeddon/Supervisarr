@@ -27,17 +27,22 @@ sonarr:
 # Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
 #
+# Give a library a folder and it's created when Plex doesn't have it. supervisarr never renames,
+# changes or deletes a library.
+#
 # A title goes to the first library of its type whose match fits, so the last one of each type has
 # no match and takes the rest. A match can use genre, language and rating (such as PG), each one
 # value or a list, as Radarr and Sonarr show them. A title must fit every rule in a match.
 #
 # plex:
 #   url: http://plex:32400
+#   language: en-US # of the details in libraries it creates
 # libraries:
 #   # Where titles from the watchlist go.
 #   temporary:
 #     - name: Streaming Movies
 #       type: movies
+#       folder: /streaming/movies
 #     - name: Streaming Shows
 #       type: shows
 #   # Where titles you keep will go. For now they are only checked, as keeping isn't built yet.

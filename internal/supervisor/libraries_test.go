@@ -17,7 +17,7 @@ func serveLibraries(t *testing.T, libraries ...obj) (string, *atomic.Int32) {
 	t.Helper()
 	reads := new(atomic.Int32)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/library/sections" || r.Header.Get("X-Plex-Token") != "token" {
+		if r.Method != http.MethodGet || r.URL.Path != "/library/sections" || r.Header.Get("X-Plex-Token") != "token" {
 			t.Errorf("unexpected request for %s", r.URL)
 		}
 		reads.Add(1)
@@ -156,5 +156,59 @@ func TestSortsTitlesByGenre(t *testing.T) {
 		r.broken = nil
 		h.pass(t)
 		equal(t, "writes once back", r.writes, []string{"POST movie"})
+	})
+}
+
+func TestCreatesMissingLibraries(t *testing.T) {
+	setup := func(t *testing.T, dryRun bool, folder string) (*harness, *fakeArr, *[]string) {
+		t.Helper()
+		var created []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				q := r.URL.Query()
+				created = append(created, strings.Join([]string{q.Get("name"), q.Get("type"), q.Get("location"), q.Get("agent"), q.Get("scanner"), q.Get("language")}, "|"))
+				w.WriteHeader(http.StatusCreated)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"Directory": []obj{plexLibrary("Films", "movie", "/films", "/temp/films")}}})
+		}))
+		t.Cleanup(srv.Close)
+		r, s := apps()
+		h := newHarness(t, r, s, []string{"m1"}, func(c *config.Config) {
+			c.DryRun = dryRun
+			c.Plex.URL = srv.URL
+			c.Libraries.Temporary = []config.Library{
+				{Name: "Temp Films", Type: config.Movies, Folder: folder}, {Name: "Temp Shows", Type: config.Shows, Folder: "/temp/shows"},
+			}
+		})
+		return h, r, &created
+	}
+	t.Run("live", func(t *testing.T) {
+		h, r, created := setup(t, false, "/temp/films/")
+		h.pass(t)
+		h.pass(t)
+		equal(t, "created", *created, []string{
+			"Temp Films|movie|/temp/films|tv.plex.agents.movie|Plex Movie|en-US",
+			"Temp Shows|show|/temp/shows/|tv.plex.agents.series|Plex TV Series|en-US",
+		})
+		if len(r.bodies) == 0 || r.bodies[0]["rootFolderPath"] != "/temp/films" {
+			t.Errorf("movie added as %v", r.bodies)
+		}
+	})
+	t.Run("dry run", func(t *testing.T) {
+		h, _, created := setup(t, true, "/temp/films")
+		h.pass(t)
+		equal(t, "created", *created, nil)
+		d, err := h.store.Decisions(context.Background(), 10)
+		if err != nil || len(d) != 3 || d[2].Action != "create library" {
+			t.Errorf("decisions %v, error %v", d, err)
+		}
+	})
+	t.Run("a mistake creates none", func(t *testing.T) {
+		h, _, created := setup(t, false, "/not/a/root")
+		if err := h.Pass(context.Background()); err == nil || !strings.Contains(err.Error(), "not a root folder") {
+			t.Errorf("got %v", err)
+		}
+		equal(t, "created", *created, nil)
 	})
 }
