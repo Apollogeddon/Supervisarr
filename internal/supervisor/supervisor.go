@@ -22,7 +22,9 @@ const (
 	// the episode is younger than newFor and releases are still appearing.
 	retryAfter = 6 * time.Hour
 	retryNew   = time.Hour
-	newFor     = 48 * time.Hour
+	// retryFailed is the wait after a search or grab that failed, as when an app is restarting.
+	retryFailed = 15 * time.Minute
+	newFor      = 48 * time.Hour
 	// maxFailedGrabs is how many releases may fail to grab before a title waits for its retry.
 	maxFailedGrabs = 3
 	// keepDecisions is how long decisions stay in the database.

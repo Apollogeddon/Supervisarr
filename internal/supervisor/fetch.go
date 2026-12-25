@@ -14,17 +14,19 @@ import (
 // fetch finds releases for managed titles that are missing files, newest title first.
 func (s *Supervisor) fetch(ctx context.Context, lib *library) error {
 	deadline := s.now().Add(searchBudget)
+	// A problem with one app doesn't hold up the other.
+	var errs []error
 	if s.radarr != nil && !lib.forMovies.full {
 		if err := s.fetchMovies(ctx, lib, deadline); err != nil {
-			return fmt.Errorf("radarr: %w", err)
+			errs = append(errs, fmt.Errorf("radarr: %w", err))
 		}
 	}
 	if s.sonarr != nil && !lib.forTV.full {
 		if err := s.fetchShows(ctx, lib, deadline); err != nil {
-			return fmt.Errorf("sonarr: %w", err)
+			errs = append(errs, fmt.Errorf("sonarr: %w", err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline time.Time) error {
@@ -53,7 +55,7 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline tim
 	return ctx.Err()
 }
 
-func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) error {
+func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 	key := s.key("movie", m.ID)
 	if due, err := s.due(ctx, key, nil); err != nil || !due {
 		return err
@@ -61,6 +63,11 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) error {
 	if err := s.store.SetSearched(ctx, key, s.now()); err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			s.retrySoon(ctx, key, nil)
+		}
+	}()
 	deleted, err := s.radarr.MovieHadFile(ctx, m.ID)
 	if err != nil {
 		return err
@@ -81,6 +88,9 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) error {
 		if s.grab(ctx, &s.radarr.Client, m.Title, r) == nil {
 			return nil
 		}
+	}
+	if len(ranked) > 0 {
+		s.retrySoon(ctx, key, nil)
 	}
 	return s.nothing(ctx, m.Title, len(found), len(ranked))
 }
@@ -188,10 +198,14 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		}
 		releases, err := s.sonarr.SearchEpisode(ctx, e.ID)
 		if err != nil {
+			s.retrySoon(ctx, key, e.Aired)
 			return err
 		}
 		s.grabSeason(ctx, sh.Title, want, left, failed, releases)
 		if left[e.ID] {
+			if len(failed) > 0 {
+				s.retrySoon(ctx, key, e.Aired)
+			}
 			if err := s.nothing(ctx, fmt.Sprintf("%s S%02dE%02d", sh.Title, e.Season, e.Number), len(releases), len(failed)); err != nil {
 				return err
 			}
@@ -251,9 +265,22 @@ func (s *Supervisor) due(ctx context.Context, key string, aired *time.Time) (boo
 	if err != nil {
 		return false, err
 	}
-	wait := retryAfter
+	return s.now().Sub(last) >= s.wait(aired), nil
+}
+
+// wait is how long to leave between searches.
+func (s *Supervisor) wait(aired *time.Time) time.Duration {
 	if aired != nil && s.now().Sub(*aired) < newFor {
-		wait = retryNew
+		return retryNew
 	}
-	return s.now().Sub(last) >= wait, nil
+	return retryAfter
+}
+
+// retrySoon makes a search due again after retryFailed, because it went wrong rather than came
+// to nothing. It still saves when ctx is done, as a restart would otherwise cost the full wait.
+func (s *Supervisor) retrySoon(ctx context.Context, key string, aired *time.Time) {
+	at := s.now().Add(retryFailed - s.wait(aired))
+	if err := s.store.SetSearched(context.WithoutCancel(ctx), key, at); err != nil {
+		s.log.Error("could not save a retry", "search", key, "err", err)
+	}
 }

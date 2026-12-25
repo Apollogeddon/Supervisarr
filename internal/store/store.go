@@ -92,12 +92,6 @@ func (s *Store) SetSearched(ctx context.Context, key string, at time.Time) error
 	return err
 }
 
-// ClearSearched forgets the last search for key, so it is due again.
-func (s *Store) ClearSearched(ctx context.Context, key string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM searches WHERE key = ?`, key)
-	return err
-}
-
 // Record saves a decision.
 func (s *Store) Record(ctx context.Context, d Decision) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO decisions (at, dry_run, action, title, reason) VALUES (?, ?, ?, ?, ?)`,

@@ -32,6 +32,9 @@ type fakeArr struct {
 	free     int64
 	noTag    bool
 	slow     bool // season searches never answer
+	unknown  bool // Sonarr's lookup finds nothing
+	onSearch func()
+	broken   map[string]bool // "METHOD path" of the calls that fail
 
 	writes   []string
 	bodies   []obj
@@ -54,6 +57,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("movie", titles)
 	reply("series", titles)
 	reply("series/lookup", func(r *http.Request) any {
+		if f.unknown {
+			return []obj{}
+		}
 		return []obj{{"title": "Looked up", "tvdbId": 2, "seasons": []obj{{"seasonNumber": 1}}}}
 	})
 	reply("episode", func(*http.Request) any { return f.episodes })
@@ -70,6 +76,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 	})
 	mux.HandleFunc("GET /api/v3/release", func(w http.ResponseWriter, r *http.Request) {
 		f.searches = append(f.searches, r.URL.RawQuery)
+		if f.onSearch != nil {
+			f.onSearch()
+		}
 		q := r.URL.Query()
 		out := f.single["movie"]
 		switch {
@@ -107,7 +116,13 @@ func (f *fakeArr) serve(t *testing.T) string {
 		f.bodies = append(f.bodies, body)
 		_, _ = w.Write([]byte(`{"id": 7}`))
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.broken[r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api/v3/")] {
+			http.Error(w, "restarting", http.StatusServiceUnavailable)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
