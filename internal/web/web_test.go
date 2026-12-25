@@ -25,6 +25,19 @@ type fakeSource struct {
 	poster    []byte
 	details   supervisor.Details
 	calls     []string
+	hook      store.Webhook
+}
+
+func (f *fakeSource) Webhook(context.Context) (store.Webhook, error) { return f.hook, f.err }
+
+func (f *fakeSource) SetWebhook(_ context.Context, w store.Webhook) error {
+	f.hook = w
+	return f.err
+}
+
+func (f *fakeSource) TestWebhook(_ context.Context, address string) error {
+	f.calls = append(f.calls, "test "+address)
+	return f.err
 }
 
 func (f *fakeSource) Decisions(context.Context, int) ([]store.Decision, error) {

@@ -72,6 +72,8 @@ type wanted struct {
 	out    bool // released or aired
 	ready  bool
 	fileAt func() (time.Time, error)
+	tmdb   int // of a movie
+	tvdb   int // of a show
 }
 
 // logWaits records how long titles take from being added until they can be watched. One that isn't
@@ -85,7 +87,7 @@ func (s *Supervisor) logWaits(ctx context.Context, lib *library) {
 		if managed(m.Tags, lib.forMovies.Tag) {
 			titles = append(titles, wanted{
 				kindFilm, m.ID, m.Title, m.Added, m.IsAvailable, m.HasFile,
-				func() (time.Time, error) { return m.File.Added, nil },
+				func() (time.Time, error) { return m.File.Added, nil }, m.TMDB, 0,
 			})
 		}
 	}
@@ -94,7 +96,7 @@ func (s *Supervisor) logWaits(ctx context.Context, lib *library) {
 			aired := sh.FirstAired != nil && !sh.FirstAired.After(s.now())
 			titles = append(titles, wanted{
 				kindShow, sh.ID, sh.Title, sh.Added, aired, sh.Statistics.Files > 0,
-				func() (time.Time, error) { return s.sonarr.FirstFile(ctx, sh.ID) },
+				func() (time.Time, error) { return s.sonarr.FirstFile(ctx, sh.ID) }, 0, sh.TVDB,
 			})
 		}
 	}
@@ -126,6 +128,15 @@ func (s *Supervisor) logWait(ctx context.Context, t wanted, known bool) error {
 		}
 		if at.IsZero() {
 			at = s.now()
+		}
+		// Before the wait ends, as it only does once.
+		if s.cfg.HomeAssistant.URL != "" {
+			err := s.store.Announce(ctx, store.Event{
+				At: s.now(), Key: key, What: eventReady, Kind: t.kind, Title: t.title, Message: "Ready to watch", TMDB: t.tmdb, TVDB: t.tvdb,
+			})
+			if err != nil {
+				return err
+			}
 		}
 		return s.store.EndWait(ctx, key, at)
 	case !t.out || !known && t.added.IsZero():

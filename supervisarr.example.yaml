@@ -18,6 +18,11 @@ listen: ":8787"
 # Dashboards can read how many titles are ready, on their way or stuck, through the same calls as
 # Seerr. Set SUPERVISARR_API_KEY, or web.api_key here, to a random key of at least 24 characters.
 
+# Have Home Assistant's Seerr integration told when a title is ready, or stuck for two days. It needs
+# the key above.
+# home_assistant:
+#   url: http://homeassistant:8123
+
 # Set the secrets with SUPERVISARR_PLEX_TOKEN, SUPERVISARR_RADARR_API_KEY and
 # SUPERVISARR_SONARR_API_KEY, or here as plex.token, radarr.api_key and sonarr.api_key.
 radarr:

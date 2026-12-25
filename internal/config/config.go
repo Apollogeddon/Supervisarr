@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"time"
@@ -23,18 +24,19 @@ const (
 
 // Config is every setting.
 type Config struct {
-	Interval  time.Duration `yaml:"interval"`
-	DryRun    bool          `yaml:"dry_run"`
-	DataDir   string        `yaml:"data_dir"`
-	Listen    string        `yaml:"listen"`
-	Web       Web           `yaml:"web"`
-	Plex      Plex          `yaml:"plex"`
-	Radarr    Arr           `yaml:"radarr"`
-	Sonarr    Arr           `yaml:"sonarr"`
-	Libraries Libraries     `yaml:"libraries"`
-	Watchlist Watchlist     `yaml:"watchlist"`
-	Releases  Releases      `yaml:"releases"`
-	Download  DownloadRules `yaml:"download"`
+	Interval      time.Duration `yaml:"interval"`
+	DryRun        bool          `yaml:"dry_run"`
+	DataDir       string        `yaml:"data_dir"`
+	Listen        string        `yaml:"listen"`
+	Web           Web           `yaml:"web"`
+	Plex          Plex          `yaml:"plex"`
+	Radarr        Arr           `yaml:"radarr"`
+	Sonarr        Arr           `yaml:"sonarr"`
+	Libraries     Libraries     `yaml:"libraries"`
+	Watchlist     Watchlist     `yaml:"watchlist"`
+	HomeAssistant HomeAssistant `yaml:"home_assistant"`
+	Releases      Releases      `yaml:"releases"`
+	Download      DownloadRules `yaml:"download"`
 }
 
 // Web is the web page, which is only served when it has a password.
@@ -42,6 +44,11 @@ type Web struct {
 	Password string `yaml:"password"`
 	// APIKey lets dashboards read counts. They are only served when it's set.
 	APIKey string `yaml:"api_key"`
+}
+
+// HomeAssistant is told when a title is ready or stuck, if it has a URL.
+type HomeAssistant struct {
+	URL string `yaml:"url"`
 }
 
 // These are long enough that guessing over the network is hopeless. Guesses at a password are also
@@ -136,6 +143,11 @@ func Load(path string) (Config, error) {
 	return c, c.validate()
 }
 
+func isServer(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.RawQuery == "" && u.Fragment == ""
+}
+
 func (c Config) validate() error {
 	var errs []error
 	check := func(ok bool, format string, args ...any) {
@@ -157,6 +169,8 @@ func (c Config) validate() error {
 		"web.password is under the minimum of %d characters", minPassword)
 	check(c.Web.APIKey == "" || len(c.Web.APIKey) >= minAPIKey,
 		"web.api_key is under the minimum of %d characters", minAPIKey)
+	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
+	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")
 	check(c.Interval >= time.Minute, "interval is %s, under the minimum of 1m", c.Interval)
 	check(c.Releases.MinSeeders >= 0, "releases.min_seeders is negative")

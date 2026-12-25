@@ -41,13 +41,15 @@ func TestEnvironmentTurnsDryRunOff(t *testing.T) {
 func TestRejectsMistakes(t *testing.T) {
 	const ok = "plex: {token: p}\nradarr: {url: http://r, api_key: k}\n"
 	for yaml, want := range map[string]string{
-		"plex: {token: p}\n":             "radarr.url or sonarr.url",
-		"radarr: {url: http://r}\n":      "radarr.api_key",
-		ok + "watchlist: {mode: both}\n": "watchlist.mode",
-		ok + "interval: 1s\n":            "interval",
-		ok + "dryrun: false\n":           "dryrun",
-		ok + "web: {password: short}\n":  "web.password",
-		ok + "web: {api_key: short}\n":   "web.api_key",
+		"plex: {token: p}\n":                      "radarr.url or sonarr.url",
+		"radarr: {url: http://r}\n":               "radarr.api_key",
+		ok + "watchlist: {mode: both}\n":          "watchlist.mode",
+		ok + "interval: 1s\n":                     "interval",
+		ok + "dryrun: false\n":                    "dryrun",
+		ok + "home_assistant: {url: http://ha}\n": "web.api_key",
+		ok + "web: {api_key: 123456789012345678901234}\nhome_assistant: {url: ha:8123}\n": "home_assistant.url",
+		ok + "web: {password: short}\n": "web.password",
+		ok + "web: {api_key: short}\n":  "web.api_key",
 	} {
 		if _, err := load(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got error %v, want one about %s", yaml, err, want)

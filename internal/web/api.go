@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
@@ -41,8 +43,19 @@ type issueCount struct {
 	Closed    int `json:"closed"`
 }
 
+// APISource is where the API's answers come from.
+type APISource interface {
+	Status(ctx context.Context) (supervisor.Status, error)
+	Webhook(ctx context.Context) (store.Webhook, error)
+	SetWebhook(ctx context.Context, w store.Webhook) error
+	TestWebhook(ctx context.Context, address string) error
+}
+
+// maxWebhook is ample for the settings of a webhook.
+const maxWebhook = 64 << 10
+
 type api struct {
-	source Source
+	source APISource
 	log    *slog.Logger
 	now    func() time.Time
 
@@ -52,16 +65,20 @@ type api struct {
 	issues   issueCount
 }
 
-// NewAPI returns the part of Seerr's API that dashboards read their numbers from. It changes nothing.
-func NewAPI(source Source, key string, log *slog.Logger) http.Handler {
+// NewAPI returns the part of Seerr's API that dashboards use: counts to read, and for Home
+// Assistant, the webhook that hears of events.
+func NewAPI(source APISource, key string, log *slog.Logger) http.Handler {
 	return newAPI(source, key, log, time.Now)
 }
 
-func newAPI(source Source, key string, log *slog.Logger, now func() time.Time) http.Handler {
+func newAPI(source APISource, key string, log *slog.Logger, now func() time.Time) http.Handler {
 	a := &api{source: source, log: log, now: now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/request/count", a.reply(func() any { return a.requests }))
 	mux.HandleFunc("GET /api/v1/issue/count", a.reply(func() any { return a.issues }))
+	mux.HandleFunc("GET "+webhookPath, a.webhook)
+	mux.HandleFunc("POST "+webhookPath, a.setWebhook)
+	mux.HandleFunc("POST "+webhookPath+"/test", a.testWebhook)
 	want := sha256.Sum256([]byte(key))
 	return secure(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := sha256.Sum256([]byte(r.Header.Get("X-Api-Key")))
@@ -87,6 +104,76 @@ func (a *api) reply(counts func() any) http.HandlerFunc {
 			}
 		}
 		writeJSON(w, http.StatusOK, counts())
+	}
+}
+
+const webhookPath = "/api/v1/settings/notifications/webhook"
+
+// webhookSettings is a webhook as Seerr describes it.
+type webhookSettings struct {
+	Enabled bool `json:"enabled"`
+	Types   int  `json:"types"`
+	Options struct {
+		URL     string `json:"webhookUrl"`
+		Payload string `json:"jsonPayload"`
+	} `json:"options"`
+}
+
+func (a *api) webhook(w http.ResponseWriter, r *http.Request) {
+	hook, err := a.source.Webhook(r.Context())
+	if err != nil {
+		a.hookFailed(w, err)
+		return
+	}
+	out := webhookSettings{Enabled: hook.URL != "", Types: hook.Types}
+	out.Options.URL, out.Options.Payload = hook.URL, hook.Payload
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *api) setWebhook(w http.ResponseWriter, r *http.Request) {
+	in, ok := readWebhook(w, r)
+	if !ok {
+		return
+	}
+	err := a.source.SetWebhook(r.Context(), store.Webhook{URL: in.Options.URL, Types: in.Types, Payload: in.Options.Payload})
+	if err != nil {
+		a.hookFailed(w, err)
+		return
+	}
+	a.log.Info("Home Assistant will hear of events")
+	writeJSON(w, http.StatusOK, in)
+}
+
+func (a *api) testWebhook(w http.ResponseWriter, r *http.Request) {
+	in, ok := readWebhook(w, r)
+	if !ok {
+		return
+	}
+	if err := a.source.TestWebhook(r.Context(), in.Options.URL); err != nil {
+		a.hookFailed(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func readWebhook(w http.ResponseWriter, r *http.Request) (webhookSettings, bool) {
+	var in webhookSettings
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWebhook)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "The webhook's settings couldn't be read."})
+		return in, false
+	}
+	return in, true
+}
+
+func (a *api) hookFailed(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, supervisor.ErrNoEvents):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Events are off: " + err.Error() + "."})
+	case errors.Is(err, supervisor.ErrNotAWebhook):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "That is " + err.Error() + "."})
+	default:
+		a.log.Error("could not set up events for Home Assistant", "err", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "That didn't work. The log has the details."})
 	}
 }
 
@@ -129,7 +216,7 @@ func countTitles(titles []supervisor.TitleStatus, now time.Time) (requestCount, 
 			r.Available++
 			r.Completed++
 		}
-		if stuck(t, now) {
+		if t.Stuck(now) {
 			i.Total++
 			i.Others++
 			i.Open++
