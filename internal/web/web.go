@@ -43,6 +43,7 @@ type Source interface {
 	Decisions(ctx context.Context, limit int) ([]store.Decision, error)
 	SearchNow(ctx context.Context, kind string, id int) error
 	GetAgain(ctx context.Context, kind string, id int) error
+	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 }
 
 type handler struct {
@@ -58,7 +59,9 @@ type handler struct {
 func New(source Source, password string, log *slog.Logger, wake func()) http.Handler {
 	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: newGuard(password)}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", h.guard.protect(h.titles))
+	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
+	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
+	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
 	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(source.SearchNow, "search")))
 	mux.HandleFunc("POST /again", h.guard.protect(h.act(source.GetAgain, "again")))
@@ -77,7 +80,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 func secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
@@ -130,7 +133,11 @@ func (h *handler) act(do func(context.Context, string, int) error, name string) 
 			return
 		}
 		h.wake()
-		http.Redirect(w, r, "/?done="+name, http.StatusSeeOther)
+		page := "/"
+		if r.PostFormValue("from") == "titles" {
+			page = "/titles"
+		}
+		http.Redirect(w, r, page+"?done="+name, http.StatusSeeOther)
 	}
 }
 
@@ -157,16 +164,26 @@ type event struct {
 	What, Why, When string
 }
 
-type view struct {
+// notices is what the top of a page says about supervisarr itself.
+type notices struct {
 	Notice   string
 	DryRun   bool
 	Warnings []string
 	Checked  string
-	Totals   []group // the states most worth counting, even when empty
-	Groups   []group
+}
+
+type view struct {
+	notices
+	Totals []group // the states most worth counting, even when empty
+	Groups []group
 }
 
 func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
+	h.withStatus(w, r, "titles", func(st supervisor.Status, top notices) any { return h.view(st, top) })
+}
+
+// withStatus draws a page from where every title is up to.
+func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string, view func(supervisor.Status, notices) any) {
 	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
 	defer cancel()
 	st, err := h.source.Status(ctx)
@@ -174,7 +191,7 @@ func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 		h.unreadable(w, err)
 		return
 	}
-	h.render(w, http.StatusOK, "titles", h.view(st, r.URL.Query().Get("done")))
+	h.render(w, http.StatusOK, page, view(st, newNotices(st, r.URL.Query().Get("done"), h.now())))
 }
 
 func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
@@ -195,14 +212,13 @@ func (h *handler) unreadable(w http.ResponseWriter, err error) {
 	http.Error(w, "supervisarr couldn't read its database. The log has the details.", http.StatusInternalServerError)
 }
 
-func (h *handler) view(st supervisor.Status, done string) view {
-	now := h.now()
-	v := view{DryRun: st.DryRun, Checked: "The first check of your watchlist is still running."}
+func newNotices(st supervisor.Status, done string, now time.Time) notices {
+	v := notices{DryRun: st.DryRun, Checked: "The first check of your watchlist is still running."}
 	switch done {
 	case "search":
-		v.Notice = "Searching now. Reload in a few minutes to see what it found."
+		v.Notice = "Searching now. This page changes once something is found, which can take a few minutes."
 	case "again":
-		v.Notice = "Getting it again. Reload in a few minutes to see what it found."
+		v.Notice = "Getting it again. This page changes once something is found, which can take a few minutes."
 	}
 	if !st.Last.At.IsZero() {
 		v.Checked = "Watchlist checked " + ago(now.Sub(st.Last.At)) + "."
@@ -217,6 +233,12 @@ func (h *handler) view(st supervisor.Status, done string) view {
 	for _, p := range st.Problems {
 		v.Warnings = append(v.Warnings, "Some titles are missing from this page: "+p.Error())
 	}
+	return v
+}
+
+func (h *handler) view(st supervisor.Status, top notices) view {
+	now := h.now()
+	v := view{notices: top}
 	for _, g := range []group{
 		{State: supervisor.Looking, Name: "Still looking", Icon: "search"},
 		{State: supervisor.Coming, Name: "On its way", Icon: "download"},
@@ -272,10 +294,19 @@ func newRow(t supervisor.TitleStatus, now time.Time) row {
 		}
 		if t.Reason != "" {
 			r.Pill, r.Tone = "Nothing found", "tone-warn"
-			r.Detail = "Last search: " + t.Reason + ". " + r.Detail
+			r.Detail = lastSearch(t) + " " + r.Detail
 		}
 	}
 	return r
+}
+
+// lastSearch says why the last search for a title came to nothing.
+func lastSearch(t supervisor.TitleStatus) string {
+	s := "Last search: " + t.Reason + "."
+	if t.TurnedDown != "" {
+		s += " Most common problem: " + strings.TrimSuffix(t.TurnedDown, ".") + "."
+	}
+	return s
 }
 
 // newEvent puts a decision in the user's words.

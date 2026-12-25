@@ -100,21 +100,94 @@ func (s *Store) LogGrab(ctx context.Context, g Grab) error {
 	return err
 }
 
-// Waits returns every title whose wait is recorded, and whether it's over.
-func (s *Store) Waits(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key, ready IS NOT NULL FROM waits`)
+// TitleKey names a title in Radarr or Sonarr.
+type TitleKey struct {
+	Kind string
+	ID   int
+}
+
+// LatestGrabs returns the latest grab for each title.
+func (s *Store) LatestGrabs(ctx context.Context) (map[TitleKey]Grab, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, title_id, title, at, release, quality, seeders FROM grabs
+		WHERE id IN (SELECT MAX(id) FROM grabs GROUP BY kind, title_id)`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string]bool{}
+	out := map[TitleKey]Grab{}
 	for rows.Next() {
-		var key string
-		var over bool
-		if err := rows.Scan(&key, &over); err != nil {
+		var g Grab
+		var at int64
+		if err := rows.Scan(&g.Kind, &g.ID, &g.Title, &at, &g.Release, &g.Quality, &g.Seeders); err != nil {
 			return nil, err
 		}
-		out[key] = over
+		g.At = time.Unix(at, 0)
+		out[TitleKey{g.Kind, g.ID}] = g
+	}
+	return out, rows.Err()
+}
+
+// LatestRejections returns why each title's latest search turned most releases down.
+func (s *Store) LatestRejections(ctx context.Context) (map[TitleKey]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, title_id, reason FROM search_log
+		WHERE id IN (SELECT MAX(id) FROM search_log GROUP BY kind, title_id)`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[TitleKey]string{}
+	for rows.Next() {
+		var key TitleKey
+		var reason string
+		if err := rows.Scan(&key.Kind, &key.ID, &reason); err != nil {
+			return nil, err
+		}
+		out[key] = reason
+	}
+	return out, rows.Err()
+}
+
+// Took returns how long each title that arrived after t took.
+func (s *Store) Took(ctx context.Context, t time.Time) ([]time.Duration, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT ready - since FROM waits WHERE ready > ?`, t.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []time.Duration
+	for rows.Next() {
+		var seconds int64
+		if err := rows.Scan(&seconds); err != nil {
+			return nil, err
+		}
+		out = append(out, time.Duration(seconds)*time.Second)
+	}
+	return out, rows.Err()
+}
+
+// Wait is how long a title has been waited for.
+type Wait struct {
+	Since time.Time
+	Over  bool
+}
+
+// Waits returns every wait that is recorded.
+func (s *Store) Waits(ctx context.Context) (map[string]Wait, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, since, ready IS NOT NULL FROM waits`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]Wait{}
+	for rows.Next() {
+		var key string
+		var since int64
+		var w Wait
+		if err := rows.Scan(&key, &since, &w.Over); err != nil {
+			return nil, err
+		}
+		w.Since = time.Unix(since, 0)
+		out[key] = w
 	}
 	return out, rows.Err()
 }

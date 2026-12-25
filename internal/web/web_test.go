@@ -22,6 +22,7 @@ type fakeSource struct {
 	status    supervisor.Status
 	decisions []store.Decision
 	err       error
+	poster    []byte
 	calls     []string
 }
 
@@ -30,6 +31,11 @@ func (f *fakeSource) Decisions(context.Context, int) ([]store.Decision, error) {
 }
 
 func (f *fakeSource) Status(context.Context) (supervisor.Status, error) { return f.status, f.err }
+
+func (f *fakeSource) Poster(_ context.Context, kind string, id int) ([]byte, error) {
+	f.calls = append(f.calls, fmt.Sprintf("poster %s %d", kind, id))
+	return f.poster, f.err
+}
 
 func (f *fakeSource) SearchNow(_ context.Context, kind string, id int) error {
 	f.calls = append(f.calls, fmt.Sprintf("search %s %d", kind, id))
@@ -84,7 +90,7 @@ func TestNeedsALogin(t *testing.T) {
 	f := &fakeSource{}
 	h := New(f, password, slog.New(slog.DiscardHandler), func() { t.Error("woken") })
 	for _, cookie := range []string{"", "made-up"} {
-		for _, r := range []*http.Request{get("/"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1")} {
+		for _, r := range []*http.Request{get("/"), get("/titles"), get("/poster/movie/1"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1")} {
 			r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
 			res := httptest.NewRecorder()
 			h.ServeHTTP(res, r)
@@ -204,7 +210,7 @@ func TestPage(t *testing.T) {
 		},
 		Problems: []error{errors.New("sonarr: gone")},
 	}}
-	res, body, _ := send(t, f, get("/?done=again"))
+	res, body, _ := send(t, f, get("/titles?done=again"))
 	if res.Code != http.StatusOK || !strings.Contains(res.Header().Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Errorf("status %d, headers %v", res.Code, res.Header())
 	}
@@ -227,7 +233,7 @@ func TestPage(t *testing.T) {
 }
 
 func TestEmptyAndFailedPages(t *testing.T) {
-	if _, body, _ := send(t, &fakeSource{}, get("/")); !strings.Contains(body, "No titles yet") || !strings.Contains(body, "still running") {
+	if _, body, _ := send(t, &fakeSource{}, get("/titles")); !strings.Contains(body, "No titles yet") || !strings.Contains(body, "still running") {
 		t.Errorf("empty page: %s", body)
 	}
 	if res, body, _ := send(t, &fakeSource{err: errors.New("private")}, get("/")); res.Code != http.StatusInternalServerError || strings.Contains(body, "private") {
@@ -254,7 +260,7 @@ func TestActivity(t *testing.T) {
 }
 
 func TestAssets(t *testing.T) {
-	for path, kind := range map[string]string{"style.css": "text/css", "inter.woff2": "font/woff2", "favicon.svg": "image/svg+xml"} {
+	for path, kind := range map[string]string{"style.css": "text/css", "inter.woff2": "font/woff2", "favicon.svg": "image/svg+xml", "refresh.js": "text/javascript"} {
 		if res, _, _ := send(t, &fakeSource{}, get("/assets/"+path)); res.Code != http.StatusOK || !strings.HasPrefix(res.Header().Get("Content-Type"), kind) {
 			t.Errorf("%s: %d %s", path, res.Code, res.Header().Get("Content-Type"))
 		}

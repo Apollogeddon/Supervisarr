@@ -126,11 +126,11 @@ func (s *Sonarr) SearchEpisode(ctx context.Context, episode int) ([]Release, err
 }
 
 // QueuedEpisodes returns the episodes that are downloading or waiting to be imported.
-func (s *Sonarr) QueuedEpisodes(ctx context.Context) (map[int]bool, error) {
+func (s *Sonarr) QueuedEpisodes(ctx context.Context) (Queue, error) {
 	records, err := s.queue(ctx)
-	out := map[int]bool{}
+	out := Queue{}
 	for _, q := range records {
-		out[q.EpisodeID] = true
+		out[q.EpisodeID] = q.Download
 	}
 	return out, err
 }

@@ -54,7 +54,11 @@ To send these titles to their own download client, give that client the same tag
 
 ## The web page
 
-Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787. For each title from your watchlist it shows whether it is ready, on its way or still being looked for, and why. From there you can:
+Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
+
+**Overview** shows what is ready to watch, what is on its way and what comes out in the next two weeks. It points out titles that haven't been found in two days and why, and how long titles usually take to arrive. The page updates by itself every minute.
+
+**Titles** lists everything from your watchlist by where it is up to. From there you can:
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.

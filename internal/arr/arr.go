@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-const callTimeout = 60 * time.Second
+const (
+	callTimeout = 60 * time.Second
+	maxPoster   = 10 << 20
+)
 
 // Client is what Radarr and Sonarr have in common.
 type Client struct {
@@ -43,14 +46,13 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %s: status %d: %s", e.Method, e.Path, e.Code, e.Body)
 }
 
-func (c *Client) do(ctx context.Context, timeout time.Duration, method, path string, query url.Values, in, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+// send makes a request, and returns a successful reply for the caller to close.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, in any) (*http.Response, error) {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		body = bytes.NewReader(b)
 	}
@@ -60,19 +62,30 @@ func (c *Client) do(ctx context.Context, timeout time.Duration, method, path str
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("X-Api-Key", c.key)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := c.http.Do(req)
 	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		defer func() { _ = res.Body.Close() }()
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 300))
+		return nil, &StatusError{Method: method, Path: path, Code: res.StatusCode, Body: string(b)}
+	}
+	return res, nil
+}
+
+func (c *Client) do(ctx context.Context, timeout time.Duration, method, path string, query url.Values, in, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	res, err := c.send(ctx, method, path, query, in)
+	if err != nil {
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode < 200 || res.StatusCode > 299 {
-		b, _ := io.ReadAll(io.LimitReader(res.Body, 300))
-		return &StatusError{Method: method, Path: path, Code: res.StatusCode, Body: string(b)}
-	}
 	if out == nil {
 		return nil
 	}
@@ -84,6 +97,18 @@ func (c *Client) do(ctx context.Context, timeout time.Duration, method, path str
 
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
 	return c.do(ctx, callTimeout, http.MethodGet, path, query, nil, out)
+}
+
+// Poster returns the poster of a title, 250 pixels wide if the app has that size.
+func (c *Client) Poster(ctx context.Context, id int) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	res, err := c.send(ctx, http.MethodGet, "mediacover/"+strconv.Itoa(id)+"/poster-250.jpg", nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	return io.ReadAll(io.LimitReader(res.Body, maxPoster))
 }
 
 // Tag returns the ID of the tag called label, or 0 when there is none.
@@ -170,20 +195,23 @@ type Details struct {
 	} `json:"originalLanguage"`
 }
 
+// Quality is the quality of a release or file.
+type Quality struct {
+	Quality struct {
+		Name string `json:"name"` // such as Bluray-1080p
+	} `json:"quality"`
+}
+
 // Release is a search result.
 type Release struct {
-	GUID       string `json:"guid"`
-	IndexerID  int    `json:"indexerId"`
-	Title      string `json:"title"`
-	Seeders    int    `json:"seeders"`
-	Approved   bool   `json:"approved"`
-	FullSeason bool   `json:"fullSeason"`
-	Indexer    string `json:"indexer"`
-	Quality    struct {
-		Quality struct {
-			Name string `json:"name"`
-		} `json:"quality"`
-	} `json:"quality"`
+	GUID       string  `json:"guid"`
+	IndexerID  int     `json:"indexerId"`
+	Title      string  `json:"title"`
+	Seeders    int     `json:"seeders"`
+	Approved   bool    `json:"approved"`
+	FullSeason bool    `json:"fullSeason"`
+	Indexer    string  `json:"indexer"`
+	Quality    Quality `json:"quality"`
 	// Rejections is why the app didn't approve the release.
 	Rejections []string `json:"rejections"`
 	Episodes   []struct {
@@ -207,6 +235,22 @@ func (c *Client) Grab(ctx context.Context, r Release) error {
 type queueRecord struct {
 	MovieID   int `json:"movieId"`
 	EpisodeID int `json:"episodeId"`
+	Download
+}
+
+// Download is how far a download is, in bytes. Size is 0 until it's known.
+type Download struct {
+	Size float64 `json:"size"`
+	Left float64 `json:"sizeleft"`
+}
+
+// Queue holds what is downloading or waiting to be imported, by movie or episode ID.
+type Queue map[int]Download
+
+// Has reports whether an ID is in the queue.
+func (q Queue) Has(id int) bool {
+	_, ok := q[id]
+	return ok
 }
 
 func (c *Client) queue(ctx context.Context) ([]queueRecord, error) {
