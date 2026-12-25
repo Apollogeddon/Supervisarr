@@ -30,6 +30,8 @@ const (
 	maxFailedGrabs = 3
 	// keepDecisions is how long decisions stay in the database.
 	keepDecisions = 90 * 24 * time.Hour
+	// keepMetrics leaves room to look back over a year.
+	keepMetrics = 400 * 24 * time.Hour
 )
 
 // Supervisor runs passes over the watchlist and the library.
@@ -98,11 +100,12 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 			return false, err
 		}
 	}
+	s.logWaits(ctx, lib)
 	full = lib.forMovies.full || lib.forTV.full
 	if err := s.fetch(ctx, lib); err != nil {
 		return full, err
 	}
-	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions))
+	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions), s.now().Add(-keepMetrics))
 }
 
 // act records a decision and carries it out, or only records it in dry-run mode.

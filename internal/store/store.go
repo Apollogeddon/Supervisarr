@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS decisions (
 	title   TEXT NOT NULL,
 	reason  TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);`
+CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);` + metricsSchema
 
 // Store is a SQLite database.
 type Store struct{ db *sql.DB }
@@ -149,12 +149,21 @@ func (s *Store) Decisions(ctx context.Context, limit int) ([]Decision, error) {
 	return out, rows.Err()
 }
 
-// Prune drops decisions and searches from before t.
-func (s *Store) Prune(ctx context.Context, t time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM decisions WHERE at < ?`, t.Unix())
-	if err != nil {
-		return err
+// Prune drops decisions and searches from before t, and metrics from before metrics.
+func (s *Store) Prune(ctx context.Context, t, metrics time.Time) error {
+	for _, d := range []struct {
+		query  string
+		before time.Time
+	}{
+		{`DELETE FROM decisions WHERE at < ?`, t},
+		{`DELETE FROM searches WHERE at < ?`, t},
+		{`DELETE FROM search_log WHERE at < ?`, metrics},
+		{`DELETE FROM grabs WHERE at < ?`, metrics},
+		{`DELETE FROM waits WHERE ready < ?`, metrics},
+	} {
+		if _, err := s.db.ExecContext(ctx, d.query, d.before.Unix()); err != nil {
+			return err
+		}
 	}
-	_, err = s.db.ExecContext(ctx, `DELETE FROM searches WHERE at < ?`, t.Unix())
-	return err
+	return nil
 }

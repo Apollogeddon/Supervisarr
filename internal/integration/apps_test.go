@@ -335,6 +335,7 @@ func seedSonarr(t *testing.T, a *app, root string) {
 		"Status": 1, "Images": "[]", "Path": filepath.Join(root, "Test Show"), "Monitored": 0, "SeasonFolder": 1, "Runtime": 45, "SeriesType": 0,
 		"UseSceneNumbering": 0, "Seasons": `[{"seasonNumber":1,"monitored":true}]`, "Actors": "[]", "Ratings": "{}", "Genres": "[]",
 		"QualityProfileId": 1, "Tags": "[1]", "Added": added, "TvMazeId": 0, "OriginalLanguage": 1, "Year": 2020, "LastInfoSync": refreshed,
+		"FirstAired": "2020-01-01 00:00:00Z",
 	})
 	for i := 1; i <= 3; i++ {
 		day := fmt.Sprintf("2020-01-0%d", i)

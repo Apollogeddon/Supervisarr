@@ -61,6 +61,8 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787. For each
 
 **Activity** lists what supervisarr did and why.
 
+supervisarr also records how each search ended, what it grabbed and how long each title took to arrive, for a page of insights that is still to come. The records stay in its own database, for 400 days, and a dry run makes none.
+
 It has no HTTPS of its own, so put it behind a proxy that does if others share your network.
 
 ## Development
