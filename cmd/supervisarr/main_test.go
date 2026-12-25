@@ -153,3 +153,26 @@ func TestStartupProblemsAreErrors(t *testing.T) {
 		t.Errorf("port in use: got %v", err)
 	}
 }
+
+// The counts are only there with a key, and don't need the page.
+func TestCounts(t *testing.T) {
+	t.Setenv("SUPERVISARR_API_KEY", "a key that is long enough")
+	config, plexURL, listen, _, _ := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, config, plexURL, false, slog.New(slog.DiscardHandler)) }()
+	status := 0
+	for end := time.Now().Add(10 * time.Second); status == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if res, err := http.Get("http://" + listen + "/api/v1/request/count"); err == nil {
+			status = res.StatusCode
+			_ = res.Body.Close()
+		}
+	}
+	if status != http.StatusForbidden {
+		t.Errorf("without the key: status %d", status)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}

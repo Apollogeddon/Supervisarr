@@ -15,6 +15,9 @@ listen: ":8787"
 # SUPERVISARR_PASSWORD, or web.password here, is set to at least 12 characters. It has
 # no HTTPS of its own, so put it behind a proxy that does if others share the network.
 
+# Dashboards can read how many titles are ready, on their way or stuck, through the same calls as
+# Seerr. Set SUPERVISARR_API_KEY, or web.api_key here, to a random key of at least 24 characters.
+
 # Set the secrets with SUPERVISARR_PLEX_TOKEN, SUPERVISARR_RADARR_API_KEY and
 # SUPERVISARR_SONARR_API_KEY, or here as plex.token, radarr.api_key and sonarr.api_key.
 radarr:
