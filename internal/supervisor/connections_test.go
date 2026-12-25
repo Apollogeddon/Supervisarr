@@ -1,0 +1,48 @@
+package supervisor
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Apollogeddon/supervisarr/internal/config"
+)
+
+func TestConnections(t *testing.T) {
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer refuses.Close()
+	h := newHarness(t, &fakeArr{}, &fakeArr{broken: map[string]bool{"GET system/status": true}}, nil, func(c *config.Config) {
+		c.HomeAssistant.URL = refuses.URL
+	})
+	look := func() map[string]Connection {
+		out := map[string]Connection{}
+		for _, c := range h.connections(t.Context()) {
+			out[c.Name] = c
+		}
+		return out
+	}
+	got := look()
+	if len(got) != 4 || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
+		t.Errorf("apps: %+v", got)
+	}
+	if p := got["Plex"]; !p.At.IsZero() || p.Err != nil {
+		t.Errorf("Plex before a pass: %+v", p)
+	}
+	h.pass(t)
+	if err := h.TestWebhook(t.Context(), "http://x/api/webhook/1"); err == nil {
+		t.Error("no error from Home Assistant")
+	}
+	got = look()
+	if p := got["Plex"]; !p.At.Equal(testNow) || p.Err != nil {
+		t.Errorf("Plex after a pass: %+v", p)
+	}
+	if got["Home Assistant"].Err == nil {
+		t.Error("Home Assistant looks fine")
+	}
+
+	h = newHarness(t, &fakeArr{}, nil, nil, func(c *config.Config) { c.Radarr.URL = refuses.URL })
+	if got := look(); len(got) != 2 || !errors.Is(got["Radarr"].Err, ErrWrongKey) {
+		t.Errorf("with a wrong key: %+v", got)
+	}
+}

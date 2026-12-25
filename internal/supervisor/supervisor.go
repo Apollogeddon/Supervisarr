@@ -48,8 +48,10 @@ type Supervisor struct {
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
 
-	mu   sync.Mutex // guards told and last, which the web page uses during a pass
+	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
+	// The latest contact with the apps that only a pass talks to.
+	plexHeard, homeHeard contact
 }
 
 // New returns a supervisor.
@@ -79,6 +81,7 @@ func (s *Supervisor) Pass(ctx context.Context) error {
 
 func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	items, err := s.plex.Watchlist(ctx)
+	s.heard(&s.plexHeard, err)
 	if err != nil {
 		return false, fmt.Errorf("read the watchlist: %w", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/goccy/go-yaml"
@@ -116,6 +117,29 @@ func Default() Config {
 
 // Load reads the file at path, then the environment, which wins.
 func Load(path string) (Config, error) {
+	c, err := read(path)
+	if err != nil {
+		return c, err
+	}
+	return c, c.validate()
+}
+
+// Check reports what is wrong with the file at path. Secrets that aren't set are left out of it, as
+// where files are checked is rarely where the secrets are.
+func Check(path string) error {
+	c, err := read(path)
+	if err != nil {
+		return err
+	}
+	for _, secret := range []*string{&c.Plex.Token, &c.Radarr.APIKey, &c.Sonarr.APIKey, &c.Web.APIKey} {
+		if *secret == "" {
+			*secret = strings.Repeat("x", minAPIKey)
+		}
+	}
+	return c.validate()
+}
+
+func read(path string) (Config, error) {
 	c := Default()
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -140,7 +164,7 @@ func Load(path string) (Config, error) {
 			return c, fmt.Errorf("SUPERVISARR_DRY_RUN: %q is not true or false", v)
 		}
 	}
-	return c, c.validate()
+	return c, nil
 }
 
 func isServer(address string) bool {

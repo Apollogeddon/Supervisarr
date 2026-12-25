@@ -249,8 +249,8 @@ func TestPage(t *testing.T) {
 	for _, want := range []string{
 		"dry run", "3 minutes ago, didn&#39;t finish: plex is down", "too little free space", "sonarr: gone", "Getting it again",
 		"&lt;script&gt;", "Last search: no usable release among 3 found. Searches again in 5 hours.",
-		"Episodes: 1 ready · 1 for later · 1 deleted", "Get deleted episodes again", "</svg>Get again<",
-		"Nothing found", `href="#looking"`, "<svg",
+		"1 ready · 1 for later · 1 deleted", "Get deleted episodes again", "</svg>Get again<",
+		"Nothing found", `href="/titles?show=looking"`, "<svg",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -292,7 +292,7 @@ func TestActivity(t *testing.T) {
 }
 
 func TestAssets(t *testing.T) {
-	for path, kind := range map[string]string{"style.css": "text/css", "inter.woff2": "font/woff2", "favicon.svg": "image/svg+xml", "refresh.js": "text/javascript"} {
+	for path, kind := range map[string]string{"style.css": "text/css", "inter.woff2": "font/woff2", "favicon.svg": "image/svg+xml", "refresh.js": "text/javascript", "manifest.json": "application/json", "icon-180.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png"} {
 		if res, _, _ := send(t, &fakeSource{}, get("/assets/"+path)); res.Code != http.StatusOK || !strings.HasPrefix(res.Header().Get("Content-Type"), kind) {
 			t.Errorf("%s: %d %s", path, res.Code, res.Header().Get("Content-Type"))
 		}

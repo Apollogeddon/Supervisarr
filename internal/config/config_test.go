@@ -57,6 +57,28 @@ func TestRejectsMistakes(t *testing.T) {
 	}
 }
 
+func TestCheckNeedsNoSecrets(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.yaml")
+	const ok = "radarr: {url: http://r}\nsonarr: {url: http://s}\nhome_assistant: {url: http://ha:8123}\n"
+	for yaml, want := range map[string]string{
+		ok:                                "",
+		ok + "watchlst: {mode: stream}\n": "watchlst",
+		ok + "interval: 1s\n":             "interval",
+		ok + "web: {api_key: short}\n":    "web.api_key",
+		"interval: 5m\n":                  "radarr.url or sonarr.url",
+	} {
+		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := Check(path); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: got error %v, want one about %q", yaml, err, want)
+		}
+	}
+	if Check(path+".missing") == nil {
+		t.Error("no error without a file")
+	}
+}
+
 func TestLibraryRules(t *testing.T) {
 	base := "plex: {token: p, url: http://p}\nradarr: {url: http://r, api_key: k}\nlibraries:\n"
 	c, err := load(t, base+"  temporary:\n"+

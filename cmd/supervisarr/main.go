@@ -27,10 +27,19 @@ var version = "dev"
 func main() {
 	path := flag.String("config", "/config/supervisarr.yaml", "path of the config file")
 	once := flag.Bool("once", false, "run one pass, then exit")
+	check := flag.Bool("check", false, "check the config file without connecting to anything, then exit")
 	showVersion := flag.Bool("version", false, "print the version, then exit")
 	flag.Parse()
 	if *showVersion {
 		_, _ = fmt.Fprintln(os.Stdout, version)
+		return
+	}
+	if *check {
+		if err := config.Check(*path); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "%s has mistakes:\n%v\n", *path, err)
+			os.Exit(1)
+		}
+		_, _ = fmt.Fprintf(os.Stdout, "%s is valid. Secrets that aren't set here were not checked.\n", *path)
 		return
 	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
