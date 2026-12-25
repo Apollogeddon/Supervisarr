@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/Apollogeddon/Supervisarr/compare/v0.11.1...v0.11.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **fetch:** search for each episode before taking any pack with spare episodes ([#30](https://github.com/Apollogeddon/Supervisarr/issues/30)) ([a563637](https://github.com/Apollogeddon/Supervisarr/commit/a563637b6eb0f16981655128d20e1720a3c979bc))
+
 ## [0.11.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.11.0...v0.11.1) (2026-12-25)
 
 
