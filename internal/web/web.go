@@ -293,7 +293,8 @@ func newRow(t supervisor.TitleStatus, now time.Time) row {
 		}
 	}
 	if len(parts) > 0 {
-		r.Summary = episodesAre + strings.Join(parts, " · ")
+		// So that a line can end with a dot, but not start with one.
+		r.Summary = episodesAre + strings.Join(parts, "\u00a0· ")
 	}
 	if t.CanGetAgain() {
 		r.Again = "Get again"

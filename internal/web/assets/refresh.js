@@ -33,18 +33,6 @@ async function refresh() {
 setInterval(refresh, 60_000);
 document.addEventListener("visibilitychange", refresh);
 
-// A click elsewhere or Escape closes what a button on a title's page opened.
-document.addEventListener("click", (event) => {
-  const open = main.querySelector(".swap[open]");
-  if (open && !open.contains(event.target)) open.open = false;
-});
-document.addEventListener("keydown", (event) => {
-  const open = main.querySelector(".swap[open]");
-  if (!open || event.key !== "Escape") return;
-  open.open = false;
-  open.querySelector("summary").focus();
-});
-
 // Answers a suggestion without loading the page again, which would lose the reader's place.
 const toast = document.createElement("p");
 toast.className = "toast";

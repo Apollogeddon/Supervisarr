@@ -441,30 +441,35 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
 .poster-name a:focus-visible { box-shadow: none; }
 .poster-name a:focus-visible::after { box-shadow: var(--focus); }
 
+.back svg { margin-left: -2.5px; } /* its drawing starts inside its box */
 .back a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 24px; font-weight: 500; }
 .hero { display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: start; gap: 1.5rem; }
 .hero .poster { margin: 0; }
 .hero h1 { font-size: 1.6rem; overflow-wrap: anywhere; }
 .hero-text > * + * { margin-top: 0.9rem; }
 .hero-text > .verdict { margin-top: 0.3rem; }
-.hero-text > .title-actions { position: relative; justify-content: flex-start; }
+.hero-text > .title-actions { justify-content: flex-start; }
 .hero-text > .meter { margin-top: 0.3rem; max-width: 24rem; }
-.swap summary { width: fit-content; list-style: none; }
+/* The button and what it opens each take their own place in the row, so that the panel goes below all
+   of the buttons and they stay where they are. An older browser opens it between them instead. */
+.swap { display: contents; }
+.swap::details-content { order: 1; flex: 1 0 100%; }
+.swap:not([open])::details-content { display: none; }
+.swap summary { list-style: none; }
 .swap summary::-webkit-details-marker { display: none; }
 .swap[open] summary { border-color: var(--accent); }
-/* Over the page, below the whole row, so that opening one leaves the buttons where they are. */
-.swap > form, .starts { position: absolute; z-index: 10; inset: calc(100% + 0.5rem) 0 auto; display: grid; justify-items: start; gap: 0.6rem; max-width: 30rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-lg); }
+.swap > form, .starts { display: grid; justify-items: start; gap: 0.6rem; padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .starts form { display: grid; justify-items: start; gap: 0.6rem; width: 100%; }
 .swap p { color: var(--text-2); font-size: 0.875rem; }
 .swap label { font-size: 0.875rem; font-weight: 550; }
-.swap select { width: 100%; min-height: 40px; padding: 0 0.6rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.swap select { width: 100%; max-width: 30rem; min-height: 40px; padding: 0 0.6rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
 .facts { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; margin-bottom: 0; }
 .facts > div { min-width: 0; }
 .facts dt { color: var(--text-3); font-size: 0.8125rem; }
 .facts dd { margin: 0.1rem 0 0; font-weight: 550; overflow-wrap: anywhere; }
 
 .episodes { display: grid; gap: 1rem; padding: 1.1rem 1.25rem; }
-.season { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: start; gap: 0.5rem 1rem; }
+.season { display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: start; gap: 0.5rem 1rem; }
 .season h3 { font-size: 1em; font-weight: 600; line-height: 36px; }
 .season ol { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .season li {
@@ -501,6 +506,13 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
   .title-actions { justify-content: flex-start; }
   .hero-text > .title-actions { gap: 0.4rem; }
   .hero-text > .title-actions .btn { padding-inline: 0.6rem; }
+  /* as wide as the cards below */
+  .hero-text > .title-actions > *, .swap summary { flex: 1 0 auto; }
+  .hero-text form { display: grid; justify-items: stretch; }
+  .swap > form, .starts { justify-items: stretch; padding: 1rem; }
+  .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; }
+  /* the name of a release, which is long */
+  .facts > :last-child { grid-column: 1 / -1; }
   .filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .filters .status-item { padding: 0.7rem 0.75rem; }
   .filters .status-item:nth-child(n) { border-top: 0; border-left: 1px solid var(--border); }

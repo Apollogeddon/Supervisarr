@@ -303,7 +303,7 @@ func TestPage(t *testing.T) {
 	for _, want := range []string{
 		"dry run", "3 minutes ago, didn&#39;t finish: plex is down", "too little free space", "sonarr: gone", "Getting it again",
 		"&lt;script&gt;", "Last search: no usable release among 3 found. Searches again in 5 hours.",
-		"1 ready · 1 for later · 1 deleted", "Get deleted episodes again", "</svg>Get again<",
+		"1 ready\u00a0· 1 for later\u00a0· 1 deleted", "Get deleted episodes again", "</svg>Get again<",
 		"Nothing found", `href="/titles?show=looking"`, "<svg",
 	} {
 		if !strings.Contains(body, want) {
