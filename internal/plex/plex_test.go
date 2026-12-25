@@ -59,3 +59,34 @@ func TestErrorReplyIsAnError(t *testing.T) {
 		t.Errorf("got error %v, want one without the token", err)
 	}
 }
+
+func TestFindAndAdd(t *testing.T) {
+	var added string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch r.Method + " " + r.URL.Path {
+		case "GET /library/search":
+			if q.Get("query") != "A & B" || q.Get("searchTypes") != "tv" {
+				t.Errorf("asked for %v", q)
+			}
+			_, _ = w.Write([]byte(`{"MediaContainer": {"SearchResults": [
+				{"id": "plex", "SearchResult": [{"Metadata": {"ratingKey": "stream", "type": "show"}}]},
+				{"id": "external", "SearchResult": [{"Metadata": {"ratingKey": "film", "type": "movie"}}, {"Metadata": {"ratingKey": "it", "type": "show"}}]}
+			]}}`))
+		case "PUT /actions/addToWatchlist":
+			added = q.Get("ratingKey")
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "secret")
+	found, err := c.Find(t.Context(), Show, "A & B")
+	if err != nil || len(found) != 1 || found[0].RatingKey != "it" {
+		t.Fatalf("found %v, error %v", found, err)
+	}
+	if err := c.AddToWatchlist(t.Context(), "it"); err != nil || added != "it" {
+		t.Errorf("added %q, error %v", added, err)
+	}
+}

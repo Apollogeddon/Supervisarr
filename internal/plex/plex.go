@@ -1,4 +1,4 @@
-// Package plex reads the watchlist of a Plex account.
+// Package plex reads and adds to the watchlist of a Plex account.
 package plex
 
 import (
@@ -57,6 +57,12 @@ type container struct {
 				ID string `json:"id"`
 			} `json:"Guid"`
 		} `json:"Metadata"`
+		SearchResults []struct {
+			ID     string `json:"id"`
+			Result []struct {
+				Metadata Item `json:"Metadata"`
+			} `json:"SearchResult"`
+		} `json:"SearchResults"`
 	} `json:"MediaContainer"`
 }
 
@@ -86,7 +92,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values) 
 	if err != nil {
 		return nil, err
 	}
-	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated && res.StatusCode != http.StatusNoContent {
 		_ = res.Body.Close()
 		return nil, fmt.Errorf("plex: %s %s: %s", method, path, res.Status)
 	}
@@ -120,6 +126,41 @@ func (c *Client) Watchlist(ctx context.Context) ([]Item, error) {
 			return items, nil
 		}
 	}
+}
+
+// maxFound is how many titles a search returns. The one that's meant is nearly always the first.
+const maxFound = 10
+
+// Find returns the titles of a type, Movie or Show, that match a name.
+func (c *Client) Find(ctx context.Context, kind, name string) ([]Item, error) {
+	types := "movies"
+	if kind == Show {
+		types = "tv"
+	}
+	page, err := c.get(ctx, "/library/search", url.Values{
+		"query": {name}, "limit": {strconv.Itoa(maxFound)}, "searchTypes": {types}, "searchProviders": {"discover"}, "includeMetadata": {"1"},
+	})
+	var out []Item
+	for _, group := range page.MediaContainer.SearchResults {
+		if group.ID != "external" { // the others are what Plex itself streams
+			continue
+		}
+		for _, r := range group.Result {
+			if r.Metadata.Type == kind {
+				out = append(out, r.Metadata)
+			}
+		}
+	}
+	return out, err
+}
+
+// AddToWatchlist puts a title on the watchlist.
+func (c *Client) AddToWatchlist(ctx context.Context, ratingKey string) error {
+	res, err := c.do(ctx, http.MethodPut, "/actions/addToWatchlist", url.Values{"ratingKey": {ratingKey}})
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
 }
 
 // Library is a library on a Plex server.

@@ -304,6 +304,7 @@ func newEvent(d store.Decision, now time.Time) event {
 	verbs := map[string][2]string{
 		"add movie":      {"Added", "Would add"},
 		"add show":       {"Added", "Would add"},
+		"request":        {"Put on your watchlist:", "Would put on your watchlist:"},
 		"remove movie":   {"Removed", "Would remove"},
 		"remove show":    {"Removed", "Would remove"},
 		"grab":           {"Fetched", "Would fetch"},

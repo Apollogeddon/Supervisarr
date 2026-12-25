@@ -25,7 +25,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 | :--- | :--- |
 | **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, leaving deleted titles alone, dry-run |
 | **Built, tested against stand-ins** | The web page |
-| **Built, not yet tried with a real Plex** | Reading the watchlist, finding libraries |
+| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries |
 | **Planned** | Following where you are up to in a show, keeping a title for good |
 
 ## What you need
@@ -81,9 +81,22 @@ Add the page to your phone's home screen and it opens like an app.
 
 It has no HTTPS of its own, so put it behind a proxy that does if others share your network.
 
-### Dashboards
+### The API
 
-Homepage's `seerr` widget and Home Assistant's Seerr integration can show supervisarr's numbers. Set `SUPERVISARR_API_KEY` to a random key of at least 24 characters (`openssl rand -hex 32` makes one), and give them that key and supervisarr's address. The key can read counts, and set where events go:
+supervisarr answers the parts of [Seerr](https://github.com/seerr-team/seerr)'s API that make sense for one watchlist, so tools made for Seerr can use it. Set `SUPERVISARR_API_KEY` to a random key of at least 24 characters (`openssl rand -hex 32` makes one), and give them that key and supervisarr's address.
+
+**The key can change things:** whoever has it can add to your Plex watchlist, start a search and set where events go. It can't remove or delete anything.
+
+| Path, after `/api/v1` | What it does |
+| :--- | :--- |
+| `GET /status` | The version. supervisarr adds `dryRun`, `lastCheck` and `connections`, for monitoring |
+| `GET /request`, `/request/{id}`, `/request/count` | What is on the watchlist, with Seerr's filters, sorting and pages |
+| `POST /request` | Puts a title on your Plex watchlist, or gets one again that you deleted |
+| `POST /request/{id}/retry` | Searches now |
+| `GET /search`, `/movie/{id}`, `/tv/{id}` | Finds and describes titles, through Radarr and Sonarr |
+| `GET /issue`, `/issue/{id}`, `/issue/count` | Titles that haven't been found in two days |
+| `GET /discover/watchlist`, `/user`, `/user/{id}`, `/auth/me` | The watchlist and its one user |
+| `GET` and `POST /settings/notifications/webhook` | Where events go |
 
 | Seerr calls it | It counts titles that are |
 | :--- | :--- |
@@ -93,7 +106,18 @@ Homepage's `seerr` widget and Home Assistant's Seerr integration can show superv
 | Available, completed | ready to watch |
 | Open issues | still not found after two days |
 
-The numbers can be a minute old. The rest of Seerr's API isn't there, so apps for making requests don't work.
+Good to know:
+
+- Answers about your titles can be a minute old.
+- A dry run refuses requests.
+- A request is always for a whole show, whichever seasons were asked for.
+- A show can only be asked for after a search has found it, as Sonarr can't look one up by its TMDB ID.
+- Shows have no poster in the API, as Seerr's posters come from TMDB and Sonarr's don't.
+- The rest of Seerr's API isn't there: approving, declining and deleting requests, discovering titles, and every other setting, which belongs in the config file.
+
+#### Homepage and Home Assistant
+
+Homepage's `seerr` widget and Home Assistant's Seerr integration both work with it.
 
 Home Assistant can also hear when a title is ready to watch, or stuck for two days, as the `available` and `failed` events of its Seerr integration. Set `home_assistant.url` to its address as supervisarr reaches it, then reload the integration. Events only ever go to that address. Each is sent once per title, and one that can't be delivered within a day is dropped. Without the setting, Home Assistant logs an error at start that it couldn't register its webhook, and its counts still work.
 

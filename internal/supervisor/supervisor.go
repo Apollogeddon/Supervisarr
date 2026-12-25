@@ -52,11 +52,13 @@ type Supervisor struct {
 	last LastPass
 	// The latest contact with the apps that only a pass talks to.
 	plexHeard, homeHeard contact
+	// shows holds the shows that searches turned up, by TMDB ID.
+	shows map[int]arr.Details
 }
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, store: st, log: log, now: time.Now, told: map[string]bool{}, known: map[string]config.Details{}}
+	s := &Supervisor{cfg: cfg, plex: p, store: st, log: log, now: time.Now, told: map[string]bool{}, known: map[string]config.Details{}, shows: map[int]arr.Details{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 	}

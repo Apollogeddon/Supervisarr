@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,9 +16,9 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
-// countsFor is how long counts are reused, as dashboards ask every few seconds and an answer takes
+// answersFor is how long an answer from the apps is reused, as dashboards ask every few seconds and an answer takes
 // several calls to Radarr and Sonarr.
-const countsFor = time.Minute
+const answersFor = time.Minute
 
 // requestCount answers as Seerr does. A title on the watchlist is a request that is approved already.
 type requestCount struct {
@@ -49,65 +50,126 @@ type APISource interface {
 	Webhook(ctx context.Context) (store.Webhook, error)
 	SetWebhook(ctx context.Context, w store.Webhook) error
 	TestWebhook(ctx context.Context, address string) error
+	Find(ctx context.Context, term string) ([]supervisor.Found, error)
+	LookUp(ctx context.Context, kind string, tmdb int) (supervisor.Found, error)
+	Request(ctx context.Context, kind string, tmdb int) (supervisor.Found, error)
+	SearchNow(ctx context.Context, kind string, id int) error
 }
 
-// maxWebhook is ample for the settings of a webhook.
-const maxWebhook = 64 << 10
+// maxBody is ample for the settings of a webhook, the largest thing that is sent.
+const maxBody = 64 << 10
 
 type api struct {
-	source APISource
-	log    *slog.Logger
-	now    func() time.Time
+	source  APISource
+	version string
+	log     *slog.Logger
+	wake    func()
+	now     func() time.Time
 
-	mu       sync.Mutex
-	at       time.Time
-	requests requestCount
-	issues   issueCount
+	mu     sync.Mutex
+	at     time.Time
+	status supervisor.Status
 }
 
-// NewAPI returns the part of Seerr's API that dashboards use: counts to read, and for Home
-// Assistant, the webhook that hears of events.
-func NewAPI(source APISource, key string, log *slog.Logger) http.Handler {
-	return newAPI(source, key, log, time.Now)
+// NewAPI returns the parts of Seerr's API that make sense for one watchlist: what is on it and where
+// that is up to, searching for more and asking for it, and the webhook that hears of events. wake is
+// called when a pass should run at once.
+func NewAPI(source APISource, key, version string, log *slog.Logger, wake func()) http.Handler {
+	return newAPI(&api{source: source, version: version, log: log, wake: wake, now: time.Now}, key)
 }
 
-func newAPI(source APISource, key string, log *slog.Logger, now func() time.Time) http.Handler {
-	a := &api{source: source, log: log, now: now}
+func newAPI(a *api, key string) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/request/count", a.reply(func() any { return a.requests }))
-	mux.HandleFunc("GET /api/v1/issue/count", a.reply(func() any { return a.issues }))
-	mux.HandleFunc("GET "+webhookPath, a.webhook)
-	mux.HandleFunc("POST "+webhookPath, a.setWebhook)
-	mux.HandleFunc("POST "+webhookPath+"/test", a.testWebhook)
+	for pattern, answer := range map[string]http.HandlerFunc{
+		"GET /status":                   a.health,
+		"GET /auth/me":                  a.me,
+		"GET /user":                     a.users,
+		"GET /user/{id}":                a.user,
+		"GET /request":                  a.listRequests,
+		"POST /request":                 a.request,
+		"GET /request/count":            a.counts(func(r requestCount, _ issueCount) any { return r }),
+		"GET /request/{id}":             a.oneRequest,
+		"POST /request/{id}/retry":      a.retry,
+		"GET /issue":                    a.listIssues,
+		"GET /issue/count":              a.counts(func(_ requestCount, i issueCount) any { return i }),
+		"GET /issue/{id}":               a.oneIssue,
+		"GET /movie/{id}":               a.movie,
+		"GET /tv/{id}":                  a.tv,
+		"GET /search":                   a.search,
+		"GET /discover/watchlist":       a.watchlist,
+		"GET " + webhookPath:            a.webhook,
+		"POST " + webhookPath:           a.setWebhook,
+		"POST " + webhookPath + "/test": a.testWebhook,
+	} {
+		method, path, _ := strings.Cut(pattern, " ")
+		mux.HandleFunc(method+" /api/v1"+path, answer)
+	}
 	want := sha256.Sum256([]byte(key))
 	return secure(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := sha256.Sum256([]byte(r.Header.Get("X-Api-Key")))
 		if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
 			// Seerr's status, which clients take to mean a wrong key.
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "The API key is missing or wrong."})
+			refuse(w, http.StatusForbidden, "The API key is missing or wrong.")
 			return
 		}
 		mux.ServeHTTP(w, r)
 	}))
 }
 
-// reply answers with what counts returns, which is called with the counts up to date and locked.
-func (a *api) reply(counts func() any) http.HandlerFunc {
+// read returns where every title is up to, which can be a minute old. An answer without one of the
+// apps isn't kept.
+func (a *api) read(ctx context.Context) (supervisor.Status, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.now().Sub(a.at) < answersFor {
+		return a.status, nil
+	}
+	// Whoever asked may hang up, but the next one to ask needs the answer too.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loadTimeout)
+	defer cancel()
+	st, err := a.source.Status(ctx)
+	if err == nil && len(st.Problems) == 0 {
+		a.status, a.at = st, a.now()
+	}
+	return st, err
+}
+
+// titles is read for an answer that needs every title, as without one of the apps it would look like
+// titles had gone. It has answered already when it returns false.
+func (a *api) titles(w http.ResponseWriter, r *http.Request) ([]supervisor.TitleStatus, bool) {
+	st, err := a.read(r.Context())
+	if err == nil && len(st.Problems) > 0 {
+		err = st.Problems[0]
+	}
+	if err != nil {
+		a.failed(w, "read the titles", err)
+		return nil, false
+	}
+	return st.Titles, true
+}
+
+// changed has the next answer read again, and a pass run.
+func (a *api) changed() {
+	a.mu.Lock()
+	a.at = time.Time{}
+	a.mu.Unlock()
+	a.wake()
+}
+
+func (a *api) failed(w http.ResponseWriter, what string, err error) {
+	a.log.Error("could not "+what+" for the API", "err", err)
+	refuse(w, http.StatusBadGateway, "Plex, Radarr, Sonarr or the database didn't answer. The log has the details.")
+}
+
+func (a *api) counts(pick func(requestCount, issueCount) any) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.now().Sub(a.at) >= countsFor {
-			if err := a.count(r.Context()); err != nil {
-				a.log.Error("could not count the titles", "err", err)
-				writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Radarr, Sonarr or the database couldn't be read. The log has the details."})
-				return
-			}
+		if titles, ok := a.titles(w, r); ok {
+			writeJSON(w, http.StatusOK, pick(countTitles(titles, a.now())))
 		}
-		writeJSON(w, http.StatusOK, counts())
 	}
 }
 
-const webhookPath = "/api/v1/settings/notifications/webhook"
+const webhookPath = "/settings/notifications/webhook"
 
 // webhookSettings is a webhook as Seerr describes it.
 type webhookSettings struct {
@@ -158,8 +220,8 @@ func (a *api) testWebhook(w http.ResponseWriter, r *http.Request) {
 
 func readWebhook(w http.ResponseWriter, r *http.Request) (webhookSettings, bool) {
 	var in webhookSettings
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWebhook)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "The webhook's settings couldn't be read."})
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
+		refuse(w, http.StatusBadRequest, "The webhook's settings couldn't be read.")
 		return in, false
 	}
 	return in, true
@@ -168,30 +230,13 @@ func readWebhook(w http.ResponseWriter, r *http.Request) (webhookSettings, bool)
 func (a *api) hookFailed(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, supervisor.ErrNoEvents):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Events are off: " + err.Error() + "."})
+		refuse(w, http.StatusNotFound, "Events are off: "+err.Error()+".")
 	case errors.Is(err, supervisor.ErrNotAWebhook):
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "That is " + err.Error() + "."})
+		refuse(w, http.StatusBadRequest, "That is "+err.Error()+".")
 	default:
 		a.log.Error("could not set up events for Home Assistant", "err", err)
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "That didn't work. The log has the details."})
+		refuse(w, http.StatusBadGateway, "That didn't work. The log has the details.")
 	}
-}
-
-func (a *api) count(ctx context.Context) error {
-	// Whoever asked may hang up, but the next one to ask needs the answer too.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loadTimeout)
-	defer cancel()
-	st, err := a.source.Status(ctx)
-	if err != nil {
-		return err
-	}
-	// Counts without one of the apps would look like titles had gone.
-	if len(st.Problems) > 0 {
-		return st.Problems[0]
-	}
-	a.requests, a.issues = countTitles(st.Titles, a.now())
-	a.at = a.now()
-	return nil
 }
 
 func countTitles(titles []supervisor.TitleStatus, now time.Time) (requestCount, issueCount) {
@@ -223,6 +268,11 @@ func countTitles(titles []supervisor.TitleStatus, now time.Time) (requestCount, 
 		}
 	}
 	return r, i
+}
+
+// refuse answers with an error, as Seerr words one.
+func refuse(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]any{"status": status, "message": message})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

@@ -196,13 +196,50 @@ func (c *Client) RootFolder(ctx context.Context, path string) (RootFolder, error
 	return RootFolder{}, fmt.Errorf("no root folder at %q", path)
 }
 
-// Details is what an app knows about a title that it may not have yet.
+// Details is what an app knows about a title, which it may not have yet.
 type Details struct {
+	Title         string   `json:"title"`
+	TMDB          int      `json:"tmdbId"` // 0 for a show that Sonarr has none for
+	TVDB          int      `json:"tvdbId"` // of a show
+	IMDB          string   `json:"imdbId"`
+	Year          int      `json:"year"`
+	Overview      string   `json:"overview"`
+	Runtime       int      `json:"runtime"` // in minutes
 	Genres        []string `json:"genres"`
 	Certification string   `json:"certification"`
 	Language      struct {
 		Name string `json:"name"`
 	} `json:"originalLanguage"`
+	Images []struct {
+		Kind string `json:"coverType"`
+		URL  string `json:"remoteUrl"`
+	} `json:"images"`
+	// The dates are nil until they are known. A show has the last two.
+	Cinemas    *time.Time `json:"inCinemas"`
+	Digital    *time.Time `json:"digitalRelease"`
+	Physical   *time.Time `json:"physicalRelease"`
+	FirstAired *time.Time `json:"firstAired"`
+	LastAired  *time.Time `json:"lastAired"`
+	Seasons    []struct {
+		Number     int `json:"seasonNumber"`
+		Statistics struct {
+			Episodes int `json:"totalEpisodeCount"`
+		} `json:"statistics"`
+	} `json:"seasons"`
+}
+
+// tmdbImages is where TMDB serves its images, each by a path of one part.
+const tmdbImages = "https://image.tmdb.org/"
+
+// TMDBImage returns the path of the title's poster or fanart on TMDB, such as /abc.jpg, or "" when
+// it has none there. Those of shows come from TVDB.
+func (d Details) TMDBImage(kind string) string {
+	for _, i := range d.Images {
+		if i.Kind == kind && strings.HasPrefix(i.URL, tmdbImages) {
+			return i.URL[strings.LastIndex(i.URL, "/"):]
+		}
+	}
+	return ""
 }
 
 // Quality is the quality of a release or file.

@@ -78,7 +78,8 @@ type TitleStatus struct {
 	Download arr.Download
 	Grab     *store.Grab // the latest, if one was recorded
 	Upcoming *Upcoming
-	added    time.Time
+	Added    time.Time
+	About    arr.Details
 }
 
 // Upcoming is the next movie release or episode. Season and Episode are 0 for a movie.
@@ -176,7 +177,7 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 		}
 		out.Titles = append(out.Titles, shows...)
 	}
-	slices.SortStableFunc(out.Titles, func(a, b TitleStatus) int { return b.added.Compare(a.added) })
+	slices.SortStableFunc(out.Titles, func(a, b TitleStatus) int { return b.Added.Compare(a.Added) })
 	out.Connections = <-connections
 	return out, s.addRecords(ctx, &out)
 }
@@ -323,7 +324,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) (
 	}
 	var out []TitleStatus
 	for _, m := range movies {
-		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, added: m.Added, Since: m.Added, Runtime: m.Runtime}
+		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, About: m.Details}
 		switch {
 		case m.HasFile:
 			t.State, t.Quality = Ready, m.File.Quality.Quality.Name
@@ -396,7 +397,7 @@ func (s *Supervisor) showStatuses(ctx context.Context, why reasons, only int) ([
 }
 
 func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Queue) (TitleStatus, error) {
-	t := TitleStatus{Kind: kindShow, ID: sh.ID, Title: sh.Title, State: Unaired, added: sh.Added, Since: sh.Added}
+	t := TitleStatus{Kind: kindShow, ID: sh.ID, Title: sh.Title, State: Unaired, Added: sh.Added, Since: sh.Added, About: sh.Details}
 	episodes, err := s.sonarr.Episodes(ctx, sh.ID)
 	if err != nil {
 		return t, err

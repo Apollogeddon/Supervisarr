@@ -23,7 +23,7 @@ func TestAPI(t *testing.T) {
 		{Kind: "series", State: supervisor.Coming},
 		{Kind: "series", State: supervisor.Deleted},
 	}}}
-	h := newAPI(f, "a key", slog.New(slog.DiscardHandler), func() time.Time { return now })
+	h := newAPI(&api{source: f, log: slog.New(slog.DiscardHandler), now: func() time.Time { return now }}, "a key")
 	ask := func(method, path, key string) (int, string) {
 		r := httptest.NewRequest(method, path, nil)
 		r.Header.Set("X-Api-Key", key)
@@ -69,7 +69,7 @@ func TestAPIWebhook(t *testing.T) {
 	const path = "/api/v1/settings/notifications/webhook"
 	const settings = `{"enabled":true,"types":12,"options":{"webhookUrl":"http://ha/api/webhook/x","jsonPayload":"{\\n}"}}`
 	f := &fakeSource{}
-	h := NewAPI(f, "a key", slog.New(slog.DiscardHandler))
+	h := NewAPI(f, "a key", "1", slog.New(slog.DiscardHandler), func() {})
 	ask := func(method, path, body string) (int, string) {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("X-Api-Key", "a key")
@@ -86,8 +86,8 @@ func TestAPIWebhook(t *testing.T) {
 		{"POST", path + "/test", settings, 204, ""},
 		{"POST", path, settings, 200, settings},
 		{"GET", path, "", 200, settings},
-		{"POST", path, "{", 400, `{"error":"The webhook's settings couldn't be read."}`},
-		{"POST", path, `{"options":{"jsonPayload":"` + strings.Repeat("x", maxWebhook) + `"}}`, 400, `{"error":"The webhook's settings couldn't be read."}`},
+		{"POST", path, "{", 400, `{"message":"The webhook's settings couldn't be read.","status":400}`},
+		{"POST", path, `{"options":{"jsonPayload":"` + strings.Repeat("x", maxBody) + `"}}`, 400, `{"message":"The webhook's settings couldn't be read.","status":400}`},
 	}
 	for i, s := range steps {
 		if code, body := ask(s.method, s.path, s.body); code != s.code || body != s.want {

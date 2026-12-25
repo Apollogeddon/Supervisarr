@@ -71,17 +71,18 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	monitor := health.New(3*cfg.Interval + 10*time.Minute)
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", monitor)
-	if cfg.Web.APIKey != "" {
-		mux.Handle("/api/v1/", web.NewAPI(sup, cfg.Web.APIKey, log))
-	}
 	wake := make(chan struct{}, 1)
+	soon := func() {
+		select {
+		case wake <- struct{}{}:
+		default: // a pass is already due
+		}
+	}
+	if cfg.Web.APIKey != "" {
+		mux.Handle("/api/v1/", web.NewAPI(sup, cfg.Web.APIKey, version, log, soon))
+	}
 	if cfg.Web.Password != "" {
-		mux.Handle("/", web.New(sup, cfg.Web.Password, log, func() {
-			select {
-			case wake <- struct{}{}:
-			default: // a pass is already due
-			}
-		}))
+		mux.Handle("/", web.New(sup, cfg.Web.Password, log, soon))
 	}
 	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
 	failed := make(chan error, 1)
