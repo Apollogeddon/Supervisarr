@@ -46,6 +46,7 @@ type fakeArr struct {
 	writes   []string
 	bodies   []obj
 	grabs    []string
+	inPack   []obj // the files of a pack from before
 	wanted   []any // the episodes that each grab was for, or nil for all of them
 	searches []string
 }
@@ -78,6 +79,12 @@ func (f *fakeArr) serve(t *testing.T) string {
 	})
 	reply("movie/lookup", func(*http.Request) any {
 		return []obj{{"title": "One", "tmdbId": 1}, {"title": "Two", "tmdbId": 2}}
+	})
+	reply("manualimport", func(r *http.Request) any {
+		if r.URL.Query().Get("folder") != "/downloads/pack" || r.URL.Query().Has("seriesId") {
+			t.Errorf("looked in %s", r.URL)
+		}
+		return f.inPack
 	})
 	reply("system/status", func(*http.Request) any { return obj{"version": "7.1.0"} })
 	reply("episode", func(*http.Request) any { return f.episodes })
@@ -242,6 +249,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 	cfg := config.Default()
 	cfg.DryRun = false
 	cfg.Watchlist = config.Watchlist{Mode: config.Stream, Tag: "stream"}
+	cfg.Stream.Ahead = 0
 	for _, a := range []struct {
 		fake *fakeArr
 		cfg  *config.Arr

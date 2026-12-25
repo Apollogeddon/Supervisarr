@@ -102,7 +102,7 @@ func TestHistoryIsTheOwners(t *testing.T) {
 		{"accountID": 2, "type": "movie", "title": "Theirs", "viewedAt": 1800000000}, {"accountID": 1, "type": "track", "title": "Song"}]}}`)
 	got, err := c.History(t.Context(), time.Time{})
 	at := time.Unix(1800000000, 0)
-	want := []Watched{{Type: "episode", RatingKey: "77", Title: "Dark", Episode: "1x2", At: at}, {Type: Movie, RatingKey: "5", Title: "Heat", Year: 1995, At: at}}
+	want := []Watched{{Type: "episode", RatingKey: "77", Title: "Dark", Season: 1, Number: 2, At: at}, {Type: Movie, RatingKey: "5", Title: "Heat", Year: 1995, At: at}}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("got %+v and %v", got, err)
 	}

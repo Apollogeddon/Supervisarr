@@ -48,6 +48,9 @@ type Supervisor struct {
 	known     map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
+	// views is every episode that was watched until viewsUntil. Only a pass uses them.
+	views      []plex.Watched
+	viewsUntil time.Time
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
@@ -109,6 +112,11 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 		if lib, err = s.library(ctx); err != nil {
 			return false, err
 		}
+	}
+	// After adding, as a new show may have been watched before.
+	if err := s.followProgress(ctx, lib); err != nil {
+		// What was known before still holds.
+		s.log.Warn("could not read what you watched from Plex", "err", err)
 	}
 	s.logWaits(ctx, lib)
 	s.announce(ctx, lib)

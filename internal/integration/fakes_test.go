@@ -106,6 +106,9 @@ func startFakes(t *testing.T) *fakes {
 		}
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": len(items), "Metadata": items}})
 	})
+	mux.HandleFunc("GET /status/sessions/history/all", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": 0}})
+	})
 	mux.HandleFunc("GET /library/sections", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()

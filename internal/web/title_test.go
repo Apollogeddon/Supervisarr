@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -105,5 +106,39 @@ func TestSwap(t *testing.T) {
 	f.err = supervisor.ErrNothingToSwap
 	if res, _, _ := send(t, f, post("/swap", "movie", "2")); res.Code != http.StatusConflict {
 		t.Errorf("with nothing to swap: status %d", res.Code)
+	}
+}
+
+func TestStartFrom(t *testing.T) {
+	episodes := func(first, n int, state supervisor.State) (out []supervisor.Episode) {
+		for i := range n {
+			out = append(out, supervisor.Episode{ID: first + i, Number: i + 1, State: state})
+		}
+		return out
+	}
+	f := &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{
+		Kind: "series", ID: 4, Title: "S", State: supervisor.Ready, CanStart: true, Watched: &store.Place{Season: 1, Episode: 2, Seen: true},
+		Seasons: []supervisor.Season{{Number: 1, Episodes: episodes(11, 2, supervisor.Past)}, {Number: 2, Episodes: append(episodes(21, 3, supervisor.Later), supervisor.Episode{ID: 29, Number: 4, State: supervisor.Unaired})}},
+	}}}
+	_, body, _ := send(t, f, get("/title/series/4"))
+	for _, want := range []string{
+		`name="episode" value="21"><button class="btn btn-primary">Latest 3 episodes`, `<option value="23">Season 2, episode 3</option><option value="22">`,
+		"Last watched", "Season 1, episode 2", "Before where you&#39;re up to", "2 before where you are",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in the page", want)
+		}
+	}
+	if strings.Contains(body, `<option value="29"`) {
+		t.Error("offers to start from an episode that isn't out")
+	}
+	f.calls = nil
+	res, _, _ := send(t, f, form("/start", url.Values{"kind": {"series"}, "id": {"4"}, "episode": {"21"}, "from": {"title"}}))
+	if res.Code != http.StatusSeeOther || !slices.Equal(f.calls, []string{"start series 4 21"}) {
+		t.Errorf("status %d, calls %v", res.Code, f.calls)
+	}
+	f.details.CanStart = false
+	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, "Start from") {
+		t.Error("offers a start when whole shows are fetched")
 	}
 }

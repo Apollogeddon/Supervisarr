@@ -101,7 +101,12 @@ releases:
 
 # In download mode only.
 download:
-  # How many episodes of a show to have ready.
+  # How many episodes of a show to have ready, from where you're up to.
   ahead: 3
   # Stop fetching when the root folder has less free space than this.
   min_free_space_gb: 50
+
+# In stream mode only.
+stream:
+  # How many episodes of a show to have ready, from where you're up to. 0 gets the whole show.
+  ahead: 3

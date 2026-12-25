@@ -41,6 +41,7 @@ type Config struct {
 	HomeAssistant HomeAssistant `yaml:"home_assistant"`
 	Releases      Releases      `yaml:"releases"`
 	Download      DownloadRules `yaml:"download"`
+	Stream        StreamRules   `yaml:"stream"`
 }
 
 // Web is the web page, which is only served when it has a password.
@@ -120,6 +121,12 @@ type DownloadRules struct {
 	MinFreeSpaceGB float64 `yaml:"min_free_space_gb"`
 }
 
+// StreamRules apply in stream mode only.
+type StreamRules struct {
+	// Ahead is how many episodes of a show to have ready, or 0 for all of them.
+	Ahead int `yaml:"ahead"`
+}
+
 // Default is the configuration before a file is read. It starts in dry-run mode, so a new install
 // shows what it would do before it does anything.
 func Default() Config {
@@ -132,6 +139,7 @@ func Default() Config {
 		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr"},
 		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour},
 		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
+		Stream:    StreamRules{Ahead: 3},
 	}
 }
 
@@ -224,6 +232,7 @@ func (c Config) validate() error {
 	check(c.Releases.StalledAfter == 0 || c.Releases.StalledAfter >= time.Hour,
 		"releases.stalled_after is %s, under the minimum of 1h; 0 turns it off", c.Releases.StalledAfter)
 	check(c.Download.Ahead >= 1, "download.ahead is %d, under the minimum of 1", c.Download.Ahead)
+	check(c.Stream.Ahead >= 0, "stream.ahead is negative; 0 gets the whole show")
 	check(c.Download.MinFreeSpaceGB >= 0, "download.min_free_space_gb is negative")
 	return errors.Join(errs...)
 }

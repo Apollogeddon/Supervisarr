@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
-	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // plan is what to get for a show.
@@ -16,10 +16,10 @@ type plan struct {
 	aired   map[int]int // aired episodes by season
 }
 
-// planEpisodes picks the episodes a show should have and lacks. Stream mode wants every one, as
-// it only costs space for what is watched; download mode wants the first few that the user hasn't
-// deleted. Specials are left out. had holds the episodes that ever had a file.
-func planEpisodes(episodes []arr.Episode, had map[int]bool, mode config.Mode, ahead int, now time.Time) plan {
+// planEpisodes picks the episodes a show should have and lacks: the next few after where the user is
+// up to that they haven't deleted, or every one when ahead is 0. Specials are left out. had holds the
+// episodes that ever had a file.
+func planEpisodes(episodes []arr.Episode, had map[int]bool, from store.Place, ahead int, now time.Time) plan {
 	p := plan{deleted: map[int]bool{}, aired: map[int]int{}}
 	var keep []arr.Episode
 	for _, e := range episodes {
@@ -31,12 +31,15 @@ func planEpisodes(episodes []arr.Episode, had map[int]bool, mode config.Mode, ah
 			p.deleted[e.ID] = true
 			continue
 		}
+		if ahead > 0 && from.Past(e.Season, e.Number) {
+			continue
+		}
 		keep = append(keep, e)
 	}
 	slices.SortFunc(keep, func(a, b arr.Episode) int {
 		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.Number, b.Number))
 	})
-	if mode == config.Download && len(keep) > ahead {
+	if ahead > 0 && len(keep) > ahead {
 		keep = keep[:ahead]
 	}
 	for _, e := range keep {

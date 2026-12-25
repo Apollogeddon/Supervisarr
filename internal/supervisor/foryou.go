@@ -439,7 +439,7 @@ func (l *learner) fromServer(ctx context.Context) error {
 		}
 		v := l.view(kind, id, w.Title, w.Year)
 		v.watched = true
-		v.episodes[w.Episode] = true
+		v.episodes[fmt.Sprintf("%dx%d", w.Season, w.Number)] = true
 		if w.At.After(v.at) {
 			v.at = w.At
 		}

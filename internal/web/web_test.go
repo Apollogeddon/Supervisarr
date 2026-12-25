@@ -31,6 +31,11 @@ type fakeSource struct {
 	forYou    *supervisor.ForYou // nil when it's off
 }
 
+func (f *fakeSource) StartFrom(_ context.Context, kind string, id, episode int) error {
+	f.calls = append(f.calls, fmt.Sprintf("start %s %d %d", kind, id, episode))
+	return f.refuse
+}
+
 func (f *fakeSource) ForYouOn() bool { return f.forYou != nil }
 
 func (f *fakeSource) ForYou(context.Context) (supervisor.ForYou, error) { return *f.forYou, f.err }

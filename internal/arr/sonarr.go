@@ -142,6 +142,52 @@ func (s *Sonarr) GrabWanted(ctx context.Context, r Release, series int) error {
 	}, nil)
 }
 
+// PackFile is a video in a download, and the episodes that Sonarr finds in it.
+type PackFile struct {
+	Path     string
+	Episodes []int
+	details  map[string]json.RawMessage
+}
+
+// FilesIn returns the videos of a show in a download's folder.
+func (s *Sonarr) FilesIn(ctx context.Context, series int, folder string) ([]PackFile, error) {
+	var files []map[string]json.RawMessage
+	// Not with the show's ID, or Sonarr looks in the show's own folder instead. It reads the start of
+	// every file, which can take a stream a while.
+	err := s.do(ctx, s.SearchTimeout, http.MethodGet, "manualimport",
+		url.Values{"folder": {folder}, "filterExistingFiles": {"false"}}, nil, &files)
+	var out []PackFile
+	for _, f := range files {
+		var episodes []struct {
+			ID     int `json:"id"`
+			Series int `json:"seriesId"`
+		}
+		p := PackFile{details: f}
+		if json.Unmarshal(f["path"], &p.Path) != nil || json.Unmarshal(f["episodes"], &episodes) != nil {
+			continue
+		}
+		for _, e := range episodes {
+			if e.Series == series {
+				p.Episodes = append(p.Episodes, e.ID)
+			}
+		}
+		out = append(out, p)
+	}
+	return out, err
+}
+
+// ImportFile has Sonarr import one file of a download, and leave the download as it is.
+func (s *Sonarr) ImportFile(ctx context.Context, series int, hash string, f PackFile) error {
+	file := map[string]any{"path": f.Path, "seriesId": series, "episodeIds": f.Episodes, "downloadId": hash}
+	for _, k := range []string{"quality", "languages", "releaseGroup", "indexerFlags", "releaseType"} {
+		if v, ok := f.details[k]; ok {
+			file[k] = v
+		}
+	}
+	// Copy is a hard link when those are on.
+	return s.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "ManualImport", "importMode": "copy", "files": []any{file}}, nil)
+}
+
 // Grab is one episode's share of a release that was grabbed.
 type Grab struct {
 	Episode int

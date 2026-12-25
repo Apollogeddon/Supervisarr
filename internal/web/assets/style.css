@@ -452,7 +452,8 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
 .swap summary { width: fit-content; list-style: none; }
 .swap summary::-webkit-details-marker { display: none; }
 .swap[open] { flex-basis: 100%; }
-.swap form { display: grid; justify-items: start; gap: 0.6rem; max-width: 30rem; margin-top: 0.75rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.swap > form, .starts { display: grid; justify-items: start; gap: 0.6rem; max-width: 30rem; margin-top: 0.75rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.starts form { display: grid; justify-items: start; gap: 0.6rem; width: 100%; }
 .swap p { color: var(--text-2); font-size: 0.875rem; }
 .swap label { font-size: 0.875rem; font-weight: 550; }
 .swap select { width: 100%; min-height: 40px; padding: 0 0.6rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
@@ -476,7 +477,7 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
 :is(.season li, .key i).coming { border-color: var(--data); background: var(--data-soft); color: var(--text); }
 :is(.season li, .key i).looking { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
 :is(.season li, .key i).later { border-color: var(--border-strong); background: none; color: var(--text-2); }
-:is(.season li, .key i).deleted { border-color: var(--surface-2); background: var(--surface-2); color: var(--text-3); }
+:is(.season li, .key i):is(.deleted, .past) { border-color: var(--surface-2); background: var(--surface-2); color: var(--text-3); }
 :is(.season li, .key i).unaired { border-color: var(--border-strong); border-style: dashed; background: none; color: var(--text-3); }
 .none { padding: 1.1rem 1.25rem; color: var(--text-2); }
 

@@ -31,6 +31,7 @@ type season struct {
 	deleted map[int]bool           // episodes the user deleted, which must not come back
 	packs   bool                   // whether a season pack is worth its size
 	need    map[int]bool           // the whole show's episodes that are still to get, which series packs can cover
+	part    bool                   // whether a season pack is mostly episodes that aren't wanted yet
 	found   map[string]arr.Release // the series packs that this pass found for the show, by GUID
 }
 
@@ -85,11 +86,14 @@ func (s season) next(ranked []arr.Release, left map[int]bool, minSeeders int, fa
 		}
 		return useful
 	}
-	// A series pack with episodes that aren't needed is a last resort, though still better than a
+	// A pack with episodes that aren't needed is a last resort, though still better than a
 	// release that hardly anyone has.
 	spare := func(r arr.Release) bool {
+		if r.Wanted == nil {
+			return r.FullSeason && s.part
+		}
 		_, all := s.neededFrom(r)
-		return r.Wanted != nil && !all
+		return !all
 	}
 	seeded := func(r arr.Release) bool { return r.Seeders >= minSeeders }
 	for _, good := range []func(arr.Release) bool{

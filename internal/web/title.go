@@ -29,11 +29,16 @@ type titlePage struct {
 	Percent  int
 	Known    bool
 	Events   []event
-	Swaps    []swappable // of a show
+	Swaps    []pickable // of a show
+	Starts   []pickable // the episodes of a show that are out, newest first
+	Latest   int        // the ID of the first of its latest few, or 0
 }
 
-// swappable is an episode with a file or download.
-type swappable struct {
+// latestFew is how many episodes the latest few are.
+const latestFew = 3
+
+// pickable is an episode that can be picked from a list.
+type pickable struct {
 	ID   int
 	Name string
 }
@@ -63,6 +68,7 @@ var episodeStates = []episodeState{
 	{supervisor.Looking, "Still looking"},
 	{supervisor.Later, "For later"},
 	{supervisor.Deleted, "Deleted"},
+	{supervisor.Past, "Before where you're up to"},
 	{supervisor.Unaired, "Not out yet"},
 }
 
@@ -102,11 +108,19 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		out := season{Number: s.Number}
 		for _, e := range s.Episodes {
 			out.Episodes = append(out.Episodes, newEpisode(e, now))
+			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
 			if e.State == supervisor.Ready || e.State == supervisor.Coming {
-				p.Swaps = append(p.Swaps, swappable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")})
+				p.Swaps = append(p.Swaps, this)
+			}
+			if d.CanStart && e.State != supervisor.Unaired {
+				p.Starts = append(p.Starts, this)
 			}
 		}
 		p.Seasons = append(p.Seasons, out)
+	}
+	slices.Reverse(p.Starts)
+	if len(p.Starts) > latestFew {
+		p.Latest = p.Starts[latestFew-1].ID
 	}
 	for _, s := range episodeStates {
 		if d.Count(s.State) > 0 {
@@ -145,6 +159,9 @@ func newFacts(d supervisor.Details, now time.Time) []fact {
 	}
 	if d.Runtime > 0 {
 		add("Length", short(time.Duration(d.Runtime)*time.Minute))
+	}
+	if w := d.Watched; w != nil {
+		add("Last watched", fmt.Sprintf("Season %d, episode %d", w.Season, w.Episode))
 	}
 	quality := d.Quality
 	if d.Grab != nil && quality == "" {

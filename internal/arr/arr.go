@@ -325,6 +325,7 @@ type Download struct {
 	QueueID int    `json:"id"`
 	Hash    string `json:"downloadId"`
 	Name    string `json:"title"`
+	Path    string `json:"outputPath"` // where its files are, once it has them
 	Status  string `json:"status"`
 	State   string `json:"trackedDownloadState"`
 	Series  int    `json:"seriesId"`     // of an episode

@@ -38,6 +38,7 @@ type rig struct {
 	radarr, sonarr *app
 	fakes          *fakes
 	libraries      config.Libraries
+	ahead          int // episodes of a show in stream mode, or 0 for all of them
 }
 
 // pass runs one pass with a new database, and returns the folder it's in.
@@ -56,7 +57,7 @@ func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist .
 	cfg := config.Default()
 	cfg.DryRun = dryRun
 	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag}
-	cfg.Download.MinFreeSpaceGB = 0
+	cfg.Download.MinFreeSpaceGB, cfg.Stream.Ahead = 0, r.ahead
 	cfg.Libraries, cfg.Plex.URL = r.libraries, r.fakes.url
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
 	cfg.Sonarr = config.Arr{URL: r.sonarr.url, APIKey: apiKey}
@@ -248,7 +249,8 @@ func TestRealApps(t *testing.T) {
 			t.Errorf("the file is gone: %v", err)
 		}
 	})
-	t.Run("gets a finished show from one series pack", func(t *testing.T) {
+	t.Run("takes only the next episodes from a series pack, and more later", func(t *testing.T) {
+		r.ahead = 3
 		kept := seedFinishedShow(t, r.sonarr, filepath.Join(media, "tv"))
 		watchlist := []string{"m604", fmt.Sprintf("s%d", finishedShow)}
 		s, _ := r.supervisor(t, false, config.Stream, watchlist...)
@@ -270,23 +272,24 @@ func TestRealApps(t *testing.T) {
 		}
 		r.fakes.finishTorrent(wholeShowName, wholeShow, "tv-sonarr", downloads)
 		sonarr := arr.NewSonarr(r.sonarr.url, apiKey)
-		allThere := func() bool {
+		// Episode 13 was deleted.
+		files := func() (ids []int) {
 			episodes, err := sonarr.Episodes(t.Context(), 2)
-			return err == nil && !slices.ContainsFunc(episodes, func(e arr.Episode) bool { return e.ID != 13 && !e.HasFile })
+			if err != nil {
+				t.Error(err)
+			}
+			for _, e := range episodes {
+				if e.HasFile {
+					ids = append(ids, e.ID)
+				}
+			}
+			return ids
 		}
+		first, more := []int{11, 12, 14}, []int{11, 12, 14, 15, 16, 17}
 		waitFor(t, r.sonarr, "the import", func() bool {
 			q, err := sonarr.QueuedEpisodes(t.Context())
-			return err == nil && len(q) > 0 && q[12].Finished() && allThere()
+			return err == nil && len(q) > 0 && q[12].Finished() && slices.Equal(files(), first)
 		})
-		episodes, err := sonarr.Episodes(t.Context(), 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range episodes {
-			if e.HasFile != (e.ID != 13) {
-				t.Errorf("episode %d has a file: %v", e.ID, e.HasFile)
-			}
-		}
 		if b, err := os.ReadFile(kept); string(b) != "x" {
 			t.Errorf("the episode that was there has changed: %d bytes, %v", len(b), err)
 		}
@@ -310,8 +313,19 @@ func TestRealApps(t *testing.T) {
 		if len(r.fakes.dropped) != dropped {
 			t.Error("the torrent was removed")
 		}
+
+		if err := s.StartFrom(t.Context(), "series", 2, 15); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, r.sonarr, "the next episodes", func() bool {
+			if err := s.Pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			return slices.Equal(files(), more)
+		})
+		r.wantGrabs(t) // they were there already
 		st, err := s.Details(t.Context(), "series", 2)
-		if err != nil || st.State != supervisor.Ready || st.Count(supervisor.Ready) != 8 || st.Count(supervisor.Deleted) != 1 {
+		if err != nil || st.State != supervisor.Ready || st.Count(supervisor.Ready) != 6 || st.Count(supervisor.Deleted) != 1 || st.Count(supervisor.Later) != 2 {
 			t.Errorf("the show is %s with %d ready and %d deleted, error %v", st.State, st.Count(supervisor.Ready), st.Count(supervisor.Deleted), err)
 		}
 	})

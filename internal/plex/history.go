@@ -23,7 +23,8 @@ type Watched struct {
 	RatingKey string // of the film or show, which is gone once the file is deleted
 	Title     string // of the film or show
 	Year      int    // of the film, or 0
-	Episode   string // tells the episodes of a show apart
+	Season    int    // of an episode
+	Number    int
 	At        time.Time
 }
 
@@ -49,7 +50,7 @@ func (c *Client) History(ctx context.Context, since time.Time) ([]Watched, error
 			} `json:"MediaContainer"`
 		}
 		err := c.read(ctx, "/status/sessions/history/all", url.Values{
-			"accountID": {strconv.Itoa(owner)}, "sort": {"viewedAt:desc"}, "viewedAt>": {strconv.FormatInt(since.Unix(), 10)},
+			"accountID": {strconv.Itoa(owner)}, "sort": {"viewedAt:desc"}, "viewedAt>": {strconv.FormatInt(max(since.Unix(), 0), 10)},
 			"X-Plex-Container-Start": {strconv.Itoa(start)}, "X-Plex-Container-Size": {strconv.Itoa(historyPage)},
 		}, &page)
 		if err != nil {
@@ -71,7 +72,7 @@ func (c *Client) History(ctx context.Context, since time.Time) ([]Watched, error
 			case "episode":
 				w.Title = m.GrandparentTitle
 				w.RatingKey = m.GrandparentKey[strings.LastIndex(m.GrandparentKey, "/")+1:]
-				w.Episode = strconv.Itoa(m.Season) + "x" + strconv.Itoa(m.Number)
+				w.Season, w.Number = m.Season, m.Number
 			default:
 				continue
 			}

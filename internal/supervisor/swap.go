@@ -35,6 +35,7 @@ type item struct {
 	keys     []string // what it's searched for under
 	file     int
 	download *arr.Download
+	at       arr.Episode // of a show
 }
 
 // Swap gives up on the release that a movie or episode has, deleting its file or download, and
@@ -43,6 +44,12 @@ func (s *Supervisor) Swap(ctx context.Context, kind string, id, episode int) err
 	it, err := s.item(ctx, kind, id, episode)
 	if err != nil {
 		return err
+	}
+	if it.kind == kindShow && s.ahead() > 0 {
+		// Or one that was watched would be deleted and not looked for.
+		if err := s.startAt(ctx, id, it.at, s.now()); err != nil {
+			return err
+		}
 	}
 	return s.swap(ctx, it, "you turned down")
 }
@@ -99,7 +106,7 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 		return item{}, err
 	}
 	e := episodes[j]
-	it := item{kind: kindShow, id: id, episode: e.ID, title: episodeName(shows[i].Title, e)}
+	it := item{kind: kindShow, id: id, episode: e.ID, title: episodeName(shows[i].Title, e), at: e}
 	if e.HasFile {
 		it.file = e.FileID
 	}
