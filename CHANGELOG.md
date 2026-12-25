@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.7.0...v0.8.0) (2026-12-25)
+
+
+### Features
+
+* tell Home Assistant when a title is ready or stuck ([#18](https://github.com/Apollogeddon/Supervisarr/issues/18)) ([0f25cf6](https://github.com/Apollogeddon/Supervisarr/commit/0f25cf6cf5188bb9c8133e447d2bcf485df7cf4a))
+
 ## [0.7.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.6.0...v0.7.0) (2026-12-25)
 
 
