@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -278,13 +279,29 @@ func TestTakesMoreFromAPackThatIsThere(t *testing.T) {
 	}
 }
 
-// Half a short season isn't a small part of it, but a series pack is still mostly spare.
 func TestSearchesForEpisodesOfAShortSeason(t *testing.T) {
-	s := &fakeArr{
-		titles: []obj{series(1, nil)}, episodes: threeSeasons(),
-		season: []obj{seriesPack("series", 90, allSix)}, single: singles(50, 1, 2),
+	three := []obj{episode(1, nil), episode(2, nil), episode(3, nil)}
+	for name, tc := range map[string]struct {
+		episodes []obj
+		pack     obj
+		single   map[string][]obj
+		want     []string
+	}{
+		"most of it is wanted":         {three, pack("season", 90, 1, 2, 3), singles(50, 1, 2), []string{"e1", "e2"}},
+		"but one has no single":        {three, pack("season", 90, 1, 2, 3), singles(50, 1), []string{"season"}},
+		"all of it is wanted":          {three[:2], pack("season", 90, 1, 2), singles(50, 1, 2), []string{"season"}},
+		"all of it, and a series pack": {threeSeasons(), seriesPack("series", 90, allSix), singles(50, 1, 2), []string{"e1", "e2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: tc.episodes, season: []obj{tc.pack}, single: tc.single}
+			h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{}, t, 2))
+			h.pass(t)
+			equal(t, "grabs", s.grabs, tc.want)
+			// A pack with episodes that aren't wanted says why it was taken.
+			why := strings.Join(h.rows(t, "SELECT reason FROM decisions WHERE action = 'grab'"), "\n")
+			if got, want := strings.Contains(why, "not every episode"), name == "but one has no single"; got != want {
+				t.Errorf("the reason was %q", why)
+			}
+		})
 	}
-	h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{}, t, 2))
-	h.pass(t)
-	equal(t, "grabs", s.grabs, []string{"e1", "e2"})
 }
