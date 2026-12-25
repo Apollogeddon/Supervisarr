@@ -101,6 +101,7 @@ releases:
   min_seeders: 10
   # Swap a download for another release after this long without progress, or never with 0. It leaves
   # them all alone when every download has stopped, as that is more likely the client's connection.
+  # In stream mode it also swaps one that Radarr or Sonarr couldn't import for this long.
   stalled_after: 6h
   # The least time between two searches, up to 1m. Some indexers block an address that asks too often.
   search_gap: 30s

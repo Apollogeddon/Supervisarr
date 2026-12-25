@@ -333,6 +333,7 @@ type Download struct {
 	Path    string `json:"outputPath"` // where its files are, once it has them
 	Status  string `json:"status"`
 	State   string `json:"trackedDownloadState"`
+	Health  string `json:"trackedDownloadStatus"`
 	Series  int    `json:"seriesId"`     // of an episode
 	Season  int    `json:"seasonNumber"` // of an episode
 }
@@ -340,6 +341,12 @@ type Download struct {
 // Finished reports whether the download is done and it's the app's turn, or the app gave up on it.
 // Sonarr goes back and forth between the two while it can't import everything.
 func (d Download) Finished() bool { return d.State == "importPending" || d.State == "importBlocked" }
+
+// Refused reports whether the app has the whole download but can't import it, rather than not having
+// got to it yet.
+func (d Download) Refused() bool {
+	return d.Finished() && (d.Health == "warning" || d.Health == "error")
+}
 
 // Trying reports whether the download client is meant to be downloading it right now, rather than
 // having it paused, waiting for its turn or finished.
