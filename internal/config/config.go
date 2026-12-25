@@ -43,7 +43,7 @@ type Config struct {
 // Web is the web page, which is only served when it has a password.
 type Web struct {
 	Password string `yaml:"password"`
-	// APIKey lets dashboards read counts. They are only served when it's set.
+	// APIKey is for the API, which is only served when it's set.
 	APIKey string `yaml:"api_key"`
 }
 

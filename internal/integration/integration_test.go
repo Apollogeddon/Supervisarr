@@ -126,6 +126,23 @@ func TestRealApps(t *testing.T) {
 			}
 		}
 	})
+	t.Run("reads what the API answers with", func(t *testing.T) {
+		s, _ := r.supervisor(t, true, config.Stream, all...)
+		st, err := s.Status(t.Context())
+		if err != nil || len(st.Problems) > 0 || len(st.Titles) != 3 {
+			t.Fatalf("%d titles, problems %v, error %v", len(st.Titles), st.Problems, err)
+		}
+		for _, title := range st.Titles {
+			if title.About.Title == "" || title.Kind == "movie" && title.About.TMDB == 0 || title.Kind == "series" && title.About.TVDB == 0 {
+				t.Errorf("%s has %+v", title.Title, title.About)
+			}
+		}
+		for _, c := range st.Connections {
+			if c.Name != "Plex" && (c.Version == "" || c.Err != nil) {
+				t.Errorf("%s: version %q, error %v", c.Name, c.Version, c.Err)
+			}
+		}
+	})
 	t.Run("a dry run changes nothing", func(t *testing.T) {
 		r.pass(t, true, config.Stream, "m603")
 		r.wantGrabs(t)
@@ -209,6 +226,15 @@ func TestRealApps(t *testing.T) {
 		for path, a := range map[string]*app{"movie/lookup/tmdb?tmdbId=550": r.radarr, "series/lookup?term=" + url.QueryEscape("tvdb:121361"): r.sonarr} {
 			if code := a.call(t, http.MethodGet, path, nil, nil); code != http.StatusOK {
 				t.Skipf("the metadata service can't be reached (status %d)", code)
+			}
+		}
+		s, _ := r.supervisor(t, true, config.Stream)
+		for term, want := range map[string]func(supervisor.Found) bool{
+			"Fight Club":      func(f supervisor.Found) bool { return f.TMDB == 550 && f.TMDBImage("poster") != "" },
+			"Game of Thrones": func(f supervisor.Found) bool { return f.TVDB == 121361 && f.TMDB != 0 },
+		} {
+			if found, err := s.Find(t.Context(), term); err != nil || !slices.ContainsFunc(found, want) {
+				t.Errorf("searching for %s: %d titles, error %v", term, len(found), err)
 			}
 		}
 		// Sorted by the genres that the real metadata has for them.

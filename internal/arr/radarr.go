@@ -3,6 +3,7 @@ package arr
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -15,9 +16,8 @@ func NewRadarr(base, key string) *Radarr { return &Radarr{newClient(base, key)} 
 
 // Movie is a movie in Radarr.
 type Movie struct {
+	Details
 	ID          int       `json:"id"`
-	TMDB        int       `json:"tmdbId"`
-	Title       string    `json:"title"`
 	Tags        []int     `json:"tags"`
 	Added       time.Time `json:"added"`
 	Monitored   bool      `json:"monitored"`
@@ -28,9 +28,6 @@ type Movie struct {
 		Added   time.Time `json:"dateAdded"`
 		Quality Quality   `json:"quality"`
 	} `json:"movieFile"`
-	Runtime  int        `json:"runtime"` // in minutes
-	Digital  *time.Time `json:"digitalRelease"`
-	Physical *time.Time `json:"physicalRelease"`
 }
 
 // Placement is where and how a title is added.
@@ -51,6 +48,13 @@ func (r *Radarr) Movies(ctx context.Context) ([]Movie, error) {
 func (r *Radarr) LookUp(ctx context.Context, tmdb int) (Details, error) {
 	var out Details
 	err := r.get(ctx, "movie/lookup/tmdb", idQuery("tmdbId", tmdb), &out)
+	return out, err
+}
+
+// Find returns the movies that match what someone typed, which Radarr looks for online.
+func (r *Radarr) Find(ctx context.Context, term string) ([]Details, error) {
+	var out []Details
+	err := r.get(ctx, "movie/lookup", url.Values{"term": {term}}, &out)
 	return out, err
 }
 

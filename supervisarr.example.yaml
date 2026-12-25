@@ -15,8 +15,8 @@ listen: ":8787"
 # SUPERVISARR_PASSWORD, or web.password here, is set to at least 12 characters. It has
 # no HTTPS of its own, so put it behind a proxy that does if others share the network.
 
-# Dashboards can read how many titles are ready, on their way or stuck, through the same calls as
-# Seerr. Set SUPERVISARR_API_KEY, or web.api_key here, to a random key of at least 24 characters.
+# Tools made for Seerr can read where titles are up to, and add to your Plex watchlist, through the
+# same calls. Set SUPERVISARR_API_KEY, or web.api_key here, to a random key of 24 characters or more.
 
 # Have Home Assistant's Seerr integration told when a title is ready, or stuck for two days. It needs
 # the key above.

@@ -22,13 +22,10 @@ func NewSonarr(base, key string) *Sonarr { return &Sonarr{newClient(base, key)} 
 
 // Series is a show in Sonarr.
 type Series struct {
-	ID    int       `json:"id"`
-	TVDB  int       `json:"tvdbId"`
-	Title string    `json:"title"`
-	Tags  []int     `json:"tags"`
-	Added time.Time `json:"added"`
-	// FirstAired is nil until a date is known.
-	FirstAired *time.Time `json:"firstAired"`
+	Details
+	ID         int       `json:"id"`
+	Tags       []int     `json:"tags"`
+	Added      time.Time `json:"added"`
 	Statistics struct {
 		Files int `json:"episodeFileCount"`
 	} `json:"statistics"`
@@ -62,6 +59,13 @@ func (s *Sonarr) LookUp(ctx context.Context, tvdb int) (Details, error) {
 		return Details{}, fmt.Errorf("tvdb %d: %w", tvdb, ErrNotFound)
 	}
 	return found[0], nil
+}
+
+// Find returns the shows that match what someone typed, which Sonarr looks for online.
+func (s *Sonarr) Find(ctx context.Context, term string) ([]Details, error) {
+	var out []Details
+	err := s.get(ctx, "series/lookup", url.Values{"term": {term}}, &out)
+	return out, err
 }
 
 // AddSeries adds a show without searching for it, unmonitored for the reason AddMovie gives.

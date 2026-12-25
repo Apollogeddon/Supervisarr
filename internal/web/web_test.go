@@ -22,10 +22,34 @@ type fakeSource struct {
 	status    supervisor.Status
 	decisions []store.Decision
 	err       error
+	refuse    error // of a request
 	poster    []byte
 	details   supervisor.Details
 	calls     []string
 	hook      store.Webhook
+	found     []supervisor.Found
+}
+
+func (f *fakeSource) Find(_ context.Context, term string) ([]supervisor.Found, error) {
+	f.calls = append(f.calls, "find "+term)
+	return f.found, f.err
+}
+
+func (f *fakeSource) LookUp(_ context.Context, kind string, tmdb int) (supervisor.Found, error) {
+	for _, x := range f.found {
+		if x.Kind == kind && x.TMDB == tmdb {
+			return x, f.err
+		}
+	}
+	return supervisor.Found{}, supervisor.ErrUnknownTitle
+}
+
+func (f *fakeSource) Request(ctx context.Context, kind string, tmdb int) (supervisor.Found, error) {
+	f.calls = append(f.calls, fmt.Sprintf("request %s %d", kind, tmdb))
+	if f.refuse != nil {
+		return supervisor.Found{}, f.refuse
+	}
+	return f.LookUp(ctx, kind, tmdb)
 }
 
 func (f *fakeSource) Webhook(context.Context) (store.Webhook, error) { return f.hook, f.err }

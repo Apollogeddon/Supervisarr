@@ -66,11 +66,15 @@ func (f *fakeArr) serve(t *testing.T) string {
 		if f.unknown {
 			return []obj{}
 		}
-		return []obj{{"title": "Looked up", "tvdbId": 2, "genres": f.genres, "seasons": []obj{{"seasonNumber": 1}}}}
+		return []obj{{"title": "Looked up", "tvdbId": 2, "tmdbId": 20, "genres": f.genres, "seasons": []obj{{"seasonNumber": 1}}}}
 	})
-	reply("movie/lookup/tmdb", func(*http.Request) any {
+	reply("movie/lookup/tmdb", func(r *http.Request) any {
 		f.lookups++
-		return obj{"genres": f.genres}
+		id, _ := strconv.Atoi(r.URL.Query().Get("tmdbId"))
+		return obj{"title": "Looked up", "tmdbId": id, "genres": f.genres}
+	})
+	reply("movie/lookup", func(*http.Request) any {
+		return []obj{{"title": "One", "tmdbId": 1}, {"title": "Two", "tmdbId": 2}}
 	})
 	reply("system/status", func(*http.Request) any { return obj{"version": "7.1.0"} })
 	reply("episode", func(*http.Request) any { return f.episodes })
@@ -175,6 +179,23 @@ func servePlex(t *testing.T, keys ...string) string {
 				guids = append(guids, obj{"id": scheme + key[1:]})
 			}
 			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"Metadata": []obj{{"Guid": guids}}}})
+			return
+		}
+		if r.URL.Path == "/library/search" {
+			// The first of each has the name and not the ID.
+			kind, found := plex.Movie, []string{"m99", "m2"}
+			if r.URL.Query().Get("searchTypes") == "tv" {
+				kind, found = plex.Show, []string{"s0", "s2"}
+			}
+			results := []obj{}
+			for _, k := range found {
+				results = append(results, obj{"Metadata": obj{"ratingKey": k, "title": r.URL.Query().Get("query"), "type": kind}})
+			}
+			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"SearchResults": []obj{{"id": "external", "SearchResult": results}}}})
+			return
+		}
+		if r.Method == http.MethodPut && r.URL.Path == "/actions/addToWatchlist" {
+			keys = append(keys, r.URL.Query().Get("ratingKey"))
 			return
 		}
 		start, _ := strconv.Atoi(r.URL.Query().Get("X-Plex-Container-Start"))
