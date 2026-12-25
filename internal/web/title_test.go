@@ -51,6 +51,22 @@ func TestShowPage(t *testing.T) {
 	}
 }
 
+// Each button that asks something first has its own dialog to open, with a name.
+func TestDialogs(t *testing.T) {
+	f := &fakeSource{details: supervisor.Details{Streams: true, TitleStatus: supervisor.TitleStatus{
+		Kind: "series", ID: 4, Title: "A & B", State: supervisor.Ready, CanStart: true, KeepsIn: "Shows",
+		Seasons: []supervisor.Season{{Number: 1, Episodes: []supervisor.Episode{{ID: 11, Number: 1, State: supervisor.Ready}}}},
+	}}}
+	_, body, _ := send(t, f, get("/title/series/4"))
+	for _, id := range []string{"start-from", "keep", "swap"} {
+		for _, want := range []string{`data-opens="` + id + `"`, `id="` + id + `" aria-labelledby="` + id + `-title"`, `<h2 id="` + id + `-title">`} {
+			if strings.Count(body, want) != 1 {
+				t.Errorf("not exactly one %q in the page", want)
+			}
+		}
+	}
+}
+
 func TestFilmPage(t *testing.T) {
 	f := &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, Runtime: 112, Quality: "WEBDL-1080p"}}}
 	_, body, _ := send(t, f, get("/title/movie/2"))

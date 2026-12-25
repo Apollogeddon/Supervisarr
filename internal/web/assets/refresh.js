@@ -1,7 +1,7 @@
 // Keeps the page current. It waits while the page is hidden or something on it has the focus, so
 // nothing moves under the reader's hands.
 const main = document.getElementById("main");
-const busy = () => document.hidden || main.querySelector("details[open]") || main.contains(document.activeElement) || !getSelection().isCollapsed;
+const busy = () => document.hidden || main.querySelector("dialog[open]") || main.contains(document.activeElement) || !getSelection().isCollapsed;
 
 // Shows a page's new content, with each shelf still scrolled to where it was.
 function show(next) {
@@ -32,6 +32,13 @@ async function refresh() {
 
 setInterval(refresh, 60_000);
 document.addEventListener("visibilitychange", refresh);
+
+// Opens what a button asks first. The close button, a click beside it and Escape all put it away.
+main.addEventListener("click", (event) => {
+  const opener = event.target.closest("[data-opens]");
+  if (opener) return document.getElementById(opener.dataset.opens).showModal();
+  if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();
+});
 
 // Answers a suggestion without loading the page again, which would lose the reader's place.
 const toast = document.createElement("p");
