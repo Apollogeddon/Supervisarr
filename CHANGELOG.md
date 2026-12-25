@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.3.0...v0.4.0) (2026-12-25)
+
+
+### Features
+
+* record how searches end, what is grabbed and how long titles take ([#9](https://github.com/Apollogeddon/Supervisarr/issues/9)) ([cb9b7ba](https://github.com/Apollogeddon/Supervisarr/commit/cb9b7ba0b8a47db34a6819cea9328d5376d0a2dc))
+
 ## [0.3.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.2.0...v0.3.0) (2026-12-25)
 
 
