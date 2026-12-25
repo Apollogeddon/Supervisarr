@@ -33,6 +33,9 @@ type overview struct {
 	Ready      []poster
 	Way        []arrival
 	Soon       []soon
+	// Connections is each app that supervisarr uses, and ConnectionsNote sums them up.
+	Connections     []connection
+	ConnectionsNote string
 }
 
 // ReadyTitles is how many titles are ready, in words.
@@ -74,17 +77,17 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 	var newest, longest time.Duration
 	var next []supervisor.TitleStatus
 	for _, t := range st.Titles {
-		if ready := t.Count(supervisor.Ready); t.State == supervisor.Ready || ready > 0 {
+		if t.Has(supervisor.Ready) {
 			if len(t.Seasons) > 0 {
 				shows++
 			} else {
 				films++
 			}
 			if len(o.Ready) < shownReady {
-				o.Ready = append(o.Ready, newPoster(t, ready))
+				o.Ready = append(o.Ready, newPoster(t))
 			}
 		}
-		if t.State == supervisor.Coming || t.Count(supervisor.Coming) > 0 {
+		if t.Has(supervisor.Coming) {
 			o.Way = append(o.Way, newArrival(t, now))
 			if t.Grab != nil {
 				if age := now.Sub(t.Grab.At); newest == 0 || age < newest {
@@ -122,10 +125,11 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 		o.Usual = short(st.Usual)
 	}
 	o.Soon = newSoon(next, now)
+	o.Connections, o.ConnectionsNote = newConnections(st.Connections, now)
 	return o
 }
 
-func newPoster(t supervisor.TitleStatus, ready int) poster {
+func newPoster(t supervisor.TitleStatus) poster {
 	p := poster{TitleStatus: t, Initials: initials(t.Title), About: "Film"}
 	if len(t.Seasons) == 0 {
 		if t.Runtime > 0 {
@@ -135,7 +139,7 @@ func newPoster(t supervisor.TitleStatus, ready int) poster {
 		return p
 	}
 	aired := t.Aired()
-	p.About, p.Have = "Show, "+plural(len(aired), "season"), ready
+	p.About, p.Have = "Show, "+plural(len(aired), "season"), t.Count(supervisor.Ready)
 	for _, s := range aired {
 		p.Of += len(s.Episodes)
 	}

@@ -112,6 +112,15 @@ func (c *Client) Poster(ctx context.Context, id int) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(res.Body, maxPoster))
 }
 
+// Version returns the app's version.
+func (c *Client) Version(ctx context.Context) (string, error) {
+	var status struct {
+		Version string `json:"version"`
+	}
+	err := c.get(ctx, "system/status", nil, &status)
+	return status.Version, err
+}
+
 // Tag returns the ID of the tag called label, or 0 when there is none.
 func (c *Client) Tag(ctx context.Context, label string) (int, error) {
 	var tags []struct {

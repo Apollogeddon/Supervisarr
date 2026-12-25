@@ -149,7 +149,7 @@ func (s *Supervisor) sendEvents(ctx context.Context, hook store.Webhook) error {
 	return nil
 }
 
-func (s *Supervisor) send(ctx context.Context, address string, e store.Event) error {
+func (s *Supervisor) send(ctx context.Context, address string, e store.Event) (err error) {
 	to, err := s.hookURL(address)
 	if err != nil {
 		return err
@@ -166,6 +166,7 @@ func (s *Supervisor) send(ctx context.Context, address string, e store.Event) er
 	}
 	req.Header.Set("Content-Type", "application/json")
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer func() { s.heard(&s.homeHeard, err) }()
 	res, err := client.Do(req)
 	if err != nil {
 		// The full error has the webhook's address, and whoever knows that can send it events.

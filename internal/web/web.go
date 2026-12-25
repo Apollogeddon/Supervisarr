@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -85,7 +86,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 func secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
@@ -154,27 +155,17 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			return
 		}
 		h.wake()
-		page := "/"
+		page, query := "/", url.Values{}
 		switch r.PostFormValue("from") {
 		case "titles":
-			page = "/titles"
+			page, query = "/titles", readFilter(r.PostFormValue("filter")).query()
 		case "title":
 			page = titlePath(r.PostFormValue("kind"), id)
 		}
-		http.Redirect(w, r, page+"?done="+name, http.StatusSeeOther)
+		query.Set("done", name)
+		http.Redirect(w, r, page+"?"+query.Encode(), http.StatusSeeOther)
 	}
 }
-
-// group is a heading and the titles under it.
-type group struct {
-	State  supervisor.State
-	Name   string
-	Icon   string
-	Titles []row
-}
-
-// Count is how many titles there are, in words.
-func (g group) Count() string { return plural(len(g.Titles), "title") }
 
 type row struct {
 	supervisor.TitleStatus
@@ -194,16 +185,6 @@ type notices struct {
 	DryRun   bool
 	Warnings []string
 	Checked  string
-}
-
-type view struct {
-	notices
-	Totals []group // the states most worth counting, even when empty
-	Groups []group
-}
-
-func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
-	h.withStatus(w, r, "titles", func(st supervisor.Status, top notices) any { return h.view(st, top) })
 }
 
 // withStatus draws a page from where every title is up to.
@@ -267,30 +248,8 @@ func doneNotice(done string) string {
 	return ""
 }
 
-func (h *handler) view(st supervisor.Status, top notices) view {
-	now := h.now()
-	v := view{notices: top}
-	for _, g := range []group{
-		{State: supervisor.Looking, Name: "Still looking", Icon: "search"},
-		{State: supervisor.Coming, Name: "On its way", Icon: "download"},
-		{State: supervisor.Ready, Name: "Ready to watch", Icon: "circle-check"},
-		{State: supervisor.Unaired, Name: "Not out yet", Icon: "clock"},
-		{State: supervisor.Deleted, Name: "Deleted", Icon: "trash-2"},
-	} {
-		for _, t := range st.Titles {
-			if t.State == g.State {
-				g.Titles = append(g.Titles, newRow(t, now))
-			}
-		}
-		if g.State != supervisor.Deleted {
-			v.Totals = append(v.Totals, g)
-		}
-		if len(g.Titles) > 0 {
-			v.Groups = append(v.Groups, g)
-		}
-	}
-	return v
-}
+// episodesAre comes before how many episodes are in each state.
+const episodesAre = "Episodes: "
 
 func newRow(t supervisor.TitleStatus, now time.Time) row {
 	r := row{TitleStatus: t}
@@ -310,7 +269,7 @@ func newRow(t supervisor.TitleStatus, now time.Time) row {
 		}
 	}
 	if len(parts) > 0 {
-		r.Summary = "Episodes: " + strings.Join(parts, " · ")
+		r.Summary = episodesAre + strings.Join(parts, " · ")
 	}
 	if t.CanGetAgain() {
 		r.Again = "Get again"

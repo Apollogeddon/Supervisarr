@@ -6,7 +6,9 @@ const busy = () => document.hidden || main.querySelector("details[open]") || mai
 async function refresh() {
   if (busy()) return;
   try {
-    const res = await fetch(location.pathname);
+    const page = new URL(location.href);
+    page.searchParams.delete("done"); // what a button said has been read by now
+    const res = await fetch(page);
     if (res.redirected) return location.reload(); // logged out
     if (!res.ok) return;
     const next = new DOMParser().parseFromString(await res.text(), "text/html").getElementById("main");

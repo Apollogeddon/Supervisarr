@@ -72,6 +72,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 		f.lookups++
 		return obj{"genres": f.genres}
 	})
+	reply("system/status", func(*http.Request) any { return obj{"version": "7.1.0"} })
 	reply("episode", func(*http.Request) any { return f.episodes })
 	reply("episodefile", func(*http.Request) any { return f.files })
 	reply("queue", func(*http.Request) any { return obj{"records": f.queue} })

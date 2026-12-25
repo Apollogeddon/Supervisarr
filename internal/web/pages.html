@@ -6,6 +6,8 @@
 <meta name="color-scheme" content="light dark">
 <title>{{.}} · supervisarr</title>
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/icon-180.png">
+<link rel="manifest" href="/assets/manifest.json">
 <link rel="stylesheet" href="/assets/style.css">
 {{if ne . "Log in"}}<script src="/assets/refresh.js" defer></script>
 {{end}}</head>{{end}}
@@ -111,35 +113,45 @@
 {{end}}</ul>
 </section>{{end}}
 </div>{{end}}
+{{if .Connections}}<section class="card">
+<header class="card-header"><h2>{{icon "plug"}}Connections</h2><span class="card-meta">{{.ConnectionsNote}}</span></header>
+<ul class="links">
+{{range .Connections}}<li><h3>{{.Name}}</h3><span class="pill {{.Tone}}">{{.State}}</span><p class="title-meta">{{.Detail}}</p></li>
+{{end}}</ul>
+</section>{{end}}
 {{template "bottom" "Overview"}}{{end}}
 
 {{define "titles"}}{{template "top" "Titles"}}
 <div class="dash-top"><h1>Titles</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
 {{template "notices" .}}
-{{if .Groups}}
-<section class="status-line" aria-label="Totals">
-{{range .Totals}}{{if .Titles}}<a class="status-item" href="#{{.State}}">{{else}}<div class="status-item">{{end}}<p class="status-label">{{.Name}}</p><p class="status-value">{{len .Titles}}</p>{{if .Titles}}</a>{{else}}</div>{{end}}{{end}}
-</section>
-{{else}}{{template "none"}}{{end}}
-{{range .Groups}}
-<section class="card" id="{{.State}}">
-<header class="card-header"><h2>{{icon .Icon}}{{.Name}}</h2><span class="card-meta">{{.Count}}</span></header>
-<ul class="list">
-{{range .Titles}}<li class="title">
+{{if .Any}}
+<nav class="status-line filters" aria-label="Show">
+{{range .States}}<a class="status-item" href="{{.Path}}"{{if .On}} aria-current="true"{{end}}><span class="status-label">{{.Name}}</span><span class="status-value">{{.Titles}}</span></a>
+{{end}}</nav>
+<div class="find">
+<form class="find-box" method="get" action="/titles" role="search">{{icon "search"}}<label class="sr-only" for="find">Find a title</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Find a title" enterkeyhint="search">
+{{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}{{with .Filter.Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}</form>
+<nav class="choice" aria-label="Kind">{{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>
+</div>
+<section class="card">
+<header class="card-header"><h2>{{.Heading}}</h2><span class="card-meta">{{.Count}}</span></header>
+{{if .List}}<ul class="list">
+{{range .List}}<li class="title with-poster">
+{{template "poster" .}}
 <div>
 <h3 class="title-name"><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
-{{if .Seasons}}<div class="pieces" aria-hidden="true">{{range .Aired}}{{range $i, $e := .Episodes}}<i class="{{$e.State}}{{if not $i}} first{{end}}"></i>{{end}}{{end}}</div>
-<p class="title-meta">{{.Summary}}</p>{{end}}
-{{if .Detail}}<p class="health"><span class="pill {{.Tone}}">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>{{end}}
+{{if .Seasons}}<div class="pieces" aria-hidden="true">{{range .Aired}}{{range $i, $e := .Episodes}}<i class="{{$e.State}}{{if not $i}} first{{end}}"></i>{{end}}{{end}}</div>{{end}}
+<p class="health">{{range .Pills}}<span class="pill {{.Tone}}">{{.Text}}</span>{{end}}<span class="health-text">{{.About}}</span></p>
+{{with .Detail}}<p class="title-meta">{{.}}</p>{{end}}
 </div>
 {{if or .CanSearch .Again}}<div class="title-actions">
-{{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
-{{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
+{{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
+{{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 </div>{{end}}
 </li>
-{{end}}</ul>
+{{end}}</ul>{{else}}<p class="none">No titles match. <a href="/titles">Show all titles</a></p>{{end}}
 </section>
-{{end}}
+{{else}}{{template "none"}}{{end}}
 {{template "bottom" "Titles"}}{{end}}
 
 {{define "title"}}{{template "head" .Title}}{{template "frame" "Titles"}}

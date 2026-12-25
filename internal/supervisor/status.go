@@ -100,6 +100,16 @@ func (t TitleStatus) Count(state State) int {
 	return n
 }
 
+// Has reports whether the title, or any episode of it, is ready, on its way or being looked for. In
+// the other states it's the title as a whole that counts.
+func (t TitleStatus) Has(state State) bool {
+	switch state {
+	case Ready, Coming, Looking:
+		return t.State == state || t.Count(state) > 0
+	}
+	return t.State == state
+}
+
 // Aired returns the seasons with only the episodes that have aired.
 func (t TitleStatus) Aired() []Season {
 	var out []Season
@@ -122,11 +132,11 @@ func (t TitleStatus) CanGetAgain() bool { return t.State == Deleted || t.Count(D
 
 // CanSwap reports whether the title has a file or a download.
 func (t TitleStatus) CanSwap() bool {
-	return t.State == Ready || t.State == Coming || t.Count(Ready) > 0
+	return t.Has(Ready) || t.Has(Coming)
 }
 
 // CanSearch reports whether the title is waiting for a search.
-func (t TitleStatus) CanSearch() bool { return t.State == Looking || t.Count(Looking) > 0 }
+func (t TitleStatus) CanSearch() bool { return t.Has(Looking) }
 
 // Status is what the web page shows.
 type Status struct {
@@ -134,6 +144,8 @@ type Status struct {
 	Last     LastPass
 	Titles   []TitleStatus // newest first
 	Problems []error       // apps that could not be read
+	// Connections is how each app that supervisarr uses is doing.
+	Connections []Connection
 	// Usual is the median time that recent titles took to arrive, or 0 without any.
 	Usual time.Duration
 }
@@ -143,6 +155,8 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	s.mu.Lock()
 	out := Status{DryRun: s.cfg.DryRun, Last: s.last}
 	s.mu.Unlock()
+	connections := make(chan []Connection, 1)
+	go func() { connections <- s.connections(ctx) }()
 	decisions, err := s.Decisions(ctx, recentDecisions)
 	if err != nil {
 		return out, err
@@ -163,6 +177,7 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 		out.Titles = append(out.Titles, shows...)
 	}
 	slices.SortStableFunc(out.Titles, func(a, b TitleStatus) int { return b.added.Compare(a.added) })
+	out.Connections = <-connections
 	return out, s.addRecords(ctx, &out)
 }
 

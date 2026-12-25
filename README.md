@@ -51,15 +51,23 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 To send these titles to their own download client, give that client the same tag as `watchlist.tag` in Radarr and Sonarr.
 
+To check a config file without connecting to anything, such as before you deploy it, add `-check`:
+
+```bash
+docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -check
+```
+
+It needs no secrets, and ends with an error if there is a mistake.
+
 `GET /healthz` on port 8787 returns 503 once the last good pass is too long ago.
 
 ## The web page
 
 Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
-**Overview** shows what is ready to watch, what is on its way and what comes out in the next two weeks. It points out titles that haven't been found in two days and why, and how long titles usually take to arrive. The page updates by itself every minute.
+**Overview** shows what is ready to watch, what is on its way, what comes out in the next two weeks, and whether each app it uses is working. It points out titles that haven't been found in two days and why, and how long titles usually take to arrive. The page updates by itself every minute.
 
-**Titles** lists everything from your watchlist by where it is up to. Each title has a page of its own, with the state of every episode, the release that was chosen and what supervisarr did about it. From either you can:
+**Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Each title has a page of its own, with the state of every episode, the release that was chosen and what supervisarr did about it. From either you can:
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.
@@ -68,6 +76,8 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 **Activity** lists what supervisarr did and why.
 
 supervisarr also records how each search ended, what it grabbed and how long each title took to arrive, for a page of insights that is still to come. The records stay in its own database, for 400 days, and a dry run makes none.
+
+Add the page to your phone's home screen and it opens like an app.
 
 It has no HTTPS of its own, so put it behind a proxy that does if others share your network.
 
