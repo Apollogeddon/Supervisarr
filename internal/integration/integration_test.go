@@ -1,0 +1,135 @@
+// Package integration runs supervisarr against real Radarr and Sonarr servers, as the fakes in the
+// other tests only prove that it agrees with itself. It needs Linux on x86-64 and downloads both
+// apps, so it only runs when SUPERVISARR_INTEGRATION is set: `task test:integration`.
+package integration
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/plex"
+	"github.com/Apollogeddon/supervisarr/internal/store"
+	"github.com/Apollogeddon/supervisarr/internal/supervisor"
+)
+
+const (
+	keptMovie    = 603
+	deletedMovie = 604
+	show         = 81189
+)
+
+type rig struct {
+	radarr, sonarr *app
+	fakes          *fakes
+}
+
+func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...string) {
+	t.Helper()
+	cfg := config.Default()
+	cfg.DryRun = dryRun
+	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag}
+	cfg.Download.MinFreeSpaceGB = 0
+	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
+	cfg.Sonarr = config.Arr{URL: r.sonarr.url, APIKey: apiKey}
+	ctx := context.Background()
+	st, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	log := slog.New(slog.NewTextHandler(t.Output(), nil))
+	r.fakes.setWatchlist(watchlist...)
+	if err := supervisor.New(cfg, plex.New(r.fakes.url, "token"), st, log).Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r rig) wantGrabs(t *testing.T, want ...string) {
+	t.Helper()
+	got := r.fakes.takeGrabs()
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("grabbed %v, want %v", got, want)
+	}
+}
+
+// The subtests build on each other, as starting the apps takes most of the time.
+func TestRealApps(t *testing.T) {
+	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
+		t.Skip("set SUPERVISARR_INTEGRATION to run")
+	}
+	media := t.TempDir()
+	r := rig{fakes: startFakes(t)}
+	r.radarr, r.sonarr = startApps(t)
+	r.radarr.configure(t, filepath.Join(media, "movies"), r.fakes.url, 2040)
+	r.sonarr.configure(t, filepath.Join(media, "tv"), r.fakes.url, 5040)
+	seedRadarr(t, r.radarr, filepath.Join(media, "movies"))
+	seedSonarr(t, r.sonarr, filepath.Join(media, "tv"))
+	file := filepath.Join(media, "movies", "Test Movie", "film.mkv")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	all := []string{"m603", "m604", "s81189"}
+
+	t.Run("a dry run changes nothing", func(t *testing.T) {
+		r.pass(t, true, config.Stream, "m603")
+		r.wantGrabs(t)
+		if n := len(r.radarr.titles(t, "movie")) + len(r.sonarr.titles(t, "series")); n != 3 {
+			t.Errorf("%d titles left, want 3", n)
+		}
+	})
+	t.Run("grabs what is seeded and leaves what was deleted", func(t *testing.T) {
+		r.pass(t, false, config.Stream, all...)
+		// Not the Bluray releases with 2 or 3 seeders, episode 3 or the other movie.
+		r.wantGrabs(t, episode1, episode2, movieWeb)
+		for _, m := range r.radarr.titles(t, "movie") {
+			if m.TMDB == deletedMovie && m.Monitored {
+				t.Error("the deleted movie is still monitored, so Radarr may fetch it again")
+			}
+		}
+	})
+	t.Run("download mode agrees", func(t *testing.T) {
+		r.pass(t, false, config.Download, all...)
+		r.wantGrabs(t, episode1, episode2, movieWeb)
+	})
+	t.Run("removes a title and keeps its files", func(t *testing.T) {
+		r.pass(t, false, config.Stream, "m604")
+		if m := r.radarr.titles(t, "movie"); len(m) != 1 || m[0].TMDB != deletedMovie {
+			t.Errorf("movies left: %v", m)
+		}
+		if s := r.sonarr.titles(t, "series"); len(s) != 0 {
+			t.Errorf("shows left: %v", s)
+		}
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("the file is gone: %v", err)
+		}
+	})
+	t.Run("adds titles", func(t *testing.T) {
+		// The apps look a title up online before they add it.
+		for path, a := range map[string]*app{"movie/lookup/tmdb?tmdbId=550": r.radarr, "series/lookup?term=" + url.QueryEscape("tvdb:121361"): r.sonarr} {
+			if code := a.call(t, http.MethodGet, path, nil, nil); code != http.StatusOK {
+				t.Skipf("the metadata service can't be reached (status %d)", code)
+			}
+		}
+		r.pass(t, false, config.Stream, "m604", "m550", "s121361")
+		movies, shows := r.radarr.titles(t, "movie"), r.sonarr.titles(t, "series")
+		if len(movies) != 2 || len(shows) != 1 {
+			t.Fatalf("got movies %v and shows %v", movies, shows)
+		}
+		for _, x := range append(movies, shows...) {
+			if x.Monitored || len(x.Tags) != 1 {
+				t.Errorf("added as %+v, want it tagged and unmonitored", x)
+			}
+		}
+	})
+}

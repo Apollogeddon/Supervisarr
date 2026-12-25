@@ -54,6 +54,8 @@ Every task runs through the pinned [Task](https://taskfile.dev):
 go tool -modfile=.forgego/task/go.mod task lint type test
 ```
 
+`task test:integration` runs supervisarr against real Radarr and Sonarr servers. It downloads both, about 230 MB, and needs Linux on x86-64.
+
 `go run ./cmd/supervisarr -config supervisarr.yaml -once` runs a single pass.
 
 ## Licence

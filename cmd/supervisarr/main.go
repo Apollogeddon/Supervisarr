@@ -35,13 +35,13 @@ func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *path, *once, log); err != nil {
+	if err := run(ctx, *path, plex.DiscoverURL, *once, log); err != nil {
 		log.Error("stopped", "err", err)
 		os.Exit(1) //nolint:gocritic // stop only releases the signal handler, which exiting does too
 	}
 }
 
-func run(ctx context.Context, path string, once bool, log *slog.Logger) (err error) {
+func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger) (err error) {
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
@@ -51,7 +51,7 @@ func run(ctx context.Context, path string, once bool, log *slog.Logger) (err err
 		return err
 	}
 	defer func() { err = errors.Join(err, st.Close()) }()
-	sup := supervisor.New(cfg, plex.New(plex.DiscoverURL, cfg.Plex.Token), st, log)
+	sup := supervisor.New(cfg, plex.New(plexURL, cfg.Plex.Token), st, log)
 	log.Info("started", "version", version, "dry_run", cfg.DryRun, "mode", cfg.Watchlist.Mode, "tag", cfg.Watchlist.Tag)
 	if once {
 		return sup.Pass(ctx)

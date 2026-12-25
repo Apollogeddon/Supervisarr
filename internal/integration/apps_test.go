@@ -1,0 +1,342 @@
+package integration
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const (
+	apiKey = "0123456789abcdef0123456789abcdef" //gitleaks:allow
+	tag    = "stream"
+)
+
+// build is a release of an app, checked against its hash.
+type build struct{ name, url, sha256 string }
+
+var (
+	radarrBuild = build{
+		"Radarr", "https://github.com/Radarr/Radarr/releases/download/v7.1.2.11103/Radarr.master.7.1.2.11103.linux-core-x64.tar.gz",
+		"098be55e1fa51a23fb5aa3f8450df6c7e182b9369b02efdf214553349d429677",
+	}
+	sonarrBuild = build{
+		"Sonarr", "https://github.com/Sonarr/Sonarr/releases/download/v5.0.0.2941/Sonarr.develop.5.0.0.2941.linux-x64.tar.gz",
+		"07ffb7bc6ae2f55892984785a4051bc123fa96479a01c5d96f0836bb79c3ba59",
+	}
+)
+
+// fetch returns the build's archive, from the cache when it's there.
+func (b build) fetch() ([]byte, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(cache, "supervisarr-test", b.sha256+".tar.gz")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		client := http.Client{Timeout: 3 * time.Minute}
+		res, err := client.Get(b.url)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = res.Body.Close() }()
+		if res.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("%s: %s", b.url, res.Status)
+		}
+		if data, err = io.ReadAll(res.Body); err != nil {
+			return nil, err
+		}
+	}
+	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != b.sha256 {
+		return nil, fmt.Errorf("%s: wrong hash %x", b.name, sum)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	return data, os.WriteFile(path, data, 0o600)
+}
+
+func unpack(data []byte, dir string) error {
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	for r := tar.NewReader(gz); ; {
+		h, err := r.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		name := filepath.Clean(h.Name)
+		switch h.Typeflag {
+		case tar.TypeDir:
+			err = root.MkdirAll(name, 0o755)
+		case tar.TypeReg:
+			if err = root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+				return err
+			}
+			var f *os.File
+			if f, err = root.OpenFile(name, os.O_CREATE|os.O_WRONLY, h.FileInfo().Mode().Perm()); err != nil {
+				return err
+			}
+			_, err = io.Copy(f, r)
+			if closed := f.Close(); err == nil {
+				err = closed
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+type app struct{ name, url, data string }
+
+// startApps starts Radarr and Sonarr, side by side as each takes a while.
+func startApps(t *testing.T) (radarr, sonarr *app) {
+	t.Helper()
+	apps, errs := make([]*app, 2), make([]error, 2)
+	dirs := []string{t.TempDir(), t.TempDir()}
+	var wg sync.WaitGroup
+	for i, b := range []build{radarrBuild, sonarrBuild} {
+		wg.Go(func() { apps[i], errs[i] = start(t, b, dirs[i]) })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return apps[0], apps[1]
+}
+
+func start(t *testing.T, b build, dir string) (*app, error) {
+	archive, err := b.fetch()
+	if err != nil {
+		return nil, err
+	}
+	if err := unpack(archive, dir); err != nil {
+		return nil, err
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	addr := l.Addr().String()
+	_, port, _ := net.SplitHostPort(addr)
+	_ = l.Close()
+
+	a := &app{name: b.name, url: "http://" + addr, data: filepath.Join(dir, "data")}
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(ctx, filepath.Join(dir, b.name, b.name), "-nobrowser", "-data="+a.data)
+	env := strings.ToUpper(b.name)
+	cmd.Env = append(os.Environ(), env+"__AUTH__APIKEY="+apiKey, env+"__SERVER__PORT="+port, env+"__SERVER__BINDADDRESS=127.0.0.1")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, err
+	}
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	t.Cleanup(func() { cancel(); <-exited })
+	for end := time.Now().Add(90 * time.Second); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
+		select {
+		case <-exited:
+			return nil, fmt.Errorf("%s stopped: %.3000s", b.name, out.String())
+		default:
+		}
+		if code, _ := a.request(http.MethodGet, "system/status", nil, nil); code == http.StatusOK {
+			return a, nil
+		}
+	}
+	return nil, fmt.Errorf("%s did not start in time", b.name)
+}
+
+func (a *app) request(method, path string, in, out any) (int, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequest(method, a.url+"/api/v3/"+path, bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("X-Api-Key", apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if out != nil && res.StatusCode < 300 {
+		return res.StatusCode, json.NewDecoder(res.Body).Decode(out)
+	}
+	return res.StatusCode, nil
+}
+
+func (a *app) call(t *testing.T, method, path string, in, out any) int {
+	t.Helper()
+	code, err := a.request(method, path, in, out)
+	if err != nil {
+		t.Fatalf("%s: %s %s: %v", a.name, method, path, err)
+	}
+	return code
+}
+
+type titleInfo struct {
+	TMDB      int   `json:"tmdbId"`
+	Monitored bool  `json:"monitored"`
+	Tags      []int `json:"tags"`
+}
+
+func (a *app) titles(t *testing.T, path string) []titleInfo {
+	t.Helper()
+	var out []titleInfo
+	if code := a.call(t, http.MethodGet, path, nil, &out); code != http.StatusOK {
+		t.Fatalf("%s: %s: status %d", a.name, path, code)
+	}
+	return out
+}
+
+// configure gives the app a root folder, the tag, and the fake indexer and torrent client.
+func (a *app) configure(t *testing.T, root, fakes string, category int) {
+	t.Helper()
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	host, port, _ := net.SplitHostPort(strings.TrimPrefix(fakes, "http://"))
+	post := func(path string, body any) {
+		t.Helper()
+		var reply json.RawMessage
+		if code := a.call(t, http.MethodPost, path, body, &reply); code != http.StatusCreated {
+			t.Fatalf("%s: POST %s: status %d", a.name, path, code)
+		}
+	}
+	post("rootfolder", map[string]any{"path": root})
+	post("tag", map[string]any{"label": tag})
+	for path, kind := range map[string]struct {
+		implementation string
+		set            map[string]any
+	}{
+		"indexer":        {"Torznab", map[string]any{"baseUrl": fakes, "categories": []int{category}}},
+		"downloadclient": {"QBittorrent", map[string]any{"host": host, "port": port}},
+	} {
+		var schemas []map[string]any
+		a.call(t, http.MethodGet, path+"/schema", nil, &schemas)
+		for _, s := range schemas {
+			if s["implementation"] != kind.implementation {
+				continue
+			}
+			for k, v := range map[string]any{"name": "fake", "enable": true, "enableRss": false, "enableAutomaticSearch": true, "enableInteractiveSearch": true} {
+				s[k] = v
+			}
+			fields, _ := s["fields"].([]any)
+			for _, f := range fields {
+				if f, ok := f.(map[string]any); ok {
+					if v, ok := kind.set[fmt.Sprint(f["name"])]; ok {
+						f["value"] = v
+					}
+				}
+			}
+			post(path+"?forceSave=true", s)
+			break
+		}
+	}
+}
+
+type row map[string]any
+
+// insert writes straight to the app's database, as its API only adds titles that it finds online.
+func (a *app) insert(t *testing.T, table string, rows ...row) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(a.data, strings.ToLower(a.name)+".db")+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for _, r := range rows {
+		var names, marks []string
+		var values []any
+		for k, v := range r {
+			names, marks, values = append(names, `"`+k+`"`), append(marks, "?"), append(values, v)
+		}
+		query := fmt.Sprintf(`INSERT INTO "%s" (%s) VALUES (%s)`, table, strings.Join(names, ","), strings.Join(marks, ","))
+		if _, err := db.Exec(query, values...); err != nil {
+			t.Fatalf("%s: %s: %v", a.name, table, err)
+		}
+	}
+}
+
+const (
+	added     = "2026-01-01 00:00:00Z"
+	refreshed = "2099-01-01 00:00:00Z" // so that the app doesn't look the title up
+	quality   = `{"quality":3,"revision":{"version":1,"real":0,"isRepack":false}}`
+)
+
+func seedRadarr(t *testing.T, a *app, root string) {
+	t.Helper()
+	for i, m := range []struct {
+		tmdb  int
+		title string
+	}{{keptMovie, "Test Movie"}, {deletedMovie, "Gone Movie"}} {
+		a.insert(t, "MovieMetadata", row{
+			"Id": i + 1, "TmdbId": m.tmdb, "Images": "[]", "Title": m.title, "CleanTitle": clean(m.title), "SortTitle": strings.ToLower(m.title),
+			"OriginalLanguage": 1, "Status": 3, "Runtime": 100, "Recommendations": "[]", "Year": 2020, "Genres": "[]", "Ratings": "{}", "Keywords": "[]",
+			"InCinemas": "2020-01-01 00:00:00Z", "DigitalRelease": "2020-02-01 00:00:00Z", "LastInfoSync": refreshed,
+		})
+		a.insert(t, "Movies", row{
+			"Id": i + 1, "Path": filepath.Join(root, m.title), "Monitored": 1, "QualityProfileId": 1, "MovieFileId": 0,
+			"MinimumAvailability": 3, "MovieMetadataId": i + 1, "Tags": "[1]", "Added": added,
+		})
+	}
+	const movieFileDeleted = 6
+	a.insert(t, "History", row{"MovieId": 2, "SourceTitle": "x", "Date": added, "Quality": quality, "Data": "{}", "EventType": movieFileDeleted, "Languages": "[1]"})
+}
+
+func seedSonarr(t *testing.T, a *app, root string) {
+	t.Helper()
+	a.insert(t, "Series", row{
+		"Id": 1, "TvdbId": show, "TvRageId": 0, "Title": "Test Show", "TitleSlug": "test-show", "CleanTitle": "testshow", "SortTitle": "test show",
+		"Status": 1, "Images": "[]", "Path": filepath.Join(root, "Test Show"), "Monitored": 0, "SeasonFolder": 1, "Runtime": 45, "SeriesType": 0,
+		"UseSceneNumbering": 0, "Seasons": `[{"seasonNumber":1,"monitored":true}]`, "Actors": "[]", "Ratings": "{}", "Genres": "[]",
+		"QualityProfileId": 1, "Tags": "[1]", "Added": added, "TvMazeId": 0, "OriginalLanguage": 1, "Year": 2020, "LastInfoSync": refreshed,
+	})
+	for i := 1; i <= 3; i++ {
+		day := fmt.Sprintf("2020-01-0%d", i)
+		a.insert(t, "Episodes", row{
+			"Id": i, "SeriesId": 1, "SeasonNumber": 1, "EpisodeNumber": i, "Title": fmt.Sprintf("E%d", i), "EpisodeFileId": 0, "Monitored": 0,
+			"AirDateUtc": day + " 00:00:00Z", "AirDate": day, "Images": "[]", "UnverifiedSceneNumbering": 0, "Runtime": 45,
+		})
+	}
+	const episodeFileDeleted = 5
+	a.insert(t, "History", row{"EpisodeId": 3, "SeriesId": 1, "SourceTitle": "x", "Date": added, "Quality": quality, "Data": "{}", "EventType": episodeFileDeleted, "Languages": "[1]"})
+}
+
+func clean(title string) string { return strings.ToLower(strings.ReplaceAll(title, " ", "")) }

@@ -53,6 +53,12 @@ tasks:
     desc: Run the tests with coverage and a JUnit report
     cmds:
       - '{{.GOTESTSUM}} --junitfile junit-report.xml -- -coverprofile=coverage.out -covermode=atomic ./...'
+  test:integration:
+    desc: Run supervisarr against real Radarr and Sonarr servers (Linux on x86-64)
+    env:
+      SUPERVISARR_INTEGRATION: "1"
+    cmds:
+      - go test -count=1 -v ./internal/integration
   commit-msg:
     desc: Check a commit message file against Conventional Commits
     cmds:
