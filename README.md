@@ -10,6 +10,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 - **Follows your watchlist.** New titles are added to Radarr and Sonarr. A title you already have is left alone.
 - **Chooses by seeders as well as quality.** Radarr and Sonarr still decide what is acceptable and score it, with your own quality profiles.
+- **Waits as long as you do.** A release that is newer than the delay profile for these titles allows is left until the next search, unless it scores high enough to skip the wait.
 - **Works with both kinds of download client.**
   - `download` mode, for a client such as qBittorrent, stops when disk space runs low, and leaves a pack that is mostly episodes you don't need yet, unless it can choose the files.
   - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), takes such a pack when single episodes have too few seeders, as only what you play takes space.

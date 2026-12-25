@@ -31,7 +31,7 @@ func (s *Supervisor) fetch(ctx context.Context, lib *library) error {
 	return errors.Join(errs...)
 }
 
-func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline time.Time) error {
+func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline time.Time) (err error) {
 	movies := slices.DeleteFunc(slices.Clone(lib.movies), func(m arr.Movie) bool {
 		return !managed(m.Tags, lib.forMovies.Tag) || m.HasFile || !m.IsAvailable
 	})
@@ -39,6 +39,9 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline tim
 		return nil
 	}
 	slices.SortStableFunc(movies, func(a, b arr.Movie) int { return b.Added.Compare(a.Added) })
+	if s.delay, err = s.radarr.Delay(ctx, lib.forMovies.Tag); err != nil {
+		return err
+	}
 	queued, err := s.radarr.QueuedMovies(ctx)
 	if err != nil {
 		return err
@@ -117,12 +120,15 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 	return s.nothing(ctx, kindFilm, m.Title, len(found), len(ranked))
 }
 
-func (s *Supervisor) fetchShows(ctx context.Context, lib *library, deadline time.Time) error {
+func (s *Supervisor) fetchShows(ctx context.Context, lib *library, deadline time.Time) (err error) {
 	shows := slices.DeleteFunc(slices.Clone(lib.series), func(sh arr.Series) bool { return !managed(sh.Tags, lib.forTV.Tag) })
 	if len(shows) == 0 {
 		return nil
 	}
 	slices.SortStableFunc(shows, func(a, b arr.Series) int { return b.Added.Compare(a.Added) })
+	if s.delay, err = s.sonarr.Delay(ctx, lib.forTV.Tag); err != nil {
+		return err
+	}
 	queued, err := s.sonarr.QueuedEpisodes(ctx)
 	if err != nil {
 		return err
@@ -417,6 +423,9 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 	return err
 }
 
+// tooNew is why a release that the app's delay profile holds back is turned down.
+const tooNew = "Posted too recently for your delay profile"
+
 // search runs a search once enough time has passed since the one before.
 func (s *Supervisor) search(ctx context.Context, do func() ([]arr.Release, error)) ([]arr.Release, error) {
 	if wait := s.cfg.Releases.SearchGap - s.now().Sub(s.searchedAt); wait > 0 {
@@ -425,7 +434,15 @@ func (s *Supervisor) search(ctx context.Context, do func() ([]arr.Release, error
 		}
 	}
 	defer func() { s.searchedAt = s.now() }()
-	return do()
+	releases, err := do()
+	for i, r := range releases {
+		// The app leaves this to whoever asked for the search.
+		if s.delay.Holds(r) {
+			releases[i].Approved = false
+			releases[i].Rejections = append([]string{tooNew}, r.Rejections...)
+		}
+	}
+	return releases, err
 }
 
 // sleep waits for d, or until ctx is done.

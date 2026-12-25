@@ -271,6 +271,8 @@ type Release struct {
 	Quality    Quality `json:"quality"`
 	// Rejections is why the app didn't approve the release.
 	Rejections []string `json:"rejections"`
+	Minutes    float64  `json:"ageMinutes"` // since it was posted
+	Score      int      `json:"customFormatScore"`
 	Episodes   []struct {
 		ID int `json:"id"`
 	} `json:"mappedEpisodeInfo"`

@@ -60,6 +60,8 @@ type Supervisor struct {
 	progress map[string]string
 	// searchedAt is when the latest search ended. Only a pass uses it.
 	searchedAt time.Time
+	// delay is that of the app being searched. Only a pass uses it.
+	delay arr.Delay
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass

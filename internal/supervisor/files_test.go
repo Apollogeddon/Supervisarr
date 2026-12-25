@@ -227,3 +227,26 @@ func TestWhereAFileIs(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitsAsLongAsTheDelayProfile(t *testing.T) {
+	const forTag, others = 7, 99
+	for name, tc := range map[string]struct {
+		delays []obj
+		want   []string
+	}{
+		"no delay":              {[]obj{{"torrentDelay": 0, "order": 9}}, []string{"new"}},
+		"for every title":       {[]obj{{"torrentDelay": 120, "order": 9}}, []string{"old"}},
+		"for these titles":      {[]obj{{"torrentDelay": 0, "order": 9}, {"torrentDelay": 120, "order": 1, "tags": []int{forTag}}}, []string{"old"}},
+		"for others":            {[]obj{{"torrentDelay": 120, "order": 1, "tags": []int{others}}, {"torrentDelay": 0, "order": 9}}, []string{"new"}},
+		"but not for good ones": {[]obj{{"torrentDelay": 120, "order": 9, "bypassIfAboveCustomFormatScore": true, "minimumCustomFormatScore": 100}}, []string{"new"}},
+		"or for better still":   {[]obj{{"torrentDelay": 120, "order": 9, "bypassIfAboveCustomFormatScore": true, "minimumCustomFormatScore": 200}}, []string{"old"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &fakeArr{titles: []obj{movie(1, nil)}, delays: tc.delays, single: map[string][]obj{"movie": {
+				with(release("new", 90), obj{"ageMinutes": 30.5, "customFormatScore": 150}), with(release("old", 50), obj{"ageMinutes": 120}),
+			}}}
+			newHarness(t, r, nil, []string{"m1"}, nil).pass(t)
+			equal(t, "grabs", r.grabs, tc.want)
+		})
+	}
+}

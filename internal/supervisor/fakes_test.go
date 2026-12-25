@@ -46,6 +46,7 @@ type fakeArr struct {
 	writes   []string
 	bodies   []obj
 	grabs    []string
+	delays   []obj          // its delay profiles
 	names    map[string]obj // what it makes of file names
 	inPack   []obj          // the files of a pack from before
 	wanted   []any          // the episodes that each grab was for, or nil for all of them
@@ -100,6 +101,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("queue", func(*http.Request) any { return obj{"records": f.queue} })
 	reply("history/movie", func(*http.Request) any { return f.history })
 	reply("history/series", func(*http.Request) any { return f.history })
+	reply("delayprofile", func(*http.Request) any { return append([]obj{}, f.delays...) })
 	reply("qualityprofile", func(*http.Request) any {
 		return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default", "items": []obj{
 			{"allowed": true, "quality": obj{"id": 7}},
