@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* add a web page that shows where each title is up to ([#7](https://github.com/Apollogeddon/Supervisarr/issues/7)) ([a601f1d](https://github.com/Apollogeddon/Supervisarr/commit/a601f1d589684418adbf1c1b236fbd28d8fccf1e))
+
 ## [0.2.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 
