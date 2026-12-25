@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
@@ -28,6 +29,7 @@ const (
 type rig struct {
 	radarr, sonarr *app
 	fakes          *fakes
+	libraries      config.Libraries
 }
 
 func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...string) {
@@ -36,6 +38,7 @@ func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...stri
 	cfg.DryRun = dryRun
 	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag}
 	cfg.Download.MinFreeSpaceGB = 0
+	cfg.Libraries, cfg.Plex.URL = r.libraries, r.fakes.url
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
 	cfg.Sonarr = config.Arr{URL: r.sonarr.url, APIKey: apiKey}
 	ctx := context.Background()
@@ -121,6 +124,24 @@ func TestRealApps(t *testing.T) {
 				t.Skipf("the metadata service can't be reached (status %d)", code)
 			}
 		}
+		// Sorted by the genres that the real metadata has for them.
+		drama := config.Match{Genre: config.Values{"drama"}}
+		r.libraries.Temporary = []config.Library{
+			{Name: "Drama Movies", Type: config.Movies, Match: drama},
+			{Name: "Movies", Type: config.Movies},
+			{Name: "Drama Shows", Type: config.Shows, Match: drama},
+			{Name: "Shows", Type: config.Shows},
+		}
+		for _, l := range []struct {
+			name, kind, folder string
+			app                *app
+		}{{"Movies", "movie", "movies", nil}, {"Drama Movies", "movie", "drama-movies", r.radarr}, {"Shows", "show", "tv", nil}, {"Drama Shows", "show", "drama-tv", r.sonarr}} {
+			path := filepath.Join(media, l.folder)
+			r.fakes.addLibrary(l.name, l.kind, path)
+			if l.app != nil {
+				l.app.addRoot(t, path)
+			}
+		}
 		// In download mode, as stream mode would go on to search for every episode.
 		r.pass(t, false, config.Download, "m604", "m550", "s121361")
 		movies, shows := r.radarr.titles(t, "movie"), r.sonarr.titles(t, "series")
@@ -130,6 +151,9 @@ func TestRealApps(t *testing.T) {
 		for _, x := range append(movies, shows...) {
 			if x.Monitored || len(x.Tags) != 1 {
 				t.Errorf("added as %+v, want it tagged and unmonitored", x)
+			}
+			if x.TMDB != deletedMovie && !strings.Contains(x.Path, "/drama-") {
+				t.Errorf("added to %s, want the drama library", x.Path)
 			}
 		}
 	})

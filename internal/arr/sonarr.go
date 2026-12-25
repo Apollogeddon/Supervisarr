@@ -45,6 +45,18 @@ func (s *Sonarr) Series(ctx context.Context) ([]Series, error) {
 	return out, err
 }
 
+// LookUp returns the details of a show, which Sonarr reads online.
+func (s *Sonarr) LookUp(ctx context.Context, tvdb int) (Details, error) {
+	var found []Details
+	if err := s.get(ctx, "series/lookup", url.Values{"term": {"tvdb:" + strconv.Itoa(tvdb)}}, &found); err != nil {
+		return Details{}, err
+	}
+	if len(found) == 0 {
+		return Details{}, fmt.Errorf("tvdb %d: %w", tvdb, ErrNotFound)
+	}
+	return found[0], nil
+}
+
 // AddSeries adds a show without searching for it, unmonitored for the reason AddMovie gives.
 func (s *Sonarr) AddSeries(ctx context.Context, tvdb int, p Placement) error {
 	// Sonarr wants its own lookup result back, with fields that aren't modelled here.

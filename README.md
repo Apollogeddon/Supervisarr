@@ -13,12 +13,18 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Works with both kinds of download client.**
   - `download` mode, for a client such as qBittorrent, gets the first few episodes of a show, and stops when disk space runs low.
   - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), gets the whole show, as only what you play takes space.
-- **Uses your Plex libraries.** Name the library for watchlist titles and it finds the folder itself, so they stay apart from the ones you keep for good.
+- **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
 - **Leaves deleting to you.** It never deletes a file, and never fetches a title again after you delete it, in Plex or anywhere else. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
 - **Is careful.** It removes nothing when the watchlist comes back empty, incomplete or suspiciously short. Every decision is logged with its reason.
 
-Planned next: following where you are up to in a show, replacing downloads that stall, a button to keep a title for good, and a web page.
+## Status
+
+| | |
+| :--- | :--- |
+| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing releases, both client modes, leaving deleted titles alone, dry-run |
+| **Built, not yet tried with a real Plex** | Reading the watchlist, finding libraries |
+| **Planned** | Following where you are up to in a show, replacing downloads that stall, keeping a title for good, a web page |
 
 ## What you need
 

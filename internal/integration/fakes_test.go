@@ -29,6 +29,7 @@ type fakes struct {
 
 	mu         sync.Mutex
 	watchlist  []string
+	libraries  []any
 	categories map[string]map[string]string
 	grabs      []string
 }
@@ -37,6 +38,12 @@ func (f *fakes) setWatchlist(keys ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.watchlist = keys
+}
+
+func (f *fakes) addLibrary(title, kind, path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.libraries = append(f.libraries, map[string]any{"title": title, "type": kind, "Location": []any{map[string]string{"path": path}}})
 }
 
 // takeGrabs returns the hashes of the torrents added since the last call.
@@ -74,6 +81,11 @@ func startFakes(t *testing.T) *fakes {
 			items = append(items, map[string]string{"ratingKey": k, "title": k, "type": map[byte]string{'m': "movie", 's': "show"}[k[0]]})
 		}
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": len(items), "Metadata": items}})
+	})
+	mux.HandleFunc("GET /library/sections", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		write(w, map[string]any{"MediaContainer": map[string]any{"Directory": f.libraries}})
 	})
 	mux.HandleFunc("GET /library/metadata/{key}", func(w http.ResponseWriter, r *http.Request) {
 		k := r.PathValue("key")

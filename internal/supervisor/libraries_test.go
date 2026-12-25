@@ -39,8 +39,12 @@ func named(url string) func(*config.Config) {
 	return func(c *config.Config) {
 		c.Plex = config.Plex{URL: url, Token: "token"}
 		c.Libraries = config.Libraries{
-			Temporary: config.Library{Movies: "Temp Films", Shows: "Temp Shows"},
-			Permanent: config.Library{Movies: "Films", Shows: "Shows", Anime: "Anime"},
+			Temporary: []config.Library{{Name: "Temp Films", Type: config.Movies}, {Name: "Temp Shows", Type: config.Shows}},
+			Permanent: []config.Library{
+				{Name: "Films", Type: config.Movies},
+				{Name: "Anime", Type: config.Shows, Match: config.Match{Genre: config.Values{"anime"}}},
+				{Name: "Shows", Type: config.Shows},
+			},
 		}
 	}
 }
@@ -100,4 +104,57 @@ func TestLibrariesOfAnUnusedAppAreIgnored(t *testing.T) {
 	r, _ := apps()
 	newHarness(t, r, nil, []string{"m1"}, named(url)).pass(t)
 	equal(t, "writes", r.writes, []string{"POST movie"})
+}
+
+func TestSortsTitlesByGenre(t *testing.T) {
+	url, _ := serveLibraries(t, plexLibrary("Rest", "movie", "/films"), plexLibrary("Docs", "movie", "/temp/films"),
+		plexLibrary("Anime", "show", "/anime"), plexLibrary("Shows", "show", "/shows"))
+	sorted := func(c *config.Config) {
+		named(url)(c)
+		c.Libraries = config.Libraries{Temporary: []config.Library{
+			{Name: "Docs", Type: config.Movies, Match: config.Match{Genre: config.Values{"documentary"}}},
+			{Name: "Rest", Type: config.Movies},
+			{Name: "Anime", Type: config.Shows, Match: config.Match{Genre: config.Values{"anime"}}},
+			{Name: "Shows", Type: config.Shows},
+		}}
+	}
+	for name, tc := range map[string]struct {
+		genres      []string
+		movie, show string
+	}{
+		"matching": {[]string{"Anime", "Documentary"}, "/temp/films", "/anime"},
+		"other":    {[]string{"Drama"}, "/films", "/shows"},
+		"unknown":  {nil, "/films", "/shows"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, s := apps()
+			r.genres, s.genres = tc.genres, tc.genres
+			newHarness(t, r, s, []string{"m1", "s2"}, sorted).pass(t)
+			if len(r.bodies) != 1 || r.bodies[0]["rootFolderPath"] != tc.movie {
+				t.Errorf("movie added as %v", r.bodies)
+			}
+			if len(s.bodies) != 1 || s.bodies[0]["rootFolderPath"] != tc.show {
+				t.Errorf("show added as %v", s.bodies)
+			}
+		})
+	}
+	t.Run("a dry run looks a title up once", func(t *testing.T) {
+		r, _ := apps()
+		h := newHarness(t, r, nil, []string{"m1"}, func(c *config.Config) { sorted(c); c.DryRun = true })
+		h.pass(t)
+		h.pass(t)
+		if r.lookups != 1 {
+			t.Errorf("%d lookups", r.lookups)
+		}
+	})
+	t.Run("a failed lookup adds nothing until it works", func(t *testing.T) {
+		r, _ := apps()
+		r.broken = map[string]bool{"GET movie/lookup/tmdb": true}
+		h := newHarness(t, r, nil, []string{"m1"}, sorted)
+		h.pass(t)
+		equal(t, "writes", r.writes, nil)
+		r.broken = nil
+		h.pass(t)
+		equal(t, "writes once back", r.writes, []string{"POST movie"})
+	})
 }

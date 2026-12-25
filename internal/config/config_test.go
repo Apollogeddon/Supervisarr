@@ -41,17 +41,49 @@ func TestEnvironmentTurnsDryRunOff(t *testing.T) {
 func TestRejectsMistakes(t *testing.T) {
 	const ok = "plex: {token: p}\nradarr: {url: http://r, api_key: k}\n"
 	for yaml, want := range map[string]string{
-		"plex: {token: p}\n":                         "radarr.url or sonarr.url",
-		"radarr: {url: http://r}\n":                  "radarr.api_key",
-		ok + "watchlist: {mode: both}\n":             "watchlist.mode",
-		ok + "interval: 1s\n":                        "interval",
-		ok + "libraries: {temporary: {movies: A}}\n": "plex.url",
-		"plex: {token: p, url: http://p}\nradarr: {url: http://r, api_key: k, root_folder: /m}\nlibraries: {temporary: {movies: A}}\n":        "not both",
-		"plex: {token: p, url: http://p}\nradarr: {url: http://r, api_key: k}\nlibraries: {temporary: {movies: A}, permanent: {movies: A}}\n": "same library twice",
-		ok + "dryrun: false\n": "dryrun",
+		"plex: {token: p}\n":             "radarr.url or sonarr.url",
+		"radarr: {url: http://r}\n":      "radarr.api_key",
+		ok + "watchlist: {mode: both}\n": "watchlist.mode",
+		ok + "interval: 1s\n":            "interval",
+		ok + "dryrun: false\n":           "dryrun",
 	} {
 		if _, err := load(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got error %v, want one about %s", yaml, err, want)
+		}
+	}
+}
+
+func TestLibraryRules(t *testing.T) {
+	base := "plex: {token: p, url: http://p}\nradarr: {url: http://r, api_key: k}\nlibraries:\n"
+	c, err := load(t, base+"  temporary:\n"+
+		"    - {name: Kids, type: movies, match: {rating: [G, PG], language: english}}\n    - {name: Rest, type: movies}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kids := c.Libraries.Temporary[0].Match
+	for want, d := range map[bool]Details{true: {Rating: "pg", Language: "English"}, false: {Rating: "PG", Language: "French"}} {
+		if kids.Matches(d) != want {
+			t.Errorf("%+v: want %v", d, want)
+		}
+	}
+	for yaml, want := range map[string]string{
+		"  temporary: [{type: movies}]":                                                         "no name",
+		"  temporary: [{name: A, type: films}]":                                                 "not movies or shows",
+		"  temporary: [{name: A, type: movies}]\n  permanent: [{name: A, type: movies}]":        "named twice",
+		"  temporary: [{name: A, type: movies}, {name: B, type: movies}]":                       "never be used",
+		"  temporary: [{name: A, type: movies, match: {genre: war}}]":                           "needs a movies library without a match",
+		"  temporary: [{name: A, type: movies, match: {genres: war}}, {name: B, type: movies}]": "genres",
+	} {
+		if _, err := load(t, base+yaml+"\n"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got error %v, want one about %s", yaml, err, want)
+		}
+	}
+	for yaml, want := range map[string]string{
+		"plex: {token: p}\nradarr: {url: http://r, api_key: k}\n":                                 "plex.url",
+		"plex: {token: p, url: http://p}\nradarr: {url: http://r, api_key: k, root_folder: /m}\n": "not both",
+	} {
+		if _, err := load(t, yaml+"libraries: {temporary: [{name: A, type: movies}]}\n"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got error %v, want one about %s", err, want)
 		}
 	}
 }

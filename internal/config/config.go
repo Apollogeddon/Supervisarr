@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"time"
 
@@ -42,28 +41,6 @@ type Plex struct {
 	Token string `yaml:"token"`
 	// URL is only needed to look up Libraries.
 	URL string `yaml:"url"`
-}
-
-// Libraries names the Plex libraries that hold each kind of title. Each one's folder must be a
-// root folder in Radarr or Sonarr.
-type Libraries struct {
-	// Temporary is where titles from the watchlist go.
-	Temporary Library `yaml:"temporary"`
-	// Permanent is where titles that are kept go.
-	Permanent Library `yaml:"permanent"`
-}
-
-// Library is a set of Plex libraries by what they hold. Anime without its own goes with shows.
-type Library struct {
-	Movies string `yaml:"movies"`
-	Shows  string `yaml:"shows"`
-	Anime  string `yaml:"anime"`
-}
-
-// Names returns every library that is set.
-func (l Libraries) Names() []string {
-	all := []string{l.Temporary.Movies, l.Temporary.Shows, l.Permanent.Movies, l.Permanent.Shows, l.Permanent.Anime}
-	return slices.DeleteFunc(all, func(name string) bool { return name == "" })
 }
 
 // Arr is a Radarr or Sonarr server. One without a URL is left out.
@@ -148,13 +125,10 @@ func (c Config) validate() error {
 	check(c.Radarr.Enabled() || c.Sonarr.Enabled(), "radarr.url or sonarr.url is required")
 	check(!c.Radarr.Enabled() || c.Radarr.APIKey != "", "radarr.api_key is required")
 	check(!c.Sonarr.Enabled() || c.Sonarr.APIKey != "", "sonarr.api_key is required")
-	names := c.Libraries.Names()
-	check(len(names) == 0 || c.Plex.URL != "", "plex.url is required to look up libraries")
-	check(c.Libraries.Temporary.Anime == "", "libraries.temporary.anime is not supported: anime goes with libraries.temporary.shows")
-	check(c.Libraries.Temporary.Movies == "" || c.Radarr.RootFolder == "", "set libraries.temporary.movies or radarr.root_folder, not both")
-	check(c.Libraries.Temporary.Shows == "" || c.Sonarr.RootFolder == "", "set libraries.temporary.shows or sonarr.root_folder, not both")
-	slices.Sort(names)
-	check(len(slices.Compact(slices.Clone(names))) == len(names), "libraries names the same library twice")
+	errs = append(errs, c.Libraries.validate()...)
+	check(c.Libraries.Empty() || c.Plex.URL != "", "plex.url is required to look up libraries")
+	check(!hasType(c.Libraries.Temporary, Movies) || c.Radarr.RootFolder == "", "set a temporary movies library or radarr.root_folder, not both")
+	check(!hasType(c.Libraries.Temporary, Shows) || c.Sonarr.RootFolder == "", "set a temporary shows library or sonarr.root_folder, not both")
 	check(c.Watchlist.Mode == Download || c.Watchlist.Mode == Stream,
 		"watchlist.mode is %q, not download or stream", c.Watchlist.Mode)
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")

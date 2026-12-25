@@ -71,12 +71,26 @@ func (s *Supervisor) add(ctx context.Context, titles []title, lib *library) {
 			continue
 		}
 		have[t.Type][t.id] = true
+		to := lib.forMovies.Placement
+		if t.Type == plex.Show {
+			to = lib.forTV.Placement
+		}
+		reason := "on the watchlist"
+		on, ok, err := s.choose(ctx, t)
+		if err != nil {
+			s.log.Error("could not look up which library a title goes in", "title", t.Title, "err", err)
+			continue
+		}
+		if ok {
+			to.Root = on.root
+			reason += "; goes in " + on.Name
+		}
 		// Errors are logged by act, and the next pass tries again.
-		_ = s.act(ctx, "add "+t.Type, t.Title, "on the watchlist", func() error {
+		_ = s.act(ctx, "add "+t.Type, t.Title, reason, func() error {
 			if t.Type == plex.Movie {
-				return s.radarr.AddMovie(ctx, t.id, t.Title, t.Year, lib.forMovies.Placement)
+				return s.radarr.AddMovie(ctx, t.id, t.Title, t.Year, to)
 			}
-			return s.sonarr.AddSeries(ctx, t.id, lib.forTV.Placement)
+			return s.sonarr.AddSeries(ctx, t.id, to)
 		})
 	}
 }

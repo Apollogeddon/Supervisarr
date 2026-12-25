@@ -39,6 +39,13 @@ func (r *Radarr) Movies(ctx context.Context) ([]Movie, error) {
 	return out, err
 }
 
+// LookUp returns the details of a movie, which Radarr reads online.
+func (r *Radarr) LookUp(ctx context.Context, tmdb int) (Details, error) {
+	var out Details
+	err := r.get(ctx, "movie/lookup/tmdb", idQuery("tmdbId", tmdb), &out)
+	return out, err
+}
+
 // AddMovie adds a movie without searching for it. It is unmonitored, as Radarr would otherwise
 // fetch releases by itself and bring back what the user deleted.
 func (r *Radarr) AddMovie(ctx context.Context, tmdb int, title string, year int, p Placement) error {

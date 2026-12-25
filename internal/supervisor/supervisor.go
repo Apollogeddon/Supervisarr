@@ -41,12 +41,14 @@ type Supervisor struct {
 	log    *slog.Logger
 	now    func() time.Time
 	told   map[string]bool // what a dry run has already reported
-	placed bool            // whether the libraries' folders have been found
+	known  map[string]config.Details
+	// shelves holds the temporary libraries by type, and is nil until they have been found.
+	shelves map[string][]shelf
 }
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, store: st, log: log, now: time.Now, told: map[string]bool{}}
+	s := &Supervisor{cfg: cfg, plex: p, store: st, log: log, now: time.Now, told: map[string]bool{}, known: map[string]config.Details{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 	}
@@ -133,7 +135,7 @@ func (s *Supervisor) library(ctx context.Context) (*library, error) {
 		if lib.movies, err = s.radarr.Movies(ctx); err != nil {
 			return nil, fmt.Errorf("radarr: %w", err)
 		}
-		if lib.forMovies, err = s.place(ctx, &s.radarr.Client, s.cfg.Radarr); err != nil {
+		if lib.forMovies, err = s.place(ctx, &s.radarr.Client, s.cfg.Radarr, s.shelves[config.Movies]); err != nil {
 			return nil, fmt.Errorf("radarr: %w", err)
 		}
 	}
@@ -141,14 +143,14 @@ func (s *Supervisor) library(ctx context.Context) (*library, error) {
 		if lib.series, err = s.sonarr.Series(ctx); err != nil {
 			return nil, fmt.Errorf("sonarr: %w", err)
 		}
-		if lib.forTV, err = s.place(ctx, &s.sonarr.Client, s.cfg.Sonarr); err != nil {
+		if lib.forTV, err = s.place(ctx, &s.sonarr.Client, s.cfg.Sonarr, s.shelves[config.Shows]); err != nil {
 			return nil, fmt.Errorf("sonarr: %w", err)
 		}
 	}
 	return lib, nil
 }
 
-func (s *Supervisor) place(ctx context.Context, c *arr.Client, cfg config.Arr) (place, error) {
+func (s *Supervisor) place(ctx context.Context, c *arr.Client, cfg config.Arr, shelves []shelf) (place, error) {
 	var p place
 	var err error
 	if p.Tag, err = c.Tag(ctx, s.cfg.Watchlist.Tag); err != nil {
@@ -162,9 +164,19 @@ func (s *Supervisor) place(ctx context.Context, c *arr.Client, cfg config.Arr) (
 	if p.Profile, err = c.QualityProfile(ctx, cfg.QualityProfile); err != nil {
 		return p, err
 	}
-	root, err := c.RootFolder(ctx, cfg.RootFolder)
-	p.Root, p.full = root.Path, s.isFull(root)
-	return p, err
+	if len(shelves) == 0 {
+		root, err := c.RootFolder(ctx, cfg.RootFolder)
+		p.Root, p.full = root.Path, s.isFull(root)
+		return p, err
+	}
+	for _, l := range shelves {
+		root, err := c.RootFolder(ctx, l.root)
+		if err != nil {
+			return p, err
+		}
+		p.full = s.isFull(root) || p.full
+	}
+	return p, nil
 }
 
 // isFull reports whether downloads must wait for free space.

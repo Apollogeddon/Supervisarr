@@ -32,8 +32,10 @@ type fakeArr struct {
 	free     int64
 	roots    []string // root folders, or only /tv
 	noTag    bool
-	slow     bool // season searches never answer
-	unknown  bool // Sonarr's lookup finds nothing
+	slow     bool     // season searches never answer
+	unknown  bool     // Sonarr's lookup finds nothing
+	genres   []string // of every title that is looked up
+	lookups  int
 	onSearch func()
 	broken   map[string]bool // "METHOD path" of the calls that fail
 
@@ -58,10 +60,15 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("movie", titles)
 	reply("series", titles)
 	reply("series/lookup", func(r *http.Request) any {
+		f.lookups++
 		if f.unknown {
 			return []obj{}
 		}
-		return []obj{{"title": "Looked up", "tvdbId": 2, "seasons": []obj{{"seasonNumber": 1}}}}
+		return []obj{{"title": "Looked up", "tvdbId": 2, "genres": f.genres, "seasons": []obj{{"seasonNumber": 1}}}}
+	})
+	reply("movie/lookup/tmdb", func(*http.Request) any {
+		f.lookups++
+		return obj{"genres": f.genres}
 	})
 	reply("episode", func(*http.Request) any { return f.episodes })
 	reply("queue", func(*http.Request) any { return obj{"records": f.queue} })

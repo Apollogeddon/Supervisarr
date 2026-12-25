@@ -161,6 +161,15 @@ func (c *Client) RootFolder(ctx context.Context, path string) (RootFolder, error
 	return RootFolder{}, fmt.Errorf("no root folder at %q", path)
 }
 
+// Details is what an app knows about a title that it may not have yet.
+type Details struct {
+	Genres        []string `json:"genres"`
+	Certification string   `json:"certification"`
+	Language      struct {
+		Name string `json:"name"`
+	} `json:"originalLanguage"`
+}
+
 // Release is a search result.
 type Release struct {
 	GUID       string `json:"guid"`

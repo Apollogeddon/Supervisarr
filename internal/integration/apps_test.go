@@ -211,9 +211,10 @@ func (a *app) call(t *testing.T, method, path string, in, out any) int {
 }
 
 type titleInfo struct {
-	TMDB      int   `json:"tmdbId"`
-	Monitored bool  `json:"monitored"`
-	Tags      []int `json:"tags"`
+	TMDB      int    `json:"tmdbId"`
+	Path      string `json:"path"`
+	Monitored bool   `json:"monitored"`
+	Tags      []int  `json:"tags"`
 }
 
 func (a *app) titles(t *testing.T, path string) []titleInfo {
@@ -225,12 +226,20 @@ func (a *app) titles(t *testing.T, path string) []titleInfo {
 	return out
 }
 
+func (a *app) addRoot(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code := a.call(t, http.MethodPost, "rootfolder", map[string]string{"path": path}, nil); code != http.StatusCreated {
+		t.Fatalf("%s: adding %s: status %d", a.name, path, code)
+	}
+}
+
 // configure gives the app a root folder, the tag, and the fake indexer and torrent client.
 func (a *app) configure(t *testing.T, root, fakes string, category int) {
 	t.Helper()
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	a.addRoot(t, root)
 	host, port, _ := net.SplitHostPort(strings.TrimPrefix(fakes, "http://"))
 	post := func(path string, body any) {
 		t.Helper()
@@ -239,7 +248,6 @@ func (a *app) configure(t *testing.T, root, fakes string, category int) {
 			t.Fatalf("%s: POST %s: status %d", a.name, path, code)
 		}
 	}
-	post("rootfolder", map[string]any{"path": root})
 	post("tag", map[string]any{"label": tag})
 	for path, kind := range map[string]struct {
 		implementation string
