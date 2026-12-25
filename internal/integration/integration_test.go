@@ -6,6 +6,7 @@ package integration
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
@@ -102,6 +104,21 @@ func TestRealApps(t *testing.T) {
 	}
 	all := []string{"m603", "m604", "s81189"}
 
+	t.Run("reads posters", func(t *testing.T) {
+		clients := map[*app]*arr.Client{r.radarr: &arr.NewRadarr(r.radarr.url, apiKey).Client, r.sonarr: &arr.NewSonarr(r.sonarr.url, apiKey).Client}
+		for a, c := range clients {
+			if _, err := c.Poster(t.Context(), 1); err == nil {
+				t.Errorf("%s: no error without a poster", a.name)
+			}
+			path := filepath.Join(a.data, "MediaCover", "1", "poster-250.jpg")
+			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte("poster"), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			if b, err := c.Poster(t.Context(), 1); string(b) != "poster" || err != nil {
+				t.Errorf("%s: %q %v", a.name, b, err)
+			}
+		}
+	})
 	t.Run("a dry run changes nothing", func(t *testing.T) {
 		r.pass(t, true, config.Stream, "m603")
 		r.wantGrabs(t)

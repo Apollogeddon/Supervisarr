@@ -46,7 +46,7 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline tim
 		if !s.now().Before(deadline) {
 			return nil
 		}
-		if queued[m.ID] {
+		if queued.Has(m.ID) {
 			continue
 		}
 		if err := s.fetchMovie(ctx, m); err != nil {
@@ -125,7 +125,7 @@ func (s *Supervisor) fetchShows(ctx context.Context, lib *library, deadline time
 	return ctx.Err()
 }
 
-func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued map[int]bool, deadline time.Time) error {
+func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Queue, deadline time.Time) error {
 	episodes, err := s.sonarr.Episodes(ctx, sh.ID)
 	if err != nil {
 		return err
@@ -148,7 +148,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued map[in
 	var order []int
 	due := map[int][]arr.Episode{}
 	for _, e := range p.missing {
-		if queued[e.ID] {
+		if queued.Has(e.ID) {
 			continue
 		}
 		ok, err := s.due(ctx, s.key("episode", e.ID), e.Aired)

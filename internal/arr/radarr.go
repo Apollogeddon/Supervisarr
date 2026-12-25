@@ -24,8 +24,12 @@ type Movie struct {
 	HasFile     bool      `json:"hasFile"`
 	IsAvailable bool      `json:"isAvailable"`
 	File        struct {
-		Added time.Time `json:"dateAdded"`
+		Added   time.Time `json:"dateAdded"`
+		Quality Quality   `json:"quality"`
 	} `json:"movieFile"`
+	Runtime  int        `json:"runtime"` // in minutes
+	Digital  *time.Time `json:"digitalRelease"`
+	Physical *time.Time `json:"physicalRelease"`
 }
 
 // Placement is where and how a title is added.
@@ -76,11 +80,11 @@ func (r *Radarr) SearchMovie(ctx context.Context, id int) ([]Release, error) {
 }
 
 // QueuedMovies returns the movies that are downloading or waiting to be imported.
-func (r *Radarr) QueuedMovies(ctx context.Context) (map[int]bool, error) {
+func (r *Radarr) QueuedMovies(ctx context.Context) (Queue, error) {
 	records, err := r.queue(ctx)
-	out := map[int]bool{}
+	out := Queue{}
 	for _, q := range records {
-		out[q.MovieID] = true
+		out[q.MovieID] = q.Download
 	}
 	return out, err
 }

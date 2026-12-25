@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
 )
 
@@ -135,5 +137,78 @@ func TestStatusWithAnAppDown(t *testing.T) {
 	st, err := h.Status(context.Background())
 	if err != nil || len(st.Titles) != 1 || len(st.Problems) != 1 || st.Last.Err == nil {
 		t.Errorf("%+v, error %v", st, err)
+	}
+}
+
+func TestStatusDetails(t *testing.T) {
+	quality := obj{"quality": obj{"name": "Bluray-1080p"}}
+	r := &fakeArr{
+		titles: []obj{
+			movie(1, obj{"title": "Ready", "hasFile": true, "runtime": 95, "movieFile": obj{"quality": quality}}),
+			movie(2, obj{"title": "Coming"}), movie(3, obj{"title": "Stuck", "added": "2026-01-01T00:00:00Z"}),
+			movie(4, obj{"title": "Soon", "isAvailable": false, "inCinemas": "2026-06-02T00:00:00Z", "physicalRelease": "2026-07-01T00:00:00Z", "digitalRelease": "2026-06-20T00:00:00Z"}),
+		},
+		queue:  []obj{{"movieId": 2, "size": 100, "sizeleft": 25}},
+		single: map[string][]obj{"movie": {rejected("cam", "Bad quality")}},
+	}
+	s := &fakeArr{
+		titles: []obj{series(1, obj{"added": "2020-02-01T00:00:00Z"})},
+		episodes: []obj{
+			episode(1, nil), episode(2, obj{"airDateUtc": "2026-05-01T00:00:00Z"}),
+			episode(4, obj{"airDateUtc": "2026-06-09T00:00:00Z"}), episode(3, obj{"airDateUtc": "2026-06-08T00:00:00Z"}),
+		},
+		single: map[string][]obj{"1": {with(release("one", 50, 1), obj{"quality": quality})}},
+	}
+	h := newHarness(t, r, s, []string{"m1", "m2", "m3", "m4", "s1"}, nil)
+	h.pass(t)
+	s.queue = []obj{{"episodeId": 1, "size": 10, "sizeleft": 5}}
+	_, got := statuses(t, h)
+	if m := got["Ready"]; m.Quality != "Bluray-1080p" || m.Runtime != 95 {
+		t.Errorf("ready: %+v", m)
+	}
+	if m := got["Coming"]; m.Download != (arr.Download{Size: 100, Left: 25}) {
+		t.Errorf("coming: %+v", m)
+	}
+	if m := got["Stuck"]; m.TurnedDown != "Bad quality" || !m.Since.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("stuck: %+v", m)
+	}
+	if m := got["Soon"]; m.Upcoming == nil || !m.Upcoming.At.Equal(time.Date(2026, 6, 20, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("soon: %+v", m.Upcoming)
+	}
+	show := got["S"]
+	if show.Upcoming == nil || show.Upcoming.Season != 1 || show.Upcoming.Episode != 3 || show.Grab == nil || show.Grab.Release != "one" || show.Grab.Seeders != 50 ||
+		show.Download != (arr.Download{Size: 10, Left: 5}) || !show.Since.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("show: %+v", show)
+	}
+}
+
+func TestUsualTime(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	for key, took := range map[string]time.Duration{"a": time.Minute, "b": time.Hour, "c": 20 * time.Minute} {
+		if err := errors.Join(h.store.StartWait(t.Context(), key, key, testNow.Add(-took)), h.store.EndWait(t.Context(), key, testNow)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, _ := statuses(t, h); st.Usual != 20*time.Minute {
+		t.Errorf("usually %s", st.Usual)
+	}
+	h.clock = testNow.Add(usualOver + time.Hour)
+	if st, _ := statuses(t, h); st.Usual != 0 {
+		t.Errorf("%s from titles that arrived long ago", st.Usual)
+	}
+}
+
+func TestPoster(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, &fakeArr{}, nil, nil)
+	for _, kind := range []string{"movie", "series"} {
+		if b, err := h.Poster(t.Context(), kind, 1); string(b) != "poster" || err != nil {
+			t.Errorf("%s: %q %v", kind, b, err)
+		}
+		if _, err := h.Poster(t.Context(), kind, 2); err == nil {
+			t.Errorf("%s: no error for a missing poster", kind)
+		}
+	}
+	if _, err := h.Poster(t.Context(), "other", 1); !errors.Is(err, ErrUnknownTitle) {
+		t.Errorf("got %v", err)
 	}
 }

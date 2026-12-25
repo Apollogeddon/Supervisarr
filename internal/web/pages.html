@@ -7,11 +7,13 @@
 <title>{{.}} · supervisarr</title>
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/style.css">
-</head>{{end}}
+{{if ne . "Log in"}}<script src="/assets/refresh.js" defer></script>
+{{end}}</head>{{end}}
 
 {{define "brand"}}<span class="brand-mark">{{icon "clipboard-check"}}</span> supervisarr{{end}}
 
-{{define "nav"}}<li><a class="nav-link" href="/"{{if eq . "Titles"}} aria-current="page"{{end}}>{{icon "tv"}}<span>Titles</span></a></li>
+{{define "nav"}}<li><a class="nav-link" href="/"{{if eq . "Overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}<span>Overview</span></a></li>
+<li><a class="nav-link" href="/titles"{{if eq . "Titles"}} aria-current="page"{{end}}>{{icon "tv"}}<span>Titles</span></a></li>
 <li><a class="nav-link" href="/activity"{{if eq . "Activity"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Activity</span></a></li>{{end}}
 
 {{define "logout"}}<form method="post" action="/logout"><button class="nav-button">{{icon "log-out"}}<span>Log out</span></button></form>{{end}}
@@ -28,29 +30,89 @@
 <div class="main">
 <header class="topbar">
 <a class="brand" href="/">{{template "brand"}}</a>
-<nav><ul class="nav">{{template "nav" .}}<li>{{template "logout"}}</li></ul></nav>
+{{template "logout"}}
 </header>
 <main id="main" class="content">{{end}}
 
 {{define "bottom"}}</main>
 </div>
 </div>
+<nav class="tabs" aria-label="Main"><ul class="nav">{{template "nav" .}}</ul></nav>
 </body>
 </html>
 {{end}}
 
+{{define "notices"}}{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span></div>{{end}}
+{{if .DryRun}}<div class="alert">{{icon "info"}}<span><strong>This is a dry run.</strong> Nothing in Plex, Radarr or Sonarr is changed until you set <code>dry_run: false</code>.</span></div>{{end}}
+{{range .Warnings}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.}}</span></div>{{end}}{{end}}
+
+{{define "none"}}<div class="card empty">{{icon "tv"}}<p>No titles yet. Add a film or show to your Plex watchlist and it turns up here after the next check.</p></div>{{end}}
+
+{{define "search"}}<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
+
+{{define "overview"}}{{template "top" "Overview"}}
+<div class="dash-top"><h1>Overview</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
+{{template "notices" .}}
+{{if .Any}}
+<section class="status-line" aria-label="Totals">
+<div class="status-item"><p class="status-label">Ready to watch</p><p class="status-value">{{.ReadyCount}}</p><p class="status-note">{{.ReadyNote}}</p></div>
+<div class="status-item"><p class="status-label">On its way</p><p class="status-value">{{len .Way}}</p><p class="status-note">{{.WayNote}}</p></div>
+<div class="status-item"><p class="status-label">Needs you</p><p class="status-value">{{len .Needs}}</p><p class="status-note{{if .Needs}} warn{{end}}">{{.NeedsNote}}</p></div>
+<div class="status-item"><p class="status-label">Usually ready in</p><p class="status-value">{{.Usual}}</p><p class="status-note">{{if eq .Usual "–"}}Nothing timed yet{{else}}Median, last 30 days{{end}}</p></div>
+</section>
+{{else}}{{template "none"}}{{end}}
+{{if .Needs}}<section class="card">
+<header class="card-header"><h2>{{icon "triangle-alert"}}Needs you</h2><span class="card-meta">{{.NeedsTitles}}</span></header>
+<ul class="list">
+{{range .Needs}}<li class="title">
+<div>
+<h3 class="title-name">{{.Title}}</h3>
+<p class="health"><span class="pill tone-warn">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>
+</div>
+<div class="title-actions">{{template "search" .}}</div>
+</li>
+{{end}}</ul>
+</section>{{end}}
+{{if .Ready}}<section class="card">
+<header class="card-header"><h2>{{icon "circle-check"}}Ready to watch</h2><span class="card-meta">{{if gt .ReadyCount (len .Ready)}}<a href="/titles">Newest {{len .Ready}} of {{.ReadyTitles}}</a>{{else}}{{.ReadyTitles}}{{end}}</span></header>
+<ul class="posters">
+{{range .Ready}}<li>
+<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
+<h3 class="poster-name">{{.Title}}</h3>
+<p class="poster-about">{{.About}}</p>
+{{with .More}}<p class="poster-more">{{.}}</p>{{end}}
+{{if .Of}}<progress class="meter" value="{{.Have}}" max="{{.Of}}" aria-hidden="true"></progress>{{end}}
+</li>
+{{end}}</ul>
+</section>{{end}}
+{{if or .Way .Soon}}<div class="pair">
+{{if .Way}}<section class="card">
+<header class="card-header"><h2>{{icon "download"}}On its way</h2><span class="card-meta">{{.WayTitles}}</span></header>
+<ul class="list">
+{{range .Way}}<li class="arrival">
+<p class="arrival-top"><span class="title-name">{{.Title}}</span><span class="card-meta">{{.Part}}{{if .Known}}, {{.Percent}}%{{end}}</span></p>
+{{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
+{{with .Detail}}<p class="title-meta">{{.}}</p>{{end}}
+</li>
+{{end}}</ul>
+</section>{{end}}
+{{if .Soon}}<section class="card">
+<header class="card-header"><h2>{{icon "calendar"}}Coming up</h2><span class="card-meta">Next two weeks</span></header>
+<ul class="list">
+{{range .Soon}}<li class="soon"><span class="soon-day">{{.Day}}</span><div><p class="title-name">{{.Title}}</p><p class="event-why">{{.Part}}</p></div></li>
+{{end}}</ul>
+</section>{{end}}
+</div>{{end}}
+{{template "bottom" "Overview"}}{{end}}
+
 {{define "titles"}}{{template "top" "Titles"}}
 <div class="dash-top"><h1>Titles</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
-{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span></div>{{end}}
-{{if .DryRun}}<div class="alert">{{icon "info"}}<span><strong>This is a dry run.</strong> Nothing in Plex, Radarr or Sonarr is changed until you set <code>dry_run: false</code>.</span></div>{{end}}
-{{range .Warnings}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.}}</span></div>{{end}}
+{{template "notices" .}}
 {{if .Groups}}
 <section class="status-line" aria-label="Totals">
 {{range .Totals}}{{if .Titles}}<a class="status-item" href="#{{.State}}">{{else}}<div class="status-item">{{end}}<p class="status-label">{{.Name}}</p><p class="status-value">{{len .Titles}}</p>{{if .Titles}}</a>{{else}}</div>{{end}}{{end}}
 </section>
-{{else}}
-<div class="card empty">{{icon "tv"}}<p>No titles yet. Add a film or show to your Plex watchlist and it turns up here after the next check.</p></div>
-{{end}}
+{{else}}{{template "none"}}{{end}}
 {{range .Groups}}
 <section class="card" id="{{.State}}">
 <header class="card-header"><h2>{{icon .Icon}}{{.Name}}</h2><span class="card-meta">{{.Count}}</span></header>
@@ -63,14 +125,14 @@
 {{if .Detail}}<p class="health"><span class="pill {{.Tone}}">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>{{end}}
 </div>
 {{if or .CanSearch .Again}}<div class="title-actions">
-{{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
-{{if .Again}}<form method="post" action="/again"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
+{{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
+{{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 </div>{{end}}
 </li>
 {{end}}</ul>
 </section>
 {{end}}
-{{template "bottom"}}{{end}}
+{{template "bottom" "Titles"}}{{end}}
 
 {{define "activity"}}{{template "top" "Activity"}}
 <div class="dash-top"><h1>Activity</h1><p class="verdict">What supervisarr did and why, newest first.</p></div>
@@ -78,7 +140,7 @@
 {{range .}}<li class="event"><time>{{.When}}</time><div><p class="event-what">{{.What}}</p><p class="event-why">{{.Why}}</p></div></li>
 {{end}}</ol></section>
 {{else}}<div class="card empty">{{icon "scroll-text"}}<p>Nothing yet. What supervisarr does with your watchlist is listed here.</p></div>{{end}}
-{{template "bottom"}}{{end}}
+{{template "bottom" "Activity"}}{{end}}
 
 {{define "login"}}{{template "head" "Log in"}}
 <body>

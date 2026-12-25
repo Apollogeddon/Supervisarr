@@ -93,6 +93,13 @@ func (f *fakeArr) serve(t *testing.T) string {
 		}
 		return []obj{{"id": 7, "label": "stream"}}
 	})
+	mux.HandleFunc("GET /api/v3/mediacover/{id}/poster-250.jpg", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Api-Key") != "key" || r.PathValue("id") != "1" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("poster"))
+	})
 	mux.HandleFunc("GET /api/v3/release", func(w http.ResponseWriter, r *http.Request) {
 		f.searches = append(f.searches, r.URL.RawQuery)
 		if f.onSearch != nil {
