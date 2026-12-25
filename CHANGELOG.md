@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.10.0...v0.11.0) (2026-12-25)
+
+
+### Features
+
+* fetch only the next episodes, keep titles for good and suggest more ([#26](https://github.com/Apollogeddon/Supervisarr/issues/26)) ([e80a63d](https://github.com/Apollogeddon/Supervisarr/commit/e80a63d341b2db0a9e5efb9e4d58bbb8dde1aafd))
+
 ## [0.10.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.9.0...v0.10.0) (2026-12-25)
 
 
