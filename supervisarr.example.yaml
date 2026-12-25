@@ -30,17 +30,20 @@ radarr:
   # Both default to the first one in Radarr.
   # quality_profile: HD-1080p
   # root_folder: /movies
+  # The profile for titles you press Keep on, such as one that goes on to a Bluray. The same if not set.
+  # keep_profile: Best
 
 sonarr:
   url: http://sonarr:8989
   # quality_profile: HD-1080p
   # root_folder: /tv
+  # keep_profile: Best
 
 # Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
 #
 # Give a library a folder and it's created when Plex doesn't have it. supervisarr never renames
-# or deletes a library, and only changes how Plex scans the temporary ones.
+# or deletes a library. It changes how Plex scans the temporary ones, and what you set below.
 #
 # A title goes to the first library of its type whose match fits, so the last one of each type has
 # no match and takes the rest. A match can use genre, language and rating (such as PG), each one
@@ -48,6 +51,9 @@ sonarr:
 #
 # plex:
 #   url: http://plex:32400
+#   # Whose ratings every film library shows and sorts by: tmdb, imdb or rotten_tomatoes. Left alone if
+#   # not set. Shows always have TMDB's. Refresh a library's metadata in Plex to see them on old titles.
+#   ratings: tmdb
 #   language: en-US # of the details in libraries it creates
 #   # Also turn off what reads whole files on the entire server: chapter thumbnails, loudness analysis
 #   # and extensive media analysis. Plex can't do that for the temporary libraries alone.
@@ -64,7 +70,8 @@ sonarr:
 #       folder: /streaming/movies
 #     - name: Streaming Shows
 #       type: shows
-#   # Where titles you keep will go. For now they are only checked, as keeping isn't built yet.
+#   # Where titles go when you press Keep. They lose the watchlist tag, so Radarr and Sonarr fetch them
+#   # with the download client that has no tag.
 #   permanent:
 #     - name: Family Movies
 #       type: movies
@@ -77,9 +84,13 @@ sonarr:
 #     - name: TV Shows
 #       type: shows
 
+# Suggest films and shows on a For You page, once a day. It needs a password for the web page, and no
+# other key. Set plex.url too, or it only knows what is on your watchlist, not what you've watched.
+for_you: false
+
 watchlist:
-  # download, for a client such as qBittorrent: gets the first few episodes of a show.
-  # stream, for a client such as distribyted: gets the whole show, as only what you play takes space.
+  # download, for a client such as qBittorrent: stops when disk space runs low.
+  # stream, for a client such as distribyted: can take whole packs, as only what you play takes space.
   mode: download
   # Marks the titles supervisarr manages; it never touches one without it. Give a download client
   # in Radarr and Sonarr the same tag to send these titles to that client.
@@ -94,7 +105,12 @@ releases:
 
 # In download mode only.
 download:
-  # How many episodes of a show to have ready.
+  # How many episodes of a show to have ready, from where you're up to.
   ahead: 3
   # Stop fetching when the root folder has less free space than this.
   min_free_space_gb: 50
+
+# In stream mode only.
+stream:
+  # How many episodes of a show to have ready, from where you're up to. 0 gets the whole show.
+  ahead: 3

@@ -132,25 +132,36 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if err != nil {
 		return err
 	}
+	from, err := s.upTo(ctx, sh.ID)
+	if err != nil {
+		return err
+	}
 	// The history only matters when something is missing, which for most shows nothing is.
-	if len(s.plan(episodes, nil).missing) == 0 {
+	if len(s.plan(episodes, nil, from).missing) == 0 {
 		return nil
 	}
 	had, err := s.had(ctx, sh.ID)
 	if err != nil {
 		return err
 	}
-	p := s.plan(episodes, had)
+	p := s.plan(episodes, had, from)
 
 	// By season, in the order they're watched.
 	var order []int
 	due := map[int][]arr.Episode{}
 	need := map[int]bool{}
 	for _, e := range p.missing {
-		if queued.Has(e.ID) {
+		if !queued.Has(e.ID) {
+			need[e.ID] = true
+		}
+	}
+	if err := s.fromPacks(ctx, sh, p.missing, need); err != nil {
+		return err
+	}
+	for _, e := range p.missing {
+		if !need[e.ID] {
 			continue
 		}
-		need[e.ID] = true
 		ok, err := s.due(ctx, s.key("episode", e.ID), e.Aired)
 		if err != nil {
 			return err
@@ -163,6 +174,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		}
 		due[e.Season] = append(due[e.Season], e)
 	}
+	packs := map[string]arr.Release{}
 	for _, n := range order {
 		if !s.now().Before(deadline) {
 			return nil
@@ -172,7 +184,10 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		if len(episodes) == 0 {
 			continue
 		}
-		want := season{wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need}
+		want := season{
+			wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need, found: packs,
+			part: s.ahead() > 0 && 2*len(episodes) < p.aired[n],
+		}
 		if err := s.fetchSeason(ctx, sh, n, episodes, want, deadline); err != nil {
 			return err
 		}
@@ -180,8 +195,8 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	return nil
 }
 
-func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool) plan {
-	return planEpisodes(episodes, had, s.cfg.Watchlist.Mode, s.cfg.Download.Ahead, s.now())
+func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool, from store.Place) plan {
+	return planEpisodes(episodes, had, from, s.ahead(), s.now())
 }
 
 func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, episodes []arr.Episode, want season, deadline time.Time) error {
@@ -199,7 +214,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			return err
 		}
 		searched := err
-		if releases, err = s.usable(ctx, sh.ID, want.need, releases); err != nil {
+		if releases, err = s.usable(ctx, sh.ID, want.need, want.withPacks(releases)); err != nil {
 			return err
 		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
@@ -226,7 +241,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			s.retrySoon(ctx, key, e.Aired)
 			return err
 		}
-		if releases, err = s.usable(ctx, sh.ID, want.need, releases); err != nil {
+		if releases, err = s.usable(ctx, sh.ID, want.need, want.withPacks(releases)); err != nil {
 			return err
 		}
 		before := len(failed)

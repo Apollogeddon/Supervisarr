@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -25,7 +26,7 @@ var ErrUnknownTitle = errors.New("not a title supervisarr manages")
 // State is where a title or episode is up to.
 type State string
 
-// The states. Later is an episode that download mode doesn't want yet.
+// The states. Later is an episode that isn't wanted yet, and Past one from before where the user is up to.
 const (
 	Looking  State = "looking"
 	Coming   State = "coming"
@@ -33,6 +34,7 @@ const (
 	Unaired  State = "unaired"
 	Deleted  State = "deleted"
 	Later    State = "later"
+	Past     State = "past"
 	kindFilm       = "movie"
 	kindShow       = "series"
 )
@@ -78,6 +80,10 @@ type TitleStatus struct {
 	Download arr.Download
 	Grab     *store.Grab // the latest, if one was recorded
 	Upcoming *Upcoming
+	// Watched is the latest episode that the user watched, or nil.
+	Watched  *store.Place
+	CanStart bool   // whether the user can pick which episode to start from
+	KeepsIn  string // the permanent library it would go in, or ""
 	Added    time.Time
 	About    arr.Details
 }
@@ -186,13 +192,14 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 type Details struct {
 	TitleStatus
 	DryRun  bool
+	Streams bool             // whether files are streams, which stay behind when the title is kept
 	Took    time.Duration    // until it could first be watched, or 0 if that wasn't recorded
 	History []store.Decision // newest first
 }
 
 // Details reads where one title is up to and what was done about it.
 func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details, error) {
-	out := Details{DryRun: s.cfg.DryRun}
+	out := Details{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream}
 	if id <= 0 {
 		return out, ErrUnknownTitle
 	}
@@ -324,7 +331,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) (
 	}
 	var out []TitleStatus
 	for _, m := range movies {
-		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, About: m.Details}
+		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, KeepsIn: s.keepsIn(kindFilm, m.Details), About: m.Details}
 		switch {
 		case m.HasFile:
 			t.State, t.Quality = Ready, m.File.Quality.Quality.Name
@@ -397,7 +404,7 @@ func (s *Supervisor) showStatuses(ctx context.Context, why reasons, only int) ([
 }
 
 func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Queue) (TitleStatus, error) {
-	t := TitleStatus{Kind: kindShow, ID: sh.ID, Title: sh.Title, State: Unaired, Added: sh.Added, Since: sh.Added, About: sh.Details}
+	t := TitleStatus{Kind: kindShow, ID: sh.ID, Title: sh.Title, State: Unaired, Added: sh.Added, Since: sh.Added, KeepsIn: s.keepsIn(kindShow, sh.Details), About: sh.Details}
 	episodes, err := s.sonarr.Episodes(ctx, sh.ID)
 	if err != nil {
 		return t, err
@@ -406,7 +413,15 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 	if err != nil {
 		return t, err
 	}
-	p := s.plan(episodes, had)
+	from, err := s.upTo(ctx, sh.ID)
+	if err != nil {
+		return t, err
+	}
+	p := s.plan(episodes, had, from)
+	t.CanStart = s.ahead() > 0
+	if from.Seen {
+		t.Watched = &from
+	}
 	missing := map[int]bool{}
 	var oldest time.Time
 	for _, e := range p.missing {
@@ -452,6 +467,8 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 			t.Download.Left += queued[e.ID].Left
 		case missing[e.ID]:
 			state = Looking
+		case s.ahead() > 0 && from.Past(e.Season, e.Number):
+			state = Past
 		}
 		if n := len(t.Seasons); n == 0 || t.Seasons[n-1].Number != e.Season {
 			t.Seasons = append(t.Seasons, Season{Number: e.Season})
@@ -533,6 +550,11 @@ func (s *Supervisor) SearchNow(ctx context.Context, kind string, id int) error {
 func (s *Supervisor) GetAgain(ctx context.Context, kind string, id int) error {
 	if err := s.SearchNow(ctx, kind, id); err != nil {
 		return err
+	}
+	if kind == kindShow {
+		if err := s.startAtDeleted(ctx, id); err != nil {
+			return err
+		}
 	}
 	return s.store.WantAgain(ctx, s.key(kind, id), s.now())
 }

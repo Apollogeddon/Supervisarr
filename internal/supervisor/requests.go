@@ -191,10 +191,7 @@ func (s *Supervisor) idOf(ctx context.Context, f Found) (int, error) {
 
 // onPlex returns Plex's key for a title. Names repeat, so it's only a match if the IDs agree.
 func (s *Supervisor) onPlex(ctx context.Context, f Found) (string, error) {
-	kind := plex.Movie
-	if f.Kind == kindShow {
-		kind = plex.Show
-	}
+	kind := plexTypeOf(f.Kind)
 	items, err := s.plex.Find(ctx, kind, f.Title)
 	if err != nil {
 		return "", fmt.Errorf("search Plex: %w", err)

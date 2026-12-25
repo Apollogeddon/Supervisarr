@@ -72,8 +72,11 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 			shelves[l.Type] = append(shelves[l.Type], shelf{Library: l, root: path})
 		}
 	}
+	permanent := map[string]string{}
 	for _, l := range s.cfg.Libraries.Permanent {
-		find(l)
+		if path, ok := find(l); ok {
+			permanent[l.Name] = path
+		}
 	}
 	if len(errs) > 0 {
 		return errors.Join(errs...)
@@ -93,7 +96,7 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 			return err
 		}
 	}
-	s.shelves = shelves
+	s.shelves, s.permanent = shelves, permanent
 	return nil
 }
 

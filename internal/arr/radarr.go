@@ -37,6 +37,15 @@ type Placement struct {
 	Tag     int
 }
 
+// edit is what either app's editor takes to move a title.
+func (p Placement) edit(ids string, id int, files bool) map[string]any {
+	out := map[string]any{ids: []int{id}, "rootFolderPath": p.Root, "moveFiles": files, "tags": []int{p.Tag}, "applyTags": "remove"}
+	if p.Profile != 0 {
+		out["qualityProfileId"] = p.Profile
+	}
+	return out
+}
+
 // Movies returns every movie.
 func (r *Radarr) Movies(ctx context.Context) ([]Movie, error) {
 	var out []Movie
@@ -71,6 +80,25 @@ func (r *Radarr) AddMovie(ctx context.Context, tmdb int, title string, year int,
 // RemoveMovie removes a movie and keeps its files.
 func (r *Radarr) RemoveMovie(ctx context.Context, id int) error {
 	return r.do(ctx, callTimeout, http.MethodDelete, "movie/"+strconv.Itoa(id), keepFiles, nil, nil)
+}
+
+// Move changes where a movie goes, without p's tag and with its profile if it has one.
+func (r *Radarr) Move(ctx context.Context, id int, p Placement, files bool) error {
+	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, p.edit("movieIds", id, files), nil)
+}
+
+// Rescan has Radarr check which files a movie has.
+func (r *Radarr) Rescan(ctx context.Context, id int) error {
+	return r.command(ctx, "RescanMovie", "movieId", id)
+}
+
+// GetBest has Radarr find a movie by itself, and go on looking for better.
+func (r *Radarr) GetBest(ctx context.Context, id int) error {
+	err := r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, map[string]any{"movieIds": []int{id}, "monitored": true}, nil)
+	if err != nil {
+		return err
+	}
+	return r.command(ctx, "MoviesSearch", "movieIds", []int{id})
 }
 
 // UnmonitorMovie stops Radarr from fetching a movie by itself.

@@ -1,0 +1,106 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/feed"
+	"github.com/Apollogeddon/supervisarr/internal/supervisor"
+)
+
+func suggestions() *supervisor.ForYou {
+	return &supervisor.ForYou{At: time.Now().Add(-3 * time.Hour), Rows: []feed.Row{{Heading: "Top picks for you", Picks: []feed.Pick{
+		{Title: feed.Title{Key: feed.Key{Kind: "movie", ID: "abc"}, Name: "Heat <1>", Year: 1995}, Reason: "From Michael Mann"},
+		{Title: feed.Title{Key: feed.Key{Kind: "series", ID: "def"}, Name: "Dark"}, Reason: "Popular right now"},
+	}}}}
+}
+
+func TestForYouPage(t *testing.T) {
+	failed := suggestions()
+	failed.Err = errors.New("plex: 503")
+	failed.DryRun = true
+	for name, tc := range map[string]struct {
+		feed *supervisor.ForYou
+		want []string
+		not  string
+	}{
+		"rows": {
+			suggestions(),
+			[]string{"Top picks for you", "Heat &lt;1&gt;", "1995, Film", "From Michael Mann", ">Show<", "/for-you/poster/movie/abc", "Updated 3 hours ago", `value="add"`, `value="seen"`, `value="no"`},
+			"This is a dry run",
+		},
+		"the first is being made":   {&supervisor.ForYou{}, []string{"first suggestions are being made"}, "Updated"},
+		"nothing to suggest":        {&supervisor.ForYou{At: time.Now()}, []string{"Nothing to suggest"}, "being made"},
+		"the last good one is kept": {failed, []string{"plex: 503", "Heat", "This is a dry run"}, "Nothing to suggest"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, body, _ := send(t, &fakeSource{forYou: tc.feed}, get("/for-you"))
+			for _, want := range tc.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("no %q on the page", want)
+				}
+			}
+			if res.Code != http.StatusOK || strings.Contains(body, tc.not) {
+				t.Errorf("status %d, or the page says %q", res.Code, tc.not)
+			}
+		})
+	}
+}
+
+func TestForYouIsHiddenWhenOff(t *testing.T) {
+	for on, f := range map[bool]*fakeSource{false: {}, true: {forYou: suggestions()}} {
+		_, body, _ := send(t, f, get("/activity"))
+		if strings.Contains(body, `href="/for-you"`) != on {
+			t.Errorf("on is %v, and the menu says otherwise", on)
+		}
+		res, _, _ := send(t, f, get("/for-you"))
+		if (res.Code == http.StatusOK) != on {
+			t.Errorf("on is %v, and the page answers %d", on, res.Code)
+		}
+	}
+}
+
+func TestAnswersToSuggestions(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer string
+		refuse error
+		call   string
+		status int
+		to     string
+		woken  int
+	}{
+		"add":            {"add", nil, "add movie abc", 303, "/for-you?done=add", 1},
+		"add in dry run": {"add", supervisor.ErrDryRun, "add movie abc", 303, "/for-you?done=dry", 0},
+		"plex is down":   {"add", errors.New("down"), "add movie abc", 502, "", 0},
+		"gone":           {"seen", supervisor.ErrUnknownTitle, "seen movie abc", 404, "", 0},
+		"seen":           {"seen", nil, "seen movie abc", 303, "/for-you?done=seen", 0},
+		"no":             {"no", nil, "not interested movie abc", 303, "/for-you?done=no", 0},
+		"nonsense":       {"burn", nil, "", 400, "", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSource{forYou: suggestions(), refuse: tc.refuse}
+			res, _, woken := send(t, f, form("/for-you", url.Values{"kind": {"movie"}, "id": {"abc"}, "answer": {tc.answer}}))
+			if res.Code != tc.status || res.Header().Get("Location") != tc.to || woken != tc.woken || strings.Join(f.calls, ",") != tc.call {
+				t.Errorf("status %d, location %q, woken %d, calls %v", res.Code, res.Header().Get("Location"), woken, f.calls)
+			}
+		})
+	}
+	for done, want := range map[string]string{"add": "Added to your Plex watchlist", "dry": "it wasn&#39;t added", "seen": "Hidden, as", "no": "Hidden for good"} {
+		if _, body, _ := send(t, &fakeSource{forYou: suggestions()}, get("/for-you?done="+done)); !strings.Contains(body, want) {
+			t.Errorf("%s: the page doesn't say %q", done, want)
+		}
+	}
+}
+
+func TestSuggestedPosters(t *testing.T) {
+	for want, image := range map[string]string{"image/png": "\x89PNG\r\n\x1a\n", "image/gif": "<script>"} {
+		f := &fakeSource{forYou: suggestions(), poster: []byte(image)}
+		if res, _, _ := send(t, f, get("/for-you/poster/movie/abc")); res.Header().Get("Content-Type") != want {
+			t.Errorf("sent as %s, want %s", res.Header().Get("Content-Type"), want)
+		}
+	}
+}

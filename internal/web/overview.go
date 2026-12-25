@@ -213,6 +213,10 @@ func (h *handler) poster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	image, err := h.source.Poster(r.Context(), r.PathValue("kind"), id)
+	h.sendPoster(w, r, image, err)
+}
+
+func (h *handler) sendPoster(w http.ResponseWriter, r *http.Request, image []byte, err error) {
 	kind := http.DetectContentType(image)
 	if err == nil && !strings.HasPrefix(kind, "image/") {
 		err = errors.New("the poster is not an image")

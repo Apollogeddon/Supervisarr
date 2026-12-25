@@ -1,0 +1,229 @@
+package supervisor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/store"
+)
+
+// ErrNowhereToKeep means that no permanent library is configured for a title.
+var ErrNowhereToKeep = errors.New("no permanent library")
+
+// letGoWithin is how long Radarr or Sonarr gets to notice that a title's streams aren't in its new
+// folder. Until then it would only look for something better than them. It never does while that root
+// folder is empty, as it takes the disk to be missing.
+const letGoWithin = 30 * time.Minute
+
+// Keep has a title moved to its permanent library, which the next pass does.
+func (s *Supervisor) Keep(ctx context.Context, kind string, id int) error {
+	var d arr.Details
+	switch {
+	case kind == kindFilm && s.radarr != nil:
+		movies, err := s.managedMovies(ctx)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(movies, func(m arr.Movie) bool { return m.ID == id })
+		if i < 0 {
+			return ErrUnknownTitle
+		}
+		d = movies[i].Details
+	case kind == kindShow && s.sonarr != nil:
+		shows, err := s.managedShows(ctx)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(shows, func(sh arr.Series) bool { return sh.ID == id })
+		if i < 0 {
+			return ErrUnknownTitle
+		}
+		d = shows[i].Details
+	default:
+		return ErrUnknownTitle
+	}
+	if s.keepsIn(kind, d) == "" {
+		return ErrNowhereToKeep
+	}
+	return s.store.AddKeep(ctx, s.key(kind, id), store.Keep{Kind: kind, ID: id, At: s.now()})
+}
+
+// keepsIn returns the name of the permanent library for a title, or "" without one.
+func (s *Supervisor) keepsIn(kind string, d arr.Details) string {
+	of := map[string]string{kindFilm: config.Movies, kindShow: config.Shows}[kind]
+	last := ""
+	for _, l := range s.cfg.Libraries.Permanent {
+		if l.Type != of {
+			continue
+		}
+		if l.Match.Matches(config.Details{Genres: d.Genres, Language: d.Language.Name, Rating: d.Certification}) {
+			return l.Name
+		}
+		last = l.Name // takes whatever is left
+	}
+	return last
+}
+
+// kept is a title that is to be kept, as either app has it.
+type kept struct {
+	arr.Details
+	id       int
+	managed  bool
+	hasFiles bool
+	profile  string
+	client   *arr.Client
+	keeper
+}
+
+// keeper is the part of keeping a title that Radarr and Sonarr do in their own ways.
+type keeper interface {
+	Move(ctx context.Context, id int, p arr.Placement, files bool) error
+	Rescan(ctx context.Context, id int) error
+	GetBest(ctx context.Context, id int) error
+}
+
+// keep moves the titles that the user asked to keep to their permanent libraries, and hands them over
+// to Radarr and Sonarr, which then find the best release and later ones that are better. It takes them
+// out of lib's managed ones.
+func (s *Supervisor) keep(ctx context.Context, lib *library) error {
+	keeps, err := s.store.Keeps(ctx)
+	if err != nil {
+		return err
+	}
+	for key, k := range keeps {
+		t, ok := s.toKeep(k, lib)
+		if ok {
+			done, err := s.keepOne(ctx, k, t, lib)
+			if err != nil {
+				s.log.Error("could not keep a title, trying again later", "title", t.Title, "err", err)
+			}
+			if !done {
+				continue
+			}
+		}
+		if err := s.store.DropKeep(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Supervisor) toKeep(k store.Keep, lib *library) (kept, bool) {
+	if k.Kind == kindFilm {
+		for _, m := range lib.movies {
+			if m.ID == k.ID {
+				return kept{m.Details, m.ID, managed(m.Tags, lib.forMovies.Tag), m.HasFile, s.cfg.Radarr.KeepProfile, &s.radarr.Client, s.radarr}, true
+			}
+		}
+		return kept{}, false
+	}
+	for _, sh := range lib.series {
+		if sh.ID == k.ID {
+			return kept{sh.Details, sh.ID, managed(sh.Tags, lib.forTV.Tag), sh.Statistics.Files > 0, s.cfg.Sonarr.KeepProfile, &s.sonarr.Client, s.sonarr}, true
+		}
+	}
+	return kept{}, false
+}
+
+// keepOne takes a title one step further, and reports whether that was the last.
+func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *library) (done bool, err error) {
+	streams := s.cfg.Watchlist.Mode == config.Stream
+	if t.managed {
+		name := s.keepsIn(k.Kind, t.Details)
+		if err := s.act(ctx, "keep", k.Kind, t.Title, "you asked to; goes in "+name, func() error { return s.move(ctx, k, t, lib, name, !streams) }); err != nil {
+			return false, err
+		}
+		if s.cfg.DryRun {
+			return true, nil // and not when it goes live, by surprise
+		}
+		letGo(k, lib)
+		if streams {
+			return false, t.Rescan(ctx, t.id)
+		}
+	} else if streams && t.hasFiles {
+		if s.now().Sub(k.At) < letGoWithin {
+			return false, t.Rescan(ctx, t.id)
+		}
+		s.log.Warn("its app still counts the streams, so it will only fetch something better; is the permanent library empty?", "title", t.Title)
+	}
+	if err := t.GetBest(ctx, t.id); err != nil {
+		return false, err
+	}
+	s.log.Info("handed over a title to keep", "title", t.Title)
+	return true, nil
+}
+
+// move changes a title's folder and takes it out of supervisarr's hands. files moves its files along.
+// Those of a stream stay, as moving them would download all of them, and the user can go on watching.
+func (s *Supervisor) move(ctx context.Context, k store.Keep, t kept, lib *library, name string, files bool) error {
+	root := s.permanent[name]
+	if root == "" {
+		return fmt.Errorf("the folder of %q is not known", name)
+	}
+	p := arr.Placement{Root: root, Tag: lib.forMovies.Tag}
+	if k.Kind == kindShow {
+		p.Tag = lib.forTV.Tag
+	}
+	var err error
+	if t.profile != "" {
+		if p.Profile, err = t.client.QualityProfile(ctx, t.profile); err != nil {
+			return err
+		}
+	}
+	if !files {
+		// Or a stream that is still on its way would be copied to the new folder.
+		if err := s.forgetDownloads(ctx, k); err != nil {
+			return err
+		}
+	}
+	return t.Move(ctx, t.id, p, files)
+}
+
+// forgetDownloads has Radarr or Sonarr stop watching what is on its way for a title.
+func (s *Supervisor) forgetDownloads(ctx context.Context, k store.Keep) error {
+	if k.Kind == kindFilm {
+		queued, err := s.radarr.QueuedMovies(ctx)
+		if d, ok := queued[k.ID]; err == nil && ok {
+			err = s.radarr.ClearDownload(ctx, d.QueueID)
+		}
+		return err
+	}
+	queued, err := s.sonarr.QueuedEpisodes(ctx)
+	if err != nil {
+		return err
+	}
+	cleared := map[string]bool{}
+	for _, d := range queued {
+		// Every episode of a pack has an entry, and clearing one clears them all.
+		if d.Series != k.ID || d.Hash != "" && cleared[d.Hash] {
+			continue
+		}
+		cleared[d.Hash] = true
+		if err := s.sonarr.ClearDownload(ctx, d.QueueID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// letGo takes a title out of the managed ones in lib. It stays in it, or it would be added again.
+func letGo(k store.Keep, lib *library) {
+	if k.Kind == kindFilm {
+		for i := range lib.movies {
+			if lib.movies[i].ID == k.ID {
+				lib.movies[i].Tags = nil
+			}
+		}
+		return
+	}
+	for i := range lib.series {
+		if lib.series[i].ID == k.ID {
+			lib.series[i].Tags = nil
+		}
+	}
+}

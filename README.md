@@ -11,14 +11,18 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Follows your watchlist.** New titles are added to Radarr and Sonarr. A title you already have is left alone.
 - **Chooses by seeders as well as quality.** Radarr and Sonarr still decide what is acceptable and score it, with your own quality profiles.
 - **Works with both kinds of download client.**
-  - `download` mode, for a client such as qBittorrent, gets the first few episodes of a show, and stops when disk space runs low.
-  - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), gets the whole show, as only what you play takes space.
-- **Takes shows as they are shared.** Single episodes, season packs and packs of several seasons all count, and a pack with enough seeders goes first. From a pack of several seasons it takes only the episodes you lack, and never one you deleted. In `download` mode it leaves a pack that is mostly episodes you don't need yet.
+  - `download` mode, for a client such as qBittorrent, stops when disk space runs low, and leaves a pack that is mostly episodes you don't need yet.
+  - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), takes such a pack when single episodes have too few seeders, as only what you play takes space.
+- **Gets the next episodes, not the whole show.** It has the next 3 ready from the last one you watched in Plex, even if that was before you added the show, and gets more as you watch. On a show's page, **Start from** picks any other episode, or the latest 3. Set `ahead` for another number, or to 0 in `stream` mode for the whole show.
+- **Takes shows as they are shared.** Single episodes, season packs and packs of several seasons all count, and a pack with enough seeders goes first. From a pack of several seasons it takes only the episodes you lack, and never one you deleted. When you need more of them, it has Sonarr import them from the pack you already have.
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
+- **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Add**.
+- **Uses the ratings you prefer.** Set `plex.ratings` to `tmdb` and every film library in Plex shows and sorts by TMDB's ratings, as shows already do.
+- **Keeps your favourites.** Press **Keep** on a title's page and it moves to your permanent library. Radarr or Sonarr then downloads it for good, the whole show and new episodes included, and goes on to a better release when one turns up. Set `keep_profile` to give these titles a quality profile of their own. A stream isn't copied: you can go on watching it until you delete it in Plex.
 - **Leaves deleting to you.** It never deletes a file you have unless you ask it to swap it, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps Plex from downloading your streams.** In `stream` mode it turns off what makes Plex read whole files in the libraries for watchlist titles: preview thumbnails, and the detection of intros, credits, ads and voices. Three more, for chapter thumbnails, loudness and extensive media analysis, are for the whole server, so they are only turned off if you set `plex.turn_off_analysis`.
 - **Checks the settings that streaming relies on.** In `stream` mode it turns on hard links in Radarr and Sonarr, as they would otherwise import a stream by copying, and so downloading, all of it. It warns when Plex doesn't allow deleting media, and when Plex empties its trash after every scan, which would drop every stream while your client is offline. Set `plex.turn_off_auto_trash` to have that turned off.
-- **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release, unless every download has stopped, as that is more likely your connection. For a stream that won't play, press **Swap release**. A release that was swapped isn't picked for that title again.
+- **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release, unless every download has stopped, as that is more likely your connection. For a stream that won't play, press **Swap**. A release that was swapped isn't picked for that title again.
 - **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
 - **Is careful.** It removes nothing when the watchlist comes back empty, incomplete or suspiciously short. Every decision is logged with its reason.
 
@@ -26,10 +30,10 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 | | |
 | :--- | :--- |
-| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, leaving deleted titles alone, dry-run |
+| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, keeping titles, leaving deleted titles alone, dry-run |
 | **Built, tested against stand-ins** | The web page |
-| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries |
-| **Planned** | Following where you are up to in a show, keeping a title for good |
+| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions (the titles are read from the real Plex, your history and libraries aren't yet) |
+| **Planned** | Showing the suggestions in Plex itself |
 
 ## What you need
 
@@ -74,9 +78,30 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.
-- **Swap release**, on the title's own page, to delete a film or episode that won't play and find another release.
+- **Swap**, on the title's own page, to delete a film or episode that won't play and find another release.
 
 **Activity** lists what supervisarr did and why.
+
+### For You
+
+Set `for_you: true` for a page of suggestions. It needs no key beyond the ones you have. Set `plex.url` as well, so that it learns from your watch history and ratings, and not only your watchlist. The rows are:
+
+- **Top picks for you**
+- **Because you watched …**, for up to three recent favourites
+- **New and popular, for your taste**
+- **Something different**, with well-rated titles outside your usual genres
+
+Each title says why it's there, and has three buttons:
+
+- **Add** puts it on your Plex watchlist, and supervisarr fetches it like any other.
+- **Seen it** hides it.
+- **Not interested** hides it for good, and counts against titles like it.
+
+Suggestions start from the titles Plex lists as similar to the ones you liked, and from what is popular on Plex. They are ranked by simple rules: how many titles you liked lead to one, with recent ones counting for more, then the genres and people they share, and TMDB's rating, unless few people voted. No franchise is in a row twice, and one genre can't fill it. What you've seen, have, had, or have on your watchlist is left out, even after you delete it.
+
+The page is made once a day, which takes a few minutes the first time. If Plex, Radarr or Sonarr doesn't answer, the last one stays and it's tried again within an hour. It asks Plex about titles with your Plex token, as the watchlist does. Posters come from Plex and TMDB, without your token. It learns only from the server owner's viewing.
+
+### Records
 
 supervisarr also records how each search ended, what it grabbed and how long each title took to arrive, for a page of insights that is still to come. The records stay in its own database, for 400 days, and a dry run makes none.
 

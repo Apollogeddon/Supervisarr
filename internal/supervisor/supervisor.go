@@ -36,17 +36,23 @@ const (
 
 // Supervisor runs passes over the watchlist and the library.
 type Supervisor struct {
-	cfg    config.Config
-	plex   *plex.Client
-	radarr *arr.Radarr // nil when not in use
-	sonarr *arr.Sonarr // nil when not in use
-	store  *store.Store
-	log    *slog.Logger
-	now    func() time.Time
-	told   map[string]bool // what a dry run or a warning has already reported
-	known  map[string]config.Details
+	cfg       config.Config
+	plex      *plex.Client
+	radarr    *arr.Radarr  // nil when not in use
+	sonarr    *arr.Sonarr  // nil when not in use
+	catalogue *plex.Client // what plex.tv knows about titles
+	store     *store.Store
+	log       *slog.Logger
+	now       func() time.Time
+	told      map[string]bool // what a dry run or a warning has already reported
+	known     map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
+	// permanent is the root folder of each permanent library, by name.
+	permanent map[string]string
+	// views is every episode that was watched until viewsUntil. Only a pass uses them.
+	views      []plex.Watched
+	viewsUntil time.Time
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
@@ -54,11 +60,13 @@ type Supervisor struct {
 	plexHeard, homeHeard contact
 	// shows holds the shows that searches turned up, by TMDB ID.
 	shows map[int]arr.Details
+	// feedErr is why the latest try at a new feed failed.
+	feedErr error
 }
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, store: st, log: log, now: time.Now, told: map[string]bool{}, known: map[string]config.Details{}, shows: map[int]arr.Details{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, told: map[string]bool{}, known: map[string]config.Details{}, shows: map[int]arr.Details{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 	}
@@ -99,6 +107,10 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	// First, so that one that has left the watchlist isn't removed instead.
+	if err := s.keep(ctx, lib); err != nil {
+		s.log.Error("could not check for titles to keep", "err", err)
+	}
 	s.add(ctx, titles, lib)
 	s.remove(ctx, titles, lib)
 	if !s.cfg.DryRun {
@@ -106,6 +118,11 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 		if lib, err = s.library(ctx); err != nil {
 			return false, err
 		}
+	}
+	// After adding, as a new show may have been watched before.
+	if err := s.followProgress(ctx, lib); err != nil {
+		// What was known before still holds.
+		s.log.Warn("could not read what you watched from Plex", "err", err)
 	}
 	s.logWaits(ctx, lib)
 	s.announce(ctx, lib)

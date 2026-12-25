@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -67,7 +68,7 @@ func (f *fakes) setWatchlist(keys ...string) {
 func (f *fakes) addLibrary(title, kind, path string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.libraries = append(f.libraries, map[string]any{"title": title, "type": kind, "Location": []any{map[string]string{"path": path}}})
+	f.libraries = append(f.libraries, map[string]any{"key": strconv.Itoa(len(f.libraries) + 1), "title": title, "type": kind, "Location": []any{map[string]string{"path": path}}})
 }
 
 // takeGrabs returns the hashes of the torrents added since the last call.
@@ -106,6 +107,12 @@ func startFakes(t *testing.T) *fakes {
 		}
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": len(items), "Metadata": items}})
 	})
+	mux.HandleFunc("GET /library/sections/{key}/all", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": 0}})
+	})
+	mux.HandleFunc("GET /status/sessions/history/all", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": 0}})
+	})
 	mux.HandleFunc("GET /library/sections", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -135,7 +142,8 @@ func startFakes(t *testing.T) *fakes {
 			result("Test Show S01E02 1080p WEB-DL x264-POP", 90, episode2, 5040)
 		if strings.Contains(q.Get("q"), "Finished") {
 			// Only shared as a whole, but for a season that hardly anyone has.
-			results = result("Finished Show S01 1080p WEB-DL x265-GRP", 1, hash(8), 5040) +
+			// Small enough for Sonarr's own search, which has size limits for such short episodes.
+			results = strings.ReplaceAll(result("Finished Show S01 1080p WEB-DL x265-GRP", 1, hash(8), 5040), "1500000000", "300000000") +
 				result(wholeShowName, 40, wholeShow, 5040) +
 				result("Finished Show S01-S03 CAM x264-BAD", 400, hash(9), 5040)
 		}

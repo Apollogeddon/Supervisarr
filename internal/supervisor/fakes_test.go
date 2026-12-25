@@ -28,6 +28,7 @@ type fakeArr struct {
 	history  []obj
 	files    []obj // episode files
 	season   []obj
+	seasons  map[string][]obj // by season, in place of season
 	single   map[string][]obj // by episode ID, or by "movie"
 	refuse   map[string]bool  // release GUIDs that fail to grab
 	free     int64
@@ -45,6 +46,7 @@ type fakeArr struct {
 	writes   []string
 	bodies   []obj
 	grabs    []string
+	inPack   []obj // the files of a pack from before
 	wanted   []any // the episodes that each grab was for, or nil for all of them
 	searches []string
 }
@@ -77,6 +79,12 @@ func (f *fakeArr) serve(t *testing.T) string {
 	})
 	reply("movie/lookup", func(*http.Request) any {
 		return []obj{{"title": "One", "tmdbId": 1}, {"title": "Two", "tmdbId": 2}}
+	})
+	reply("manualimport", func(r *http.Request) any {
+		if r.URL.Query().Get("folder") != "/downloads/pack" || r.URL.Query().Has("seriesId") {
+			t.Errorf("looked in %s", r.URL)
+		}
+		return f.inPack
 	})
 	reply("system/status", func(*http.Request) any { return obj{"version": "7.1.0"} })
 	reply("episode", func(*http.Request) any { return f.episodes })
@@ -133,6 +141,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 				return
 			}
 			out = f.season
+			if f.seasons != nil {
+				out = f.seasons[q.Get("seasonNumber")]
+			}
 		case q.Has("episodeId"):
 			out = f.single[q.Get("episodeId")]
 		}
@@ -192,7 +203,7 @@ func servePlex(t *testing.T, keys ...string) string {
 			if key[1:] != "0" {
 				guids = append(guids, obj{"id": scheme + key[1:]})
 			}
-			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"Metadata": []obj{{"Guid": guids}}}})
+			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"Metadata": []obj{{"guid": "plex://movie/" + key, "Guid": guids}}}})
 			return
 		}
 		if r.URL.Path == "/library/search" {
@@ -203,7 +214,7 @@ func servePlex(t *testing.T, keys ...string) string {
 			}
 			results := []obj{}
 			for _, k := range found {
-				results = append(results, obj{"Metadata": obj{"ratingKey": k, "title": r.URL.Query().Get("query"), "type": kind}})
+				results = append(results, obj{"Metadata": obj{"ratingKey": k, "guid": "plex://movie/" + k, "title": r.URL.Query().Get("query"), "type": kind}})
 			}
 			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"SearchResults": []obj{{"id": "external", "SearchResult": results}}}})
 			return
@@ -215,7 +226,7 @@ func servePlex(t *testing.T, keys ...string) string {
 		start, _ := strconv.Atoi(r.URL.Query().Get("X-Plex-Container-Start"))
 		items := []obj{}
 		for _, k := range keys[start:] {
-			items = append(items, obj{"ratingKey": k, "title": k, "type": map[byte]string{'m': plex.Movie, 's': plex.Show}[k[0]]})
+			items = append(items, obj{"ratingKey": k, "guid": "plex://movie/" + k, "title": k, "type": map[byte]string{'m': plex.Movie, 's': plex.Show}[k[0]]})
 		}
 		_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"totalSize": len(keys), "Metadata": items}})
 	}))
@@ -238,6 +249,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 	cfg := config.Default()
 	cfg.DryRun = false
 	cfg.Watchlist = config.Watchlist{Mode: config.Stream, Tag: "stream"}
+	cfg.Stream.Ahead = 0
 	for _, a := range []struct {
 		fake *fakeArr
 		cfg  *config.Arr

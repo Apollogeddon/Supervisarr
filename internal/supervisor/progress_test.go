@@ -1,0 +1,242 @@
+package supervisor
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/store"
+)
+
+// viewer is a Plex server that has the shows in held, and what its owner watched.
+type viewer struct {
+	held    []obj
+	history []obj
+	down    bool
+}
+
+func (v *viewer) serve(t *testing.T) string {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if v.down {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		out := map[string]obj{
+			"/library/sections":            {"Directory": []obj{{"key": "2", "type": "show", "title": "Shows"}}},
+			"/library/sections/2/all":      {"Metadata": v.held},
+			"/status/sessions/history/all": {"totalSize": len(v.history), "Metadata": v.history},
+		}[r.URL.Path]
+		_ = json.NewEncoder(w).Encode(obj{"MediaContainer": out})
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// saw is a view of an episode numbered as in threeSeasons, from 1 to 6.
+func saw(id, daysAgo int) obj {
+	return obj{
+		"accountID": 1, "type": "episode", "grandparentKey": "/library/metadata/77", "grandparentTitle": "S",
+		"parentIndex": (id + 1) / 2, "index": id, "viewedAt": testNow.AddDate(0, 0, -daysAgo).Unix(),
+	}
+}
+
+func singles(seeders int, episodes ...int) map[string][]obj {
+	out := map[string][]obj{}
+	for _, e := range episodes {
+		id := string(rune('0' + e))
+		out[id] = []obj{release("e"+id, seeders, e)}
+	}
+	return out
+}
+
+func follow(v *viewer, t *testing.T, ahead int) func(*config.Config) {
+	url := v.serve(t)
+	return func(c *config.Config) { c.Plex.URL, c.Stream.Ahead = url, ahead }
+}
+
+func TestFollowsWhereYouAreUpTo(t *testing.T) {
+	here := []obj{{"ratingKey": "77", "title": "Another name", "Guid": []obj{{"id": "tvdb://1"}}}}
+	for name, tc := range map[string]struct {
+		viewer viewer
+		have   []int
+		ahead  int
+		want   []string
+	}{
+		"never watched":                    {viewer{}, nil, 2, []string{"e1", "e2"}},
+		"next after the last one watched":  {viewer{held: here, history: []obj{saw(2, 3), saw(1, 4)}}, []int{1, 2}, 2, []string{"e3", "e4"}},
+		"watched before it was added":      {viewer{history: []obj{saw(3, 900)}}, nil, 2, []string{"e4", "e5"}},
+		"the latest, when watched again":   {viewer{history: []obj{saw(1, 1), saw(5, 90)}}, nil, 2, []string{"e2", "e3"}},
+		"several marked at once":           {viewer{history: []obj{saw(2, 1), saw(3, 1), saw(1, 1)}}, nil, 2, []string{"e4", "e5"}},
+		"some of the next ones are there":  {viewer{history: []obj{saw(1, 1)}}, []int{1, 2}, 2, []string{"e3"}},
+		"all of it was watched":            {viewer{history: []obj{saw(6, 1)}}, nil, 2, nil},
+		"another show with the same name":  {viewer{held: []obj{{"ratingKey": "77", "Guid": []obj{{"id": "tvdb://9"}}}}, history: []obj{saw(4, 1)}}, nil, 1, []string{"e1"}},
+		"the whole show, whatever is seen": {viewer{history: []obj{saw(4, 1)}}, nil, 0, []string{"e1", "e2", "e3", "e4", "e5", "e6"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(tc.have...), single: singles(50, allSix...)}
+			newHarness(t, nil, s, []string{"s1"}, follow(&tc.viewer, t, tc.ahead)).pass(t)
+			equal(t, "grabs", s.grabs, tc.want)
+		})
+	}
+}
+
+func TestFetchesMoreAsYouWatch(t *testing.T) {
+	v := &viewer{}
+	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(1, 2), single: singles(50, allSix...)}
+	h := newHarness(t, nil, s, []string{"s1"}, follow(v, t, 2))
+	h.pass(t)
+	equal(t, "before", s.grabs, nil)
+	v.history = []obj{saw(1, 0)}
+	h.pass(t)
+	equal(t, "after one", s.grabs, []string{"e3"})
+	s.episodes, v.down = threeSeasons(1, 2, 3), true
+	h.pass(t) // Plex being down changes nothing
+	equal(t, "while Plex is down", s.grabs, []string{"e3"})
+}
+
+func TestPacksWhenOnlySomeEpisodesAreWanted(t *testing.T) {
+	season := func(seeders int) obj { return pack("season", seeders, 1, 2, 3, 4, 5, 6) }
+	one := slices.Collect(func(yield func(obj) bool) {
+		for id := 1; id <= 6 && yield(episode(id, nil)); id++ {
+		}
+	})
+	for name, tc := range map[string]struct {
+		episodes []obj
+		seasons  []obj
+		single   map[string][]obj
+		seen     []obj
+		want     []string
+	}{
+		"seeded episodes go before a season pack": {one, []obj{season(90)}, singles(50, 1, 2), nil, []string{"e1", "e2"}},
+		"a season pack goes before weak episodes": {one, []obj{season(90)}, singles(1, 1, 2), nil, []string{"season"}},
+		"seeded episodes go before a series pack": {threeSeasons(), []obj{seriesPack("series", 90, allSix), release("e1", 50, 1), release("e2", 50, 2)}, nil, nil, []string{"e1", "e2"}},
+		"only the next few of a series pack":      {threeSeasons(1, 2), []obj{seriesPack("series", 90, allSix)}, nil, []obj{saw(2, 1)}, []string{"series"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			found := tc.seasons
+			for _, e := range tc.single {
+				found = append(found, e...)
+			}
+			slices.SortStableFunc(found, func(a, b obj) int { return len(b["guid"].(string)) - len(a["guid"].(string)) })
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: tc.episodes, season: found, single: tc.single}
+			h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{history: tc.seen}, t, 2))
+			h.pass(t)
+			h.pass(t)
+			slices.Sort(s.grabs)
+			equal(t, "grabs", s.grabs, tc.want)
+			if tc.want[0] == "series" && (len(s.wanted) != 1 || fmt.Sprint(s.wanted[0]) != "[3 4]") {
+				t.Errorf("took %v from the pack, want the next two", s.wanted)
+			}
+		})
+	}
+}
+
+func TestStartFrom(t *testing.T) {
+	deleted := obj{"episodeId": 5, "eventType": "episodeFileDeleted", "date": testNow.AddDate(0, 0, -9)}
+	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(), single: singles(50, allSix...), history: []obj{deleted}}
+	v := &viewer{history: []obj{saw(1, 2)}}
+	h := newHarness(t, nil, s, []string{"s1"}, follow(v, t, 2))
+	for id, want := range map[int]error{5: nil, 99: ErrUnknownTitle} {
+		if err := h.StartFrom(t.Context(), "series", 1, id); !errors.Is(err, want) {
+			t.Errorf("episode %d: %v", id, err)
+		}
+	}
+	if err := h.StartFrom(t.Context(), "movie", 1, 1); !errors.Is(err, ErrUnknownTitle) {
+		t.Errorf("a film: %v", err)
+	}
+	h.pass(t)
+	equal(t, "grabs", s.grabs, []string{"e5", "e6"}) // e5 too, though it was deleted
+	_, got := statuses(t, h)
+	if show := got["S"]; !show.CanStart || show.Count(Past) != 4 || show.Watched != nil {
+		t.Errorf("got %+v", show)
+	}
+
+	// Watching something after that counts again.
+	h.clock = h.clock.Add(48 * time.Hour)
+	v.history = append([]obj{saw(2, -1)}, v.history...)
+	h.pass(t)
+	_, got = statuses(t, h)
+	if show := got["S"]; show.Watched == nil || show.Watched.Episode != 2 || !slices.Contains(s.grabs, "e3") {
+		t.Errorf("grabs %v, got %+v", s.grabs, show.Watched)
+	}
+}
+
+func TestGetAgainGoesBack(t *testing.T) {
+	s := &fakeArr{
+		titles: []obj{series(1, nil)}, episodes: threeSeasons(3, 4, 5, 6), single: singles(50, 1, 2),
+		history: []obj{{"episodeId": 2, "eventType": "episodeFileDeleted", "date": testNow.AddDate(0, 0, -9)}},
+	}
+	h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{history: []obj{saw(2, 10)}}, t, 2))
+	h.pass(t)
+	equal(t, "before", s.grabs, nil)
+	if err := h.GetAgain(t.Context(), "series", 1); err != nil {
+		t.Fatal(err)
+	}
+	h.pass(t)
+	equal(t, "after", s.grabs, []string{"e2"})
+}
+
+func TestTakesMoreFromAPackThatIsThere(t *testing.T) {
+	video := func(episodes ...int) obj {
+		ids := []obj{}
+		for _, id := range episodes {
+			ids = append(ids, obj{"id": id, "seriesId": 1})
+		}
+		return obj{"path": fmt.Sprint("/downloads/pack/", episodes), "episodes": ids, "releaseGroup": "GRP"}
+	}
+	for name, tc := range map[string]struct {
+		files   []obj
+		swapped string
+		dryRun  bool
+		imports []string // the files
+		grabs   []string
+	}{
+		"the wanted episodes only":            {[]obj{video(1), video(3), video(4), video(5), video()}, "", false, []string{"/downloads/pack/[3]", "/downloads/pack/[4]"}, nil},
+		"the rest is searched for":            {[]obj{video(4)}, "", false, []string{"/downloads/pack/[4]"}, []string{"e3"}},
+		"not a file with one that isn't due":  {[]obj{video(3), video(4, 5)}, "", false, []string{"/downloads/pack/[3]"}, []string{"e4"}},
+		"not from a release that was swapped": {[]obj{video(3), video(4)}, "The.Pack", false, nil, []string{"e3", "e4"}},
+		"the pack is gone":                    {nil, "", false, nil, []string{"e3", "e4"}},
+		"a dry run":                           {[]obj{video(3), video(4)}, "", true, nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(1, 2), single: singles(50, allSix...), inPack: tc.files}
+			change := follow(&viewer{history: []obj{saw(2, 1)}}, t, 2)
+			h := newHarness(t, nil, s, []string{"s1"}, func(c *config.Config) { change(c); c.DryRun = tc.dryRun })
+			key := h.key("series", 1)
+			if err := h.store.KeepPack(t.Context(), key, store.Pack{Hash: "ABC", Name: "The Pack", Path: "/downloads/pack"}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.swapped != "" {
+				if err := h.store.SwapOut(t.Context(), key, tc.swapped, testNow); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.pass(t)
+			var got []string
+			for _, b := range s.bodies {
+				if files, ok := b["files"].([]any); ok && b["name"] == "ManualImport" {
+					f := files[0].(obj)
+					if f["downloadId"] != "ABC" || f["releaseGroup"] != "GRP" || b["importMode"] != "copy" {
+						t.Errorf("sent %v", b)
+					}
+					got = append(got, f["path"].(string))
+				}
+			}
+			equal(t, "imports", got, tc.imports)
+			equal(t, "grabs", s.grabs, tc.grabs)
+
+			// One that didn't come in is searched for the next time, and not imported over and over.
+			before := len(s.bodies)
+			h.pass(t)
+			if len(tc.imports) == 2 && (len(s.bodies) != before || !slices.Equal(s.grabs, []string{"e3", "e4"})) {
+				t.Errorf("then sent %v and grabbed %v", s.bodies[before:], s.grabs)
+			}
+		})
+	}
+}

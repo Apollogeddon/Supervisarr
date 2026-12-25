@@ -89,6 +89,8 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	go func() { failed <- srv.ListenAndServe() }()
 	defer func() { _ = srv.Close() }()
 
+	go sup.KeepForYou(ctx)
+
 	tick := time.NewTicker(cfg.Interval)
 	defer tick.Stop()
 	for {

@@ -16,6 +16,9 @@ const mediaDeletion = "allowMediaDeletion"
 // checkSettings keeps the other apps set up for streams. It checks on every pass, as a new library
 // starts with everything on. A failure is only logged, as it must not hold up the rest.
 func (s *Supervisor) checkSettings(ctx context.Context) {
+	if s.cfg.Plex.Ratings != "" {
+		s.useRatings(ctx, plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token))
+	}
 	if s.cfg.Watchlist.Mode != config.Stream {
 		return
 	}
@@ -31,6 +34,46 @@ func (s *Supervisor) checkSettings(ctx context.Context) {
 	server := plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token)
 	s.checkLibraries(ctx, server)
 	s.checkServer(ctx, server)
+}
+
+// ratingsSource is the setting of whose ratings a film library uses. Libraries of shows have none, as
+// Plex only has TMDB's for them.
+const ratingsSource = "ratingsSource"
+
+var plexRatings = map[config.Ratings]string{config.TMDB: "themoviedb", config.IMDB: "imdb", config.RottenTomatoes: "rottentomatoes"}
+
+// useRatings has every film library show and sort by the ratings that the user picked.
+func (s *Supervisor) useRatings(ctx context.Context, server *plex.Client) {
+	want := plexRatings[s.cfg.Plex.Ratings]
+	libraries, err := server.Libraries(ctx)
+	if err != nil {
+		s.log.Error("could not check whose ratings Plex uses", "err", err)
+		return
+	}
+	for _, l := range libraries {
+		if l.Type != plex.Movie {
+			continue
+		}
+		settings, err := server.Settings(ctx, l)
+		if err != nil {
+			s.log.Error("could not check whose ratings Plex uses", "library", l.Title, "err", err)
+			continue
+		}
+		differs := func(x plex.Setting) bool { return x.ID == ratingsSource && x.Value != any(want) }
+		if !slices.ContainsFunc(settings, differs) {
+			continue
+		}
+		_ = s.act(ctx, "use ratings", "", l.Title, "refresh the library's metadata in Plex to see them on what it has already", func() error {
+			if err := server.Change(ctx, l, ratingsSource, want); err != nil {
+				return err
+			}
+			settings, err := server.Settings(ctx, l)
+			if err == nil && slices.ContainsFunc(settings, differs) {
+				return errStillOn
+			}
+			return err
+		})
+	}
 }
 
 // useHardLinks has an app link what it imports. Copying a stream would download all of it.

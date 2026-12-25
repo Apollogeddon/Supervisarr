@@ -38,6 +38,7 @@ type rig struct {
 	radarr, sonarr *app
 	fakes          *fakes
 	libraries      config.Libraries
+	ahead          int // episodes of a show in stream mode, or 0 for all of them
 }
 
 // pass runs one pass with a new database, and returns the folder it's in.
@@ -56,7 +57,7 @@ func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist .
 	cfg := config.Default()
 	cfg.DryRun = dryRun
 	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag}
-	cfg.Download.MinFreeSpaceGB = 0
+	cfg.Download.MinFreeSpaceGB, cfg.Stream.Ahead = 0, r.ahead
 	cfg.Libraries, cfg.Plex.URL = r.libraries, r.fakes.url
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
 	cfg.Sonarr = config.Arr{URL: r.sonarr.url, APIKey: apiKey}
@@ -248,7 +249,8 @@ func TestRealApps(t *testing.T) {
 			t.Errorf("the file is gone: %v", err)
 		}
 	})
-	t.Run("gets a finished show from one series pack", func(t *testing.T) {
+	t.Run("takes only the next episodes from a series pack, and more later", func(t *testing.T) {
+		r.ahead = 3
 		kept := seedFinishedShow(t, r.sonarr, filepath.Join(media, "tv"))
 		watchlist := []string{"m604", fmt.Sprintf("s%d", finishedShow)}
 		s, _ := r.supervisor(t, false, config.Stream, watchlist...)
@@ -270,23 +272,24 @@ func TestRealApps(t *testing.T) {
 		}
 		r.fakes.finishTorrent(wholeShowName, wholeShow, "tv-sonarr", downloads)
 		sonarr := arr.NewSonarr(r.sonarr.url, apiKey)
-		allThere := func() bool {
+		// Episode 13 was deleted.
+		files := func() (ids []int) {
 			episodes, err := sonarr.Episodes(t.Context(), 2)
-			return err == nil && !slices.ContainsFunc(episodes, func(e arr.Episode) bool { return e.ID != 13 && !e.HasFile })
+			if err != nil {
+				t.Error(err)
+			}
+			for _, e := range episodes {
+				if e.HasFile {
+					ids = append(ids, e.ID)
+				}
+			}
+			return ids
 		}
+		first, more := []int{11, 12, 14}, []int{11, 12, 14, 15, 16, 17}
 		waitFor(t, r.sonarr, "the import", func() bool {
 			q, err := sonarr.QueuedEpisodes(t.Context())
-			return err == nil && len(q) > 0 && q[12].Finished() && allThere()
+			return err == nil && len(q) > 0 && q[12].Finished() && slices.Equal(files(), first)
 		})
-		episodes, err := sonarr.Episodes(t.Context(), 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range episodes {
-			if e.HasFile != (e.ID != 13) {
-				t.Errorf("episode %d has a file: %v", e.ID, e.HasFile)
-			}
-		}
 		if b, err := os.ReadFile(kept); string(b) != "x" {
 			t.Errorf("the episode that was there has changed: %d bytes, %v", len(b), err)
 		}
@@ -310,9 +313,70 @@ func TestRealApps(t *testing.T) {
 		if len(r.fakes.dropped) != dropped {
 			t.Error("the torrent was removed")
 		}
+
+		if err := s.StartFrom(t.Context(), "series", 2, 15); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, r.sonarr, "the next episodes", func() bool {
+			if err := s.Pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			return slices.Equal(files(), more)
+		})
+		r.wantGrabs(t) // they were there already
 		st, err := s.Details(t.Context(), "series", 2)
-		if err != nil || st.State != supervisor.Ready || st.Count(supervisor.Ready) != 8 || st.Count(supervisor.Deleted) != 1 {
+		if err != nil || st.State != supervisor.Ready || st.Count(supervisor.Ready) != 6 || st.Count(supervisor.Deleted) != 1 || st.Count(supervisor.Later) != 2 {
 			t.Errorf("the show is %s with %d ready and %d deleted, error %v", st.State, st.Count(supervisor.Ready), st.Count(supervisor.Deleted), err)
+		}
+	})
+	t.Run("keeps a show and a movie for good", func(t *testing.T) {
+		kept := map[*app]string{r.sonarr: filepath.Join(media, "kept-tv"), r.radarr: filepath.Join(media, "kept-movies")}
+		for a, path := range kept {
+			// Neither app looks for what is gone in a root folder that is empty, as its disk may be missing.
+			if err := os.MkdirAll(filepath.Join(path, "Another"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			a.addRoot(t, path)
+		}
+		r.fakes.addLibrary("Kept Shows", "show", kept[r.sonarr])
+		r.fakes.addLibrary("Kept Movies", "movie", kept[r.radarr])
+		r.libraries.Permanent = []config.Library{{Name: "Kept Shows", Type: config.Shows}, {Name: "Kept Movies", Type: config.Movies}}
+		defer func() { r.libraries.Permanent = nil }()
+		// The movie has left the watchlist, and is kept all the same.
+		s, _ := r.supervisor(t, false, config.Stream, fmt.Sprintf("s%d", finishedShow))
+		if err := errors.Join(s.Keep(t.Context(), "series", 2), s.Keep(t.Context(), "movie", 2)); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		waitFor(t, r.sonarr, "its own search", func() bool {
+			if err := s.Pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, r.fakes.takeGrabs()...)
+			return len(got) > 0
+		})
+		// Sonarr's own search doesn't take the series pack.
+		if want := []string{hash(8)}; !slices.Equal(got, want) {
+			t.Errorf("grabbed %v, want %v", got, want)
+		}
+		type title struct {
+			Path      string
+			Monitored bool
+			Tags      []int
+		}
+		for what, a := range map[string]*app{"series/2": r.sonarr, "movie/2": r.radarr} {
+			var is title
+			a.call(t, http.MethodGet, what, nil, &is)
+			if filepath.Dir(is.Path) != kept[a] || !is.Monitored || len(is.Tags) > 0 {
+				t.Errorf("%s is %+v", what, is)
+			}
+		}
+		// The streams stay where they were, and aren't copied.
+		time.Sleep(3 * time.Second)
+		streams, _ := filepath.Glob(filepath.Join(media, "tv", "Finished Show", "*", "*.mkv"))
+		copies, _ := filepath.Glob(filepath.Join(kept[r.sonarr], "*", "*", "*"))
+		if len(streams) != 5 || len(copies) > 0 {
+			t.Errorf("streams %v, copies %v", streams, copies)
 		}
 	})
 	t.Run("adds titles", func(t *testing.T) {
@@ -352,14 +416,21 @@ func TestRealApps(t *testing.T) {
 		// In download mode, as stream mode would go on to search for every episode.
 		r.pass(t, false, config.Download, "m604", "m550", "s121361")
 		movies, shows := r.radarr.titles(t, "movie"), r.sonarr.titles(t, "series")
-		if len(movies) != 2 || len(shows) != 1 {
+		// The movie and the show that were kept are still there.
+		if len(movies) != 2 || len(shows) != 2 {
 			t.Fatalf("got movies %v and shows %v", movies, shows)
 		}
 		for _, x := range append(movies, shows...) {
+			if strings.Contains(x.Path, "/kept-") {
+				if !x.Monitored || len(x.Tags) > 0 {
+					t.Errorf("a kept title is now %+v", x)
+				}
+				continue
+			}
 			if x.Monitored || len(x.Tags) != 1 {
 				t.Errorf("added as %+v, want it tagged and unmonitored", x)
 			}
-			if x.TMDB != deletedMovie && !strings.Contains(x.Path, "/drama-") {
+			if !strings.Contains(x.Path, "/drama-") {
 				t.Errorf("added to %s, want the drama library", x.Path)
 			}
 		}

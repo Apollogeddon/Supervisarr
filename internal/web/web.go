@@ -32,7 +32,7 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "forYou": func() bool { return false }}).Parse(pagesHTML))
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
@@ -45,9 +45,16 @@ type Source interface {
 	Decisions(ctx context.Context, limit int) ([]store.Decision, error)
 	SearchNow(ctx context.Context, kind string, id int) error
 	Swap(ctx context.Context, kind string, id, episode int) error
+	Keep(ctx context.Context, kind string, id int) error
+	StartFrom(ctx context.Context, kind string, id, episode int) error
 	GetAgain(ctx context.Context, kind string, id int) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
+	ForYouOn() bool
+	ForYou(ctx context.Context) (supervisor.ForYou, error)
+	AddSuggested(ctx context.Context, kind, id string) error
+	Dismiss(ctx context.Context, kind, id string, why store.Mark) error
+	SuggestedPoster(ctx context.Context, kind, id string) ([]byte, error)
 }
 
 type handler struct {
@@ -56,12 +63,14 @@ type handler struct {
 	wake   func()
 	now    func() time.Time
 	guard  *guard
+	pages  *template.Template
 }
 
 // New returns the pages' handler, which asks for password. wake is called when a pass should run at
 // once.
 func New(source Source, password string, log *slog.Logger, wake func()) http.Handler {
 	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: newGuard(password)}
+	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
 	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
@@ -71,6 +80,13 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))
 	mux.HandleFunc("POST /again", h.guard.protect(h.act(whole(source.GetAgain), "again")))
 	mux.HandleFunc("POST /swap", h.guard.protect(h.act(source.Swap, "swap")))
+	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
+	mux.HandleFunc("POST /start", h.guard.protect(h.act(source.StartFrom, "start")))
+	if source.ForYouOn() {
+		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
+		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
+		mux.HandleFunc("POST /for-you", h.guard.protect(h.answer))
+	}
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
 	mux.HandleFunc("POST /login", h.login)
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +126,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) render(w http.ResponseWriter, status int, name string, data any) {
 	var b bytes.Buffer
-	if err := pages.ExecuteTemplate(&b, name, data); err != nil {
+	if err := h.pages.ExecuteTemplate(&b, name, data); err != nil {
 		h.log.Error("could not draw a page", "page", name, "err", err)
 		http.Error(w, "supervisarr couldn't draw this page. The log has the details.", http.StatusInternalServerError)
 		return
@@ -148,6 +164,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
 			http.Error(w, "There is no file or download to swap any more. Go back and reload the page.", http.StatusConflict)
+			return
+		case errors.Is(err, supervisor.ErrNowhereToKeep):
+			http.Error(w, "There is no permanent library to keep it in. Add one to libraries.permanent in the settings.", http.StatusConflict)
 			return
 		case err != nil:
 			h.log.Error("could not do what the page asked", "action", name, "err", err)
@@ -242,6 +261,10 @@ func doneNotice(done string) string {
 		return "Searching now. This page changes once something is found, which can take a few minutes."
 	case "swap":
 		return "Swapping it. This page changes once another release is found, which can take a few minutes."
+	case "start":
+		return "Starting from there. Episodes are looked for in the next check, which can take a few minutes."
+	case "keep":
+		return "Keeping it. It moves in the next check, and then downloads for good."
 	case "again":
 		return "Getting it again. This page changes once something is found, which can take a few minutes."
 	}
@@ -263,13 +286,15 @@ func newRow(t supervisor.TitleStatus, now time.Time) row {
 		{supervisor.Looking, "to find"},
 		{supervisor.Later, "for later"},
 		{supervisor.Deleted, "deleted"},
+		{supervisor.Past, "before where you are"},
 	} {
 		if n := t.Count(c.state); n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n, c.words))
 		}
 	}
 	if len(parts) > 0 {
-		r.Summary = episodesAre + strings.Join(parts, " · ")
+		// So that a line can end with a dot, but not start with one.
+		r.Summary = episodesAre + strings.Join(parts, "\u00a0· ")
 	}
 	if t.CanGetAgain() {
 		r.Again = "Get again"
@@ -309,12 +334,15 @@ func newEvent(d store.Decision, now time.Time) event {
 		"remove show":         {"Removed", "Would remove"},
 		"grab":                {"Fetched", "Would fetch"},
 		"wait":                {"Found nothing for", "Found nothing for"},
+		"import":              {"Got from a pack you have:", "Would get from a pack you have:"},
 		"clear":               {"Tidied up after", "Would tidy up after"},
+		"keep":                {"Kept for good:", "Would keep for good:"},
 		"swap":                {"Swapped", "Would swap"},
 		"stop fetching":       {"Stopped fetching", "Would stop fetching"},
 		"use hard links":      {"Turned on hard links in", "Would turn on hard links in"},
 		"keep offline titles": {"Stopped Plex emptying the trash on", "Would stop Plex emptying the trash on"},
 		"stop scans":          {"Stopped Plex reading whole files for", "Would stop Plex reading whole files for"},
+		"use ratings":         {"Changed whose ratings Plex uses in", "Would change whose ratings Plex uses in"},
 		"create library":      {"Created the library", "Would create the library"},
 	}
 	verb, ok := verbs[d.Action]

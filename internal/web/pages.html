@@ -16,7 +16,8 @@
 
 {{define "nav"}}<li><a class="nav-link" href="/"{{if eq . "Overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}<span>Overview</span></a></li>
 <li><a class="nav-link" href="/titles"{{if eq . "Titles"}} aria-current="page"{{end}}>{{icon "tv"}}<span>Titles</span></a></li>
-<li><a class="nav-link" href="/activity"{{if eq . "Activity"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Activity</span></a></li>{{end}}
+{{if forYou}}<li><a class="nav-link" href="/for-you"{{if eq . "For You"}} aria-current="page"{{end}}>{{icon "sparkles"}}<span>For You</span></a></li>
+{{end}}<li><a class="nav-link" href="/activity"{{if eq . "Activity"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Activity</span></a></li>{{end}}
 
 {{define "logout"}}<form method="post" action="/logout"><button class="nav-button">{{icon "log-out"}}<span>Log out</span></button></form>{{end}}
 
@@ -59,6 +60,30 @@
 {{define "events"}}<ol class="list">
 {{range .}}<li class="event"><time>{{.When}}</time><div><p class="event-what">{{.What}}</p><p class="event-why">{{.Why}}</p></div></li>
 {{end}}</ol>{{end}}
+
+{{define "foryou"}}{{template "top" "For You"}}
+<div class="dash-top"><h1>For You</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
+{{template "notices" .}}
+{{range .Rows}}<section class="card">
+<header class="card-header"><h2>{{.Heading}}</h2></header>
+<ul class="shelf">
+{{range .Picks}}<li>
+<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/for-you/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
+<h3 class="poster-name">{{.Name}}</h3>
+<p class="poster-about">{{.About}}</p>
+<p class="poster-more">{{.Reason}}</p>
+<form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<button class="btn btn-primary" name="answer" value="add" aria-label="Add {{.Name}} to your watchlist">{{icon "plus"}}Add</button>
+<button class="btn btn-secondary" name="answer" value="seen" aria-label="Seen it: {{.Name}}">{{icon "eye"}}Seen it</button>
+<button class="btn btn-secondary" name="answer" value="no" aria-label="Not interested in {{.Name}}">{{icon "thumbs-down"}}Not interested</button>
+</form>
+</li>
+{{end}}</ul>
+</section>
+{{else}}<div class="card empty">{{icon "sparkles"}}<p>{{.Empty}}</p></div>
+{{end}}
+<div><p class="title-meta">Suggestions come from what you watched, rated and put on your watchlist, and the titles Plex lists as similar. Add puts a title on your Plex watchlist.</p></div>
+{{template "bottom" "For You"}}{{end}}
 
 {{define "overview"}}{{template "top" "Overview"}}
 <div class="dash-top"><h1>Overview</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
@@ -165,14 +190,32 @@
 {{if .Known}}<p class="title-meta">{{.Percent}}% downloaded</p><progress class="meter" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
 {{if .Detail}}<p class="health"><span class="pill {{.Tone}}">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>{{end}}
 {{with .Facts}}<dl class="facts">{{range .}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>{{end}}
-{{if or .CanSearch .Again .CanSwap}}<div class="title-actions">
+{{if or .CanSearch .Again .CanSwap .Starts .KeepsIn}}<div class="title-actions">
 {{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary">{{icon "search"}}Search now</button></form>{{end}}
 {{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
-{{if .CanSwap}}<details class="swap"><summary class="btn btn-secondary">{{icon "repeat-2"}}Swap release</summary>
+{{if .Starts}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="start-from">{{icon "play"}}Start from</button>
+<dialog class="modal" id="start-from" aria-labelledby="start-from-title"><div class="modal-body">
+<header><h2 id="start-from-title">Start from</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p>Only the next few episodes are fetched, and more as you watch. Pick where to start, whatever you watched before.</p>
+{{if .Latest}}<form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode" value="{{.Latest}}"><button class="btn btn-primary">Latest 3 episodes</button></form>{{end}}
+<form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<label for="start">Episode</label><select id="start" name="episode">{{range .Starts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+<button class="btn btn-secondary">Start from this episode</button></form>
+</div></dialog>{{end}}
+{{if .KeepsIn}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep">{{icon "heart"}}Keep</button>
+<dialog class="modal" id="keep" aria-labelledby="keep-title"><div class="modal-body">
+<header><h2 id="keep-title">Keep {{.Title}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<form method="post" action="/keep"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<p>{{if .Seasons}}Moves this show to {{.KeepsIn}}. Sonarr then downloads every episode for good in the best quality it finds, and new ones as they air. A long show takes a lot of disk space.{{else}}Moves this film to {{.KeepsIn}}. Radarr then downloads it for good in the best quality it finds.{{end}}</p>
+{{if .Streams}}<p>You can go on watching the stream until you delete it in Plex.</p>{{end}}
+<button class="btn btn-primary">Keep in {{.KeepsIn}}</button></form></div></dialog>{{end}}
+{{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap">{{icon "repeat-2"}}Swap</button>
+<dialog class="modal" id="swap" aria-labelledby="swap-title"><div class="modal-body">
+<header><h2 id="swap-title">Swap the release</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <form method="post" action="/swap"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
 <p>For a release that won't play or is the wrong one. This deletes it and looks for another, so there may be nothing to watch until one is found.</p>
 {{with .Swaps}}<label for="episode">Episode</label><select id="episode" name="episode">{{range .}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
-<button class="btn btn-danger">{{icon "trash-2"}}Delete and find another</button></form></details>{{end}}
+<button class="btn btn-danger">{{icon "trash-2"}}Delete and find another</button></form></div></dialog>{{end}}
 </div>{{end}}
 </div>
 </section>

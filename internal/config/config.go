@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,19 +26,22 @@ const (
 
 // Config is every setting.
 type Config struct {
-	Interval      time.Duration `yaml:"interval"`
-	DryRun        bool          `yaml:"dry_run"`
-	DataDir       string        `yaml:"data_dir"`
-	Listen        string        `yaml:"listen"`
-	Web           Web           `yaml:"web"`
-	Plex          Plex          `yaml:"plex"`
-	Radarr        Arr           `yaml:"radarr"`
-	Sonarr        Arr           `yaml:"sonarr"`
-	Libraries     Libraries     `yaml:"libraries"`
+	Interval  time.Duration `yaml:"interval"`
+	DryRun    bool          `yaml:"dry_run"`
+	DataDir   string        `yaml:"data_dir"`
+	Listen    string        `yaml:"listen"`
+	Web       Web           `yaml:"web"`
+	Plex      Plex          `yaml:"plex"`
+	Radarr    Arr           `yaml:"radarr"`
+	Sonarr    Arr           `yaml:"sonarr"`
+	Libraries Libraries     `yaml:"libraries"`
+	// ForYou turns on the page of suggestions.
+	ForYou        bool          `yaml:"for_you"`
 	Watchlist     Watchlist     `yaml:"watchlist"`
 	HomeAssistant HomeAssistant `yaml:"home_assistant"`
 	Releases      Releases      `yaml:"releases"`
 	Download      DownloadRules `yaml:"download"`
+	Stream        StreamRules   `yaml:"stream"`
 }
 
 // Web is the web page, which is only served when it has a password.
@@ -71,7 +75,19 @@ type Plex struct {
 	TurnOffAnalysis bool `yaml:"turn_off_analysis"`
 	// TurnOffAutoTrash keeps titles in every library while their files can't be seen.
 	TurnOffAutoTrash bool `yaml:"turn_off_auto_trash"`
+	// Ratings is where the server's film libraries take their ratings from, or "" to leave it.
+	Ratings Ratings `yaml:"ratings"`
 }
+
+// Ratings is whose ratings Plex shows and sorts by.
+type Ratings string
+
+// The ratings that Plex can use.
+const (
+	RottenTomatoes Ratings = "rotten_tomatoes"
+	IMDB           Ratings = "imdb"
+	TMDB           Ratings = "tmdb"
+)
 
 // Arr is a Radarr or Sonarr server. One without a URL is left out.
 type Arr struct {
@@ -80,6 +96,8 @@ type Arr struct {
 	// QualityProfile and RootFolder default to the server's first.
 	QualityProfile string `yaml:"quality_profile"`
 	RootFolder     string `yaml:"root_folder"`
+	// KeepProfile is the quality profile that titles you keep change to, or "" to leave it.
+	KeepProfile string `yaml:"keep_profile"`
 }
 
 // Enabled reports whether the server is in use.
@@ -105,6 +123,12 @@ type DownloadRules struct {
 	MinFreeSpaceGB float64 `yaml:"min_free_space_gb"`
 }
 
+// StreamRules apply in stream mode only.
+type StreamRules struct {
+	// Ahead is how many episodes of a show to have ready, or 0 for all of them.
+	Ahead int `yaml:"ahead"`
+}
+
 // Default is the configuration before a file is read. It starts in dry-run mode, so a new install
 // shows what it would do before it does anything.
 func Default() Config {
@@ -117,6 +141,7 @@ func Default() Config {
 		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr"},
 		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour},
 		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
+		Stream:    StreamRules{Ahead: 3},
 	}
 }
 
@@ -136,7 +161,7 @@ func Check(path string) error {
 	if err != nil {
 		return err
 	}
-	for _, secret := range []*string{&c.Plex.Token, &c.Radarr.APIKey, &c.Sonarr.APIKey, &c.Web.APIKey} {
+	for _, secret := range []*string{&c.Plex.Token, &c.Radarr.APIKey, &c.Sonarr.APIKey, &c.Web.APIKey, &c.Web.Password} {
 		if *secret == "" {
 			*secret = strings.Repeat("x", minAPIKey)
 		}
@@ -200,12 +225,16 @@ func (c Config) validate() error {
 		"web.api_key is under the minimum of %d characters", minAPIKey)
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
+	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
+	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
+	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")
 	check(c.Interval >= time.Minute, "interval is %s, under the minimum of 1m", c.Interval)
 	check(c.Releases.MinSeeders >= 0, "releases.min_seeders is negative")
 	check(c.Releases.StalledAfter == 0 || c.Releases.StalledAfter >= time.Hour,
 		"releases.stalled_after is %s, under the minimum of 1h; 0 turns it off", c.Releases.StalledAfter)
 	check(c.Download.Ahead >= 1, "download.ahead is %d, under the minimum of 1", c.Download.Ahead)
+	check(c.Stream.Ahead >= 0, "stream.ahead is negative; 0 gets the whole show")
 	check(c.Download.MinFreeSpaceGB >= 0, "download.min_free_space_gb is negative")
 	return errors.Join(errs...)
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // Some shows, mostly finished ones, are only shared as a series pack: one torrent with several
@@ -129,6 +130,11 @@ func (s *Supervisor) clearPacks(ctx context.Context, lib *library) error {
 			}
 			continue
 		}
+		if d.Path != "" {
+			if err := s.store.KeepPack(ctx, s.key(kindShow, d.Series), store.Pack{Hash: hash, Name: d.Name, Path: d.Path}); err != nil {
+				return err
+			}
+		}
 		if err := s.act(ctx, "clear", kindShow, lib.series[i].Title, "Sonarr imported what it could from "+d.Name,
 			func() error { return s.sonarr.ClearDownload(ctx, d.QueueID) }); err != nil {
 			return err
@@ -148,9 +154,70 @@ func (s *Supervisor) stillImporting(ctx context.Context, d arr.Download, holds [
 	if err != nil {
 		return false, err
 	}
-	if !slices.ContainsFunc(episodes, func(e arr.Episode) bool { return !e.HasFile && !had[e.ID] && slices.Contains(holds, e.ID) }) {
+	waiting := map[int]bool{}
+	for _, e := range episodes {
+		if !e.HasFile && !had[e.ID] && slices.Contains(holds, e.ID) {
+			waiting[e.ID] = true
+		}
+	}
+	if len(waiting) == 0 {
 		return false, nil
 	}
 	recent, err := s.sonarr.Grabs(ctx, d.Series, s.now().Add(-retryAfter))
-	return slices.ContainsFunc(recent, func(g arr.Grab) bool { return plain(g.Release) == plain(d.Name) }), err
+	return slices.ContainsFunc(recent, func(g arr.Grab) bool { return plain(g.Release) == plain(d.Name) && waiting[g.Episode] }), err
+}
+
+// fromPacks imports the episodes in need that are in a pack from before, and takes them out of need.
+// The torrent client has the pack already, and Sonarr won't take the same one twice.
+func (s *Supervisor) fromPacks(ctx context.Context, sh arr.Series, episodes []arr.Episode, need map[int]bool) error {
+	packs, err := s.store.Packs(ctx, s.key(kindShow, sh.ID))
+	if err != nil || len(packs) == 0 {
+		return err
+	}
+	// One that didn't import the last time is searched for instead.
+	fresh := map[int]string{}
+	for _, e := range episodes {
+		ok, err := s.due(ctx, s.key("import", e.ID), nil)
+		if err != nil {
+			return err
+		}
+		if !need[e.ID] || !ok {
+			continue
+		}
+		fresh[e.ID] = episodeName(sh.Title, e)
+		if err := s.store.SetSearched(ctx, s.key("import", e.ID), s.now()); err != nil {
+			return err
+		}
+	}
+	turnedDown, err := s.store.SwappedOut(ctx, s.key(kindShow, sh.ID))
+	if err != nil {
+		return err
+	}
+	for _, p := range packs {
+		if len(fresh) == 0 {
+			return nil
+		}
+		if slices.ContainsFunc(turnedDown, func(name string) bool { return plain(name) == plain(p.Name) }) {
+			continue
+		}
+		files, err := s.sonarr.FilesIn(ctx, sh.ID, p.Path)
+		if err != nil {
+			s.log.Warn("could not look in a pack", "title", sh.Title, "pack", p.Name, "err", err)
+			continue
+		}
+		for _, f := range files {
+			if len(f.Episodes) == 0 || slices.ContainsFunc(f.Episodes, func(id int) bool { return fresh[id] == "" }) {
+				continue
+			}
+			if err := s.act(ctx, "import", kindShow, fresh[f.Episodes[0]], "it's in a pack that is there already: "+p.Name,
+				func() error { return s.sonarr.ImportFile(ctx, sh.ID, p.Hash, f) }); err != nil {
+				return err
+			}
+			for _, id := range f.Episodes {
+				delete(need, id)
+				delete(fresh, id)
+			}
+		}
+	}
+	return nil
 }

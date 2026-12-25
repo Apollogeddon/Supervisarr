@@ -186,3 +186,28 @@ func TestSwappedSeriesPackLeavesDeletedEpisodes(t *testing.T) {
 		t.Errorf("grabbed for episodes %s", got)
 	}
 }
+
+func TestSeriesPackFoundForAnotherSeason(t *testing.T) {
+	for name, tc := range map[string]struct {
+		have    []int
+		seasons map[string][]obj
+		want    []string
+	}{
+		"before weak episodes of later seasons": {nil, map[string][]obj{
+			"1": {pack("s1", 90, 1, 2), seriesPack("series", 50, allSix)},
+			"2": {release("e3", 50, 3), release("e4", 1, 4)},
+			"3": {release("e5", 2, 5), release("e6", 2, 6)},
+		}, []string{"s1", "e3", "series"}},
+		"for a season that lacks one episode": {[]int{3, 5, 6}, map[string][]obj{
+			"1": {pack("s1", 90, 1, 2), seriesPack("series", 50, allSix)},
+		}, []string{"s1", "series"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(tc.have...), seasons: tc.seasons}
+			h := newHarness(t, nil, s, []string{"s1"}, nil)
+			h.pass(t)
+			h.pass(t)
+			equal(t, "grabs", s.grabs, tc.want)
+		})
+	}
+}
