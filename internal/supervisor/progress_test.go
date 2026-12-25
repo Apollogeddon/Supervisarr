@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -149,7 +150,7 @@ func TestSearchesForEpisodesBeforeTakingAPack(t *testing.T) {
 		"both have a single":          {season, singles(50, 1, 2), []string{"e1", "e2"}},
 		"one has none":                {season, singles(50, 1), []string{"season"}},
 		"one has a weak one":          {season, map[string][]obj{"1": {release("e1", 50, 1)}, "2": {release("e2", 1, 2)}}, []string{"season"}},
-		"neither, and a weak pack":    {[]obj{pack("season", 1, 1, 2, 3, 4, 5, 6)}, nil, []string{"season"}},
+		"weak ones and a weak pack":   {[]obj{pack("season", 3, 1, 2, 3, 4, 5, 6)}, singles(1, 1, 2), []string{"e1", "e2"}},
 		"a series pack, with singles": {[]obj{seriesPack("series", 90, allSix)}, singles(50, 1, 2), []string{"e1", "e2"}},
 		"a series pack, without":      {[]obj{seriesPack("series", 90, allSix)}, singles(50, 2), []string{"series"}},
 		// A single and then a pack for the rest would get the first episode twice.
@@ -303,5 +304,51 @@ func TestSearchesForEpisodesOfAShortSeason(t *testing.T) {
 				t.Errorf("the reason was %q", why)
 			}
 		})
+	}
+}
+
+// A search can miss the best releases, as when an indexer is blocked for a while.
+func TestWaitsBeforeTakingAPackWithFewSeeders(t *testing.T) {
+	three := []obj{episode(1, nil), episode(2, nil), episode(3, nil)}
+	for name, weak := range map[string]obj{"a season pack": pack("pack", 1, 1, 2, 3), "a series pack": seriesPack("pack", 1, []int{1, 2, 3})} {
+		t.Run(name, func(t *testing.T) {
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: three, season: []obj{weak}}
+			h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{}, t, 2))
+			h.pass(t)
+			equal(t, "first grabs", s.grabs, nil)
+			h.clock = h.clock.Add(retryAfter)
+			h.pass(t)
+			equal(t, "later grabs", s.grabs, []string{"pack"})
+		})
+	}
+}
+
+// Stopping between a show's episodes would repeat its searches on the next pass.
+func TestFinishesTheEpisodesOfAShowItStarted(t *testing.T) {
+	s := &fakeArr{
+		titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil), episode(2, nil), episode(3, nil)},
+		season: []obj{pack("season", 90, 1, 2, 3)}, single: singles(50, 1, 2),
+	}
+	h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{}, t, 2))
+	s.onSearch = func() { h.clock = h.clock.Add(searchBudget) }
+	h.pass(t)
+	equal(t, "grabs", s.grabs, []string{"e1", "e2"})
+}
+
+func TestLeavesAGapBetweenSearches(t *testing.T) {
+	r := &fakeArr{titles: []obj{movie(1, nil), movie(2, nil)}}
+	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil)}}
+	h := newHarness(t, r, s, []string{"m1", "m2", "s1"}, func(c *config.Config) { c.Releases.SearchGap = 30 * time.Second })
+	took := func() { h.clock = h.clock.Add(10 * time.Second) }
+	r.onSearch, s.onSearch = took, took
+	var slept []time.Duration
+	h.sleep = func(_ context.Context, d time.Duration) error {
+		slept = append(slept, d)
+		h.clock = h.clock.Add(d)
+		return nil
+	}
+	h.pass(t)
+	if want := []time.Duration{30 * time.Second, 30 * time.Second}; !slices.Equal(slept, want) {
+		t.Errorf("slept %v, want %v", slept, want)
 	}
 }

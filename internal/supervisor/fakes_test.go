@@ -250,6 +250,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 	cfg.DryRun = false
 	cfg.Watchlist = config.Watchlist{Mode: config.Stream, Tag: "stream"}
 	cfg.Stream.Ahead = 0
+	cfg.Releases.SearchGap = 0
 	for _, a := range []struct {
 		fake *fakeArr
 		cfg  *config.Arr

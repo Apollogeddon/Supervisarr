@@ -85,7 +85,7 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		return s.act(ctx, "stop fetching", kindFilm, m.Title, "you deleted it", func() error { return s.radarr.UnmonitorMovie(ctx, m.ID) })
 	}
 	target := store.Target{Kind: kindFilm, ID: m.ID, Title: m.Title}
-	found, err := s.radarr.SearchMovie(ctx, m.ID)
+	found, err := s.search(ctx, func() ([]arr.Release, error) { return s.radarr.SearchMovie(ctx, m.ID) })
 	if err != nil {
 		s.logSearch(ctx, target, nil, 0, 0, err)
 		return err
@@ -153,6 +153,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	// By season, in the order they're watched.
 	var order []int
 	due := map[int][]arr.Episode{}
+	first := map[int]bool{} // seasons with an episode that hasn't been searched for before
 	need := map[int]bool{}
 	for _, e := range p.missing {
 		if !queued.Has(e.ID) {
@@ -177,6 +178,11 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 			order = append(order, e.Season)
 		}
 		due[e.Season] = append(due[e.Season], e)
+		last, err := s.store.LastSearch(ctx, s.key("episode", e.ID))
+		if err != nil {
+			return err
+		}
+		first[e.Season] = first[e.Season] || last.IsZero()
 	}
 	packs := map[string]arr.Release{}
 	for _, n := range order {
@@ -190,7 +196,8 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		}
 		want := season{
 			wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need, found: packs,
-			part: s.ahead() > 0 && len(episodes) < p.aired[n],
+			part:   s.ahead() > 0 && len(episodes) < p.aired[n],
+			choosy: s.ahead() > 0 && first[n],
 		}
 		if err := s.fetchSeason(ctx, sh, n, episodes, want, deadline); err != nil {
 			return err
@@ -233,7 +240,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 	}
 	if len(episodes) > 1 {
 		target := store.Target{Kind: kindShow, ID: sh.ID, Title: sh.Title, Season: n}
-		releases, err := s.sonarr.SearchSeason(ctx, sh.ID, n)
+		releases, err := s.search(ctx, func() ([]arr.Release, error) { return s.sonarr.SearchSeason(ctx, sh.ID, n) })
 		// Sonarr searches an airing anime season episode by episode, which can run too long;
 		// each episode is then searched for below.
 		if err != nil && (!errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil) {
@@ -245,7 +252,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			return err
 		}
 		if s.ahead() > 0 && want.needsSpare(releases, left, s.cfg.Releases.MinSeeders) {
-			return s.fetchFew(ctx, target, episodes, want, left, releases, deadline)
+			return s.fetchFew(ctx, target, episodes, want, left, releases)
 		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
 		s.logSearch(ctx, target, releases, grabbed, len(failed), searched)
@@ -265,7 +272,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			return err
 		}
 		target := store.Target{Kind: kindShow, ID: sh.ID, Title: sh.Title, Season: n, Episode: e.Number}
-		releases, err := s.sonarr.SearchEpisode(ctx, e.ID)
+		releases, err := s.search(ctx, func() ([]arr.Release, error) { return s.sonarr.SearchEpisode(ctx, e.ID) })
 		if err != nil {
 			s.logSearch(ctx, target, nil, 0, 0, err)
 			s.retrySoon(ctx, key, e.Aired)
@@ -292,12 +299,10 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 // fetchFew gets episodes of a season whose own search left some of them to a pack with spare episodes,
 // which is often all Sonarr finds that way. It searches for each episode before
 // choosing, and takes the pack only when one of them has no release with enough seeders.
-func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, episodes []arr.Episode, want season, left map[int]bool, releases []arr.Release, deadline time.Time) error {
+// It finishes even when the pass is out of time, as stopping would mean doing the same searches again.
+func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, episodes []arr.Episode, want season, left map[int]bool, releases []arr.Release) error {
 	for _, e := range episodes {
-		if !s.now().Before(deadline) {
-			return nil // they all stay due
-		}
-		found, err := s.sonarr.SearchEpisode(ctx, e.ID)
+		found, err := s.search(ctx, func() ([]arr.Release, error) { return s.sonarr.SearchEpisode(ctx, e.ID) })
 		if err != nil {
 			s.logSearch(ctx, t, nil, 0, 0, err)
 			return errors.Join(err, s.searched(ctx, episodes, true))
@@ -391,6 +396,27 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 		s.logGrab(ctx, t, r)
 	}
 	return err
+}
+
+// search runs a search once enough time has passed since the one before.
+func (s *Supervisor) search(ctx context.Context, do func() ([]arr.Release, error)) ([]arr.Release, error) {
+	if wait := s.cfg.Releases.SearchGap - s.now().Sub(s.searchedAt); wait > 0 {
+		if err := s.sleep(ctx, wait); err != nil {
+			return nil, err
+		}
+	}
+	defer func() { s.searchedAt = s.now() }()
+	return do()
+}
+
+// sleep waits for d, or until ctx is done.
+func sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
 }
 
 // nothing records that a search came to nothing.

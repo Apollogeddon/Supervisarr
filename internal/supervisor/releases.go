@@ -33,6 +33,7 @@ type season struct {
 	need    map[int]bool           // the whole show's episodes that are still to get, which series packs can cover
 	part    bool                   // whether a season pack has episodes that aren't wanted, or not yet
 	settled bool                   // whether such a pack is no longer a last resort, as single episodes won't do
+	choosy  bool                   // whether to wait for better than such a pack with too few seeders
 	found   map[string]arr.Release // the series packs that this pass found for the show, by GUID
 }
 
@@ -131,7 +132,8 @@ func (s season) next(ranked []arr.Release, left map[int]bool, minSeeders int, fa
 		// A well-seeded pack covers everything at once, so it goes before single episodes.
 		func(r arr.Release) bool { return r.FullSeason && seeded(r) && !s.spare(r) },
 		func(r arr.Release) bool { return seeded(r) && !s.spare(r) },
-		func(arr.Release) bool { return true },
+		func(r arr.Release) bool { return seeded(r) || !s.extra(r) },
+		func(arr.Release) bool { return !s.choosy },
 	} {
 		for _, r := range ranked {
 			if good(r) && !failed[r.GUID] && s.fits(r, left) {

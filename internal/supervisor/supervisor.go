@@ -44,6 +44,7 @@ type Supervisor struct {
 	store     *store.Store
 	log       *slog.Logger
 	now       func() time.Time
+	sleep     func(context.Context, time.Duration) error
 	told      map[string]bool // what a dry run or a warning has already reported
 	known     map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
@@ -55,6 +56,8 @@ type Supervisor struct {
 	viewsUntil time.Time
 	// progress is what the log last said of each show. Only a pass uses it.
 	progress map[string]string
+	// searchedAt is when the latest search ended. Only a pass uses it.
+	searchedAt time.Time
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
@@ -68,7 +71,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, shows: map[int]arr.Details{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, shows: map[int]arr.Details{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 	}
