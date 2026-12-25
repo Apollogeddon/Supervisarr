@@ -96,7 +96,7 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 	ranked := rank(found, s.cfg.Releases.MinSeeders)
 	ranked = ranked[:min(len(ranked), maxFailedGrabs)]
 	for i, r := range ranked {
-		if s.grab(ctx, &s.radarr.Client, target, r) == nil {
+		if s.grab(ctx, &s.radarr.Client, target, r, "") == nil {
 			s.logSearch(ctx, target, found, 1, i, nil)
 			return nil
 		}
@@ -190,7 +190,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		}
 		want := season{
 			wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need, found: packs,
-			part: s.ahead() > 0 && 2*len(episodes) < p.aired[n],
+			part: s.ahead() > 0 && len(episodes) < p.aired[n],
 		}
 		if err := s.fetchSeason(ctx, sh, n, episodes, want, deadline); err != nil {
 			return err
@@ -355,7 +355,11 @@ func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season
 		if !ok {
 			break
 		}
-		if s.grab(ctx, &s.sonarr.Client, t, r) != nil {
+		because := ""
+		if s.ahead() > 0 && want.extra(r) {
+			because = "pack, as not every episode has a release of its own with enough seeders"
+		}
+		if s.grab(ctx, &s.sonarr.Client, t, r, because) != nil {
 			failed[r.GUID] = true
 			continue
 		}
@@ -372,8 +376,8 @@ func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season
 	return grabbed
 }
 
-func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r arr.Release) error {
-	why := "best release with enough seeders"
+func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r arr.Release, because string) error {
+	why := cmp.Or(because, "best release with enough seeders")
 	if r.Seeders < s.cfg.Releases.MinSeeders {
 		why = "most seeders, as no release has enough"
 	}
