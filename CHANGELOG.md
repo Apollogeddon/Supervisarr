@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.5.0...v0.6.0) (2026-12-25)
+
+
+### Features
+
+* give each film and show a page of its own ([#13](https://github.com/Apollogeddon/Supervisarr/issues/13)) ([de87042](https://github.com/Apollogeddon/Supervisarr/commit/de8704215625c9b7864bb1b92ff9c4c3911b09a2))
+
 ## [0.5.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.4.0...v0.5.0) (2026-12-25)
 
 
