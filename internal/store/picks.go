@@ -44,9 +44,12 @@ type Pick struct {
 	// Missing is since when Plex doesn't have it, Lost since when its app doesn't, and Witness another title
 	// in the same folder, by the ID in its app, that has to be there still for it to count as deleted.
 	Missing time.Time
-	Lost    time.Time
-	Witness int
-	Hashes  []string // the torrents it leaves behind
+	// Unlisted is since when Plex's library doesn't list it, and Many whether others went along with it.
+	Unlisted time.Time
+	Many     bool
+	Lost     time.Time
+	Witness  int
+	Hashes   []string // the torrents it leaves behind
 }
 
 // Live reports whether the title is still only a suggestion.

@@ -30,6 +30,12 @@ func (r *rows) show(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	type shelf struct {
+		plex.Library
+		picks []*store.Pick
+		held  []plex.Held
+	}
+	var shelves []shelf
 	taken := map[*store.Pick]bool{}
 	var errs []error
 	for _, l := range libraries {
@@ -52,14 +58,26 @@ func (r *rows) show(ctx context.Context) error {
 			errs = append(errs, err)
 			continue
 		}
-		wanted := map[string]bool{}
+		// Of every library, before anything is made of one that is gone.
 		for _, p := range here {
-			on, err := r.look(r.about(ctx, p), p, l, held)
+			if !p.Arrived.IsZero() && p.Unlisted.IsZero() && heldAs(p, held) == nil {
+				p.Unlisted = r.now()
+				if err := r.save(r.about(ctx, p), p); err != nil {
+					return err
+				}
+			}
+		}
+		shelves = append(shelves, shelf{l, here, held})
+	}
+	for _, l := range shelves {
+		wanted := map[string]bool{}
+		for _, p := range l.picks {
+			on, err := r.look(r.about(ctx, p), p, l.Library, l.held)
 			if r.warn(p, err); on {
 				wanted[p.Key] = true
 			}
 		}
-		errs = append(errs, r.sync(serverWide(ctx), l, made[l.Key], wanted))
+		errs = append(errs, r.sync(serverWide(ctx), l.Library, made[l.Key], wanted))
 	}
 	return errors.Join(errs...)
 }
@@ -94,11 +112,11 @@ func (r *rows) look(ctx context.Context, p *store.Pick, l plex.Library, held []p
 		}
 		return false, r.missing(ctx, p, held)
 	}
-	if p.Arrived.IsZero() || p.Key != h.RatingKey || !p.Missing.IsZero() {
+	if p.Arrived.IsZero() || p.Key != h.RatingKey || !p.Unlisted.IsZero() {
 		if p.Arrived.IsZero() {
 			p.Arrived = r.now()
 		}
-		p.Key, p.Missing, p.Witness = h.RatingKey, time.Time{}, 0
+		p.Key, p.Missing, p.Witness, p.Unlisted, p.Many = h.RatingKey, time.Time{}, 0, time.Time{}, false
 		if err := r.save(ctx, p); err != nil {
 			return false, err
 		}
@@ -133,11 +151,11 @@ func (r *rows) played(ctx context.Context, p *store.Pick, h plex.Held) (bool, er
 
 // missing deals with a pick that Plex had and doesn't list any more. That is only the user's doing if its app
 // has looked and finds no file either, while everything around it is still there: the folder, another title in
-// it, and the torrent. All of that has to hold twice, an hour apart.
+// it, and nearly every other pick. All of that has to hold twice, an hour apart.
 func (r *rows) missing(ctx context.Context, p *store.Pick, held []plex.Held) error {
 	app, client := r.pickApp(p.Kind)
-	if !p.Leaving.IsZero() {
-		return nil
+	if many, err := r.manyGone(ctx, p); err != nil || many || !p.Leaving.IsZero() {
+		return err
 	}
 	if gone, err := r.server.Gone(ctx, p.Key); err != nil {
 		return err
@@ -176,15 +194,23 @@ func (r *rows) missing(ctx context.Context, p *store.Pick, held []plex.Held) err
 	if err != nil {
 		return err
 	}
-	why, itself := "you deleted it", false
+	why, ours := "you deleted it", false
 	for _, hash := range hashes {
 		_, err := r.torrents.Files(ctx, hash)
 		if err != nil && !errors.Is(err, qbit.ErrNotFound) {
 			return fmt.Errorf("ask the torrent client for a suggestion that is gone: %w", err)
 		}
-		// A stream goes along with its torrent, which isn't the user's word on the title.
-		if err != nil && r.cfg.Watchlist.Mode == config.Stream {
-			why, itself = "its download is gone", true
+		if err == nil || r.cfg.Watchlist.Mode != config.Stream {
+			continue
+		}
+		// A stream goes along with its torrent, and with some clients a torrent with its last file. Only when
+		// supervisarr removed it is that not the user's word on the title.
+		at, err := r.store.LastSearch(ctx, droppedKey(hash))
+		if err != nil {
+			return err
+		}
+		if !at.IsZero() {
+			why, ours = "its download was removed", true
 		}
 	}
 	r.pickLock.Lock()
@@ -196,7 +222,7 @@ func (r *rows) missing(ctx context.Context, p *store.Pick, held []plex.Held) err
 		return err
 	}
 	action := "pass over"
-	if !itself {
+	if !ours {
 		action = "stop suggesting"
 		// First, as nothing else says that the user deleted it.
 		if err := r.markPick(ctx, p, store.NotInterested); err != nil {
@@ -208,6 +234,34 @@ func (r *rows) missing(ctx context.Context, p *store.Pick, held []plex.Held) err
 		return err
 	}
 	return r.over(ctx, p, why)
+}
+
+// manyGone reports whether so many picks went at about the same time that it's hardly the user's doing. They
+// are all left alone from then on, unless they come back.
+func (r *rows) manyGone(ctx context.Context, p *store.Pick) (bool, error) {
+	if p.Many {
+		return true, nil
+	}
+	// Those that were settled since count too.
+	var gone []*store.Pick
+	for _, other := range r.picks {
+		if !other.Unlisted.IsZero() && other.Unlisted.Sub(p.Unlisted).Abs() <= pickSure {
+			gone = append(gone, other)
+		}
+	}
+	if len(gone) <= pickMany {
+		return false, nil
+	}
+	r.warnOnce("several suggestions are gone from Plex at once, so they are left alone: if you deleted them, remove them in Radarr or Sonarr too", "count", len(gone))
+	for _, other := range gone {
+		if other.Live() {
+			other.Many = true
+			if err := r.save(r.about(ctx, other), other); err != nil {
+				return true, err
+			}
+		}
+	}
+	return true, nil
 }
 
 // unsure starts the wait for a pick that seemed to be deleted over.

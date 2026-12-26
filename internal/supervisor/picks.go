@@ -33,6 +33,8 @@ const (
 	// after something spoke against removing it.
 	pickSure  = time.Hour
 	pickDoubt = 6 * time.Hour
+	// pickMany is how many can go in one pickSure and still be the user's doing.
+	pickMany = 2
 	// pickTries is how many titles may be looked for in a day, for each that may be fetched.
 	pickTries = 3
 	// dropWithin is how long the torrents of a pick that is gone are tried to be removed.

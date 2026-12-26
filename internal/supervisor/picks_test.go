@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -635,25 +636,110 @@ func TestDeletedInPlex(t *testing.T) {
 	}
 }
 
+// Some clients drop a torrent along with its last file.
+func TestDeletedWithItsTorrent(t *testing.T) {
+	p := inPlexNow(t, func(c *config.Config) { c.Watchlist.Mode = config.Stream })
+	p.app.single["movie"] = nil
+	p.home.held["1"] = p.home.held["1"][:1]
+	delete(p.client.more, "aa")
+	p.has(2)["hasFile"] = false
+	p.pass(t)
+	if len(p.marksOf(t)) > 0 || p.has(2) == nil {
+		t.Fatal("it was too quick to believe it")
+	}
+	p.clock = p.clock.Add(61 * time.Minute)
+	p.pass(t)
+	if got := p.marksOf(t)["m2"]; got != store.NotInterested || p.has(2) != nil {
+		t.Errorf("marked %q", got)
+	}
+}
+
+func TestManyGoneAtOnceAreLeftAlone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		others int
+		apart  time.Duration // from when the first went to when the rest did
+		back   bool          // one comes back
+		marked int
+	}{
+		"two":                   {1, 0, false, 2},
+		"three":                 {2, 0, false, 0},
+		"three within the hour": {2, 50 * time.Minute, false, 0},
+		"three, and one again":  {2, 0, true, 0},
+		"three over the day":    {2, 5 * time.Hour, false, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := inPlexNow(t, func(c *config.Config) { c.Watchlist.Mode = config.Stream })
+			p.app.single["movie"], p.app.history = nil, nil
+			ids := []int{2}
+			for id := 3; id < 3+tc.others; id++ {
+				ids = append(ids, id)
+				p.app.titles = append(p.app.titles, obj{"id": 20 + id, "tmdbId": id, "title": fmt.Sprintf("T%d", id), "tags": []int{pickTag}, "path": fmt.Sprintf("/films/T%d", id), "hasFile": true})
+				p.home.held["1"] = append(p.home.held["1"], plexTitle(fmt.Sprint(600+id), id))
+				pick := store.Pick{Kind: kindFilm, ID: p.plexID(id), Title: fmt.Sprintf("T%d", id), Known: id, App: 20 + id, Root: "/films", At: p.clock, Grabbed: p.clock}
+				if err := p.store.SavePick(t.Context(), pick); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.pass(t)
+			all := slices.Clone(p.home.held["1"])
+			gone := func(id int) {
+				p.has(id)["hasFile"] = false
+				p.home.held["1"] = slices.DeleteFunc(slices.Clone(p.home.held["1"]), func(o obj) bool { return o["title"] == fmt.Sprintf("T%d", id) })
+			}
+			gone(2)
+			if tc.apart > 0 {
+				p.pass(t)
+				p.clock = p.clock.Add(tc.apart)
+			}
+			for _, id := range ids[1:] {
+				gone(id)
+			}
+			p.pass(t)
+			if tc.back {
+				p.home.held["1"] = all[:2]
+			}
+			for range 12 {
+				p.clock = p.clock.Add(61 * time.Minute)
+				p.pass(t)
+			}
+			if marks := p.marksOf(t); len(marks) != tc.marked {
+				t.Errorf("marked %v", marks)
+			}
+			for _, id := range ids {
+				if tc.marked == 0 && p.has(id) == nil {
+					t.Errorf("T%d was removed", id)
+				}
+			}
+			equal(t, "torrents", p.client.deleted, nil)
+		})
+	}
+}
+
 // What makes a pick that is gone from Plex look deleted, and isn't the user's doing.
 func TestNotEverythingGoneIsDeleted(t *testing.T) {
 	gone := func(p *picking) { p.home.held["1"] = p.home.held["1"][:1] }
 	noFile := func(p *picking) { p.has(2)["hasFile"] = false }
 	for name, do := range map[string]struct{ first, later func(p *picking) }{
-		"the library is missing":       {func(p *picking) { p.home.broken = "/library/sections" }, noFile},
-		"the library can't be read":    {func(p *picking) { p.home.broken = "/sections/1/all" }, noFile},
-		"the library is empty":         {func(p *picking) { p.home.held["1"] = nil }, noFile},
-		"Plex still has it":            {func(p *picking) { gone(p); p.home.held["9"] = []obj{plexTitle("600", 2)} }, noFile},
-		"Plex doesn't say":             {func(p *picking) { gone(p); p.home.broken = "/metadata/600" }, noFile},
-		"Radarr still has the file":    {gone, func(*picking) {}},
-		"it's back":                    {gone, func(p *picking) { noFile(p); p.home.held["1"] = append(p.home.held["1"], plexTitle("600", 2)) }},
-		"the disk isn't there":         {gone, func(p *picking) { noFile(p); p.app.mounted = false }},
-		"the folder is empty":          {gone, func(p *picking) { noFile(p); p.app.folders = nil }},
-		"the other title is gone too":  {gone, func(p *picking) { noFile(p); p.has(oldTitle)["hasFile"], p.has(oldTitle)["statistics"] = false, nil }},
-		"the others are gone in Plex":  {gone, func(p *picking) { noFile(p); p.home.held["1"] = nil }},
-		"Radarr doesn't answer":        {gone, func(p *picking) { noFile(p); p.app.broken = map[string]bool{"GET rootfolder": true} }},
-		"the client doesn't answer":    {gone, func(p *picking) { noFile(p); p.client.down = true }},
-		"it went with its own torrent": {gone, func(p *picking) { noFile(p); delete(p.client.more, "aa") }},
+		"the library is missing":      {func(p *picking) { p.home.broken = "/library/sections" }, noFile},
+		"the library can't be read":   {func(p *picking) { p.home.broken = "/sections/1/all" }, noFile},
+		"the library is empty":        {func(p *picking) { p.home.held["1"] = nil }, noFile},
+		"Plex still has it":           {func(p *picking) { gone(p); p.home.held["9"] = []obj{plexTitle("600", 2)} }, noFile},
+		"Plex doesn't say":            {func(p *picking) { gone(p); p.home.broken = "/metadata/600" }, noFile},
+		"Radarr still has the file":   {gone, func(*picking) {}},
+		"it's back":                   {gone, func(p *picking) { noFile(p); p.home.held["1"] = append(p.home.held["1"], plexTitle("600", 2)) }},
+		"the disk isn't there":        {gone, func(p *picking) { noFile(p); p.app.mounted = false }},
+		"the folder is empty":         {gone, func(p *picking) { noFile(p); p.app.folders = nil }},
+		"the other title is gone too": {gone, func(p *picking) { noFile(p); p.has(oldTitle)["hasFile"], p.has(oldTitle)["statistics"] = false, nil }},
+		"the others are gone in Plex": {gone, func(p *picking) { noFile(p); p.home.held["1"] = nil }},
+		"Radarr doesn't answer":       {gone, func(p *picking) { noFile(p); p.app.broken = map[string]bool{"GET rootfolder": true} }},
+		"the client doesn't answer":   {gone, func(p *picking) { noFile(p); p.client.down = true }},
+		"supervisarr dropped its torrent": {gone, func(p *picking) {
+			noFile(p)
+			if err := p.deleteTorrent(context.Background(), "AA"); err != nil {
+				panic(err)
+			}
+			p.client.deleted = nil
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := inPlexNow(t, nil)

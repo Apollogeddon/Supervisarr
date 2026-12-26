@@ -157,7 +157,7 @@ Set `for_you_rows.enabled: true` to have the best suggestions ready to play in P
 A show starts with one episode. Your watchlist always goes first, only a few titles are fetched a day (`per_day`), and one without a well-seeded copy is passed over for the next best. What happens to a title is up to you:
 
 - **Play it**, or put it on your watchlist, and it's yours like any other: it leaves the row, and the next episodes of a show follow.
-- **Delete it** in Plex, and it's never suggested again.
+- **Delete it** in Plex, and it's never suggested again. If more than two go within an hour, supervisarr takes it for a fault and leaves them alone: remove those in Radarr or Sonarr too.
 - **Leave it**, and after two weeks it makes way for another. It's removed with its files and its torrent.
 
 That last one is the only time supervisarr deletes files of its own accord. Right before, it checks again that the title isn't on your watchlist, that you didn't keep or rate it, that nobody on the server played it, and that its one file is the one supervisarr fetched. If any of that is in doubt, or something doesn't answer, the title stays. Plex doesn't say when somebody else has only started a title, so one that they left halfway can go.

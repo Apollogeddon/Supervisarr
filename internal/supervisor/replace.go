@@ -651,7 +651,7 @@ func (m *mover) dropNew(ctx context.Context, p *store.Part, o copies) error {
 	if err != nil || ours.IsZero() {
 		return err
 	}
-	return m.torrents.Delete(ctx, d.hash)
+	return m.deleteTorrent(ctx, d.hash)
 }
 
 // abandon drops a swap of a title that supervisarr doesn't manage any more. The old torrents stay, and so
@@ -810,7 +810,7 @@ func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(o
 		return false, err
 	}
 	err = s.act(ctx, "remove old", old.kind, old.title, "nothing uses it any more: "+old.name, func() error {
-		return errors.Join(s.torrents.Delete(ctx, hash), s.store.ForgetPack(ctx, hash))
+		return errors.Join(s.deleteTorrent(ctx, hash), s.store.ForgetPack(ctx, hash))
 	})
 	return err == nil, err
 }
