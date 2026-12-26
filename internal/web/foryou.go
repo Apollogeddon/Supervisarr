@@ -13,9 +13,11 @@ import (
 
 type forYou struct {
 	notices
-	Rows  []shelf
-	Add   string // what the button that puts one on the watchlist says
-	Empty string // what to say when there are no rows
+	Rows []shelf
+	// Addable is whether any of them has that button.
+	Addable bool
+	Add     string // what the button that puts one on the watchlist says
+	Empty   string // what to say when there are no rows
 }
 
 type shelf struct {
@@ -26,6 +28,7 @@ type shelf struct {
 type pick struct {
 	feed.Pick
 	Initials, About string
+	NotLive         bool // it can't be added yet
 }
 
 func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +59,8 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 			if p.Year > 0 {
 				about += " from " + strconv.Itoa(p.Year)
 			}
-			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about})
+			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key]})
+			v.Addable = v.Addable || !f.NotLive[p.Key]
 		}
 		v.Rows = append(v.Rows, s)
 	}

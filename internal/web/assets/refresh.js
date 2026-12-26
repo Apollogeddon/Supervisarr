@@ -119,7 +119,8 @@ main.addEventListener("submit", async (event) => {
     // The keyboard stays where it was, on the title that moved up.
     const same = [...main.querySelectorAll("section")].find((s) => s.querySelector("h2").textContent === heading);
     const cards = same?.querySelectorAll(".shelf > li") ?? [];
-    cards[Math.min(place, cards.length - 1)]?.querySelector(`[value="${button.value}"]`).focus({ preventScroll: true });
+    const buttons = [...cards[Math.min(place, cards.length - 1)]?.querySelectorAll("button") ?? []];
+    (buttons.find((b) => b.value === button.value) ?? buttons[0])?.focus({ preventScroll: true }); // some can't be added
   } catch {
     say("supervisarr didn't answer. Try again in a moment.");
   } finally {

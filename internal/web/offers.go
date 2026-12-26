@@ -14,6 +14,7 @@ import (
 )
 
 type offersPage struct {
+	notices
 	Filter  filter
 	Titles  []offer
 	Add     string // what the button for a title that isn't kept says
@@ -114,6 +115,7 @@ func (h *handler) offers(w http.ResponseWriter, r *http.Request) {
 		p.Problem = "Radarr or Sonarr didn't answer, so some titles may be missing. Search again in a moment."
 	}
 	p.Streams, p.Add = found.Streams, addWord(found.Streams)
+	p.Trial = trial(found.Limits)
 	for _, o := range found.Titles {
 		if f.Kind == "" || o.Kind == f.Kind {
 			p.Titles = append(p.Titles, newOffer(o))

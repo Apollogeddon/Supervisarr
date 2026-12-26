@@ -253,6 +253,25 @@ func TestDryRunAddsNothing(t *testing.T) {
 	}
 }
 
+// The page asks Plex nothing to say which can be added.
+func TestSaysWhichSuggestionsAreLive(t *testing.T) {
+	for entry, want := range map[string]int{"tmdb:2": 4, "title f3": 4, "tvdb:2": 5} {
+		f, h := some(t, only(entry))
+		asked := len(f.asked)
+		got, err := h.ForYou(t.Context())
+		if err != nil || len(got.NotLive) != want || len(f.asked) != asked {
+			t.Errorf("%s: %v aren't live, asked %v, error %v", entry, got.NotLive, f.asked[asked:], err)
+		}
+		if id := map[string]string{"tmdb:2": "f2", "title f3": "f3"}[entry]; id != "" && got.NotLive[feed.Key{Kind: kindFilm, ID: id}] {
+			t.Errorf("%s: %s isn't live", entry, id)
+		}
+	}
+	_, h := some(t, nil)
+	if got, err := h.ForYou(t.Context()); err != nil || len(got.NotLive) > 0 {
+		t.Errorf("without watchlist.only: %v, %v", got.NotLive, err)
+	}
+}
+
 func TestOnlyLiveSuggestionsAreAdded(t *testing.T) {
 	f, h := some(t, only("tmdb:2"))
 	for id, tmdb := range map[string]int{"f2": 2, "f3": 3} {

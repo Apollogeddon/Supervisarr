@@ -129,10 +129,11 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	if !d.Kept {
 		p.Lead, p.More = newLead(d.TitleStatus, now)
 	}
+	canStart := d.CanStart && !d.NotLive
 	total := 0
 	for _, s := range d.Seasons {
 		out := season{Number: s.Number}
-		if n := rest(s); n > 0 && d.CanStart && !d.Keeping {
+		if n := rest(s); n > 0 && canStart && !d.Keeping {
 			total += n
 			out.Rest = several(n, "episode")
 		}
@@ -142,7 +143,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 			if e.State == supervisor.Ready || e.State == supervisor.Coming {
 				p.Swaps = append(p.Swaps, this)
 			}
-			if d.CanStart && e.State != supervisor.Unaired {
+			if canStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
 				square.Start = &start{e.ID, fmt.Sprintf("season %d, episode %d", s.Number, e.Number)}
 			}

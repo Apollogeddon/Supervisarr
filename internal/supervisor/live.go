@@ -29,6 +29,9 @@ func (s *Supervisor) dry(ctx context.Context) bool {
 	return len(s.cfg.Watchlist.Only) > 0 && !live
 }
 
+// leftOut reports whether the title that ctx is for is one that watchlist.only leaves out.
+func (s *Supervisor) leftOut(ctx context.Context) bool { return s.limits().On && s.dry(ctx) }
+
 // mayWrite stops every change to an app in a dry run, in case it wasn't stopped before.
 func (s *Supervisor) mayWrite(ctx context.Context) error {
 	if s.dry(ctx) {
@@ -179,7 +182,7 @@ func (s *Supervisor) pressed(ctx context.Context, kind string, id int) (context.
 
 // picked is like pressed, for a title that supervisarr may not have yet.
 func (s *Supervisor) picked(ctx context.Context, kind string, d arr.Details) (context.Context, error) {
-	if ctx = s.forTitle(ctx, kind, d); s.limits().On && s.dry(ctx) {
+	if ctx = s.forTitle(ctx, kind, d); s.leftOut(ctx) {
 		return ctx, ErrNotLive
 	}
 	return ctx, nil

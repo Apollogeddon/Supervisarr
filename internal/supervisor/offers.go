@@ -39,6 +39,7 @@ type Offer struct {
 	ID      int    // in Radarr or Sonarr when it is There
 	There   bool   // Radarr or Sonarr has it, but it isn't one of supervisarr's
 	Keeping bool   // it is There, but nothing of it has been downloaded for good yet
+	NotLive bool   // watchlist.only leaves it out
 	Asked   bool   // it was picked, and the next pass adds it
 	KeepsIn string // the permanent library it would go in, or ""
 	Room    Room
@@ -70,8 +71,9 @@ func (s *Supervisor) Offer(ctx context.Context, term string) (Offers, error) {
 		if ours {
 			continue
 		}
-		o := Offer{Found: f, ID: id, There: id != 0, KeepsIn: s.keepsIn(f.Kind, f.Details)}
-		o.Keeping = o.There && s.keeping(s.forTitle(ctx, f.Kind, f.Details), keeps, f.Kind, id, files)
+		ctx := s.forTitle(ctx, f.Kind, f.Details)
+		o := Offer{Found: f, ID: id, There: id != 0, NotLive: s.leftOut(ctx), KeepsIn: s.keepsIn(f.Kind, f.Details)}
+		o.Keeping = o.There && s.keeping(ctx, keeps, f.Kind, id, files)
 		o.Room = kept.room(f.Kind, f.Details, s.folderOf(o.KeepsIn))
 		s.mu.Lock()
 		o.Asked = s.now().Sub(s.asked[titleKey{f.Kind, f.TMDB}]) < askedFor && !o.There

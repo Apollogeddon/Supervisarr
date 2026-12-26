@@ -278,6 +278,15 @@ func TestButtonsOnlyWorkForLiveTitles(t *testing.T) {
 			t.Errorf("title %d: not live is %v, %v", id, d.NotLive, err)
 		}
 	}
+	st, err := h.Status(t.Context())
+	if err != nil || len(st.Titles) != 4 {
+		t.Fatalf("%+v, %v", st.Titles, err)
+	}
+	for _, title := range st.Titles {
+		if title.NotLive != (title.ID == 2) {
+			t.Errorf("%s %d: not live is %v", title.Kind, title.ID, title.NotLive)
+		}
+	}
 }
 
 func TestOnlyLiveTitlesCanBeAskedFor(t *testing.T) {
@@ -307,6 +316,10 @@ func TestOnlyLiveTitlesCanBeAskedFor(t *testing.T) {
 		}
 		if err := h.Stream(t.Context(), kindFilm, 2); !errors.Is(err, want) || (listed() == 1) != live {
 			t.Errorf("%s: stream: %v", title, err)
+		}
+		// The search has another name for it than the lookup.
+		if found, err := h.Offer(t.Context(), "two"); strings.HasPrefix(title, "tmdb:") && (err != nil || !slices.ContainsFunc(found.Titles, func(o Offer) bool { return o.TMDB == 2 && o.NotLive != live })) {
+			t.Errorf("%s: offers %+v, %v", title, found.Titles, err)
 		}
 		r.adds = true
 		if err := h.KeepNew(t.Context(), kindFilm, 2); !errors.Is(err, want) || (len(r.writes) == 1) != live {

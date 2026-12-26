@@ -87,6 +87,7 @@ type TitleStatus struct {
 	CanStart bool        // whether the user can pick which episode to start from
 	KeepsIn  string      // the permanent library it would go in, or ""
 	Keeping  bool        // the user asked to keep it, and nothing has been downloaded for good yet
+	NotLive  bool        // whether it is one that watchlist.only leaves out
 	Added    time.Time
 	About    arr.Details
 }
@@ -197,7 +198,6 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 type Details struct {
 	TitleStatus
 	DryRun  bool
-	NotLive bool             // whether it is one that watchlist.only leaves out
 	Kept    bool             // Radarr or Sonarr has it for good, and supervisarr leaves it alone
 	Streams bool             // whether files are streams, which stay behind when the title is kept
 	Room    Room             // what keeping it takes
@@ -235,7 +235,6 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	}
 	out.TitleStatus = st.Titles[0]
 	ctx = s.forTitle(ctx, kind, out.About)
-	out.NotLive = s.limits().On && s.dry(ctx)
 	waits, err := s.store.Waits(ctx)
 	if err != nil {
 		return out, err
@@ -271,6 +270,7 @@ func (s *Supervisor) addRecords(ctx context.Context, st *Status) error {
 	for i := range st.Titles {
 		t := &st.Titles[i]
 		ctx := s.forTitle(ctx, t.Kind, t.About)
+		t.NotLive = s.leftOut(ctx)
 		_, t.Keeping = keeps[s.key(ctx, t.Kind, t.ID)]
 		key := store.TitleKey{Kind: t.Kind, ID: t.ID}
 		if g, ok := grabs[key]; ok {
