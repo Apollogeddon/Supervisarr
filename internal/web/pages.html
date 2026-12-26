@@ -112,7 +112,7 @@
 </section>
 {{else}}{{template "none"}}{{end}}
 {{if and .Way .Trouble}}<p class="trouble">{{icon "triangle-alert"}}<span>{{.Trouble}} <a href="#needs">See what that stops</a></span></p>{{end}}
-{{if or .Way .Broken .Needs}}<div class="pair">
+{{if or .Way .Broken .Troubles .Needs}}<div class="pair">
 {{if .Way}}<section>
 <header class="section-top"><h2>On its way</h2></header>
 <ul class="rows">
@@ -124,11 +124,15 @@
 {{if .MoreWay}}<p><a href="/titles?show=coming">See all {{.MoreWay}}</a></p>{{end}}
 {{with .Usual}}<p class="quiet">Titles usually take about {{.}} to arrive.</p>{{end}}
 </section>{{end}}
-{{if or .Broken .Needs}}<section id="needs">
+{{if or .Broken .Troubles .Needs}}<section id="needs">
 <header class="section-top"><h2>Needs a look</h2></header>
 {{range .Broken}}<div class="card need">
 <h3>{{.Says}}</h3><p>{{.Stops}}</p>
 <details data-key="broken {{.Name}}"><summary>Details</summary><p>{{.Detail}}</p></details>
+</div>
+{{end}}{{range .Troubles}}<div class="card need">
+<h3>{{if .Path}}<a href="{{.Path}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{.Says}}</h3><p>{{.Stops}}</p>
+{{if .Details}}<details data-key="trouble {{.Key}}"><summary>Details</summary>{{if eq (len .Details) 1}}<p>{{index .Details 0}}</p>{{else}}<ul>{{range .Details}}<li>{{.}}</li>{{end}}</ul>{{end}}</details>{{end}}
 </div>
 {{end}}{{range .Needs}}<div class="card need">
 <h3>{{.What}} <a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3><p>{{.Why}}</p>
@@ -143,8 +147,8 @@
 {{range .Soon}}<li><p class="quiet">{{.Day}}</p><div><h3><a href="{{.Path}}">{{.Title}}</a></h3><p class="quiet">{{.Part}}</p></div></li>
 {{end}}</ul>
 </section>{{end}}
-<div class="foot">{{if .Connections}}<details data-key="connections"><summary>{{if .Broken}}Connections{{else}}Everything is connected{{end}}</summary>
-<ul>{{range .Connections}}<li>{{.Name}}: {{.State}}. {{.Detail}}</li>{{end}}{{if not .Way}}{{with .Usual}}<li>Titles usually take about {{.}} to arrive.</li>{{end}}{{end}}</ul></details>{{end}}
+<div class="foot">{{if .Connections}}<details data-key="connections"><summary>{{.Summary}}</summary>
+<ul>{{range .Connections}}<li>{{.Name}}: {{.State}}. {{.Detail}}</li>{{end}}{{range .Checks}}<li>{{.}}</li>{{end}}{{if not .Way}}{{with .Usual}}<li>Titles usually take about {{.}} to arrive.</li>{{end}}{{end}}</ul></details>{{end}}
 {{with .Checked}}<p>{{.}}</p>{{end}}</div>
 {{template "bottom" "Overview"}}{{end}}
 

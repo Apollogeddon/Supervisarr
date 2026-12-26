@@ -260,8 +260,15 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 		h.unreadable(w, r, map[string]string{"overview": "Overview", "titles": "Titles"}[page], err)
 		return
 	}
-	h.render(w, http.StatusOK, page, view(st, newNotices(st, r.URL.Query().Get("done"), h.now())))
+	top := newNotices(st, r.URL.Query().Get("done"), h.now())
+	for i := range top.Warnings {
+		top.Warnings[i].Detail = h.source.Redact(top.Warnings[i].Detail)
+	}
+	h.render(w, http.StatusOK, page, view(st, top))
 }
+
+// onHold is why nothing is downloaded.
+const onHold = "Downloads are on hold, as there is too little free space. Delete something you've finished with."
 
 func newNotices(st supervisor.Status, done string, now time.Time) notices {
 	v := notices{DryRun: st.DryRun, Trial: trial(st.Limits), Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
@@ -273,7 +280,7 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 		}
 	}
 	if st.Last.Full {
-		v.Warnings = append(v.Warnings, warning{Text: "Downloads are on hold, as there is too little free space. Delete something you've finished with."})
+		v.Warnings = append(v.Warnings, warning{Text: onHold})
 	}
 	for _, p := range st.Problems {
 		v.Warnings = append(v.Warnings, warning{"Some titles are missing from this page.", p.Error()})

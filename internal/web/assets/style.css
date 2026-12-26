@@ -362,7 +362,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .need + .need { margin-top: 0.75rem; }
 .need h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .need form { margin-top: 0.6rem; }
-.need p { color: var(--text-2); }
+.need p, .need li { color: var(--text-2); overflow-wrap: anywhere; }
+.need ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 
 .dates { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 1rem 2rem; margin: 0; padding: 0; list-style: none; }
 .dates > li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; }
@@ -371,6 +372,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 
 .foot { color: var(--text-2); font-size: 0.9375rem; }
 .foot ul { margin: 0.25rem 0 0.5rem; padding: 0; list-style: none; }
+.foot li { overflow-wrap: anywhere; }
 .foot > * + * { margin-top: 0.25rem; }
 .legend li { display: inline-flex; align-items: center; gap: 0.4rem; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }

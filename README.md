@@ -35,7 +35,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 | | |
 | :--- | :--- |
-| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, choosing files in packs and collections, keeping titles, leaving deleted titles alone, dry-run |
+| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, choosing files in packs and collections, keeping titles, leaving deleted titles alone, reading how the apps are doing, dry-run |
 | **Built, tested against stand-ins** | The web page |
 | **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions (the titles are read from the real Plex, your history and libraries aren't yet) |
 | **Planned** | Showing the suggestions in Plex itself |
@@ -78,7 +78,17 @@ It needs no secrets, and ends with an error if there is a mistake.
 
 Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
-**Overview** opens with what is ready to watch, the latest first, and which episode of a show is next. Then comes what is on its way, with the time left if your download client gives one, and what comes out in the next two weeks. It only mentions problems when there are some: titles that haven't been found in two days, and apps that don't answer. The page updates by itself every minute.
+**Overview** opens with what is ready to watch, the latest first, and which episode of a show is next. Then comes what is on its way, with the time left if your download client gives one, and what comes out in the next two weeks. It only mentions problems when there are some: titles that haven't been found in two days, apps that don't answer, and what is wrong in Radarr and Sonarr while they do. The page updates by itself every minute.
+
+For that last part it looks at both apps as often as it checks your watchlist. It only reads what they know already, and never searches or tests an indexer. **Needs a look** on Overview then says what is wrong, worst first, with what it affects and what to do:
+
+- **A library's folder is missing or empty** while titles should be in it. It gets ten minutes first, also after your torrent client comes back, as a stream's folder takes a while to fill.
+- **Indexers are switched off** after failures, and when none is left. The apps don't say when they try one again, only which are off. A title that waits for one says so.
+- **A disk is low:** less than a tenth is free, or less than 100 GB on a disk of over 1 TB. If you download, also when downloads stop, at `download.min_free_space_gb`. Folders that don't report a real size, as with streams, are left out.
+- **A finished download wasn't imported,** with the app's reason. It's only there once supervisarr and the app had time to deal with it themselves: half an hour, or over six hours for streams and for packs that were imported in part.
+- **Anything else Radarr or Sonarr reports,** apart from updates and what is said here already.
+
+What both apps report is there once. The line at the bottom of Overview opens the full state, with what couldn't be checked. **Logs** has when each problem started and ended. None of this affects `/healthz` or the API.
 
 **Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Each title has a page of its own, which says where you're up to and shows the state of every episode. Open **Details** there for the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
 
