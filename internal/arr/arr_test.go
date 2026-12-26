@@ -94,6 +94,18 @@ func TestPicksByName(t *testing.T) {
 	}
 }
 
+func TestTimeLeft(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		`"00:12:34"`: 12*time.Minute + 34*time.Second, `"1.02:03:04"`: 26*time.Hour + 3*time.Minute + 4*time.Second, `"00:00:07.1234567"`: 7 * time.Second,
+		`null`: 0, `"soon"`: 0, `""`: 0, `7`: 0,
+	} {
+		var d Download
+		if err := json.Unmarshal([]byte(`{"size":1,"timeleft":`+in+`}`), &d); err != nil || time.Duration(d.TimeLeft) != want || d.Size != 1 {
+			t.Errorf("%s: %s, error %v", in, time.Duration(d.TimeLeft), err)
+		}
+	}
+}
+
 func TestReadsEveryPageOfTheQueue(t *testing.T) {
 	const total = 2500
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

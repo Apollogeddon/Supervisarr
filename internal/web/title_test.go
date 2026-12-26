@@ -20,12 +20,12 @@ func TestShowPage(t *testing.T) {
 	f := &fakeSource{details: supervisor.Details{
 		DryRun: true, Took: 12 * time.Minute,
 		TitleStatus: supervisor.TitleStatus{
-			Kind: "series", ID: 4, Title: "A & B", State: supervisor.Coming, Download: arr.Download{Size: 4, Left: 1},
+			Kind: "series", ID: 4, Title: "A & B", State: supervisor.Coming, CanStart: true, Download: arr.Download{Size: 4, Left: 1},
 			Reason: "nothing usable", Upcoming: &supervisor.Upcoming{At: airs, Season: 2, Episode: 1},
 			Grab: &store.Grab{Quality: "Bluray-1080p", Release: "A.and.B.S01", Seeders: 54},
 			Seasons: []supervisor.Season{
 				{Number: 1, Episodes: []supervisor.Episode{
-					{Number: 1, Title: "Pilot", State: supervisor.Ready, Aired: &aired}, {Number: 2, State: supervisor.Looking}, {Number: 3, State: supervisor.Deleted},
+					{Number: 1, Title: "Pilot", State: supervisor.Ready, Aired: &aired}, {Number: 2, State: supervisor.Looking}, {Number: 3, State: supervisor.Deleted}, {Number: 4, State: supervisor.Coming},
 				}},
 				{Number: 2, Episodes: []supervisor.Episode{{Number: 1, State: supervisor.Unaired, Aired: &airs}}},
 			},
@@ -38,9 +38,9 @@ func TestShowPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<title>A &amp; B · supervisarr", `href="/titles" aria-current="page"`, "This is a dry run", "Searching now",
-		"75% downloaded", "Last search: nothing usable.", "Bluray-1080p", ">54<", "A.and.B.S01", "12 min",
+		"Season 1, episode 1 is ready.", "One more episode, 75% downloaded.", "Can&#39;t find season 1, episode 2 yet.", "Nothing usable.", "1 ready, 1 on the way", "Bluray-1080p", ">54<", "A.and.B.S01", "12 min",
 		airs.Format("2 January 2006") + ", season 2 episode 1", "Episode 1: Pilot, Ready, aired 3 May 2020", "Episode 2, Still looking",
-		"Not out yet, airs " + airs.Format("2 January 2006"), "Get deleted episodes again", "Found nothing for A &amp; B S01E02",
+		"Not out yet, airs " + airs.Format("2 January 2006"), "Get deleted episodes again", "Couldn&#39;t find season 1, episode 2 of A &amp; B yet",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -70,7 +70,7 @@ func TestDialogs(t *testing.T) {
 func TestFilmPage(t *testing.T) {
 	f := &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, Runtime: 112, Quality: "WEBDL-1080p"}}}
 	_, body, _ := send(t, f, get("/title/movie/2"))
-	for _, want := range []string{"Ready to watch.", "1 h 52 min", "WEBDL-1080p", "Nothing in the last 90 days"} {
+	for _, want := range []string{">Ready to watch.<", "1 h 52 min", "WEBDL-1080p", "Nothing in the last 90 days"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}

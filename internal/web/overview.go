@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,48 +20,46 @@ const (
 	comingUp = 14 * 24 * time.Hour
 	// shownReady is how many posters the overview has room for.
 	shownReady = 12
+	// shownWay is how many titles on their way it lists.
+	shownWay = 3
+	// shownStuck is how many titles that can't be found it goes into.
+	shownStuck = 2
 )
 
 type overview struct {
 	notices
-	Any        bool
-	ReadyCount int
-	ReadyNote  string
-	WayNote    string
-	NeedsNote  string
-	Usual      string
-	Needs      []row
-	Ready      []poster
-	Way        []arrival
-	Soon       []soon
-	// Connections is each app that supervisarr uses, and ConnectionsNote sums them up.
-	Connections     []connection
-	ConnectionsNote string
+	Any     bool
+	Ready   []poster
+	More    int // how many are ready, when that is more than fit
+	Needs   []need
+	Stuck   int // how many more need a look
+	Way     []arrival
+	MoreWay int    // how many are on their way, when that is more than fit
+	Usual   string // how long titles take to arrive, or "" when nobody knows
+	Soon    []soon
+	// Broken is what doesn't work, and what that stops. Connections is every app that supervisarr uses.
+	Broken      []connection
+	Connections []connection
 }
 
-// ReadyTitles is how many titles are ready, in words.
-func (o overview) ReadyTitles() string { return plural(o.ReadyCount, "title") }
-
-// WayTitles is how many titles are on their way, in words.
-func (o overview) WayTitles() string { return plural(len(o.Way), "title") }
-
-// NeedsTitles is how many titles need the user, in words.
-func (o overview) NeedsTitles() string { return plural(len(o.Needs), "title") }
-
-// poster is a title that can be watched. Of is 0 for a movie.
+// poster is a title that can be watched.
 type poster struct {
 	supervisor.TitleStatus
-	Initials    string
-	About, More string
-	Have, Of    int
+	Initials, Watch string
+}
+
+// need is a title that can't be found.
+type need struct {
+	supervisor.TitleStatus
+	What, Why string
 }
 
 // arrival is a title on its way. Percent is only known when Known is set.
 type arrival struct {
-	Path                string
-	Title, Part, Detail string
-	Percent             int
-	Known               bool
+	supervisor.TitleStatus
+	Initials, When string
+	Percent        int
+	Known          bool
 }
 
 type soon struct {
@@ -72,81 +71,73 @@ func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 }
 
 func newOverview(st supervisor.Status, top notices, now time.Time) overview {
-	o := overview{notices: top, Any: len(st.Titles) > 0, Usual: "–"}
-	shows, films := 0, 0
-	var newest, longest time.Duration
-	var next []supervisor.TitleStatus
+	o := overview{notices: top, Any: len(st.Titles) > 0}
+	var ready, next, stuck []supervisor.TitleStatus
 	for _, t := range st.Titles {
 		if t.Has(supervisor.Ready) {
-			if len(t.Seasons) > 0 {
-				shows++
-			} else {
-				films++
-			}
-			if len(o.Ready) < shownReady {
-				o.Ready = append(o.Ready, newPoster(t))
-			}
+			ready = append(ready, t)
 		}
 		if t.Has(supervisor.Coming) {
-			o.Way = append(o.Way, newArrival(t, now))
-			if t.Grab != nil {
-				if age := now.Sub(t.Grab.At); newest == 0 || age < newest {
-					newest = age
-				}
-			}
+			o.Way = append(o.Way, newArrival(t))
 		}
-		if waited := now.Sub(t.Since); t.Stuck(now) {
-			r := newRow(t, now)
-			r.Pill = "Not found in " + span(waited)
-			o.Needs = append(o.Needs, r)
-			longest = max(longest, waited)
+		if t.Stuck(now) {
+			stuck = append(stuck, t)
 		}
 		if t.Upcoming != nil && t.Upcoming.At.Sub(now) <= comingUp {
 			next = append(next, t)
 		}
 	}
-	o.ReadyCount = shows + films
-	o.ReadyNote = plural(shows, "show") + ", " + plural(films, "film")
-	if o.ReadyCount == 0 {
-		o.ReadyNote = "Nothing yet"
+	slices.SortStableFunc(ready, func(a, b supervisor.TitleStatus) int {
+		// What there is nothing to watch of comes last.
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), b.Arrived.Compare(a.Arrived))
+	})
+	if len(ready) > shownReady {
+		o.More, ready = len(ready), ready[:shownReady]
 	}
-	o.WayNote = "Nothing right now"
-	if len(o.Way) > 0 {
-		o.WayNote = "Downloading or being added"
+	for _, t := range ready {
+		o.Ready = append(o.Ready, newPoster(t))
 	}
-	if newest > 0 {
-		o.WayNote = "Sent " + ago(newest)
+	if len(stuck) > shownStuck {
+		o.Stuck, stuck = len(stuck)-shownStuck, stuck[:shownStuck]
 	}
-	o.NeedsNote = "All found or still new"
-	if longest > 0 {
-		o.NeedsNote = "Longest wait is " + span(longest)
+	for _, t := range stuck {
+		o.Needs = append(o.Needs, newNeed(t, now))
+	}
+	if len(o.Way) > shownWay {
+		o.MoreWay, o.Way = len(o.Way), o.Way[:shownWay]
 	}
 	if st.Usual > 0 {
-		o.Usual = short(st.Usual)
+		o.Usual = span(st.Usual)
 	}
 	o.Soon = newSoon(next, now)
-	o.Connections, o.ConnectionsNote = newConnections(st.Connections, now)
+	o.Connections, o.Broken = newConnections(st.Connections, now)
 	return o
 }
 
+func rank(t supervisor.TitleStatus) int {
+	if len(t.Seasons) > 0 && toWatch(t) == "" {
+		return 1
+	}
+	return 0
+}
+
 func newPoster(t supervisor.TitleStatus) poster {
-	p := poster{TitleStatus: t, Initials: initials(t.Title), About: "Film"}
-	if len(t.Seasons) == 0 {
-		if t.Runtime > 0 {
-			p.About += ", " + short(time.Duration(t.Runtime)*time.Minute)
-		}
-		p.More = t.Quality
-		return p
+	p := poster{TitleStatus: t, Initials: initials(t.Title), Watch: "Film"}
+	switch {
+	case len(t.Seasons) > 0:
+		p.Watch = or(toWatch(t), "Nothing new yet")
+	case t.Runtime > 0:
+		p.Watch += ", " + short(time.Duration(t.Runtime)*time.Minute)
 	}
-	aired := t.Aired()
-	p.About, p.Have = "Show, "+plural(len(aired), "season"), t.Count(supervisor.Ready)
-	for _, s := range aired {
-		p.Of += len(s.Episodes)
-	}
-	// Deleted episodes are the ones the user has finished with.
-	p.Of -= t.Count(supervisor.Deleted)
-	p.More = fmt.Sprintf("%d of %s ready", p.Have, plural(p.Of, "episode"))
 	return p
+}
+
+func newNeed(t supervisor.TitleStatus, now time.Time) need {
+	n := need{TitleStatus: t, What: "Can't find", Why: problem(t) + " " + looksAgain(t, now)}
+	if part := missing(t); part != "" {
+		n.What += " " + part + " of"
+	}
+	return n
 }
 
 // initials stand in for a poster that isn't there.
@@ -166,18 +157,8 @@ func initials(title string) string {
 	return string(out)
 }
 
-func newArrival(t supervisor.TitleStatus, now time.Time) arrival {
-	a := arrival{Path: titlePath(t.Kind, t.ID), Title: t.Title, Part: "Film"}
-	if n := t.Count(supervisor.Coming); n > 0 {
-		a.Part = plural(n, "episode")
-	}
-	if g := t.Grab; g != nil {
-		parts := []string{"Sent " + ago(now.Sub(g.At))}
-		if g.Quality != "" {
-			parts = append(parts, g.Quality)
-		}
-		a.Detail = strings.Join(append(parts, plural(g.Seeders, "seeder")), " · ")
-	}
+func newArrival(t supervisor.TitleStatus) arrival {
+	a := arrival{TitleStatus: t, Initials: initials(t.Title), When: onItsWay(t)}
 	a.Percent, a.Known = percent(t.Download)
 	return a
 }
@@ -194,7 +175,7 @@ func newSoon(titles []supervisor.TitleStatus, now time.Time) []soon {
 	var out []soon
 	slices.SortStableFunc(titles, func(a, b supervisor.TitleStatus) int { return a.Upcoming.At.Compare(b.Upcoming.At) })
 	for _, t := range titles {
-		s := soon{Path: titlePath(t.Kind, t.ID), Day: day(t.Upcoming.At, now), Title: t.Title, Part: "Film, home release"}
+		s := soon{Path: titlePath(t.Kind, t.ID), Day: day(t.Upcoming.At, now), Title: t.Title, Part: "Film, to watch at home"}
 		if u := t.Upcoming; u.Episode > 0 {
 			s.Part = fmt.Sprintf("Season %d, episode %d", u.Season, u.Episode)
 		}

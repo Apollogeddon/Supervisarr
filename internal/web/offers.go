@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
@@ -134,7 +135,7 @@ func newOffer(o supervisor.Offer) offer {
 	case out.Seasons > 0:
 		parts = append(parts, plural(out.Seasons, "season"))
 	case o.Kind == "movie" && o.Runtime > 0:
-		parts = append(parts, plural(o.Runtime, "minute"))
+		parts = append(parts, short(time.Duration(o.Runtime)*time.Minute))
 	}
 	out.About = strings.Join(parts, ", ")
 	switch {

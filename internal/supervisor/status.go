@@ -80,6 +80,8 @@ type TitleStatus struct {
 	Download arr.Download
 	Grab     *store.Grab // the latest, if one was recorded
 	Upcoming *Upcoming
+	// Arrived is about when the latest of it could be watched, or zero when nobody knows.
+	Arrived time.Time
 	// Watched is the latest episode that the user watched, or nil.
 	Watched  *store.Place
 	CanStart bool   // whether the user can pick which episode to start from
@@ -257,12 +259,23 @@ func (s *Supervisor) addRecords(ctx context.Context, st *Status) error {
 	if err != nil {
 		return err
 	}
+	waits, err := s.store.Waits(ctx)
+	if err != nil {
+		return err
+	}
 	for i := range st.Titles {
 		t := &st.Titles[i]
 		_, t.Keeping = keeps[s.key(t.Kind, t.ID)]
 		key := store.TitleKey{Kind: t.Kind, ID: t.ID}
 		if g, ok := grabs[key]; ok {
 			t.Grab = &g
+		}
+		if ready := waits[s.key(t.Kind, t.ID)].Ready; ready.After(t.Arrived) {
+			t.Arrived = ready
+		}
+		// Only the first episode's arrival is recorded. Later ones come soon after they're chosen.
+		if t.Kind == kindShow && t.Count(Ready) > 0 && t.Grab != nil && t.Grab.At.After(t.Arrived) && t.Count(Coming) == 0 {
+			t.Arrived = t.Grab.At
 		}
 		if t.Reason != "" {
 			t.TurnedDown = searches[key]
@@ -345,7 +358,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) (
 		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, KeepsIn: s.keepsIn(kindFilm, m.Details), About: m.Details}
 		switch {
 		case m.HasFile:
-			t.State, t.Quality = Ready, m.File.Quality.Quality.Name
+			t.State, t.Quality, t.Arrived = Ready, m.File.Quality.Quality.Name, m.File.Added
 		case queued.Has(m.ID):
 			t.State, t.Download = Coming, queued[m.ID]
 		case !m.IsAvailable:
@@ -434,6 +447,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 		t.Watched = &from
 	}
 	missing := map[int]bool{}
+	estimated := true
 	var oldest time.Time
 	for _, e := range p.missing {
 		missing[e.ID] = true
@@ -476,6 +490,8 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 			state = Coming
 			t.Download.Size += queued[e.ID].Size
 			t.Download.Left += queued[e.ID].Left
+			t.Download.TimeLeft = max(t.Download.TimeLeft, queued[e.ID].TimeLeft)
+			estimated = estimated && (queued[e.ID].TimeLeft > 0 || queued[e.ID].Finished())
 		case missing[e.ID]:
 			state = Looking
 		case s.ahead() > 0 && from.Past(e.Season, e.Number):
@@ -486,6 +502,9 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 		}
 		last := &t.Seasons[len(t.Seasons)-1]
 		last.Episodes = append(last.Episodes, Episode{e.ID, e.Number, e.Title, state, e.Aired})
+	}
+	if !estimated {
+		t.Download.TimeLeft = 0 // the one without an estimate may take longer
 	}
 	// What still needs doing says most about a show.
 	for _, state := range []State{Coming, Looking, Ready, Deleted} {

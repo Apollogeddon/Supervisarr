@@ -42,7 +42,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 		v.Empty = "Nothing to suggest right now. Watch, rate or add a few titles in Plex, and there will be more to go on tomorrow."
 	}
 	if f.Err != nil {
-		v.Warnings = append(v.Warnings, "The latest try at new suggestions didn't finish, and is tried again within an hour: "+f.Err.Error())
+		v.Warnings = append(v.Warnings, warning{"The latest try at new suggestions didn't finish. It's tried again within an hour.", f.Err.Error()})
 	}
 	for _, row := range f.Rows {
 		s := shelf{Heading: row.Heading}
@@ -52,7 +52,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 				about = "Show"
 			}
 			if p.Year > 0 {
-				about = strconv.Itoa(p.Year) + ", " + about
+				about += " from " + strconv.Itoa(p.Year)
 			}
 			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about})
 		}

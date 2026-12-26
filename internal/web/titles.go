@@ -1,7 +1,6 @@
 package web
 
 import (
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -72,8 +71,7 @@ var (
 type listed struct {
 	row
 	Initials string
-	About    string
-	Pills    []pill
+	Useful   bool // whether searching now may change something
 }
 
 type titlesPage struct {
@@ -149,49 +147,25 @@ func newTitlesPage(st supervisor.Status, top notices, f filter, now time.Time) t
 		}
 		p.States = append(p.States, c)
 	}
-	for _, k := range []struct{ kind, name string }{{"", "All"}, {"movie", "Films"}, {"series", "Shows"}} {
-		p.Kinds = append(p.Kinds, choice{Name: k.name, Path: filter{f.Show, k.kind, f.Find}.Path(), On: k.kind == f.Kind})
+	for _, k := range []struct{ kind, name string }{{"movie", "Films"}, {"series", "Shows"}} {
+		c := choice{Name: k.name, Path: filter{f.Show, k.kind, f.Find}.Path(), On: k.kind == f.Kind}
+		if c.On {
+			c.Path = filter{Show: f.Show, Find: f.Find}.Path() // pressing it again lets go of it
+		}
+		p.Kinds = append(p.Kinds, c)
 	}
 	for _, t := range named {
 		if f.shows(t) {
-			p.List = append(p.List, newListed(t, now))
+			p.List = append(p.List, newListed(t, f.Show, now))
 		}
 	}
 	return p
 }
 
-func newListed(t supervisor.TitleStatus, now time.Time) listed {
-	l := listed{row: newRow(t, now), Initials: initials(t.Title)}
-	l.About = strings.TrimPrefix(l.Summary, episodesAre)
-	if len(t.Seasons) == 0 {
-		l.About = "Film"
-		if t.Kind != "movie" {
-			l.About = "Show"
-		}
-		if t.Quality != "" {
-			l.About += ", " + t.Quality
-		}
-	}
-	if t.Keeping {
-		l.Pills = append(l.Pills, keepingPill)
-	}
-	way := "On its way"
-	if done, known := percent(t.Download); known {
-		way += fmt.Sprintf(", %d%%", done)
-	}
-	for _, s := range []struct {
-		state supervisor.State
-		pill
-	}{
-		{supervisor.Ready, pill{"Ready", "tone-ok"}},
-		{supervisor.Coming, pill{way, "tone-wait"}},
-		{supervisor.Looking, pill{l.Pill, l.Tone}},
-		{supervisor.Unaired, pill{"Not out yet", "tone-wait"}},
-		{supervisor.Deleted, pill{"Deleted", "tone-wait"}},
-	} {
-		if t.Has(s.state) {
-			l.Pills = append(l.Pills, s.pill)
-		}
+func newListed(t supervisor.TitleStatus, only supervisor.State, now time.Time) listed {
+	l := listed{row: newRow(t, only, now), Initials: initials(t.Title), Useful: t.CanSearch() && t.Reason != ""}
+	if t.State != supervisor.Deleted {
+		l.Again = "" // its page has that for a few episodes
 	}
 	return l
 }

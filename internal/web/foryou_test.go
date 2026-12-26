@@ -30,7 +30,7 @@ func TestForYouPage(t *testing.T) {
 	}{
 		"rows": {
 			suggestions(),
-			[]string{"Top picks for you", "Heat &lt;1&gt;", "1995, Film", "From Michael Mann", ">Show<", "/for-you/poster/movie/abc", "Updated 3 hours ago", `value="add"`, `value="seen"`, `value="no"`},
+			[]string{"Top picks for you", "Heat &lt;1&gt;", "Film from 1995", "From Michael Mann", ">Show<", "/for-you/poster/movie/abc", "Updated 3 hours ago", `value="add"`, `value="seen"`, `value="no"`},
 			"This is a dry run",
 		},
 		"the first is being made":   {&supervisor.ForYou{}, []string{"first suggestions are being made"}, "Updated"},

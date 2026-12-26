@@ -25,8 +25,8 @@ func TestOffers(t *testing.T) {
 	}}}
 	_, body, _ := send(t, f, get("/new?find=harbour"))
 	for _, want := range []string{
-		"Safe &lt;Harbour&gt;", "Film from 2023, 108 minutes", "<dd>70 GB<", "110 GB", "40 GB", `src="/new/poster/movie/1"`,
-		"Keep in Films", `<a href="/title/movie/22">Kept</a>`, ">In your library</span>", ">Keeping</span>", ">Added</span>", "4 titles<", `value="find=harbour"`,
+		"Safe &lt;Harbour&gt;", "Film from 2023, 1 h 48 min", "<dd>70 GB<", "110 GB", "40 GB", `src="/new/poster/movie/1"`,
+		"Keep in Films", `<a href="/title/movie/22">Kept</a>`, ">In your library</p>", ">Keeping</p>", ">Added</p>", "4 titles<", `value="find=harbour"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)

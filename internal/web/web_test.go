@@ -373,10 +373,9 @@ func TestPage(t *testing.T) {
 		t.Errorf("status %d, headers %v", res.Code, res.Header())
 	}
 	for _, want := range []string{
-		"dry run", "3 minutes ago, didn&#39;t finish: plex is down", "too little free space", "sonarr: gone", "Getting it again",
-		"&lt;script&gt;", "Last search: no usable release among 3 found. Searches again in 5 hours.",
-		"1 ready\u00a0· 1 for later\u00a0· 1 deleted", "Get deleted episodes again", "</svg>Get again<",
-		"Nothing found", `href="/titles?show=looking"`, "<svg",
+		"dry run", "3 minutes ago, didn&#39;t finish", "plex is down", "too little free space", "sonarr: gone", "Getting it again",
+		"&lt;script&gt;", "Can&#39;t find it yet", "One episode ready", "</svg>Get again<", "You deleted it",
+		`href="/titles?show=looking"`, "<svg",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -407,7 +406,7 @@ func TestActivity(t *testing.T) {
 		{At: now.Add(-50 * time.Hour), Action: "add movie", Title: "Old", Reason: "why"},
 	}}
 	_, body, _ := send(t, f, get("/activity"))
-	for _, want := range []string{"Added Old", "why", "2 days ago", "Would fetch New", "other: Odd"} {
+	for _, want := range []string{"Added Old from your watchlist", "<span>why</span>", "Today", past(now.Add(-50*time.Hour), now), "Would get New", "Other: Odd"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}

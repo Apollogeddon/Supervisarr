@@ -49,149 +49,139 @@
 
 {{define "notices"}}{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span>{{with $.Undo}}<form method="post" action="/new"><input type="hidden" name="do" value="undo"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="filter" value="{{.Filter.Query}}"><button class="btn-link">Undo</button></form>{{end}}</div>{{end}}
 {{if .DryRun}}<div class="alert">{{icon "info"}}<span><strong>This is a dry run.</strong> Nothing in Plex, Radarr or Sonarr is changed until you set <code>dry_run: false</code>.</span></div>{{end}}
-{{range .Warnings}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.}}</span></div>{{end}}{{end}}
+{{range .Warnings}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<div><p>{{.Text}}</p>{{if .Detail}}<details data-key="{{.Text}}"><summary>Details</summary><p>{{.Detail}}</p></details>{{end}}</div></div>{{end}}{{end}}
 
-{{define "none"}}<div class="card empty">{{icon "tv"}}<p>No titles yet. Add a film or show to your Plex watchlist and it turns up here after the next check.</p></div>{{end}}
-
-{{define "search"}}<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
+{{define "none"}}<div class="empty">{{icon "tv"}}<p>No titles yet. Add a film or show to your Plex watchlist and it turns up here after the next check, or <a href="/titles#find">find something here</a>.</p></div>{{end}}
 
 {{define "poster"}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>{{end}}
 
-{{define "events"}}<ol class="list">
-{{range .}}<li class="event"><time>{{.When}}</time><div><p class="event-what">{{.What}}</p><p class="event-why">{{.Why}}</p></div></li>
-{{end}}</ol>{{end}}
+{{define "events"}}{{range .}}<section class="day">
+<h2>{{.Day}}</h2>
+<ol>
+{{range .List}}<li><p>{{.What}}</p>{{if .Why}}<details data-key="{{.Key}}"><summary><time>{{.At}}</time>Details</summary>{{$one := eq (len .Why) 1}}{{range .Why}}<p>{{if not $one}}<time>{{.At}}</time>{{end}}<span>{{.Text}}</span></p>{{end}}</details>{{else}}<p class="quiet">{{.At}}</p>{{end}}</li>
+{{end}}</ol>
+</section>
+{{end}}{{end}}
 
 {{define "foryou"}}{{template "top" "For You"}}
-<div class="dash-top"><h1>For You</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
+<h1>For You</h1>
 {{template "notices" .}}
-{{range .Rows}}<section class="card">
-<header class="card-header"><h2>{{.Heading}}</h2></header>
+{{range .Rows}}<section>
+<header class="section-top"><h2>{{.Heading}}</h2></header>
 <ul class="shelf">
 {{range .Picks}}<li>
 <div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/for-you/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
 <h3 class="poster-name">{{.Name}}</h3>
-<p class="poster-about">{{.About}}</p>
-<p class="poster-more">{{.Reason}}</p>
+<p class="quiet">{{.About}}</p>
+<p class="quiet">{{.Reason}}</p>
 <form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
 <button class="btn btn-primary" name="answer" value="add" aria-label="Add {{.Name}} to your watchlist">{{icon "plus"}}Add</button>
-<button class="btn btn-secondary" name="answer" value="seen" aria-label="Seen it: {{.Name}}">{{icon "eye"}}Seen it</button>
-<button class="btn btn-secondary" name="answer" value="no" aria-label="Not interested in {{.Name}}">{{icon "thumbs-down"}}Not interested</button>
+<button class="btn-icon" name="answer" value="seen" aria-label="Seen it: {{.Name}}" title="Seen it">{{icon "eye"}}</button>
+<button class="btn-icon" name="answer" value="no" aria-label="Not interested in {{.Name}}" title="Not interested">{{icon "thumbs-down"}}</button>
 </form>
 </li>
 {{end}}</ul>
 </section>
-{{else}}<div class="card empty">{{icon "sparkles"}}<p>{{.Empty}}</p></div>
+{{else}}<div class="empty">{{icon "sparkles"}}<p>{{.Empty}}</p></div>
 {{end}}
-<div><p class="title-meta">Suggestions come from what you watched, rated and put on your watchlist, and the titles Plex lists as similar. Add puts a title on your Plex watchlist.</p></div>
+<div class="foot">
+{{if .Rows}}<ul class="legend"><li>{{icon "plus"}}Add puts it on your Plex watchlist</li><li>{{icon "eye"}}Seen it</li><li>{{icon "thumbs-down"}}Not interested</li></ul>{{end}}
+<p>Suggestions come from what you watched, rated and put on your watchlist, and the titles Plex lists as similar.</p>
+{{with .Checked}}<p>{{.}}</p>{{end}}
+</div>
 {{template "bottom" "For You"}}{{end}}
 
 {{define "overview"}}{{template "top" "Overview"}}
-<div class="dash-top"><h1>Overview</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
+<h1 class="sr-only">Overview</h1>
 {{template "notices" .}}
-{{if .Any}}
-<section class="status-line" aria-label="Totals">
-<div class="status-item"><p class="status-label">Ready to watch</p><p class="status-value">{{.ReadyCount}}</p><p class="status-note">{{.ReadyNote}}</p></div>
-<div class="status-item"><p class="status-label">On its way</p><p class="status-value">{{len .Way}}</p><p class="status-note">{{.WayNote}}</p></div>
-<div class="status-item"><p class="status-label">Needs you</p><p class="status-value">{{len .Needs}}</p><p class="status-note{{if .Needs}} warn{{end}}">{{.NeedsNote}}</p></div>
-<div class="status-item"><p class="status-label">Usually ready in</p><p class="status-value">{{.Usual}}</p><p class="status-note">{{if eq .Usual "–"}}Nothing timed yet{{else}}Median, last 30 days{{end}}</p></div>
-</section>
-{{else}}{{template "none"}}{{end}}
-{{if .Needs}}<section class="card">
-<header class="card-header"><h2>{{icon "triangle-alert"}}Needs you</h2><span class="card-meta">{{.NeedsTitles}}</span></header>
-<ul class="list">
-{{range .Needs}}<li class="title">
-<div>
-<h3 class="title-name"><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
-<p class="health"><span class="pill tone-warn">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>
-</div>
-<div class="title-actions">{{template "search" .}}</div>
-</li>
-{{end}}</ul>
-</section>{{end}}
-{{if .Ready}}<section class="card">
-<header class="card-header"><h2>{{icon "circle-check"}}Ready to watch</h2><span class="card-meta">{{if gt .ReadyCount (len .Ready)}}<a href="/titles">Newest {{len .Ready}} of {{.ReadyTitles}}</a>{{else}}{{.ReadyTitles}}{{end}}</span></header>
-<ul class="posters">
+{{if .Any}}<section>
+<header class="section-top"><h2>{{if .Ready}}Ready to watch{{else}}Nothing is ready yet{{end}}</h2><a href="/titles#find">{{icon "search"}}Find something</a></header>
+{{if .Ready}}<ul class="shelf wraps">
 {{range .Ready}}<li>
 {{template "poster" .}}
 <h3 class="poster-name"><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
-<p class="poster-about">{{.About}}</p>
-{{with .More}}<p class="poster-more">{{.}}</p>{{end}}
-{{if .Of}}<progress class="meter" value="{{.Have}}" max="{{.Of}}" aria-hidden="true"></progress>{{end}}
+<p class="quiet">{{.Watch}}</p>
 </li>
 {{end}}</ul>
-</section>{{end}}
-{{if or .Way .Soon}}<div class="pair">
-{{if .Way}}<section class="card">
-<header class="card-header"><h2>{{icon "download"}}On its way</h2><span class="card-meta">{{.WayTitles}}</span></header>
-<ul class="list">
-{{range .Way}}<li class="arrival">
-<p class="arrival-top"><a class="title-name" href="{{.Path}}">{{.Title}}</a><span class="card-meta">{{.Part}}{{if .Known}}, {{.Percent}}%{{end}}</span></p>
-{{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
-{{with .Detail}}<p class="title-meta">{{.}}</p>{{end}}
+{{if .More}}<p><a href="/titles?show=ready">See all {{.More}}</a></p>{{end}}{{else}}<p class="quiet">{{if .Way}}Something is on its way.{{else}}Titles turn up here once they can be watched.{{end}}</p>{{end}}
+</section>
+{{else}}{{template "none"}}{{end}}
+{{if or .Way .Broken .Needs}}<div class="pair">
+{{if .Way}}<section>
+<header class="section-top"><h2>On its way</h2></header>
+<ul class="rows">
+{{range .Way}}<li>
+{{template "poster" .}}
+<div><h3><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3><p class="quiet">{{.When}}</p>{{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}</div>
 </li>
 {{end}}</ul>
+{{if .MoreWay}}<p><a href="/titles?show=coming">See all {{.MoreWay}}</a></p>{{end}}
+{{with .Usual}}<p class="quiet">Titles usually take about {{.}} to arrive.</p>{{end}}
 </section>{{end}}
-{{if .Soon}}<section class="card">
-<header class="card-header"><h2>{{icon "calendar"}}Coming up</h2><span class="card-meta">Next two weeks</span></header>
-<ul class="list">
-{{range .Soon}}<li class="soon"><span class="soon-day">{{.Day}}</span><div><p class="title-name"><a href="{{.Path}}">{{.Title}}</a></p><p class="event-why">{{.Part}}</p></div></li>
-{{end}}</ul>
+{{if or .Broken .Needs}}<section>
+<header class="section-top"><h2>Needs a look</h2></header>
+{{range .Broken}}<div class="card need">
+<h3>{{.Says}}</h3><p>{{.Stops}}</p>
+<details data-key="broken {{.Name}}"><summary>Details</summary><p>{{.Detail}}</p></details>
+</div>
+{{end}}{{range .Needs}}<div class="card need">
+<h3>{{.What}} <a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3><p>{{.Why}}</p>
+<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>
+</div>
+{{end}}{{if .Stuck}}<p><a href="/titles?show=looking">{{.Stuck}} more can't be found</a></p>{{end}}
 </section>{{end}}
 </div>{{end}}
-{{if .Connections}}<section class="card">
-<header class="card-header"><h2>{{icon "plug"}}Connections</h2><span class="card-meta">{{.ConnectionsNote}}</span></header>
-<ul class="links">
-{{range .Connections}}<li><h3>{{.Name}}</h3><span class="pill {{.Tone}}">{{.State}}</span><p class="title-meta">{{.Detail}}</p></li>
+{{if .Soon}}<section>
+<header class="section-top"><h2>Coming up</h2></header>
+<ul class="dates">
+{{range .Soon}}<li><p class="quiet">{{.Day}}</p><div><h3><a href="{{.Path}}">{{.Title}}</a></h3><p class="quiet">{{.Part}}</p></div></li>
 {{end}}</ul>
 </section>{{end}}
+<div class="foot">{{if .Connections}}<details data-key="connections"><summary>{{if .Broken}}Connections{{else}}Everything is connected{{end}}</summary>
+<ul>{{range .Connections}}<li>{{.Name}}: {{.State}}. {{.Detail}}</li>{{end}}{{if not .Way}}{{with .Usual}}<li>Titles usually take about {{.}} to arrive.</li>{{end}}{{end}}</ul></details>{{end}}
+{{with .Checked}}<p>{{.}}</p>{{end}}</div>
 {{template "bottom" "Overview"}}{{end}}
 
 {{define "titles"}}{{template "top" "Titles"}}
-<div class="dash-top"><h1>Titles</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
+<h1>Titles</h1>
 {{template "notices" .}}
-{{if .Any}}<nav class="status-line filters" aria-label="Show">
-{{range .States}}<a class="status-item" href="{{.Path}}"{{if .On}} aria-current="true"{{end}}><span class="status-label">{{.Name}}</span><span class="status-value">{{.Titles}}</span></a>
-{{end}}</nav>
-{{end}}<div class="find">
 <form class="find-box" method="get" action="/titles" role="search">{{icon "search"}}<label class="sr-only" for="find">Find a title</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Find a title, or something new" enterkeyhint="search">
 {{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}{{with .Filter.Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}</form>
-<nav class="choice" aria-label="Kind">{{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>
-</div>
-{{if .Any}}<section class="card">
-<header class="card-header"><h2>{{.Heading}}</h2><span class="card-meta">{{.Count}}</span></header>
-{{if .List}}<ul class="list">
-{{range .List}}<li class="title with-poster">
+{{if .Any}}<nav class="chips" aria-label="Show">
+{{range .States}}{{if or .Titles .On}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}} <span>{{.Titles}}</span></a>
+{{end}}{{end}}{{range .Kinds}}<a class="kind" href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
+{{end}}</nav>
+<section>
+<header class="{{if .Filter.Find}}section-top{{else}}sr-only{{end}}"><h2>{{.Heading}}</h2></header>
+{{if .List}}<ul class="rows wide">
+{{range .List}}<li>
 {{template "poster" .}}
 <div>
-<h3 class="title-name"><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
-{{if .Seasons}}<div class="pieces" aria-hidden="true">{{range .Aired}}{{range $i, $e := .Episodes}}<i class="{{$e.State}}{{if not $i}} first{{end}}"></i>{{end}}{{end}}</div>{{end}}
-<p class="health">{{range .Pills}}<span class="pill {{.Tone}}">{{.Text}}</span>{{end}}<span class="health-text">{{.About}}</span></p>
-{{with .Detail}}<p class="title-meta">{{.}}</p>{{end}}
-</div>
-{{if or .CanSearch .Again}}<div class="title-actions">
-{{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
+<h3><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
+<p class="status {{.Tone}}">{{.Where}}</p>
+{{if .Useful}}<form method="post" action="/search"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
 {{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
-</div>{{end}}
+</div>
 </li>
-{{end}}</ul>{{else}}<p class="none">No titles match. <a href="{{.Wider}}">Show all titles</a></p>{{end}}
+{{end}}</ul>{{else}}<p>No titles match. <a href="{{.Wider}}">Show all titles</a></p>{{end}}
 </section>
 {{else if not .New}}{{template "none"}}{{end}}
-{{with .New}}<section class="card" id="new" data-from="{{.}}"><header class="card-header"><h2>Add something new</h2><span class="card-meta" role="status"></span></header><p class="none"><a href="{{.}}">Search beyond your titles</a></p></section>{{end}}
+{{with .New}}<section id="new" data-from="{{.}}"><header class="section-top"><h2>Add something new</h2><span class="quiet" role="status"></span></header><p class="none"><a href="{{.}}">Search beyond your titles</a></p></section>{{end}}
+{{with .Checked}}<p class="foot">{{.}}</p>{{end}}
 {{template "bottom" "Titles"}}{{end}}
 
 {{define "new"}}{{template "top" "Titles"}}
 <p class="back"><a href="{{.Filter.Path}}">{{icon "arrow-left"}}Your titles</a></p>
-<div class="dash-top"><h1>Add something new</h1></div>
-<section class="card" id="new">
-<header class="card-header"><h2>Add something new</h2><span class="card-meta">{{.Count}}</span></header>
+<h1>Add something new</h1>
+<section id="new">
+<header class="section-top"><h2 class="sr-only">What was found</h2><span class="quiet">{{.Count}}</span></header>
 {{with .Problem}}<p class="none" role="alert">{{.}}</p>{{end}}
-{{if .Titles}}<ul class="list">
-{{range $i, $t := .Titles}}<li class="title with-poster">
+{{if .Titles}}<ul class="rows wide">
+{{range $i, $t := .Titles}}<li>
 <div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/new/poster/{{.Kind}}/{{.TMDB}}" alt="" loading="lazy"></div>
 <div>
-<h3 class="title-name">{{if .ID}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
-<p class="health">{{with .Pill}}<span class="pill {{.Tone}}">{{.Text}}</span>{{end}}<span class="health-text">{{.About}}</span></p>
-</div>
+<h3>{{if .ID}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
+<p class="quiet">{{.About}}</p>{{with .Pill}}<p class="status {{.Tone}}">{{.Text}}</p>{{end}}
 {{if not (or .There .Asked)}}<div class="title-actions">
 <form method="post" action="/new"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.TMDB}}"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><button class="btn btn-primary" name="do" value="stream" aria-label="{{$.Add}} {{.Title}}">{{if $.Streams}}{{icon "play"}}{{else}}{{icon "plus"}}{{end}}{{$.Add}}</button></form>
 {{if .KeepsIn}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep-{{$i}}" aria-label="Keep {{.Title}}">{{icon "heart"}}Keep</button>
@@ -204,6 +194,7 @@
 <button class="btn btn-secondary" name="do" value="stream">{{if $.Streams}}{{icon "play"}}Stream it instead{{else}}{{icon "plus"}}Just add it instead{{end}}</button></form>
 </div></dialog>{{end}}
 </div>{{end}}
+</div>
 </li>
 {{end}}</ul>{{else if not .Problem}}<p class="none">Nothing new by that name. Check the spelling, or try a shorter part of it.</p>{{end}}
 </section>
@@ -222,11 +213,10 @@
 {{template "poster" .}}
 <div class="hero-text">
 <h1>{{.Title}}</h1>
-{{with .Summary}}<p class="verdict">{{.}}</p>{{end}}
-{{with .Keep}}<p class="health"><span class="pill {{.Tone}}">{{.Text}}</span><span class="health-text">{{$.KeepSays}}</span></p>{{end}}
-{{if .Known}}<p class="title-meta">{{.Percent}}% downloaded</p><progress class="meter" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
-{{if .Detail}}<p class="health"><span class="pill {{.Tone}}">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>{{end}}
-{{with .Facts}}<dl class="facts">{{range .}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>{{end}}
+{{with .Lead}}<p class="lead">{{.}}</p>{{end}}
+{{with .Keep}}<p class="status {{.Tone}}">{{.Text}}</p><p class="quiet">{{$.KeepSays}}</p>{{end}}
+{{range .More}}<p class="quiet">{{.}}</p>{{end}}
+{{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
 {{if or .CanSearch .Again .CanSwap .Starts .KeepsIn}}<div class="title-actions">
 {{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary">{{icon "search"}}Search now</button></form>{{end}}
 {{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
@@ -249,16 +239,16 @@
 <button class="btn btn-primary">Keep in {{.KeepsIn}}</button></form></div></dialog>{{end}}
 {{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap">{{icon "repeat-2"}}Swap</button>
 <dialog class="modal" id="swap" aria-labelledby="swap-title"><div class="modal-body">
-<header><h2 id="swap-title">Swap the release</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<header><h2 id="swap-title">Swap it for another copy</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <form method="post" action="/swap"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-<p>For a release that won't play or is the wrong one. This deletes it and looks for another, so there may be nothing to watch until one is found.</p>
+<p>For a copy that won't play or is the wrong one. This deletes it and looks for another, so there may be nothing to watch until one is found.</p>
 {{with .Swaps}}<label for="episode">Episode</label><select id="episode" name="episode">{{range .}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
 <button class="btn btn-danger">{{icon "trash-2"}}Delete and find another</button></form></div></dialog>{{end}}
 </div>{{end}}
 </div>
 </section>
-{{if .Seasons}}<section class="card">
-<header class="card-header"><h2>{{icon "tv"}}Episodes</h2>{{if .Starts}}<span class="card-meta needs-script">Pick one to start from it</span>{{end}}</header>
+{{if .Seasons}}<section>
+<header class="section-top"><h2>Episodes</h2>{{if .Starts}}<span class="quiet needs-script">Pick one to start from it</span>{{end}}</header>
 <div class="episodes">
 {{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Start}}<button type="button" aria-haspopup="dialog" data-opens="start-here" data-episode="{{.Start.ID}}" data-name="{{.Start.Name}}" aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol></div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
@@ -270,10 +260,10 @@
 <button class="btn btn-primary">{{icon "play"}}Start from here</button></form>
 </div></dialog>{{end}}
 </section>{{end}}
-<section class="card">
-<header class="card-header"><h2>{{icon "scroll-text"}}What happened</h2>{{if .Events}}<span class="card-meta">Newest first</span>{{end}}</header>
-{{if .Events}}{{template "events" .Events}}{{else}}<p class="none">Nothing in the last 90 days.</p>{{end}}
-</section>
+{{with .Facts}}<details class="more" data-key="facts"><summary>Details</summary>
+<dl class="facts">{{range .}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl></details>{{end}}
+<details class="more" data-key="history"><summary>What happened</summary>
+{{if .Events}}{{template "events" .Events}}{{else}}<p class="quiet">Nothing in the last 90 days.</p>{{end}}</details>
 {{template "bottom" "Titles"}}{{end}}
 
 {{define "failed"}}{{template "top" .Tab}}
@@ -281,9 +271,9 @@
 {{template "bottom" .Tab}}{{end}}
 
 {{define "activity"}}{{template "top" "Activity"}}
-<div class="dash-top"><h1>Activity</h1><p class="verdict">What supervisarr did and why, newest first.</p></div>
-{{if .}}<section class="card">{{template "events" .}}</section>
-{{else}}<div class="card empty">{{icon "scroll-text"}}<p>Nothing yet. What supervisarr does with your watchlist is listed here.</p></div>{{end}}
+<h1>Activity</h1>
+{{if .}}{{template "events" .}}
+{{else}}<div class="empty">{{icon "scroll-text"}}<p>Nothing yet. What supervisarr does with your watchlist is listed here.</p></div>{{end}}
 {{template "bottom" "Activity"}}{{end}}
 
 {{define "login"}}{{template "head" "Log in"}}

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"strings"
 	"syscall"
 	"time"
 
@@ -12,11 +13,21 @@ import (
 // connection is how an app is doing, in the user's words.
 type connection struct {
 	Name, State, Tone, Detail string
+	Stops                     string // what can't happen without it, when it doesn't work
+	Says                      string // that it doesn't
 }
 
-// newConnections also sums them up.
-func newConnections(in []supervisor.Connection, now time.Time) (out []connection, summary string) {
-	bad := 0
+// stops is what each app is for.
+var stops = map[string]string{
+	"Plex":           "New titles on your watchlist aren't picked up until it answers.",
+	"Radarr":         "New films can't start until it answers.",
+	"Sonarr":         "New episodes can't start until it answers.",
+	"Torrent client": "New downloads can't start until it answers.",
+	"Home Assistant": "It isn't told about titles that are ready.",
+}
+
+// newConnections also returns those that don't work.
+func newConnections(in []supervisor.Connection, now time.Time) (out, broken []connection) {
 	for _, c := range in {
 		v := connection{Name: c.Name, State: "Connected", Tone: "tone-ok"}
 		switch {
@@ -34,18 +45,20 @@ func newConnections(in []supervisor.Connection, now time.Time) (out []connection
 		default:
 			v.State, v.Tone, v.Detail = "Not used yet", "tone-wait", "Nothing to do with it so far"
 		}
-		if c.Err != nil {
-			bad++
-		}
 		out = append(out, v)
+		if c.Err != nil {
+			name := c.Name
+			if name == "Torrent client" {
+				name = "The torrent client"
+			}
+			v.Stops, v.Says = stops[c.Name], name+" isn't answering"
+			if errors.Is(c.Err, supervisor.ErrWrongKey) {
+				v.Says, v.Stops = name+" turned down its API key", strings.Replace(v.Stops, "until it answers", "until the key in the settings is right", 1)
+			}
+			broken = append(broken, v)
+		}
 	}
-	switch bad {
-	case 0:
-		return out, "No problems"
-	case 1:
-		return out, "1 needs a look"
-	}
-	return out, plural(bad, "app") + " need a look"
+	return out, broken
 }
 
 // cause is the short reason at the bottom of a network error, without the address.

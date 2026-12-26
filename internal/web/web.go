@@ -200,14 +200,8 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 
 type row struct {
 	supervisor.TitleStatus
-	Summary    string
-	Pill, Tone string
-	Detail     string
-	Again      string // the label of the button that gets deleted files again
-}
-
-type event struct {
-	What, Why, When string
+	Where, Tone string
+	Again       string // the label of the button that gets deleted files again
 }
 
 // notices is what the top of a page says about supervisarr itself.
@@ -215,9 +209,12 @@ type notices struct {
 	Notice   string
 	Undo     *undo // takes back what Notice says was done
 	DryRun   bool
-	Warnings []string
+	Warnings []warning
 	Checked  string
 }
+
+// warning is something the user may need to do something about. Detail is what the computer says.
+type warning struct{ Text, Detail string }
 
 // withStatus draws a page from where every title is up to.
 func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string, view func(supervisor.Status, notices) any) {
@@ -231,33 +228,20 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 	h.render(w, http.StatusOK, page, view(st, newNotices(st, r.URL.Query().Get("done"), h.now())))
 }
 
-func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
-	decisions, err := h.source.Decisions(r.Context(), shownDecisions)
-	if err != nil {
-		h.unreadable(w, r, "Activity", err)
-		return
-	}
-	var events []event
-	for _, d := range decisions {
-		events = append(events, newEvent(d, h.now()))
-	}
-	h.render(w, http.StatusOK, "activity", events)
-}
-
 func newNotices(st supervisor.Status, done string, now time.Time) notices {
 	v := notices{DryRun: st.DryRun, Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
 	if !st.Last.At.IsZero() {
 		v.Checked = "Watchlist checked " + ago(now.Sub(st.Last.At)) + "."
 		if st.Last.Err != nil {
 			v.Checked = ""
-			v.Warnings = append(v.Warnings, "The last check, "+ago(now.Sub(st.Last.At))+", didn't finish: "+st.Last.Err.Error())
+			v.Warnings = append(v.Warnings, warning{"The last check, " + ago(now.Sub(st.Last.At)) + ", didn't finish. It's tried again by itself.", st.Last.Err.Error()})
 		}
 	}
 	if st.Last.Full {
-		v.Warnings = append(v.Warnings, "Downloads are on hold, as there is too little free space. Delete something you've finished with.")
+		v.Warnings = append(v.Warnings, warning{Text: "Downloads are on hold, as there is too little free space. Delete something you've finished with."})
 	}
 	for _, p := range st.Problems {
-		v.Warnings = append(v.Warnings, "Some titles are missing from this page: "+p.Error())
+		v.Warnings = append(v.Warnings, warning{"Some titles are missing from this page.", p.Error()})
 	}
 	return v
 }
@@ -268,7 +252,7 @@ func doneNotice(done string) string {
 	case "search":
 		return "Searching now. This page changes once something is found, which can take a few minutes."
 	case "swap":
-		return "Swapping it. This page changes once another release is found, which can take a few minutes."
+		return "Swapping it. This page changes once another copy is found, which can take a few minutes."
 	case "start":
 		return "Starting from there. Episodes are looked for in the next check, which can take a few minutes."
 	case "keep":
@@ -279,45 +263,15 @@ func doneNotice(done string) string {
 	return ""
 }
 
-// episodesAre comes before how many episodes are in each state.
-const episodesAre = "Episodes: "
-
-func newRow(t supervisor.TitleStatus, now time.Time) row {
-	r := row{TitleStatus: t}
-	var parts []string
-	for _, c := range []struct {
-		state supervisor.State
-		words string
-	}{
-		{supervisor.Ready, "ready"},
-		{supervisor.Coming, "on the way"},
-		{supervisor.Looking, "to find"},
-		{supervisor.Later, "for later"},
-		{supervisor.Deleted, "deleted"},
-		{supervisor.Past, "before where you are"},
-	} {
-		if n := t.Count(c.state); n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, c.words))
-		}
-	}
-	if len(parts) > 0 {
-		// So that a line can end with a dot, but not start with one.
-		r.Summary = episodesAre + strings.Join(parts, "\u00a0· ")
+func newRow(t supervisor.TitleStatus, only supervisor.State, now time.Time) row {
+	r := row{TitleStatus: t, Where: where(t, only, now), Tone: tone(t)}
+	if t.Keeping {
+		r.Where, r.Tone = keepingPill.Text, keepingPill.Tone
 	}
 	if t.CanGetAgain() {
 		r.Again = "Get again"
 		if len(t.Seasons) > 0 {
 			r.Again = "Get deleted episodes again"
-		}
-	}
-	if t.CanSearch() {
-		r.Pill, r.Tone, r.Detail = "Next in line", "tone-wait", "It's searched for in the next check."
-		if wait := t.Next.Sub(now); wait > 0 {
-			r.Pill, r.Detail = "Waiting", "Searches again in "+span(wait)+"."
-		}
-		if t.Reason != "" {
-			r.Pill, r.Tone = "Nothing found", "tone-warn"
-			r.Detail = lastSearch(t) + " " + r.Detail
 		}
 	}
 	return r
@@ -330,42 +284,6 @@ func lastSearch(t supervisor.TitleStatus) string {
 		s += " Most common problem: " + strings.TrimSuffix(t.TurnedDown, ".") + "."
 	}
 	return s
-}
-
-// newEvent puts a decision in the user's words.
-func newEvent(d store.Decision, now time.Time) event {
-	verbs := map[string][2]string{
-		"add movie":           {"Added", "Would add"},
-		"add show":            {"Added", "Would add"},
-		"undo":                {"Took off your watchlist:", "Would take off your watchlist:"},
-		"request":             {"Put on your watchlist:", "Would put on your watchlist:"},
-		"remove movie":        {"Removed", "Would remove"},
-		"remove show":         {"Removed", "Would remove"},
-		"grab":                {"Fetched", "Would fetch"},
-		"wait":                {"Found nothing for", "Found nothing for"},
-		"import":              {"Got from a pack you have:", "Would get from a pack you have:"},
-		"download":            {"Getting from a pack you have:", "Would get from a pack you have:"},
-		"choose":              {"Chose episodes of", "Would choose episodes of"},
-		"give up on":          {"Gave up on a collection for", "Would give up on a collection for"},
-		"clear":               {"Tidied up after", "Would tidy up after"},
-		"keep":                {"Kept for good:", "Would keep for good:"},
-		"swap":                {"Swapped", "Would swap"},
-		"stop fetching":       {"Stopped fetching", "Would stop fetching"},
-		"use hard links":      {"Turned on hard links in", "Would turn on hard links in"},
-		"keep offline titles": {"Stopped Plex emptying the trash on", "Would stop Plex emptying the trash on"},
-		"stop scans":          {"Stopped Plex reading whole files for", "Would stop Plex reading whole files for"},
-		"use ratings":         {"Changed whose ratings Plex uses in", "Would change whose ratings Plex uses in"},
-		"create library":      {"Created the library", "Would create the library"},
-	}
-	verb, ok := verbs[d.Action]
-	if !ok {
-		verb = [2]string{d.Action + ":", "Would " + d.Action + ":"}
-	}
-	i := 0
-	if d.DryRun {
-		i = 1
-	}
-	return event{What: verb[i] + " " + d.Title, Why: d.Reason, When: ago(now.Sub(d.At))}
 }
 
 func ago(d time.Duration) string {

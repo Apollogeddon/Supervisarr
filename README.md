@@ -75,9 +75,9 @@ It needs no secrets, and ends with an error if there is a mistake.
 
 Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
-**Overview** shows what is ready to watch, what is on its way, what comes out in the next two weeks, and whether each app it uses is working. It points out titles that haven't been found in two days and why, and how long titles usually take to arrive. The page updates by itself every minute.
+**Overview** opens with what is ready to watch, the latest first, and which episode of a show is next. Then comes what is on its way, with the time left if your download client gives one, and what comes out in the next two weeks. It only mentions problems when there are some: titles that haven't been found in two days, and apps that don't answer. The page updates by itself every minute.
 
-**Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Each title has a page of its own, with the state of every episode, the release that was chosen and what supervisarr did about it. From either you can:
+**Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Each title has a page of its own, which says where you're up to and shows the state of every episode. Open **Details** there for the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.
@@ -90,7 +90,7 @@ Searching there also finds films and shows you don't have, through Radarr and So
 
 **Keep** on the page of a title from your watchlist shows the same figures.
 
-**Activity** lists what supervisarr did and why.
+**Activity** lists what supervisarr did, day by day. **Details** says why, with the name of the release.
 
 ### For You
 
@@ -101,7 +101,7 @@ Set `for_you: true` for a page of suggestions. It needs no key beyond the ones y
 - **New and popular, for your taste**
 - **Something different**, with well-rated titles outside your usual genres
 
-Each title says why it's there, and has three buttons:
+Each title says why it's there, and has three buttons. **Seen it** is the eye, and **Not interested** the thumb.
 
 - **Add** puts it on your Plex watchlist, and supervisarr fetches it like any other.
 - **Seen it** hides it.

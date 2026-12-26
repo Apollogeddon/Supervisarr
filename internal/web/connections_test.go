@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -22,26 +23,46 @@ func TestConnections(t *testing.T) {
 		in   supervisor.Connection
 		want connection
 	}{
-		{supervisor.Connection{Version: "7.1"}, connection{"", "Connected", "tone-ok", "Version 7.1"}},
-		{supervisor.Connection{At: now.Add(-3 * time.Minute)}, connection{"", "Connected", "tone-ok", "Last used 3 minutes ago"}},
-		{supervisor.Connection{}, connection{"", "Not used yet", "tone-wait", "Nothing to do with it so far"}},
-		{supervisor.Connection{Err: fmt.Errorf("x: %w", supervisor.ErrWrongKey)}, connection{"", "Wrong API key", "tone-warn", "It turned the key down"}},
-		{supervisor.Connection{Err: refused, At: now.Add(-2 * time.Hour)}, connection{"", "Not working", "tone-warn", "Problem: connection refused. Last worked 2 hours ago"}},
-		{supervisor.Connection{Err: context.DeadlineExceeded}, connection{"", "Not working", "tone-warn", "Problem: it took too long to answer"}},
-		{supervisor.Connection{Err: errors.New("502")}, connection{"", "Not working", "tone-warn", "Problem: 502"}},
+		{supervisor.Connection{Version: "7.1"}, connection{State: "Connected", Tone: "tone-ok", Detail: "Version 7.1"}},
+		{supervisor.Connection{At: now.Add(-3 * time.Minute)}, connection{State: "Connected", Tone: "tone-ok", Detail: "Last used 3 minutes ago"}},
+		{supervisor.Connection{}, connection{State: "Not used yet", Tone: "tone-wait", Detail: "Nothing to do with it so far"}},
+		{supervisor.Connection{Err: fmt.Errorf("x: %w", supervisor.ErrWrongKey)}, connection{State: "Wrong API key", Tone: "tone-warn", Detail: "It turned the key down"}},
+		{supervisor.Connection{Err: refused, At: now.Add(-2 * time.Hour)}, connection{State: "Not working", Tone: "tone-warn", Detail: "Problem: connection refused. Last worked 2 hours ago"}},
+		{supervisor.Connection{Err: context.DeadlineExceeded}, connection{State: "Not working", Tone: "tone-warn", Detail: "Problem: it took too long to answer"}},
+		{supervisor.Connection{Err: errors.New("502")}, connection{State: "Not working", Tone: "tone-warn", Detail: "Problem: 502"}},
 	} {
 		if got, _ := newConnections([]supervisor.Connection{tt.in}, now); got[0] != tt.want {
 			t.Errorf("%+v: %+v", tt.in, got[0])
 		}
 	}
 	bad, good := supervisor.Connection{Name: "Sonarr", Err: refused}, supervisor.Connection{Name: "Radarr", Version: "7.1"}
-	for want, in := range map[string][]supervisor.Connection{"No problems": {good}, "1 needs a look": {good, bad}, "2 apps need a look": {bad, bad}} {
-		if _, got := newConnections(in, now); got != want {
-			t.Errorf("%q, want %q", got, want)
+	locked := supervisor.Connection{Name: "Radarr", Err: supervisor.ErrWrongKey}
+	for name, tt := range map[string]struct {
+		in   []supervisor.Connection
+		want []string
+	}{
+		"all fine":     {[]supervisor.Connection{good}, nil},
+		"one down":     {[]supervisor.Connection{good, bad}, []string{"Sonarr isn't answering. New episodes can't start until it answers."}},
+		"a wrong key":  {[]supervisor.Connection{locked}, []string{"Radarr turned down its API key. New films can't start until the key in the settings is right."}},
+		"both of them": {[]supervisor.Connection{bad, bad}, []string{"Sonarr isn't answering. New episodes can't start until it answers.", "Sonarr isn't answering. New episodes can't start until it answers."}},
+	} {
+		var got []string
+		_, broken := newConnections(tt.in, now)
+		for _, c := range broken {
+			got = append(got, c.Says+". "+c.Stops)
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: %q", name, got)
 		}
 	}
 	_, body, _ := send(t, &fakeSource{status: supervisor.Status{Connections: []supervisor.Connection{good, bad}}}, get("/"))
-	if !strings.Contains(body, "Version 7.1") || !strings.Contains(body, "1 needs a look") || strings.Contains(body, "private") {
+	if !strings.Contains(body, "Version 7.1") || !strings.Contains(body, "Sonarr isn&#39;t answering") || !strings.Contains(body, "connection refused") || strings.Contains(body, "private") {
 		t.Error("the connections aren't on the overview, or show an address")
+	}
+	if strings.Contains(body, "Everything is connected") {
+		t.Error("says that all is well when it isn't")
+	}
+	if _, body, _ := send(t, &fakeSource{status: supervisor.Status{Connections: []supervisor.Connection{good}}}, get("/")); !strings.Contains(body, "Everything is connected") {
+		t.Error("doesn't say that all is well")
 	}
 }

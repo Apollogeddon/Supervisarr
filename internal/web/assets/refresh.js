@@ -10,6 +10,9 @@ function show(next) {
   // What was found online stays, as looking again takes a while and asks Radarr and Sonarr to.
   const found = main.querySelector("#new[data-from]"), again = next.querySelector("#new");
   if (found && found.dataset.from === again?.dataset.from) again.replaceWith(found.cloneNode(true));
+  // What the reader opened stays open.
+  const open = new Set([...main.querySelectorAll("details[open]")].map((el) => el.dataset.key));
+  for (const el of next.querySelectorAll("details")) el.open = open.has(el.dataset.key);
   const now = [...main.children], then = [...next.children];
   if (now.length !== then.length) main.replaceChildren(...then);
   // Only what changed, so that posters don't flicker.
@@ -48,7 +51,7 @@ async function findNew() {
     const [header, ...found] = next.children;
     part(".none").replaceWith(...found);
     // The count is announced only if the element was there before.
-    part(".card-meta").textContent = header.querySelector(".card-meta").textContent;
+    part("[role=status]").textContent = header.querySelector(".quiet").textContent;
     main.querySelector("#new").dataset.found = "";
   } catch {
     part(".none").textContent = "supervisarr didn't answer. Reload the page to try again.";
@@ -57,8 +60,14 @@ async function findNew() {
 }
 findNew();
 
+// A link that leads to the search box is there to type in it.
+if (location.hash === "#find") document.getElementById("find")?.focus();
+
 setInterval(refresh, 60_000);
 document.addEventListener("visibilitychange", refresh);
+
+// The filter that is on may be off the side of a phone.
+main.querySelector(".chips [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
 
 // Opens what a button asks first. The close button, a click beside it and Escape all put it away.
 main.addEventListener("click", (event) => {
