@@ -109,6 +109,7 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	defer func() { _ = srv.Close() }()
 
 	go sup.KeepForYou(ctx)
+	go sup.WatchHealth(ctx)
 
 	tick := time.NewTicker(cfg.Interval)
 	defer tick.Stop()

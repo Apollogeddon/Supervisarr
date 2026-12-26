@@ -66,6 +66,8 @@ type Supervisor struct {
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
+	// health is from the latest look, which is made apart from the passes.
+	health Health
 	// The latest contact with the apps that only a pass talks to.
 	plexHeard, homeHeard contact
 	// permanent is the root folder of each permanent library, by name.
