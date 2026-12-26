@@ -284,6 +284,7 @@ type Release struct {
 	FullSeason bool    `json:"fullSeason"`
 	Indexer    string  `json:"indexer"`
 	Hash       string  `json:"infoHash"` // of its torrent, if the indexer says
+	Protocol   string  `json:"protocol"` // torrent or usenet
 	Quality    Quality `json:"quality"`
 	// Rejections is why the app didn't approve the release.
 	Rejections []string `json:"rejections"`
@@ -492,6 +493,24 @@ func releaseNames(history []historyRecord, episode int, hash string) []string {
 		}
 	}
 	return names
+}
+
+// grabbedAs returns the ID of the download that a release was last grabbed as.
+func grabbedAs(history []historyRecord, release string) string {
+	var latest historyRecord
+	for _, h := range history {
+		if h.EventType == "grabbed" && h.Source == release && !h.Date.Before(latest.Date) {
+			latest = h
+		}
+	}
+	return latest.Hash
+}
+
+// imported reports whether a file came from a download.
+func imported(history []historyRecord, hash string) bool {
+	return slices.ContainsFunc(history, func(h historyRecord) bool {
+		return h.EventType == "downloadFolderImported" && strings.EqualFold(h.Hash, hash)
+	})
 }
 
 func idQuery(name string, id int) url.Values { return url.Values{name: {strconv.Itoa(id)}} }

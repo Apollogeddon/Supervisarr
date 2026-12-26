@@ -41,7 +41,8 @@ type fakeArr struct {
 	genres   []string // of every title that is looked up
 	lookups  int
 	onSearch func()
-	onDelete func()          // of a file or download
+	onDelete func() // of a file or download
+	onGrab   func(guid string)
 	broken   map[string]bool // "METHOD path" of the calls that fail
 
 	writes   []string
@@ -176,6 +177,8 @@ func (f *fakeArr) serve(t *testing.T) string {
 			f.wanted = append(f.wanted, body["episodeIds"])
 			if f.refuse[guid] {
 				w.WriteHeader(http.StatusConflict)
+			} else if f.onGrab != nil {
+				f.onGrab(guid)
 			}
 			return
 		}
@@ -299,6 +302,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 		h.Supervisor.sonarr.SearchTimeout = 200 * time.Millisecond
 	}
 	h.now = func() time.Time { return h.clock }
+	h.sleep = noSleep
 	return h
 }
 

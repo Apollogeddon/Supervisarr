@@ -57,25 +57,12 @@ func (s *Supervisor) collections(ctx context.Context, m arr.Movie, releases []ar
 	return releases, nil
 }
 
-// grabFilms grabs a collection for a movie, and chooses its file. Radarr looks at a new download after a few seconds.
+// grabFilms grabs a collection for a movie.
 func (s *Supervisor) grabFilms(ctx context.Context, m store.Target, r arr.Release) error {
 	if err := s.radarr.GrabFor(ctx, r, m.ID); err != nil {
 		return err
 	}
-	if err := s.store.KeepPack(ctx, s.key(kindFilm, m.ID), store.Pack{Hash: strings.ToLower(r.Hash), Name: r.Title}); err != nil {
-		return err
-	}
-	files, err := s.newFiles(ctx, r.Hash)
-	if err == nil && len(files) > 0 {
-		var chosen []torrentFile
-		if chosen, err = s.filmFiles(ctx, m.ID, files); err == nil && len(chosen) > 0 {
-			err = s.only(ctx, r.Hash, files, chosen)
-		}
-	}
-	if err != nil {
-		s.log.Warn("could not choose the film in a collection yet", "title", m.Title, "err", err)
-	}
-	return nil
+	return s.store.KeepPack(ctx, s.key(kindFilm, m.ID), store.Pack{Hash: strings.ToLower(r.Hash), Name: r.Title})
 }
 
 // fromCollection gets a movie out of a collection that was grabbed for it, or for another. It

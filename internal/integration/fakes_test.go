@@ -195,9 +195,13 @@ func startFakes(t *testing.T) *fakes {
 		defer f.mu.Unlock()
 		write(w, append([]map[string]any{}, f.torrents...))
 	})
-	mux.HandleFunc("/api/v2/torrents/files", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/api/v2/torrents/files", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if len(f.torrents) == 0 || f.torrents[0]["hash"] != strings.ToLower(r.FormValue("hash")) {
+			http.NotFound(w, r)
+			return
+		}
 		write(w, f.files)
 	})
 	// As distribyted does, it takes the files that aren't wanted out of the folder.

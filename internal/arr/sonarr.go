@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -247,9 +245,13 @@ func (s *Sonarr) Grabs(ctx context.Context, series int, since time.Time) ([]Grab
 // Imported reports whether any episode of a show came from a download.
 func (s *Sonarr) Imported(ctx context.Context, series int, hash string) (bool, error) {
 	history, err := s.history(ctx, series)
-	return slices.ContainsFunc(history, func(h historyRecord) bool {
-		return h.EventType == "downloadFolderImported" && strings.EqualFold(h.Hash, hash)
-	}), err
+	return imported(history, hash), err
+}
+
+// GrabbedAs returns the hash of the torrent that a release was last grabbed as, or "".
+func (s *Sonarr) GrabbedAs(ctx context.Context, series int, release string) (string, error) {
+	history, err := s.history(ctx, series)
+	return grabbedAs(history, release), err
 }
 
 // QueuedEpisodes returns the episodes that are downloading or waiting to be imported.

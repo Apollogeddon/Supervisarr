@@ -134,11 +134,7 @@ func (s *Supervisor) chosenKey(hash string) string {
 
 // chooseEpisodes leaves only those episodes in a pack. It leaves the pack whole when it has none of
 // them by name, for Sonarr to make something of.
-func (s *Supervisor) chooseEpisodes(ctx context.Context, series int, title, hash string, files []qbit.File, wanted map[int]bool) error {
-	named, err := s.episodeFiles(ctx, series, title, files)
-	if err != nil {
-		return err
-	}
+func (s *Supervisor) chooseEpisodes(ctx context.Context, title, hash string, files []qbit.File, named []torrentFile, wanted map[int]bool) error {
 	chosen := slices.DeleteFunc(named, func(f torrentFile) bool { return !f.hasAny(wanted) })
 	if slices.ContainsFunc(chosen, func(f torrentFile) bool { return f.video }) {
 		if err := s.only(ctx, hash, files, chosen); err != nil {
@@ -148,25 +144,6 @@ func (s *Supervisor) chooseEpisodes(ctx context.Context, series int, title, hash
 		s.log.Warn("could not tell which files of a pack are the episodes to get", "title", title, "files", len(files))
 	}
 	return s.store.SetSearched(ctx, s.chosenKey(hash), s.now())
-}
-
-// chooseGrabbed chooses the episodes in a pack that was just grabbed. Sonarr looks at a new download
-// after a few seconds, so this can't wait for the next pass.
-func (s *Supervisor) chooseGrabbed(ctx context.Context, series int, title string, r arr.Release) {
-	if s.torrents == nil || r.Hash == "" {
-		return
-	}
-	files, err := s.newFiles(ctx, r.Hash)
-	if err == nil && len(files) > 0 {
-		wanted := map[int]bool{}
-		for _, id := range r.Wanted {
-			wanted[id] = true
-		}
-		err = s.chooseEpisodes(ctx, series, title, r.Hash, files, wanted)
-	}
-	if err != nil {
-		s.log.Warn("could not choose the files of a pack yet", "title", title, "err", err)
-	}
 }
 
 // chooseQueued chooses the episodes in the packs on their way whose files weren't known before.
@@ -235,7 +212,13 @@ func (s *Supervisor) chooseLate(ctx context.Context, sh arr.Series, d arr.Downlo
 		return nil
 	}
 	return s.act(ctx, "choose", kindShow, sh.Title, "only the episodes you want, from "+d.Name,
-		func() error { return s.chooseEpisodes(ctx, sh.ID, sh.Title, d.Hash, files, wanted) })
+		func() error {
+			named, err := s.episodeFiles(ctx, sh.ID, sh.Title, files)
+			if err != nil {
+				return err
+			}
+			return s.chooseEpisodes(ctx, sh.Title, d.Hash, files, named, wanted)
+		})
 }
 
 // chooseMore adds the episodes that the user asked for after the files of a pack on its way were

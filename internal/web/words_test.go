@@ -116,7 +116,7 @@ func TestProblems(t *testing.T) {
 		{"no usable release among 0 found", "", "No one is sharing it yet."},
 		{"no usable release among 14 found", "Not enough seeders: 1. Minimum seeders: 5", "No one is sharing a good copy yet."},
 		{"no usable release among 14 found", "Bluray-2160p is not wanted in profile", "No good copy has turned up yet."},
-		{"2 of the 3 releases found could not be grabbed", "", "There are copies, but Radarr couldn't fetch them."},
+		{"2 of the 3 releases found could not be grabbed, or had the wrong files", "", "There are copies, but none that could be used."},
 		{"no usable pack has it, and single episodes are only taken while a season airs", "", "No copy of the whole season has turned up yet."},
 	} {
 		if got := problem(supervisor.TitleStatus{Kind: "movie", Reason: tt[0], TurnedDown: tt[1]}); got != tt[2] {
