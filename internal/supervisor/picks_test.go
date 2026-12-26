@@ -195,7 +195,7 @@ func newPicking(t *testing.T, kind string, ids []int, change func(*config.Config
 }
 
 func plexTitle(key string, id int) obj {
-	return obj{"ratingKey": key, "title": fmt.Sprintf("T%d", id), "guid": "plex://movie/x" + key, "Guid": []obj{{"id": fmt.Sprintf("tmdb://%d", id)}, {"id": fmt.Sprintf("tvdb://%d", id)}}}
+	return obj{"ratingKey": key, "title": fmt.Sprintf("T%d", id), "Media": []obj{{"id": 1}}, "guid": "plex://movie/x" + key, "Guid": []obj{{"id": fmt.Sprintf("tmdb://%d", id)}, {"id": fmt.Sprintf("tvdb://%d", id)}}}
 }
 
 func (p *picking) plexID(id int) string { return p.kind[:1] + fmt.Sprint(id) }
@@ -534,11 +534,12 @@ func TestNeverRemovesWhatYouMayWant(t *testing.T) {
 		}
 	}
 	for name, do := range map[string]func(t *testing.T, p *picking){
-		"played":          func(_ *testing.T, p *picking) { p.home.held["1"][1]["viewCount"] = 1 },
-		"played in part":  func(_ *testing.T, p *picking) { p.home.held["1"][1]["viewOffset"] = 5 },
-		"played long ago": func(_ *testing.T, p *picking) { p.home.held["1"][1]["lastViewedAt"] = 5 },
-		"rated":           func(_ *testing.T, p *picking) { p.home.held["1"][1]["userRating"] = 8 },
-		"playing now":     func(_ *testing.T, p *picking) { p.home.sessions = []obj{{"ratingKey": "600"}} },
+		"played":                 func(_ *testing.T, p *picking) { p.home.held["1"][1]["viewCount"] = 1 },
+		"played in part":         func(_ *testing.T, p *picking) { p.home.held["1"][1]["viewOffset"] = 5 },
+		"played long ago":        func(_ *testing.T, p *picking) { p.home.held["1"][1]["lastViewedAt"] = 5 },
+		"without a file in Plex": func(_ *testing.T, p *picking) { p.home.held["1"][1]["deletedAt"] = 5 },
+		"rated":                  func(_ *testing.T, p *picking) { p.home.held["1"][1]["userRating"] = 8 },
+		"playing now":            func(_ *testing.T, p *picking) { p.home.sessions = []obj{{"ratingKey": "600"}} },
 		"played by somebody else": func(_ *testing.T, p *picking) {
 			p.home.history = []obj{{"accountID": 5, "type": "movie", "title": "x", "ratingKey": "600", "viewedAt": p.clock.Unix()}}
 		},
@@ -730,6 +731,7 @@ func TestNotEverythingGoneIsDeleted(t *testing.T) {
 		"the disk isn't there":        {gone, func(p *picking) { noFile(p); p.app.mounted = false }},
 		"the folder is empty":         {gone, func(p *picking) { noFile(p); p.app.folders = nil }},
 		"the other title is gone too": {gone, func(p *picking) { noFile(p); p.has(oldTitle)["hasFile"], p.has(oldTitle)["statistics"] = false, nil }},
+		"Plex can't find the others":  {gone, func(p *picking) { noFile(p); p.home.held["1"][0]["deletedAt"] = 5 }},
 		"the others are gone in Plex": {gone, func(p *picking) { noFile(p); p.home.held["1"] = nil }},
 		"Radarr doesn't answer":       {gone, func(p *picking) { noFile(p); p.app.broken = map[string]bool{"GET rootfolder": true} }},
 		"the client doesn't answer":   {gone, func(p *picking) { noFile(p); p.client.down = true }},

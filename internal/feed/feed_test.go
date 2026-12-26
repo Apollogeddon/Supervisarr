@@ -60,6 +60,11 @@ func order(t *testing.T, rows map[string][]string, heading string, want ...strin
 
 const top = "Films for you"
 
+func by(name string, t Taste) Taste {
+	t.People = append(t.People, Person{Name: name, Maker: true})
+	return t
+}
+
 func TestRanks(t *testing.T) {
 	change := func(x Title, f func(*Title)) Title { f(&x); return x }
 	for name, tc := range map[string]struct {
@@ -83,13 +88,9 @@ func TestRanks(t *testing.T) {
 			[]string{"b", "a", "c"},
 		},
 		"shared people": {
-			[]Taste{func() Taste {
-				x := watched("x", "Drama", 1, "a", "b", "c")
-				x.People = []Person{{Name: "Mann", Maker: true}}
-				return x
-			}()},
-			[]Title{title("a", "Drama"), title("b", "Drama"), change(title("c", "Drama"), func(x *Title) { x.People = []Person{{Name: "Mann", Maker: true}} })},
-			[]string{"c", "a", "b"},
+			[]Taste{by("Mann", watched("x", "Drama", 1, "a", "b", "c")), by("Mann", watched("y", "Drama", 1)), by("Moss", watched("z", "Drama", 1))},
+			[]Title{title("a", "Drama"), change(title("b", "Drama"), func(x *Title) { x.People = []Person{{Name: "Moss", Maker: true}} }), change(title("c", "Drama"), func(x *Title) { x.People = []Person{{Name: "Mann", Maker: true}} })},
+			[]string{"c", "a", "b"}, // one title by Moss may be a coincidence
 		},
 		"like one that was turned down": {
 			[]Taste{watched("x", "Drama", 1, "a", "b", "c", "d"), {Title: title("no", "Horror"), How: TurnedDown, Like: -1, At: now, Leads: []Lead{{key("a"), 1}}}},
@@ -120,7 +121,9 @@ func TestRows(t *testing.T) {
 	for i := range 12 {
 		id := fmt.Sprintf("l%02d", i)
 		leads = append(leads, id)
-		titles = append(titles, title(id, "Drama"))
+		x := title(id, "Drama")
+		x.Genres = append(x.Genres, "War")
+		titles = append(titles, x)
 	}
 	for i := range 4 {
 		fresh, other := title(fmt.Sprintf("n%d", i), "Drama"), title(fmt.Sprintf("o%d", i), "Western")
@@ -129,15 +132,17 @@ func TestRows(t *testing.T) {
 		titles = append(titles, fresh, other)
 		popular = append(popular, fresh.ID, other.ID)
 	}
-	little := watched("Jaws", "Crime", 1, "o0", "o1", "o2", "o3")
+	little := watched("Jaws", "Crime", 1, "o0", "o1", "o2", "o3", "n0", "n1", "n2", "n3")
 	little.Like = 0.3 // so that it has no row
-	rows := build([]Taste{watched("Heat", "Drama", 1, leads...), little}, popular, titles...)
-	order(t, rows, top, "l00", "l01", "l02", "o0")
+	heat := watched("Heat", "Drama", 1, leads...)
+	heat.Genres = append(heat.Genres, "War")
+	rows := build([]Taste{heat, little}, popular, titles...)
+	order(t, rows, top, "l00", "l01", "n0", "l02") // and keeps the others for the last row
 	order(t, rows, "More like Heat", "l03", "l04", "l05", "l06")
-	order(t, rows, "New and popular", "n0", "n1", "n2", "n3")
-	order(t, rows, "A bit different", "o1", "o2", "o3")
+	order(t, rows, "New and popular", "n1", "n2", "n3")
+	order(t, rows, "A bit different", "o0", "o1", "o2", "o3")
 	for id, want := range map[string]string{
-		"l00": "Because you watched Heat", "l04": "More drama", "n0": "For your taste in drama",
+		"l00": "Because you watched Heat", "l04": "More drama and war", "n0": "Because you watched Jaws",
 		"o1": "Because you watched Jaws",
 	} {
 		order(t, rows, "reason "+id, want)
@@ -154,11 +159,12 @@ func TestNoHistoryStillHasSuggestions(t *testing.T) {
 }
 
 func TestTopPicksLeaveSomeForOtherRows(t *testing.T) {
-	in := Input{Now: now, Tastes: []Taste{watched("Heat", "Drama", 1)}, Titles: map[Key]Title{}}
+	in := Input{Now: now, Tastes: []Taste{watched("Heat", "Drama", 1), watched("Dark", "Drama", 40)}, Titles: map[Key]Title{}}
 	for i := range 20 {
 		x := title(fmt.Sprintf("t%02d", i), "Drama")
 		in.Titles[x.Key] = x
 		in.Tastes[0].Leads = append(in.Tastes[0].Leads, Lead{x.Key, 1})
+		in.Tastes[1].Leads = in.Tastes[0].Leads
 	}
 	rows := Build(in, 20)
 	if len(rows) != 2 || len(rows[0].Picks) != 10 || len(rows[1].Picks) != 10 {
@@ -297,6 +303,9 @@ func TestSmallerRows(t *testing.T) {
 	// The rows that choose first take these.
 	liked := watched("x", "Drama", 1, names(8, "l")...)
 	liked.People = []Person{{Name: "Mann", Maker: true}, {Name: "Moss"}}
+	also := watched("y", "Drama", 9)
+	also.People = append([]Person{{Name: "Few"}}, liked.People...)
+	also.Like = 0.5
 	var titles []Title
 	for _, id := range names(8, "l") {
 		x := title(id, "Drama")
@@ -312,16 +321,18 @@ func TestSmallerRows(t *testing.T) {
 		titles = append(titles, x)
 	}
 	// Four for the films and four because of x leave the others.
-	rows := build([]Taste{liked}, nil, titles...)
+	rows := build([]Taste{liked, also}, nil, titles...)
 	for heading, want := range map[string][]string{
 		"Hidden gems": names(3, "gem"), "More from Mann": {"p0", "p1", "p2"}, "More from Moss": {"p3", "p4", "p5"},
+		"reason p0": {"From Mann"}, "reason p3": {"With Moss"},
 	} {
 		order(t, rows, heading, want...)
 	}
 }
 
 func TestOrderOfRows(t *testing.T) {
-	in := input([]Taste{watched("x", "Drama", 1, names(20, "l")...)})
+	in := input([]Taste{watched("x", "Drama", 1, names(20, "l")...), watched("y", "Drama", 900, names(20, "l")...)})
+	in.Tastes[1].Like = 0.5
 	in.Library = map[Key]Title{}
 	for _, id := range names(20, "l") {
 		x := title(id, "Drama")
@@ -386,5 +397,105 @@ func TestGenres(t *testing.T) {
 	// Horror was turned down.
 	if !slices.Equal(names, []string{"Drama", "Crime", "War"}) || len(got["Crime"]) != 7 || !slices.Contains(got["Crime"], "both") || !slices.Contains(got["Crime"], "owned") {
 		t.Errorf("got %v, with %v for crime", names, got["Crime"])
+	}
+}
+
+func TestTimeIsJudgedByKindAndByMoreThanOneTitle(t *testing.T) {
+	show := func(id string, year int) Title {
+		x := title(id, "Drama")
+		x.Kind, x.Year = "series", year
+		return x
+	}
+	tastes := []Taste{watched("film", "Drama", 1), watched("another", "Drama", 1)}
+	tastes[0].Year, tastes[1].Year = 1980, 1981
+	for i, year := range []int{1995, 2010, 2012, 2015, 2020} {
+		x := watched(fmt.Sprintf("s%d", i), "Drama", 1)
+		x.Kind, x.Year = "series", year
+		tastes = append(tastes, x)
+	}
+	r := newRanker(input(tastes))
+	for year, want := range map[int]bool{1981: false, 1990: false, 2000: true, 2024: true} {
+		if got := r.fits(show("x", year)); got != want {
+			t.Errorf("a show from %d: got %v", year, got)
+		}
+	}
+	old := title("old", "Drama")
+	old.Year = 1940
+	if !r.fits(old) {
+		t.Error("judges a film by the shows")
+	}
+	// Enough liked titles lead to it.
+	for i := range leastLeads {
+		tastes[i].Leads = []Lead{{Key{"series", "x"}, 1}}
+	}
+	if r = newRanker(input(tastes)); !r.fits(show("x", 1981)) {
+		t.Error("leaves out what several titles lead to")
+	}
+}
+
+func TestPopularNeedsMoreThanACommonGenre(t *testing.T) {
+	fresh := func(id, genre string) Title {
+		x := title(id, genre)
+		x.Released = now.AddDate(0, -1, 0)
+		return x
+	}
+	moss := fresh("person", "Drama")
+	moss.People = []Person{{Name: "Moss", Maker: true}}
+	titles := []Title{fresh("linked", "Drama"), moss, fresh("rare", "Heist")}
+	popular := []string{"linked", "person", "rare"}
+	for _, id := range names(9, "d") {
+		titles, popular = append(titles, fresh(id, "Drama")), append(popular, id)
+	}
+	in := input([]Taste{by("Moss", watched("x", "Drama", 1, "linked")), by("Moss", watched("y", "Heist", 1))}, titles...)
+	for _, id := range popular {
+		in.Popular = append(in.Popular, key(id))
+	}
+	r := newRanker(in)
+	var got []string
+	for _, k := range r.newAndPopular().keys {
+		got = append(got, k.ID)
+	}
+	if want := []string{"linked", "person", "rare"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if why := r.why(in.Titles[key("rare")]); why != "For your taste in heist" {
+		t.Errorf("because: %s", why)
+	}
+}
+
+func TestMoreLikeIsMoreThanTheSameGenre(t *testing.T) {
+	seed := by("Moss", watched("x", "Comedy", 1, "genre", "talk", "both", "person", "genres"))
+	seed.Genres = append(seed.Genres, "Crime")
+	other := watched("y", "Drama", 1, "both", "talk")
+	person, genres, talk := title("person", "Drama"), title("genres", "Comedy"), title("talk", "Comedy")
+	person.People, genres.Genres, talk.Genres = seed.People, seed.Genres, append(talk.Genres, "Talk")
+	in := input([]Taste{seed, other}, title("genre", "Comedy"), title("both", "Comedy"), person, genres, talk)
+	like := func() []string {
+		var got []string
+		for _, k := range newRanker(in).becauseWatched()[0].keys {
+			got = append(got, k.ID)
+		}
+		return got
+	}
+	if got, want := like(), []string{"both", "person", "genres"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	in.Tastes[0].Genres = append(in.Tastes[0].Genres, "Talk")
+	if got := like(); !slices.Contains(got, "talk") {
+		t.Errorf("got %v, without a talk show that is like another", got)
+	}
+}
+
+func TestTwoTitlesWithOneName(t *testing.T) {
+	again := by("Moss", watched("Heat", "Drama", 1, "a"))
+	again.ID = "other"
+	x := title("a", "Drama")
+	x.People = again.People
+	r := newRanker(input([]Taste{by("Moss", watched("Heat", "Drama", 1, "a")), again, watched("Dark", "Drama", 9, "a")}, x))
+	if why := r.why(x); why != "Because you watched Heat and Dark" {
+		t.Error(why)
+	}
+	if r.person(x) != 0 {
+		t.Error("a remake makes its people count")
 	}
 }

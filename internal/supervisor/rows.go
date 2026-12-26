@@ -273,8 +273,10 @@ func (r *rows) unsure(ctx context.Context, p *store.Pick) error {
 	return r.save(ctx, p)
 }
 
+// inPlex reports whether Plex has a title and can find its files.
 func inPlex(kind string, t arr.Shelved, held []plex.Held) bool {
-	return heldAs(&store.Pick{Kind: kind, ID: "-", Known: appID(kind, t.Details)}, held) != nil
+	h := heldAs(&store.Pick{Kind: kind, ID: "-", Known: appID(kind, t.Details)}, held)
+	return h != nil && h.Playable()
 }
 
 // deleted reports whether only a pick is gone, and not what it's kept in.
@@ -497,8 +499,8 @@ func (r *rows) unplayed(ctx context.Context, p *store.Pick, l plex.Library) (str
 		return "", err
 	}
 	h := heldAs(p, held)
-	if h == nil || h.RatingKey != p.Key {
-		return "Plex doesn't list it", nil
+	if h == nil || h.RatingKey != p.Key || !h.Playable() {
+		return "Plex doesn't list it, or has no file for it", nil
 	}
 	if h.Rating > 0 {
 		return "you rated it", nil

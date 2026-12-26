@@ -48,7 +48,7 @@ const (
 	// seriesRounds is how often films of the series that are suggested are looked for.
 	seriesRounds = 3
 	// Candidates are read about too: the likeliest, and those on Plex's own shelves.
-	maxLikely  = 200
+	maxLikely  = 300
 	maxShelves = 12
 	perShelf   = 15
 )
@@ -474,7 +474,7 @@ type learner struct {
 	marks  []store.Marked
 	seen   map[feed.Key]*viewing
 	wanted map[feed.Key]int  // the place of each title on the watchlist
-	held   map[feed.Key]bool // what is in a library
+	held   map[feed.Key]bool // what is in a library and can be played
 	owned  map[owned]bool
 	picked map[feed.Key]bool // what is or was in a library as a suggestion only
 }
@@ -557,7 +557,9 @@ func (l *learner) fromServer(ctx context.Context) error {
 				continue
 			}
 			byKey[h.RatingKey] = id
-			l.held[feed.Key{Kind: kind, ID: id}] = true
+			if h.Playable() {
+				l.held[feed.Key{Kind: kind, ID: id}] = true
+			}
 			v := l.view(kind, id, h.Title, h.Year)
 			v.views = max(v.views, h.Views)
 			v.watched = v.watched || h.Views > 0 || h.Viewed > 0
@@ -702,6 +704,8 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 	}
 	hidden := l.hidden()
 	led := map[feed.Key]float64{}
+	liked := map[feed.Key]int{} // how many titles that were watched and liked lead to each
+	var lists [][]feed.Key
 	for _, t := range l.tastes() {
 		a, err := l.about(ctx, t.ID)
 		if err != nil {
@@ -711,18 +715,30 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 			continue
 		}
 		t.Title = newTitle(t.Key, a)
+		var leads []feed.Key
 		for _, key := range similar(a) {
 			t.Leads = append(t.Leads, feed.Lead{Key: key, Strength: 1})
 			if l.has(key.Kind) && !hidden[key] {
+				leads = append(leads, key)
 				led[key] += t.Weight(in.Now)
+				if t.How != feed.Listed && t.Like > 0 {
+					liked[key]++
+				}
 			}
+		}
+		if t.Like > 0 {
+			lists = append(lists, leads)
 		}
 		in.Tastes = append(in.Tastes, t)
 	}
-	maps.DeleteFunc(led, func(_ feed.Key, weight float64) bool { return weight <= 0 })
-	likely := slices.SortedFunc(maps.Keys(led), func(a, b feed.Key) int {
+	maps.DeleteFunc(liked, func(_ feed.Key, n int) bool { return n < 2 })
+	likely := slices.SortedFunc(maps.Keys(liked), func(a, b feed.Key) int {
 		return cmp.Or(cmp.Compare(led[b], led[a]), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID))
 	})
+	// Half are for what several liked titles lead to. The tastes take turns for the rest, as the few
+	// that count the most would otherwise leave out every title like the others.
+	likely = takeTurns([][]feed.Key{slices.Concat(likely[:min(len(likely), maxLikely/2)], takeTurns(lists))})
+	likely = slices.DeleteFunc(likely, func(key feed.Key) bool { return led[key] <= 0 })
 	in.Popular = l.popular(ctx, hidden)
 	for _, key := range slices.Concat(likely[:min(len(likely), maxLikely)], in.Popular) {
 		if _, ok := in.Titles[key]; ok {
@@ -949,8 +965,11 @@ func newTitle(key feed.Key, a plex.About) feed.Title {
 			}
 		}
 	}
-	for _, p := range a.Makers {
-		t.People = append(t.People, feed.Person{Name: p.Name, Maker: true})
+	// For a show Plex lists the director of every episode, whom few people know it for.
+	if key.Kind == kindFilm {
+		for _, p := range a.Makers {
+			t.People = append(t.People, feed.Person{Name: p.Name, Maker: true})
+		}
 	}
 	for _, p := range a.Cast[:min(len(a.Cast), maxCast)] {
 		if !slices.ContainsFunc(t.People, func(x feed.Person) bool { return x.Name == p.Name }) {
@@ -968,6 +987,8 @@ func genreNames(name string) []string {
 		return []string{"Action", "Adventure"}
 	case "Sci-Fi & Fantasy":
 		return []string{"Science Fiction", "Fantasy"}
+	case "Talk Show":
+		return []string{"Talk"}
 	case "War & Politics":
 		return []string{"War"}
 	}

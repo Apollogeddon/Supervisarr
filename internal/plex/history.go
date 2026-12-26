@@ -113,10 +113,17 @@ type Held struct {
 	Offset     int64   `json:"viewOffset"`      // how far into a film the owner is
 	LastViewed int64   `json:"lastViewedAt"`
 	LastRated  int64   `json:"lastRatedAt"`
-	GUIDs      []struct {
+	Media      []struct {
+		ID int `json:"id"`
+	} `json:"Media"` // the files of a film
+	Deleted int64 `json:"deletedAt"` // when the server last failed to find its files, or 0
+	GUIDs   []struct {
 		ID string `json:"id"`
 	} `json:"Guid"`
 }
+
+// Playable reports whether there is a file to play. A server can list a title that has none.
+func (h Held) Playable() bool { return h.Deleted == 0 && (len(h.Media) > 0 || h.Episodes > 0) }
 
 // IDs returns the title's TMDB and TVDB IDs, each 0 when Plex has none.
 func (h Held) IDs() (tmdb, tvdb int) {
