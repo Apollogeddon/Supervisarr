@@ -21,6 +21,7 @@ import (
 const password = "correct horse battery"
 
 type fakeSource struct {
+	offered   supervisor.Offered
 	status    supervisor.Status
 	decisions []store.Decision
 	err       error
@@ -162,9 +163,24 @@ func episodes(states ...supervisor.State) []supervisor.Episode {
 	return out
 }
 
-func (f *fakeSource) Swap(_ context.Context, kind string, id, episode int) error {
-	f.calls = append(f.calls, fmt.Sprintf("swap %s %d %d", kind, id, episode))
-	return f.err
+func (f *fakeSource) OfferSwap(_ context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error) {
+	f.calls = append(f.calls, fmt.Sprintf("offer %s %d %q %d", kind, id, scope, episode))
+	return f.offered, f.err
+}
+
+func (f *fakeSource) Swap(_ context.Context, kind string, id int, pick supervisor.Picked) error {
+	f.calls = append(f.calls, fmt.Sprintf("swap %s %d %+v", kind, id, pick))
+	return f.refuse
+}
+
+func (f *fakeSource) KeepLooking(_ context.Context, kind string, id int, pick supervisor.Picked) error {
+	f.calls = append(f.calls, fmt.Sprintf("look %s %d %+v", kind, id, pick))
+	return f.refuse
+}
+
+func (f *fakeSource) StopSwap(_ context.Context, kind string, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("stop %s %d", kind, id))
+	return f.refuse
 }
 
 func (f *fakeSource) SearchNow(_ context.Context, kind string, id int) error {
@@ -450,7 +466,7 @@ func TestOnlyLiveTitlesHaveButtons(t *testing.T) {
 			"titles":   {"/titles", &fakeSource{status: status}, []string{`action="/search"`, `action="/again"`}, "Rain"},
 			"film":     {"/title/movie/1", &fakeSource{details: supervisor.Details{TitleStatus: film}}, []string{`action="/search"`, `action="/keep"`, `class="title-actions"`}, "Fog"},
 			"show": {"/title/series/3", &fakeSource{details: supervisor.Details{TitleStatus: show}}, []string{
-				`action="/swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Pick one to start",
+				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Pick one to start",
 			}, "Season 1"},
 			"search":  {"/new?find=sleet", &fakeSource{offers: found}, []string{`value="stream"`, `value="keep"`}, "Sleet"},
 			"for you": {"/for-you", &fakeSource{forYou: picks}, []string{`value="add"`, "puts it on your Plex watchlist"}, `value="seen"`},

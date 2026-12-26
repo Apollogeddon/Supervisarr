@@ -44,7 +44,12 @@ type fakeArr struct {
 	onSearch func()
 	onDelete func() // of a file or download
 	onGrab   func(guid string)
+	onImport func(file obj)  // by hand
+	onClear  func(id string) // of a queue entry, however it's removed
 	broken   map[string]bool // "METHOD path" of the calls that fail
+	against  []obj           // what it has against importing a file
+	unread   bool            // it can't open the files that it's asked about
+	busy     bool            // its commands never end
 
 	writes   []string
 	bodies   []obj
@@ -93,7 +98,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 		return obj{"title": name}
 	})
 	reply("manualimport", func(r *http.Request) any {
-		if r.URL.Query().Get("folder") != "/downloads/pack" || r.URL.Query().Has("seriesId") {
+		if folder := r.URL.Query().Get("folder"); folder != "/downloads/pack" && !strings.HasPrefix(folder, "/dl/") || r.URL.Query().Has("seriesId") {
 			t.Errorf("looked in %s", r.URL)
 		}
 		return f.inPack
@@ -101,6 +106,15 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("system/status", func(*http.Request) any { return obj{"version": "7.1.0"} })
 	reply("episode", func(*http.Request) any { return f.episodes })
 	reply("episodefile", func(*http.Request) any { return f.files })
+	reply("moviefile", func(*http.Request) any { return f.files })
+	reply("command/{id}", func(*http.Request) any { return obj{"status": map[bool]string{true: "started"}[f.busy]} })
+	mux.HandleFunc("POST /api/v3/manualimport", func(w http.ResponseWriter, _ *http.Request) {
+		if f.unread {
+			http.Error(w, "no such file", http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]obj{{"rejections": f.against}})
+	})
 	reply("queue", func(*http.Request) any { return obj{"records": f.queue} })
 	reply("history/movie", func(*http.Request) any { return f.history })
 	reply("history/series", func(*http.Request) any { return f.history })
@@ -198,6 +212,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 			if f.onDelete != nil {
 				f.onDelete()
 			}
+			if f.onClear != nil {
+				f.onClear(strings.TrimPrefix(path, "queue/"))
+			}
 			return
 		}
 		if r.Method == http.MethodDelete && r.URL.Query().Get("deleteFiles") != "false" {
@@ -213,6 +230,12 @@ func (f *fakeArr) serve(t *testing.T) string {
 		}
 		f.writes = append(f.writes, r.Method+" "+path)
 		f.bodies = append(f.bodies, body)
+		if files, _ := body["files"].([]any); body["name"] == "ManualImport" && f.onImport != nil {
+			for _, one := range files {
+				file, _ := one.(obj)
+				f.onImport(file)
+			}
+		}
 		_, _ = w.Write([]byte(`{"id": 7}`))
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

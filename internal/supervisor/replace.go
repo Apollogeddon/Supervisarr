@@ -1,0 +1,808 @@
+package supervisor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/qbit"
+	"github.com/Apollogeddon/supervisarr/internal/store"
+)
+
+// A swap that the user asks for keeps the old copy until the new one is there and fine. supervisarr never
+// deletes the old file itself: Radarr or Sonarr does when it's told to import the new one, as the last
+// thing before it puts that in its place. All of it is in the database, so that a restart picks it up.
+
+const (
+	// importTries is how often an import may fail before the old copy stays.
+	importTries = 3
+	// grabTries is how often a release may fail to grab.
+	grabTries = 3
+	// tryAgain is the wait before another try of either, and how long an import whose start wasn't
+	// noted is left to finish.
+	tryAgain = 2 * time.Minute
+	// missingFor is how long a download may be gone. A client that is starting has none for a while.
+	missingFor = 15 * time.Minute
+	// troubleFor is how long the app may have trouble with a copy that has arrived.
+	troubleFor = 3 * time.Hour
+	// leaveFor is how long an old torrent may stay in an app's queue before it's left there.
+	leaveFor = 24 * time.Hour
+	// tellFor is how long a swap that went wrong is shown.
+	tellFor = 3 * 24 * time.Hour
+	// importWait is how many seconds to wait for an import before looking at it later.
+	importWait = 30
+)
+
+// youChose is why a release that the user picked is grabbed.
+const youChose = "you chose it to replace what you have"
+
+var (
+	// ErrSwapping means that a title has a swap on its way already.
+	ErrSwapping = errors.New("a swap is on its way already")
+	// errSuperseded means that a swap isn't there any more, or is another.
+	errSuperseded = errors.New("the swap was dropped")
+)
+
+// Swaps takes every swap on its way as far as it goes for now.
+func (s *Supervisor) Swaps(ctx context.Context) {
+	swaps, err := s.store.Replacing(ctx)
+	if err != nil {
+		s.log.Error("could not read the swaps", "err", err)
+		return
+	}
+	if len(swaps) == 0 {
+		return
+	}
+	s.stepping.Lock()
+	defer s.stepping.Unlock()
+	for key, r := range swaps {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := s.step(ctx, key); err != nil && !errors.Is(err, errSuperseded) && ctx.Err() == nil {
+			s.log.Warn("could not go on with a swap, trying again soon", "title", r.Title, "err", err)
+		}
+	}
+}
+
+// swapKey is where the swap of a title is kept.
+func (s *Supervisor) swapKey(ctx context.Context, kind string, id int) string {
+	return s.key(ctx, kind, id)
+}
+
+// editSwap changes a swap, whatever else goes on with it. change reports whether to keep it.
+func (s *Supervisor) editSwap(ctx context.Context, key string, change func(*store.Replacing) bool) error {
+	s.swapLock.Lock()
+	defer s.swapLock.Unlock()
+	swaps, err := s.store.Replacing(ctx)
+	if err != nil {
+		return err
+	}
+	r, ok := swaps[key]
+	if !ok {
+		return errSuperseded
+	}
+	if !change(&r) {
+		return s.store.DropReplacing(ctx, key)
+	}
+	return s.store.SetReplacing(ctx, key, r)
+}
+
+// begin starts a swap, unless one is on its way.
+func (s *Supervisor) begin(ctx context.Context, r store.Replacing) error {
+	key := s.swapKey(ctx, r.Kind, r.ID)
+	s.swapLock.Lock()
+	defer s.swapLock.Unlock()
+	swaps, err := s.store.Replacing(ctx)
+	if err != nil {
+		return err
+	}
+	if old, ok := swaps[key]; ok && !old.Looking {
+		if !old.Settled() {
+			return ErrSwapping
+		}
+		r.Leave = old.Leave
+	}
+	r.At = s.now().UTC().Round(0)
+	return s.store.SetReplacing(ctx, key, r)
+}
+
+// StopSwap calls off what hasn't moved yet of a swap, and forgets one that is over.
+func (s *Supervisor) StopSwap(ctx context.Context, kind string, id int) error {
+	ctx, err := s.pressed(ctx, kind, id)
+	if err != nil {
+		return err
+	}
+	return s.stopSwap(ctx, kind, id)
+}
+
+func (s *Supervisor) stopSwap(ctx context.Context, kind string, id int) error {
+	key := s.swapKey(ctx, kind, id)
+	err := s.editSwap(ctx, key, func(r *store.Replacing) bool {
+		r.Stopped = true
+		return !r.Looking && r.Ended.IsZero()
+	})
+	if errors.Is(err, errSuperseded) {
+		return ErrNothingToSwap
+	}
+	// Right away if it can be. What goes on already sees it in between, and the next step otherwise.
+	if err == nil && s.stepping.TryLock() {
+		defer s.stepping.Unlock()
+		if err := s.step(context.WithoutCancel(ctx), key); err != nil && !errors.Is(err, errSuperseded) {
+			s.log.Warn("could not stop a swap yet, trying again soon", "err", err)
+		}
+	}
+	return err
+}
+
+// failSwap has a swap give up on a download.
+func (s *Supervisor) failSwap(ctx context.Context, kind string, id int, hash, why string) error {
+	return s.editSwap(ctx, s.swapKey(ctx, kind, id), func(r *store.Replacing) bool {
+		for i := range r.Parts {
+			if p := &r.Parts[i]; !p.Ended && strings.EqualFold(p.Hash, hash) {
+				p.Why = why
+			}
+		}
+		return true
+	})
+}
+
+// swappingNow returns the episodes that a swap has yet to finish with, or 0 for a film.
+func (s *Supervisor) swappingNow(ctx context.Context, kind string, id int) (map[int]bool, error) {
+	swaps, err := s.store.Replacing(ctx)
+	out := map[int]bool{}
+	for _, p := range swaps[s.swapKey(ctx, kind, id)].Parts {
+		for _, u := range p.Moving {
+			if !p.Ended {
+				out[u.Episode] = true
+			}
+		}
+	}
+	return out, err
+}
+
+// mover takes one swap further.
+type mover struct {
+	*Supervisor
+	key  string
+	swap store.Replacing
+}
+
+func (s *Supervisor) step(ctx context.Context, key string) error {
+	swaps, err := s.store.Replacing(ctx)
+	if err != nil {
+		return err
+	}
+	r, ok := swaps[key]
+	switch {
+	case !ok || r.Looking:
+		return nil
+	case !r.Ended.IsZero():
+		if s.now().Sub(r.Ended) > tellFor {
+			return s.editSwap(ctx, key, func(*store.Replacing) bool { return false })
+		}
+		return nil
+	}
+	ctx = s.forID(ctx, r.Kind, r.Known, r.Title)
+	if s.dry(ctx) || key != s.swapKey(ctx, r.Kind, r.ID) {
+		return nil // it goes on when the title is live again
+	}
+	m := &mover{s, key, r}
+	var errs []error
+	for i := range m.swap.Parts {
+		p := &m.swap.Parts[i]
+		if p.Ended {
+			continue
+		}
+		if err := m.part(ctx, p); errors.Is(err, ErrUnknownTitle) {
+			return m.abandon(ctx)
+		} else if err != nil {
+			errs = append(errs, err)
+		}
+		if err := m.save(ctx); err != nil {
+			return err
+		}
+	}
+	return errors.Join(append(errs, m.finish(ctx))...)
+}
+
+// save keeps how far it is, and learns whether the user called it off.
+func (m *mover) save(ctx context.Context) error {
+	at := m.swap.At
+	superseded := false
+	// A restart must find what was just done.
+	err := m.editSwap(context.WithoutCancel(ctx), m.key, func(now *store.Replacing) bool {
+		if superseded = !now.At.Equal(at); superseded {
+			return true
+		}
+		m.swap.Stopped = m.swap.Stopped || now.Stopped
+		*now = m.swap
+		return true
+	})
+	if superseded {
+		return errSuperseded
+	}
+	return err
+}
+
+func (m *mover) app() *arr.Client {
+	if m.swap.Kind == kindFilm {
+		return &m.radarr.Client
+	}
+	return &m.sonarr.Client
+}
+
+func (m *mover) name(u store.Moving) string {
+	if m.swap.Kind == kindFilm {
+		return m.swap.Title
+	}
+	return episodeName(m.swap.Title, arr.Episode{Season: u.Season, Number: u.Number})
+}
+
+func (m *mover) searchKey(ctx context.Context, u store.Moving) string {
+	if m.swap.Kind == kindFilm {
+		return m.Supervisor.key(ctx, kindFilm, m.swap.ID)
+	}
+	return m.Supervisor.key(ctx, "episode", u.Episode)
+}
+
+// grabbed is the new download as the checks of files take it.
+func (m *mover) grabbed(p *store.Part) grabbed {
+	d := grabbed{kind: m.swap.Kind, id: m.swap.ID, title: m.swap.Title, hash: p.Hash, name: p.Release.Title, wanted: map[int]bool{}}
+	for _, u := range p.Moving {
+		if u.Episode != 0 {
+			d.wanted[u.Episode] = true
+		}
+	}
+	return d
+}
+
+func (m *mover) part(ctx context.Context, p *store.Part) error {
+	o, err := m.copiesOf(ctx, m.swap.Kind, m.swap.ID)
+	if err != nil {
+		return err
+	}
+	for i := range p.Moving {
+		if err := m.look(ctx, p, &p.Moving[i], o); err != nil {
+			return err
+		}
+	}
+	switch over := !slices.ContainsFunc(p.Moving, func(u store.Moving) bool { return !u.Over() }); {
+	case p.Importing():
+		return nil
+	case over:
+		return m.end(ctx, p, o)
+	case m.swap.Stopped:
+		return m.giveUp(ctx, p, o, store.Gone)
+	case p.Why != "":
+		return m.giveUp(ctx, p, o, store.Kept)
+	case p.Grabbed.IsZero():
+		return m.get(ctx, p)
+	case p.Hash == "":
+		return m.confirm(p, o)
+	}
+	if err := m.dropLate(ctx, p, o); err != nil {
+		return err
+	}
+	if err := m.arrive(ctx, p); err != nil {
+		return err
+	}
+	// So that what is over is tidied up at once.
+	if !p.Importing() && (p.Why != "" || !slices.ContainsFunc(p.Moving, func(u store.Moving) bool { return !u.Over() })) {
+		if o, err = m.copiesOf(ctx, m.swap.Kind, m.swap.ID); err != nil {
+			return err
+		}
+		if p.Why != "" {
+			return m.giveUp(ctx, p, o, store.Kept)
+		}
+		return m.end(ctx, p, o)
+	}
+	return nil
+}
+
+// look sees what the app has now of an episode or film.
+func (m *mover) look(ctx context.Context, p *store.Part, u *store.Moving, o copies) error {
+	h, _ := o.of(u.Episode)
+	switch {
+	case u.Over():
+		return nil
+	case u.State == store.Importing || u.State == store.Restoring:
+		return m.outcome(ctx, p, u)
+	case h.file != 0 && h.file != u.File && p.Hash != "" && strings.EqualFold(h.from.Hash, p.Hash):
+		return m.moved(ctx, u) // the app took it by itself, as it's better
+	case h.file == u.File:
+		return nil
+	case h.file != 0 && u.File == 0: // the old one got here first
+		u.File, u.Old, u.Hash, u.Path, u.Quality, u.Languages = h.file, h.names, h.from.Hash, h.from.Path, h.quality, h.languages
+	case h.file != 0:
+		u.State, u.Why = store.Gone, "it was replaced some other way"
+	case m.shared(u, store.Moved, store.Importing, store.Restoring, store.Lost):
+		u.File = 0 // it went along with the other episodes in the same file
+	default:
+		u.State, u.Why = store.Gone, "you deleted it"
+	}
+	return nil
+}
+
+// shared reports whether another episode of the same old file is in one of those states.
+func (m *mover) shared(u *store.Moving, states ...string) bool {
+	return u.File != 0 && slices.ContainsFunc(m.swap.Parts, func(p store.Part) bool {
+		return slices.ContainsFunc(p.Moving, func(other store.Moving) bool {
+			return other.Episode != u.Episode && other.File == u.File && slices.Contains(states, other.State)
+		})
+	})
+}
+
+func (m *mover) moved(ctx context.Context, u *store.Moving) error {
+	if m.swap.Never {
+		for _, name := range u.Old {
+			if err := m.store.SwapOut(ctx, m.swapKey(ctx, m.swap.Kind, m.swap.ID), name, m.now()); err != nil {
+				return err
+			}
+		}
+	}
+	u.State = store.Moved
+	m.leave(u.Hash)
+	return nil
+}
+
+// leave has a torrent go once nothing uses it.
+func (m *mover) leave(hash string) {
+	if hash != "" && !slices.ContainsFunc(m.swap.Leave, func(h string) bool { return strings.EqualFold(h, hash) }) {
+		m.swap.Leave = append(m.swap.Leave, hash)
+	}
+}
+
+// get grabs the release of a part.
+func (m *mover) get(ctx context.Context, p *store.Part) error {
+	if m.now().Sub(p.Tried) < tryAgain || m.noRoom(m.swap.Kind) {
+		return nil
+	}
+	p.Grabbed = m.now()
+	if err := m.save(ctx); err != nil || m.swap.Stopped {
+		p.Grabbed = time.Time{}
+		return err
+	}
+	err := m.send(ctx, p)
+	var status *arr.StatusError
+	if errors.As(err, &status) && status.Code == http.StatusNotFound {
+		// The apps only remember what they found for half an hour.
+		if err = m.findAgain(ctx, p); err == nil && p.Why == "" {
+			err = m.send(ctx, p)
+		}
+	}
+	switch {
+	case errors.Is(err, errTurnedDown):
+		p.Hash = p.Release.Hash
+		p.Why = "it had the wrong files"
+	case err != nil:
+		p.Grabbed, p.Tried = time.Time{}, m.now()
+		if p.Tries++; p.Tries >= grabTries {
+			p.Why = "it could not be sent to your download client"
+		}
+	default:
+		p.Hash = p.Release.Hash
+	}
+	return nil
+}
+
+func (m *mover) send(ctx context.Context, p *store.Part) error {
+	r := p.Release
+	t := store.Target{Kind: m.swap.Kind, ID: m.swap.ID, Title: m.swap.Title, Season: p.Season}
+	if m.swap.Kind == kindShow {
+		r.Wanted = nil
+		for _, u := range p.Moving {
+			if !u.Over() {
+				r.Wanted = append(r.Wanted, u.Episode)
+			}
+		}
+	}
+	return m.grab(ctx, m.app(), t, r, youChose)
+}
+
+// findAgain searches for a release that the app has forgotten.
+func (m *mover) findAgain(ctx context.Context, p *store.Part) error {
+	found, err := m.searchWith(ctx, arr.Delay{}, func() ([]arr.Release, error) { return m.searchFor(ctx, m.swap.Kind, m.swap.ID, p.Season, p.Episode) })
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(found, func(r arr.Release) bool { return r.GUID == p.Release.GUID && r.IndexerID == p.Release.IndexerID })
+	if i < 0 {
+		p.Why = "your indexers don't have it any more"
+		return nil
+	}
+	p.Release = found[i]
+	return nil
+}
+
+// searchFor asks the indexers for a film, a season, or an episode.
+func (s *Supervisor) searchFor(ctx context.Context, kind string, id, season, episode int) ([]arr.Release, error) {
+	switch {
+	case kind == kindFilm:
+		return s.radarr.SearchMovie(ctx, id)
+	case episode != 0:
+		return s.sonarr.SearchEpisode(ctx, episode)
+	}
+	return s.sonarr.SearchSeason(ctx, id, season)
+}
+
+// confirm finds the download of a grab whose answer was lost, or whose hash the indexer didn't say.
+func (m *mover) confirm(p *store.Part, o copies) error {
+	if p.Hash = o.past.GrabbedAs(p.Release.Title, p.Grabbed.Add(-10*time.Minute)); p.Hash != "" || m.now().Sub(p.Grabbed) < tryAgain {
+		return nil
+	}
+	p.Grabbed, p.Tried = time.Time{}, m.now()
+	if p.Tries++; p.Tries >= grabTries {
+		p.Why = "it could not be sent to your download client"
+	}
+	return nil
+}
+
+// dropLate drops the old copies that are still on their way, now that something takes their place. One
+// with episodes that aren't part of the swap goes on.
+func (m *mover) dropLate(ctx context.Context, p *store.Part, o copies) error {
+	taken := map[int]bool{}
+	for _, part := range m.swap.Parts {
+		for _, u := range part.Moving {
+			if part.Hash != "" && !u.Over() || u.State == store.Moved {
+				taken[u.Episode] = true
+			}
+		}
+	}
+	for i := range p.Moving {
+		u := &p.Moving[i]
+		if u.Over() || u.File != 0 || u.Hash == "" || strings.EqualFold(u.Hash, p.Hash) {
+			continue
+		}
+		old := grabbed{kind: m.swap.Kind, id: m.swap.ID, title: m.swap.Title, hash: u.Hash}
+		q, ok, err := m.queuedAs(ctx, old)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if m.swap.Kind == kindShow {
+			_, episodes, err := m.sonarr.Downloading(ctx, u.Hash)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(episodes, func(e int) bool { return !taken[e] && o.past.GrabbedFor(e, u.Hash) }) {
+				continue
+			}
+		}
+		if err := m.wantAgain(ctx, p.Moving); err != nil {
+			return err
+		}
+		stays, err := m.mustStay(ctx, u.Hash)
+		if err != nil {
+			return err
+		}
+		if stays {
+			err = m.app().ClearDownload(ctx, q.QueueID)
+		} else {
+			err = m.app().DropDownload(ctx, q.QueueID)
+		}
+		if err != nil {
+			return err
+		}
+		m.leave(u.Hash)
+	}
+	return nil
+}
+
+// wantAgain notes that what goes now isn't the user's doing.
+func (m *mover) wantAgain(ctx context.Context, units []store.Moving) error {
+	for _, u := range units {
+		if u.Over() {
+			continue
+		}
+		if err := m.store.WantAgain(ctx, m.searchKey(ctx, u), m.now().Add(afterSwap)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// giveUp ends what hasn't moved yet of a part. The old copies stay.
+func (m *mover) giveUp(ctx context.Context, p *store.Part, o copies, state string) error {
+	var keys []string
+	for i := range p.Moving {
+		u := &p.Moving[i]
+		if u.Over() {
+			continue
+		}
+		u.State = state
+		if h, _ := o.of(u.Episode); h.file == 0 {
+			keys = append(keys, m.searchKey(ctx, *u)) // there's nothing to keep, so it's looked for as before
+		}
+	}
+	if err := m.store.ForgetSearches(ctx, keys...); err != nil {
+		return err
+	}
+	return m.end(ctx, p, o)
+}
+
+// end tidies up after a part.
+func (m *mover) end(ctx context.Context, p *store.Part, o copies) error {
+	moved, lost := 0, 0
+	for _, u := range p.Moving {
+		switch u.State {
+		case store.Moved:
+			moved++
+		case store.Lost:
+			lost++
+		}
+	}
+	var err error
+	if moved > 0 {
+		err = m.clearMoved(ctx, p)
+	} else {
+		err = m.dropNew(ctx, p, o)
+	}
+	if err != nil {
+		return err
+	}
+	p.Ended = true
+	what := m.swap.Title
+	if len(p.Moving) == 1 {
+		what = m.name(p.Moving[0])
+	}
+	of := ""
+	if len(p.Moving) > 1 {
+		of = fmt.Sprintf(", for %d of %d episodes", moved, len(p.Moving))
+	}
+	why := p.Why
+	for _, u := range p.Moving {
+		if why == "" && u.State != store.Moved {
+			why = u.Why
+		}
+	}
+	switch {
+	case lost > 0:
+		_ = m.act(ctx, "lose", m.swap.Kind, what, "neither copy could be put in place, so it's looked for again: "+p.Release.Title, nil)
+	case moved > 0:
+		_ = m.act(ctx, "replace", m.swap.Kind, what, "you have "+p.Release.Title+" now"+of, nil)
+	case m.swap.Stopped:
+		_ = m.act(ctx, "stop swap", m.swap.Kind, what, "you stopped the swap to "+p.Release.Title, nil)
+	default:
+		_ = m.act(ctx, "not swap", m.swap.Kind, what, strings.TrimSuffix(why+": ", ": ")+": "+p.Release.Title, nil)
+	}
+	return nil
+}
+
+// clearMoved has the app stop waiting for a download that all there was to take came from.
+func (m *mover) clearMoved(ctx context.Context, p *store.Part) error {
+	q, ok, err := m.queuedAs(ctx, m.grabbed(p))
+	if err != nil {
+		return err
+	}
+	if ok {
+		if p.Path == "" {
+			p.Path = q.Path
+		}
+		if err := m.app().ClearDownload(ctx, q.QueueID); err != nil {
+			return err
+		}
+	}
+	if m.swap.Kind == kindShow && p.Path != "" && p.Release.FullSeason {
+		return m.store.KeepPack(ctx, m.swapKey(ctx, kindShow, m.swap.ID), store.Pack{Hash: p.Hash, Name: p.Release.Title, Path: p.Path})
+	}
+	return nil
+}
+
+// dropNew removes a new download that nothing came from, unless the client had it before or something
+// else uses it.
+func (m *mover) dropNew(ctx context.Context, p *store.Part, o copies) error {
+	if p.Grabbed.IsZero() {
+		return nil
+	}
+	d := m.grabbed(p)
+	if d.hash == "" {
+		if d.hash = o.past.GrabbedAs(p.Release.Title, p.Grabbed.Add(-10*time.Minute)); d.hash == "" {
+			return nil
+		}
+	}
+	stays, err := m.mustStay(ctx, d.hash)
+	if err != nil {
+		return err
+	}
+	q, ok, err := m.queuedAs(ctx, d)
+	if err == nil && !ok && m.now().Sub(p.Grabbed) < tryAgain {
+		if ok, err = m.waitQueued(ctx, d); ok && err == nil { // the app is slow to list a new one
+			q, ok, err = m.queuedAs(ctx, d)
+		}
+	}
+	switch {
+	case err != nil:
+		return err
+	case ok && stays:
+		return m.app().ClearDownload(ctx, q.QueueID)
+	case ok:
+		return m.app().DropDownload(ctx, q.QueueID)
+	case stays || m.torrents == nil:
+		return nil
+	}
+	ours, err := m.store.LastSearch(ctx, newKey(d.hash))
+	if err != nil || ours.IsZero() {
+		return err
+	}
+	return m.torrents.Delete(ctx, d.hash)
+}
+
+// abandon drops a swap of a title that supervisarr doesn't manage any more.
+func (m *mover) abandon(ctx context.Context) error {
+	for i := range m.swap.Parts {
+		if p := &m.swap.Parts[i]; !p.Ended {
+			if err := m.dropNew(ctx, p, copies{}); err != nil {
+				m.log.Warn("could not drop the download of a swap", "title", m.swap.Title, "err", err)
+			}
+		}
+	}
+	return m.editSwap(ctx, m.key, func(*store.Replacing) bool { return false })
+}
+
+// finish removes the old torrents that nothing uses any more, and the swap once all of it is done.
+func (m *mover) finish(ctx context.Context) error {
+	var later []string
+	for _, hash := range m.swap.Leave {
+		if m.waitsFor(hash) {
+			later = append(later, hash)
+			continue
+		}
+		done, err := m.dropOld(ctx, hash)
+		if err != nil {
+			m.log.Warn("could not remove an old download yet", "title", m.swap.Title, "err", err)
+		}
+		if !done {
+			later = append(later, hash)
+		}
+	}
+	m.swap.Leave = later
+	if slices.ContainsFunc(m.swap.Parts, func(p store.Part) bool { return !p.Ended }) {
+		return m.save(ctx)
+	}
+	if m.swap.Waited.IsZero() {
+		m.swap.Waited = m.now()
+	}
+	if len(later) > 0 && m.now().Sub(m.swap.Waited) < leaveFor {
+		return m.save(ctx)
+	}
+	if m.swap.Troubled() {
+		m.swap.Ended = m.now()
+		return m.save(ctx)
+	}
+	return m.editSwap(ctx, m.key, func(*store.Replacing) bool { return false })
+}
+
+// waitsFor reports whether an episode that is still to move has its old copy from a torrent.
+func (m *mover) waitsFor(hash string) bool {
+	return slices.ContainsFunc(m.swap.Parts, func(p store.Part) bool {
+		return !p.Ended && slices.ContainsFunc(p.Moving, func(u store.Moving) bool { return !u.Over() && strings.EqualFold(u.Hash, hash) })
+	})
+}
+
+// dropOld removes a torrent that a swap took everything from, if supervisarr brought it and nothing else
+// uses it. It reports whether that is settled, either way.
+func (m *mover) dropOld(ctx context.Context, hash string) (done bool, err error) {
+	if m.torrents == nil {
+		return true, nil
+	}
+	ours, err := m.store.LastSearch(ctx, newKey(hash))
+	if err != nil || ours.IsZero() {
+		return err == nil, err
+	}
+	swapping, err := m.inSwap(ctx)
+	if err != nil || swapping[strings.ToLower(hash)] {
+		return false, err
+	}
+	if m.radarr != nil {
+		if _, ok, err := m.radarr.Downloading(ctx, hash); err != nil || ok {
+			return false, err
+		}
+	}
+	if m.sonarr != nil {
+		if _, episodes, err := m.sonarr.Downloading(ctx, hash); err != nil || len(episodes) > 0 {
+			return false, err
+		}
+	}
+	used, err := m.playsFrom(ctx, hash)
+	if err != nil || used {
+		return used, err
+	}
+	key := m.swapKey(ctx, m.swap.Kind, m.swap.ID)
+	if elsewhere, err := m.store.PackElsewhere(ctx, hash, key); err != nil || elsewhere {
+		return elsewhere, err
+	}
+	if _, err := m.torrents.Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
+		return true, m.store.ForgetPack(ctx, hash)
+	} else if err != nil {
+		return false, err
+	}
+	name := hash
+	for _, p := range m.swap.Parts {
+		for _, u := range p.Moving {
+			if strings.EqualFold(u.Hash, hash) && len(u.Old) > 0 {
+				name = u.Old[0]
+			}
+		}
+	}
+	err = m.act(ctx, "remove old", m.swap.Kind, m.swap.Title, "nothing uses it any more: "+name, func() error {
+		return errors.Join(m.torrents.Delete(ctx, hash), m.store.ForgetPack(ctx, hash))
+	})
+	return err == nil, err
+}
+
+// playsFrom reports whether the file that any film or episode has now came from a torrent.
+func (s *Supervisor) playsFrom(ctx context.Context, hash string) (bool, error) {
+	if s.radarr != nil {
+		imports, err := s.radarr.ImportsFrom(ctx, hash)
+		if err != nil {
+			return true, err
+		}
+		for _, i := range imports {
+			if file, from, err := s.fileOf(ctx, kindFilm, i.Movie, 0); err != nil || file != 0 && strings.EqualFold(from.Hash, hash) {
+				return true, err
+			}
+		}
+	}
+	if s.sonarr == nil {
+		return false, nil
+	}
+	imports, err := s.sonarr.ImportsFrom(ctx, hash)
+	if err != nil {
+		return true, err
+	}
+	pasts, episodes := map[int]arr.Past{}, map[int][]arr.Episode{}
+	for _, i := range imports {
+		if _, asked := pasts[i.Series]; !asked {
+			if pasts[i.Series], err = s.sonarr.Past(ctx, i.Series); err != nil {
+				return true, err
+			}
+			if episodes[i.Series], err = s.sonarr.Episodes(ctx, i.Series); err != nil {
+				return true, err
+			}
+		}
+		if strings.EqualFold(pasts[i.Series].Origin(i.Episode).Hash, hash) &&
+			slices.ContainsFunc(episodes[i.Series], func(e arr.Episode) bool { return e.ID == i.Episode && e.HasFile }) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// fileOf returns the file that a film or episode has now, or 0, and where it came from.
+func (s *Supervisor) fileOf(ctx context.Context, kind string, id, episode int) (int, arr.Origin, error) {
+	file := 0
+	var past arr.Past
+	var err error
+	if kind == kindFilm {
+		movies, err := s.radarr.Movies(ctx)
+		if err != nil {
+			return 0, arr.Origin{}, err
+		}
+		for _, m := range movies {
+			if m.ID == id && m.HasFile {
+				file = m.File.ID
+			}
+		}
+		past, err = s.radarr.Past(ctx, id)
+		return file, past.Origin(0), err
+	}
+	episodes, err := s.sonarr.Episodes(ctx, id)
+	if err != nil {
+		return 0, arr.Origin{}, err
+	}
+	for _, e := range episodes {
+		if e.ID == episode && e.HasFile {
+			file = e.FileID
+		}
+	}
+	past, err = s.sonarr.Past(ctx, id)
+	return file, past.Origin(episode), err
+}

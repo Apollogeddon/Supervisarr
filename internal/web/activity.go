@@ -94,6 +94,13 @@ var said = map[string][2]string{
 	"clear":               {"Tidied up after %s", "Would tidy up after %s"},
 	"keep":                {"Started keeping %s for good", "Would keep %s for good"},
 	"swap":                {"Dropped a copy of %s, to find another", "Would drop a copy of %s, to find another"},
+	"replace":             {"Swapped %s for another copy", "Would swap %s for another copy"},
+	"not swap":            {"Kept your copy of %s, as the new one didn't work", "Would keep your copy of %s"},
+	"stop swap":           {"Stopped swapping %s", "Would stop swapping %s"},
+	"lose":                {"Lost a copy of %s", "Would lose a copy of %s"},
+	"remove old":          {"Removed an old download of %s", "Would remove an old download of %s"},
+	"look for swap":       {"Started looking for another copy of %s", "Would look for another copy of %s"},
+	"wait to swap":        {"Couldn't find another copy of %s yet", "Couldn't find another copy of %s yet"},
 	"turn down":           {"Turned down a copy of %s, to find another", "Would turn down a copy of %s, to find another"},
 	"unmonitor":           {"Stopped {app} fetching %s by itself", "Would stop {app} fetching %s by itself"},
 	"stop fetching":       {"Stopped looking for %s, as you deleted it", "Would stop looking for %s, as you deleted it"},
@@ -120,7 +127,7 @@ func newEvents(decisions []store.Decision, now time.Time) []events {
 		title, part := episodesIn(d)
 		a := same{d.Action, d.Kind, title, d.DryRun}
 		reason := why{at.Format("3:04 pm"), d.Reason}
-		merges := slices.Contains([]string{"wait", "grab", "import", "download"}, d.Action)
+		merges := slices.Contains([]string{"wait", "grab", "import", "download", "wait to swap"}, d.Action)
 		i := -1
 		if merges {
 			i = sameTry(today.List, a)

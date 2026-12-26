@@ -1,0 +1,279 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/store"
+	"github.com/Apollogeddon/supervisarr/internal/supervisor"
+)
+
+// held is two episodes of each of these seasons, all from one torrent unless each has its own.
+func held(each bool, seasons ...int) (out []supervisor.Held) {
+	for _, n := range seasons {
+		from := "pack"
+		if each {
+			from = fmt.Sprint("season ", n)
+		}
+		for e := 1; e <= 2; e++ {
+			out = append(out, supervisor.Held{ID: 100*n + e, Season: n, Number: e, Quality: "WEBDL-1080p", Size: 1_400_000_000, From: from})
+		}
+	}
+	return out
+}
+
+func copyOf(id, title, quality, group string, gigabytes float64, seeders int, replaces ...supervisor.Held) supervisor.Copy {
+	r := arr.Release{Title: title, Group: group, Seeders: seeders, Size: int64(gigabytes * 1e9), FullSeason: len(replaces) > 1, Languages: json.RawMessage(`[{"name":"English"}]`)}
+	r.Quality.Quality.Name = quality
+	c := supervisor.Copy{Release: r, ID: id, Replaces: replaces}
+	for _, h := range replaces {
+		c.Episodes = append(c.Episodes, struct {
+			ID int `json:"id"`
+		}{h.ID})
+		c.Has = append(c.Has, arr.Episode{ID: h.ID, Season: h.Season, Number: h.Number})
+	}
+	return c
+}
+
+func one(c supervisor.Copy, against ...string) supervisor.Choice {
+	return supervisor.Choice{ID: c.ID, Parts: []supervisor.Copy{c}, Against: against}
+}
+
+func aFilm() supervisor.Offered {
+	return supervisor.Offered{
+		TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "The Paper Moon"}, Of: 1, Done: 1,
+		Current: supervisor.Held{Quality: "WEBDL-1080p", Size: 5_200_000_000},
+		Choices: []supervisor.Choice{
+			one(copyOf("r-1", "The Paper Moon 1080p BluRay x265 10bit DTS 5.1 Tigole", "Bluray-1080p", "Tigole", 6.1, 142)),
+			one(copyOf("r-2", "The Paper Moon 1080p AMZN WEB-DL DDP5.1 H.264-FLUX", "WEBDL-1080p", "FLUX", 7.9, 211)),
+		},
+		TurnedDown: []supervisor.Choice{
+			one(copyOf("r-3", "The Paper Moon FRENCH 1080p BluRay x264", "Bluray-1080p", "", 5.6, 38), "Custom Formats Dubbed have score -10000 below Movie's profile minimum 0"),
+			one(copyOf("r-4", "The Paper Moon 2160p WEB-DL DDP5.1 HDR H.265-HONE", "WEBDL-2160p", "HONE", 18.4, 97), "WEBDL-2160p is not wanted in profile"),
+		},
+	}
+}
+
+// eachOf is a pack for each season.
+func eachOf(have []supervisor.Held) supervisor.Choice {
+	c := supervisor.Choice{ID: "seasons", Others: map[int][]supervisor.Copy{}}
+	groups := []string{"Tigole", "Tigole", "Silence", "Silence", "afm72", "NTb"}
+	for i := 0; i < len(have); i += 2 {
+		n, quality := have[i].Season, "Bluray-1080p"
+		if n == 6 {
+			quality = "WEBDL-1080p"
+		}
+		best := copyOf(fmt.Sprint("r-s", n), fmt.Sprintf("The Long Road S%02d 1080p", n), quality, groups[(n-1)%6], 5.2+float64(n)/10, 90-10*n, have[i:i+2]...)
+		c.Parts = append(c.Parts, best)
+		c.Others[n] = []supervisor.Copy{best}
+		if n < 4 {
+			c.Others[n] = append(c.Others[n], copyOf(fmt.Sprint("r-o", n), fmt.Sprintf("The Long Road S%02d 1080p", n), "WEBDL-1080p", "NTb", 7, 20, have[i:i+2]...))
+		}
+	}
+	return c
+}
+
+func aShow(each bool) supervisor.Offered {
+	have := held(each, 1, 2, 3, 4, 5, 6)
+	o := supervisor.Offered{
+		TitleStatus: supervisor.TitleStatus{Kind: "series", ID: 4, Title: "The Long Road"}, Of: 6, Done: 6, Current: have[0], Have: have, About: have,
+		Ours: map[string]bool{"pack": true}, Scope: supervisor.ScopeShow,
+	}
+	for n := 1; n <= 6; n++ {
+		o.Ours[fmt.Sprint("season ", n)] = true
+	}
+	all := one(copyOf("r-all", "The Long Road S01-S06 1080p BluRay x265 5.1 Silence", "Bluray-1080p", "Silence", 31, 118, have...))
+	o.Choices = []supervisor.Choice{all, eachOf(have)}
+	if !each {
+		o.Choices = []supervisor.Choice{eachOf(have), all}
+	}
+	o.TurnedDown = []supervisor.Choice{one(copyOf("r-old", "The Long Road Complete 720p BluRay x264", "Bluray-720p", "", 18, 52, have...), "Bluray-720p is not wanted in profile")}
+	return o
+}
+
+func wants(t *testing.T, name, body string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(body, w) {
+			t.Errorf("%s: no %q", name, w)
+		}
+	}
+}
+
+func TestOffersCopies(t *testing.T) {
+	f := &fakeSource{offered: aFilm()}
+	_, film, _ := send(t, f, get("/swap/movie/2"))
+	wants(t, "film", film,
+		`<p>You have: 1080p streaming copy, 5.2 GB. It stays until the new one is ready.</p>`,
+		`value="r-1" data-does="" data-says="" checked required><span><b>1080p Blu-ray, Tigole</b><span class="best">Best match</span></span><span class="size">6.1 GB</span><small>English, 5.1 sound, 142 seeders</small>`,
+		"<h3>Your rules turn these down</h3>", "1080p Blu-ray, no group named", `<small class="why">Marked down by your profile: Dubbed</small>`, "Not one of the qualities you use",
+		`<input type="checkbox" name="never" value="yes">`, "Swap to this copy",
+	)
+	if strings.Contains(film, "data-scopes") || strings.Contains(film, "Keep looking") {
+		t.Error("a film has more to choose than it should")
+	}
+
+	f.offered = aShow(true)
+	_, six, _ := send(t, f, get("/swap/series/4?scope=show&season=1&one=101"))
+	wants(t, "six packs", six,
+		"<b>Replaces seasons 1 to 6</b><small>You have a pack for each season. They go once their episodes have moved.</small>",
+		"<b>Seasons 1 to 6, 1080p Blu-ray, Silence</b>", "31 GB", "English, 5.1 sound, 118 seeders, 2.6 GB an episode",
+		"<b>A pack for each season</b>", "Mostly 1080p Blu-ray, 30 or more seeders", "The best pack found for each of the 6 seasons",
+		`<li><span>Season 1<small>1080p Blu-ray, Tigole, 80 seeders</small></span>`, `<select name="season-1" aria-label="Pack for Season 1" hidden><option value="r-s1"`, `name="scope" value="show" checked`,
+	)
+	if strings.Contains(six, `name="season-4"`) {
+		t.Error("offers another pack for a season that has no other")
+	}
+	f.offered = aShow(false)
+	f.offered.Scope, f.offered.UpTo = "", true
+	f.offered.Choices[1].Stays = held(false, 5)
+	f.offered.Choices[1].Parts[0].Replaces = held(false, 1, 2, 3, 4)
+	_, only, _ := send(t, f, get("/swap/series/4?episode=101"))
+	wants(t, "one pack", only,
+		"It starts from season 1, episode 1, where you&#39;re up to. You have one pack with all of them. It goes once the last season has moved.",
+		`data-does="Replaces seasons 1 to 4" data-says="It starts from season 1, episode 1, where you&#39;re up to. Your copies of season 5 are already as good, so they stay. What you have stays until the new ones are ready."`,
+	)
+
+	f.offered = aShow(true)
+	f.offered.Searching, f.offered.Done, f.offered.Left = true, 3, 3*time.Minute
+	_, looking, _ := send(t, f, get("/swap/series/4"))
+	wants(t, "looking", looking, "data-looking", `value="3" max="6"`, "Looked for 3 of 6 seasons. It waits between searches, so the rest takes about 3 minutes.", "You can close this and come back.")
+
+	f.offered = aFilm()
+	f.offered.Choices, f.offered.TurnedDown = nil, nil
+	_, none, _ := send(t, f, get("/swap/movie/2"))
+	wants(t, "nothing", none, "There's no other copy right now", `formaction="/swap/look">Keep looking</button>`)
+	f.offered.Err = errors.New("no answer")
+	_, failed, _ := send(t, f, get("/swap/movie/2"))
+	wants(t, "failed", failed, "The search didn&#39;t work.")
+	for err, want := range map[error]string{
+		supervisor.ErrNothingToSwap: "There is nothing to swap any more.", supervisor.ErrNotLive: "This title isn&#39;t live yet.", errors.New("x"): "Radarr didn&#39;t answer.",
+	} {
+		f.err = err
+		_, body, _ := send(t, f, get("/swap/movie/2"))
+		wants(t, err.Error(), body, want)
+	}
+	want := []string{`offer movie 2 "" 0`, `offer series 4 "show" 0`, `offer series 4 "" 101`}
+	if !slices.Equal(f.calls[:3], want) {
+		t.Errorf("asked %v", f.calls[:3])
+	}
+	if res, _, _ := send(t, f, get("/swap/movie/x")); res.Code != http.StatusBadRequest {
+		t.Errorf("status %d", res.Code)
+	}
+}
+
+func TestSwap(t *testing.T) {
+	f := &fakeSource{}
+	for _, c := range []struct {
+		path, form, call, done string
+	}{
+		{"/swap", "kind=movie&id=2&from=title&scope=&episode=0&choice=r-1", `swap movie 2 {Scope: Episode:0 Choice:r-1 Seasons:map[] Never:false}`, "/title/movie/2?done=swap"},
+		{"/swap", "kind=series&id=4&from=title&scope=season/3&episode=301&choice=seasons&season-3=r-2&season-x=1&never=yes", `swap series 4 {Scope:season/3 Episode:301 Choice:seasons Seasons:map[3:r-2] Never:true}`, "/title/series/4?done=swap"},
+		{"/swap/look", "kind=series&id=4&from=title&scope=show", `look series 4 {Scope:show Episode:0 Choice: Seasons:map[] Never:false}`, "/title/series/4?done=look"},
+		{"/swap/stop", "kind=movie&id=2&from=title", "stop movie 2", "/title/movie/2?done=stop"},
+	} {
+		f.calls = nil
+		values, _ := url.ParseQuery(c.form)
+		res, _, _ := send(t, f, form(c.path, values))
+		if res.Code != http.StatusSeeOther || res.Header().Get("Location") != c.done || !slices.Equal(f.calls, []string{c.call}) {
+			t.Errorf("%s: status %d, to %s, calls %v", c.path, res.Code, res.Header().Get("Location"), f.calls)
+		}
+	}
+	for _, err := range []error{supervisor.ErrNothingToSwap, supervisor.ErrOldChoice, supervisor.ErrNotSearched, supervisor.ErrSwapping, supervisor.ErrNotLive} {
+		f.refuse = err
+		if res, _, _ := send(t, f, post("/swap", "movie", "2")); res.Code != http.StatusConflict {
+			t.Errorf("%v: status %d", err, res.Code)
+		}
+	}
+}
+
+func TestShowsASwap(t *testing.T) {
+	r := copyOf("r-1", "x", "Bluray-1080p", "Tigole", 6, 100).Release
+	row := func(season, number int, state string, known bool, percent int) supervisor.SwapRow {
+		return supervisor.SwapRow{Held: supervisor.Held{ID: 100*season + number, Season: season, Number: number}, State: state, Known: known, Percent: percent, Had: true}
+	}
+	f := &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "F", State: supervisor.Ready}}}
+	film := func(s supervisor.SwapState) string {
+		s.Release = r
+		f.details.Swap = &s
+		_, body, _ := send(t, f, get("/title/movie/2"))
+		return body
+	}
+	body := film(supervisor.SwapState{Rows: []supervisor.SwapRow{row(0, 0, "", true, 62)}})
+	wants(t, "film", body, "A new copy is on its way: 1080p Blu-ray, Tigole, 62%. You can watch the old one until then.", `action="/swap/stop"`, "Cancel the swap")
+	if strings.Contains(body, `data-opens="swap"`) {
+		t.Error("offers a second swap")
+	}
+	failed := row(0, 0, store.Kept, false, 0)
+	failed.Why = "it had the wrong files"
+	wants(t, "failed film", film(supervisor.SwapState{Over: true, Rows: []supervisor.SwapRow{failed}}),
+		"The swap to 1080p Blu-ray, Tigole didn&#39;t work, as it had the wrong files. You still have the old copy.", "Hide this", `data-opens="swap"`)
+	wants(t, "looking", film(supervisor.SwapState{Looking: true, Next: time.Now().Add(5 * time.Hour)}), "Looking for another copy. It looks again in 5 hours.", "Stop looking")
+	wants(t, "stopping", film(supervisor.SwapState{Stopping: true, Rows: []supervisor.SwapRow{row(0, 0, "", false, 0)}}), "Stopping the swap.")
+
+	f.details = supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "series", ID: 4, Title: "S", State: supervisor.Ready, CanStart: true}}
+	s := &supervisor.SwapState{Release: r}
+	for n := 1; n <= 4; n++ {
+		f.details.Seasons = append(f.details.Seasons, supervisor.Season{Number: n, Episodes: []supervisor.Episode{{ID: 100*n + 1, Number: 1, State: supervisor.Ready}, {ID: 100*n + 2, Number: 2, State: supervisor.Ready}}})
+		for e := 1; e <= 2; e++ {
+			state, known := store.Moved, false
+			if n == 3 {
+				state, known = "", true
+			} else if n == 4 && e == 2 {
+				state = store.Kept
+			}
+			s.Rows = append(s.Rows, row(n, e, state, known, 62))
+		}
+	}
+	s.Rows = slices.Delete(s.Rows, 6, 7)
+	f.details.Swap = s
+	_, show, _ := send(t, f, get("/title/series/4"))
+	wants(t, "show", show,
+		`<li><span>Seasons 1 and 2</span><span class="status tone-ok">Swapped</span></li>`, `<li><span>Season 3</span><span class="status tone-data">On its way, 62%</span></li>`,
+		`<li><span>Season 4, episode 2</span><span class="status tone-warn">Didn&#39;t work, so you still have the old copy</span></li>`, "Stop the swap",
+	)
+	f.details.Swap = nil
+	_, plain, _ := send(t, f, get("/title/series/4"))
+	wants(t, "no swap", plain, `id="swap" aria-labelledby="swap-title" data-from="/swap/series/4"`, `data-episode="101" data-name="season 1, episode 1" data-swaps`, "Swap its copy")
+	f.details.NotLive = true
+	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, `data-opens="swap"`) {
+		t.Error("offers a swap of a title that isn't live")
+	}
+}
+
+func TestSaysWhatACopyIs(t *testing.T) {
+	for in, want := range map[string]string{
+		"Remux-2160p": "2160p Blu-ray remux", "HDTV-720p": "720p TV recording", "WEBRip-480p": "480p streaming copy", "DVD": "DVD", "Unknown": "",
+	} {
+		if got := qualityName(in); got != want {
+			t.Errorf("%s is %q", in, got)
+		}
+	}
+	for in, want := range map[string]string{
+		"A 1080p DDP5.1 x": "5.1 sound", "A TrueHD Atmos 7.1": "Atmos sound", "A AAC2.0": "stereo", "A 1080p H.264": "", "A 5 1 x": "5.1 sound", "A v15.1": "",
+	} {
+		if got := sound(in); got != want {
+			t.Errorf("%s has %q", in, got)
+		}
+	}
+	for why, want := range map[string]string{
+		"30.1 GB is larger than maximum allowed 20 GB (for 100min)": "Bigger than your settings allow", "Not enough seeders: 0. Minimum seeders: 1": "Too few people share it",
+		"English is wanted, but found French": "Not in the language you use", "Something new.": "Something new",
+	} {
+		if got := plainly([]string{why}); got != want {
+			t.Errorf("%s: %q", why, got)
+		}
+	}
+	some := []supervisor.Held{{Season: 1, Number: 1}, {Season: 1, Number: 2}, {Season: 1, Number: 4}}
+	if got := placeNames(some, nil); got != "season 1, episodes 1, 2 and 4" {
+		t.Error(got)
+	}
+}

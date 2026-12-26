@@ -1,7 +1,6 @@
 package supervisor
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -19,84 +18,19 @@ func queued(id int, extra obj) obj {
 	return with(obj{"id": id, "movieId": 1, "downloadId": "AA", "title": "from the client", "status": "warning", "size": 100, "sizeleft": 60}, extra)
 }
 
+// dropDownload gives up on the download of an episode, as for one that has stalled.
+func (h *harness) dropDownload(t *testing.T, episode int) {
+	t.Helper()
+	it, err := h.item(t.Context(), kindShow, 1, episode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.swap(t.Context(), it, "no progress with"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 const dropQuery = "?blocklist=false&removeFromClient=true&skipRedownload=true"
-
-func TestSwapsAFileForAnotherRelease(t *testing.T) {
-	r := &fakeArr{
-		titles: []obj{movie(1, obj{"hasFile": true, "movieFile": obj{"id": 5}})},
-		single: map[string][]obj{"movie": {with(release("bad", 90), obj{"title": "Film 2020 1080p-BAD"}), release("good", 50)}},
-		history: []obj{
-			event("grabbed", "Film.2020.1080p-BAD", "aa", 0, "2026-05-01T00:00:00Z"),
-			event("downloadFolderImported", "Film.2020.1080p-BAD", "AA", 0, "2026-05-01T01:00:00Z"),
-			event("grabbed", "Other", "bb", 0, "2026-04-01T00:00:00Z"),
-		},
-	}
-	h := newHarness(t, r, nil, []string{"m1"}, nil)
-	h.pass(t)
-	r.onDelete = func() {
-		r.titles = []obj{movie(1, nil)}
-		r.history = append(r.history, event("movieFileDeleted", "x", "", 0, h.clock.Add(5*time.Second).Format(time.RFC3339)))
-	}
-	if err := h.Swap(t.Context(), "movie", 1, 0); err != nil {
-		t.Fatal(err)
-	}
-	h.clock = h.clock.Add(10 * time.Second)
-	h.pass(t)
-	if !slices.Equal(r.writes, []string{"DELETE moviefile/5?"}) || !slices.Equal(r.grabs, []string{"good"}) {
-		t.Errorf("wrote %v, grabbed %v", r.writes, r.grabs)
-	}
-	if d, _ := h.Decisions(t.Context(), 9); len(d) != 2 || d[1].Action != "swap" || d[1].Reason != "you turned down Film.2020.1080p-BAD" {
-		t.Errorf("decisions: %+v", d)
-	}
-	if err := h.Swap(t.Context(), "movie", 1, 0); !errors.Is(err, ErrNothingToSwap) {
-		t.Errorf("without a file: %v", err)
-	}
-	// Later on, deleting the file still means that the user is done with it.
-	h.clock = h.clock.Add(24 * time.Hour)
-	r.history = append(r.history, event("movieFileDeleted", "x", "", 0, h.clock.Add(-time.Hour).Format(time.RFC3339)))
-	h.pass(t)
-	if len(r.grabs) != 1 {
-		t.Errorf("fetched a deleted movie: %v", r.grabs)
-	}
-}
-
-func TestSwapsOneEpisodeAndLeavesDeletedOnes(t *testing.T) {
-	s := &fakeArr{
-		titles: []obj{series(1, nil)},
-		// Episodes 2 and 3 share a file, and the user deleted 1.
-		episodes: []obj{episode(1, nil), episode(2, obj{"hasFile": true, "episodeFileId": 8}), episode(3, obj{"hasFile": true, "episodeFileId": 8})},
-		history: []obj{
-			event("grabbed", "Pack", "AA", 2, "2026-05-01T00:00:00Z"),
-			event("downloadFolderImported", "Pack", "AA", 2, "2026-05-01T01:00:00Z"),
-			event("episodeFileDeleted", "x", "", 1, "2026-05-02T00:00:00Z"),
-		},
-		single: map[string][]obj{"2": {release("e2", 50, 2)}, "3": {release("e3", 50, 3)}},
-	}
-	s.season = []obj{with(pack("pack", 90, 1, 2, 3), obj{"title": "Pack"})}
-	h := newHarness(t, nil, s, []string{"s1"}, nil)
-	h.pass(t)
-	s.onDelete = func() {
-		s.episodes = []obj{episode(1, nil), episode(2, nil), episode(3, nil)}
-		for _, id := range []int{2, 3} {
-			s.history = append(s.history, event("episodeFileDeleted", "x", "", id, h.clock.Format(time.RFC3339)))
-		}
-	}
-	for _, id := range []int{0, 9} {
-		if err := h.Swap(t.Context(), "series", 1, id); !errors.Is(err, ErrUnknownTitle) {
-			t.Errorf("episode %d: %v", id, err)
-		}
-	}
-	if err := h.Swap(t.Context(), "series", 1, 1); !errors.Is(err, ErrNothingToSwap) {
-		t.Errorf("a deleted episode: %v", err)
-	}
-	if err := h.Swap(t.Context(), "series", 1, 2); err != nil {
-		t.Fatal(err)
-	}
-	h.pass(t)
-	if !slices.Equal(s.writes, []string{"DELETE episodefile/8?"}) || !slices.Equal(s.grabs, []string{"e2", "e3"}) {
-		t.Errorf("wrote %v, grabbed %v", s.writes, s.grabs)
-	}
-}
 
 func TestSwapsAStalledDownload(t *testing.T) {
 	r := &fakeArr{

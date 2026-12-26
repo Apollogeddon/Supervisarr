@@ -56,6 +56,10 @@ func (s *Supervisor) Keep(ctx context.Context, kind string, id int) error {
 	if s.keepsIn(kind, d) == "" {
 		return ErrNowhereToKeep
 	}
+	// What the user keeps is found again for good, so a swap would be for nothing.
+	if err := s.stopSwap(ctx, kind, id); err != nil && !errors.Is(err, ErrNothingToSwap) {
+		return err
+	}
 	return s.store.AddKeep(ctx, s.key(ctx, kind, id), store.Keep{Kind: kind, ID: id, At: s.now()})
 }
 
@@ -185,6 +189,9 @@ func (s *Supervisor) keep(ctx context.Context, lib *library) error {
 			ctx := s.forTitle(ctx, k.Kind, t.Details)
 			if s.dry(ctx) && key != s.key(ctx, k.Kind, k.ID) {
 				continue // asked for when the title was live, and done when it is again
+			}
+			if swapping, err := s.swappingNow(ctx, k.Kind, k.ID); err != nil || len(swapping) > 0 {
+				continue // it was called off, and is nearly done with
 			}
 			done, err := s.keepOne(ctx, k, t, lib)
 			if err != nil {

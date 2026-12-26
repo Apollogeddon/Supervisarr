@@ -56,12 +56,18 @@ type Supervisor struct {
 	viewsUntil time.Time
 	// progress is what the log last said of each show. Only a pass uses it.
 	progress map[string]string
-	// searchedAt is when the latest search ended. Only a pass uses it.
+	// searching is held by whoever searches, or waits for its turn to.
+	searching chan struct{}
+	// searchedAt is when the latest search ended. Only the holder of searching uses it.
 	searchedAt time.Time
 	// delay is that of the app being searched. Only a pass uses it.
 	delay arr.Delay
 	// refused is when Plex last didn't take a language for a library, by key. Only a pass uses it.
 	refused map[string]time.Time
+
+	stepping sync.Mutex           // held while swaps go on
+	swapLock sync.Mutex           // held to change what is saved of a swap
+	read     map[string]readFiles // of the downloads of swaps. Only the holder of stepping uses it.
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
@@ -72,6 +78,7 @@ type Supervisor struct {
 	// found holds the titles that searches turned up, and asked those that were picked from them.
 	found map[titleKey]arr.Details
 	asked map[titleKey]time.Time
+	hunts map[titleKey]*hunt
 	// feedErr is why the latest try at a new feed failed.
 	feedErr error
 	// named holds which titles the names in watchlist.only turned out to be, and live how many are on the watchlist.
@@ -79,11 +86,13 @@ type Supervisor struct {
 	unsure    map[string]bool // the names that could be more than one title
 	live      int
 	liveKnown bool
+	// full holds the kinds that the latest pass found too little free space for.
+	full map[string]bool
 }
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 		s.radarr.Allow = s.mayWrite
@@ -130,6 +139,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 		return false, err
 	}
 	s.findLive(titles, lib)
+	s.mu.Lock()
+	s.full[kindFilm], s.full[kindShow] = lib.forMovies.full, lib.forTV.full
+	s.mu.Unlock()
 	// First, so that one that has left the watchlist isn't removed instead.
 	if err := s.keep(ctx, lib); err != nil {
 		s.log.Error("could not check for titles to keep", "err", err)
@@ -154,6 +166,7 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	s.logWaits(ctx, lib)
 	s.announce(ctx, lib)
 	full = lib.forMovies.full || lib.forTV.full
+	s.Swaps(ctx)
 	if err := s.checkQueued(ctx, lib); err != nil {
 		s.log.Error("could not check the files of what is on its way", "err", err)
 	}
@@ -165,6 +178,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	}
 	if err := s.clearPacks(ctx, lib); err != nil {
 		s.log.Error("could not check for finished series packs", "err", err)
+	}
+	if err := s.lookForSwaps(ctx); err != nil {
+		s.log.Error("could not look for copies to swap to", "err", err)
 	}
 	if err := s.fetch(ctx, lib); err != nil {
 		return full, err
@@ -278,6 +294,13 @@ func (s *Supervisor) isFull(root arr.RootFolder) bool {
 	s.log.Warn("not fetching: too little free space", "folder", root.Path,
 		"free_gb", int(free), "min_free_space_gb", s.cfg.Download.MinFreeSpaceGB)
 	return true
+}
+
+// noRoom reports whether the latest pass found too little free space for a kind of title.
+func (s *Supervisor) noRoom(kind string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.full[kind]
 }
 
 // managed reports whether a title is supervisarr's.

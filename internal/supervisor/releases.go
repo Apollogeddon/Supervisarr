@@ -127,10 +127,13 @@ func (s season) packsFirst(ranked []arr.Release, left map[int]bool) []arr.Releas
 		}
 		return 0
 	}
-	slices.SortStableFunc(packs, func(a, b arr.Release) int {
-		return cmp.Or(cmp.Compare(all(b), all(a)), cmp.Compare(b.Weight, a.Weight), cmp.Compare(b.Score, a.Score), cmp.Compare(b.Seeders, a.Seeders))
-	})
+	slices.SortStableFunc(packs, func(a, b arr.Release) int { return cmp.Or(cmp.Compare(all(b), all(a)), betterFirst(a, b)) })
 	return append(packs, others...)
+}
+
+// betterFirst sorts releases by quality, then score, then seeders.
+func betterFirst(a, b arr.Release) int {
+	return cmp.Or(cmp.Compare(b.Weight, a.Weight), cmp.Compare(b.Score, a.Score), cmp.Compare(b.Seeders, a.Seeders))
 }
 
 // gets returns the episodes that a release would bring.

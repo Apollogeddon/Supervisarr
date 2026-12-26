@@ -293,6 +293,10 @@ type Release struct {
 	Hash       string  `json:"infoHash"` // of its torrent, if the indexer says
 	Protocol   string  `json:"protocol"` // torrent or usenet
 	Quality    Quality `json:"quality"`
+	Size       int64   `json:"size"`
+	Group      string  `json:"releaseGroup"`
+	Movie      int     `json:"mappedMovieId"`  // which it's of, or 0
+	Series     int     `json:"mappedSeriesId"` // likewise
 	// Rejections is why the app didn't approve the release.
 	Rejections []string `json:"rejections"`
 	Minutes    float64  `json:"ageMinutes"` // since it was posted
@@ -466,6 +470,9 @@ type historyRecord struct {
 	EpisodeID int       `json:"episodeId"`
 	EventType string    `json:"eventType"`
 	Date      time.Time `json:"date"`
+	Data      struct {
+		Dropped string `json:"droppedPath"` // where the file of an import was in its download
+	} `json:"data"`
 }
 
 // hadFile reports whether an event since then means that there was a file.

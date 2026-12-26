@@ -151,19 +151,6 @@ func TestClearsImportedSeriesPacks(t *testing.T) {
 	}
 }
 
-// Swapping one episode of a pack that is done must not take the pack away from the others.
-func TestSwapsAnEpisodeOfAnImportedSeriesPack(t *testing.T) {
-	s := &fakeArr{
-		titles: []obj{series(1, nil)}, episodes: threeSeasons(allSix...), queue: packQueue("importBlocked"),
-		history: []obj{{"episodeId": 2, "eventType": "downloadFolderImported", "downloadId": "abc", "sourceTitle": "series"}},
-	}
-	h := newHarness(t, nil, s, nil, nil)
-	if err := h.Swap(t.Context(), "series", 1, 2); err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "writes", s.writes, []string{"DELETE episodefile/2?"})
-}
-
 // A pack that is given up on is replaced for all its episodes but the ones the user deleted.
 func TestSwappedSeriesPackLeavesDeletedEpisodes(t *testing.T) {
 	s := &fakeArr{
@@ -175,9 +162,7 @@ func TestSwappedSeriesPackLeavesDeletedEpisodes(t *testing.T) {
 	if err != nil || d.Seasons[0].Episodes[0].State != Deleted || d.Seasons[0].Episodes[1].State != Coming {
 		t.Errorf("error %v, first season %+v", err, d.Seasons)
 	}
-	if err := h.Swap(t.Context(), "series", 1, 2); err != nil {
-		t.Fatal(err)
-	}
+	h.dropDownload(t, 2)
 	s.queue = nil
 	h.clock = h.clock.Add(2 * time.Minute)
 	h.pass(t)

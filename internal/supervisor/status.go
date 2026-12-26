@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -203,6 +205,7 @@ type Details struct {
 	Room    Room             // what keeping it takes
 	Took    time.Duration    // until it could first be watched, or 0 if that wasn't recorded
 	History []store.Decision // newest first
+	Swap    *SwapState       // nil without a swap
 }
 
 // Details reads where one title is up to and what was done about it.
@@ -244,6 +247,9 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	}
 	if out.KeepsIn != "" {
 		out.Room = s.roomFor(ctx, out.TitleStatus)
+	}
+	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
+		return out, err
 	}
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
@@ -457,6 +463,19 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 	asked, err := s.askedFor(ctx, sh.ID)
 	if err != nil {
 		return t, err
+	}
+	// Sonarr lists every episode that the name of a pack claims, and a swap only takes some.
+	swapping, err := s.inSwap(ctx)
+	if err != nil {
+		return t, err
+	}
+	if len(swapping) > 0 {
+		mine, err := s.swappingNow(ctx, kindShow, sh.ID)
+		if err != nil {
+			return t, err
+		}
+		queued = maps.Clone(queued)
+		maps.DeleteFunc(queued, func(id int, d arr.Download) bool { return swapping[strings.ToLower(d.Hash)] && !mine[id] })
 	}
 	p := s.plan(episodes, had, asked, from)
 	t.CanStart, t.From = s.ahead() > 0, from

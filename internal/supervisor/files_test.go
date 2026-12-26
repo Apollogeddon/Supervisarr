@@ -29,6 +29,8 @@ type fakeTorrents struct {
 	apps   []*fakeArr // which it gets its torrents from
 	had    []string   // the hashes that it had before any of that
 	noList bool       // it can't say what it has
+
+	deleted []string
 }
 
 // fakeClients are the clients by address, for the harness to tie to its apps.
@@ -109,6 +111,10 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(f.files)
+	})
+	mux.HandleFunc("POST /api/v2/torrents/delete", func(_ http.ResponseWriter, r *http.Request) {
+		f.deleted = append(f.deleted, r.FormValue("hashes"))
+		delete(f.more, r.FormValue("hashes"))
 	})
 	mux.HandleFunc("POST /api/v2/torrents/filePrio", func(_ http.ResponseWriter, r *http.Request) {
 		f.calls++

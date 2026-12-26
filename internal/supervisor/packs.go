@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -143,7 +144,14 @@ func (s *Supervisor) clearPacks(ctx context.Context, lib *library) error {
 		seasons[d.Hash][d.Season] = true
 		holds[d.Hash] = append(holds[d.Hash], id)
 	}
+	swapping, err := s.inSwap(ctx)
+	if err != nil {
+		return err
+	}
 	for hash, d := range packs {
+		if swapping[strings.ToLower(hash)] {
+			continue
+		}
 		i := slices.IndexFunc(lib.series, func(sh arr.Series) bool { return sh.ID == d.Series && managed(sh.Tags, lib.forTV.Tag) })
 		if i < 0 || len(seasons[hash]) < 2 && (s.torrents == nil || len(holds[hash]) < 2) {
 			continue

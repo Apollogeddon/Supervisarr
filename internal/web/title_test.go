@@ -58,6 +58,8 @@ func TestDialogs(t *testing.T) {
 		Seasons: []supervisor.Season{{Number: 1, Episodes: []supervisor.Episode{{ID: 11, Number: 1, State: supervisor.Ready}, {ID: 12, Number: 2, State: supervisor.Later}}}},
 	}}}
 	_, body, _ := send(t, f, get("/title/series/4"))
+	// The dialog of an episode has another button for it.
+	body = strings.Replace(body, `data-opens="swap" data-episode`, "", 1)
 	for _, id := range []string{"start-from", "get-show", "keep", "swap", "get-season"} {
 		for _, want := range []string{`data-opens="` + id + `"`, `id="` + id + `" aria-labelledby="` + id + `-title"`, `<h2 id="` + id + `-title">`} {
 			if strings.Count(body, want) != 1 {
@@ -123,35 +125,6 @@ func TestPageOfAKeptTitle(t *testing.T) {
 	f = &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, KeepsIn: "Films", Keeping: true}}}
 	if _, body, _ := send(t, f, get("/title/movie/2")); !strings.Contains(body, ">Keeping<") || strings.Contains(body, `data-opens="keep"`) {
 		t.Error("asks to keep it a second time")
-	}
-}
-
-func TestSwap(t *testing.T) {
-	f := &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "series", ID: 4, Title: "S", State: supervisor.Ready, Seasons: []supervisor.Season{
-		{Number: 1, Episodes: []supervisor.Episode{{ID: 11, Number: 1, Title: "Pilot", State: supervisor.Ready}, {ID: 12, Number: 2, State: supervisor.Coming}, {ID: 13, Number: 3, State: supervisor.Deleted}}},
-	}}}}
-	_, body, _ := send(t, f, get("/title/series/4"))
-	for want, there := range map[string]bool{
-		`<option value="11">Season 1, episode 1: Pilot</option>`: true, `<option value="12">Season 1, episode 2</option>`: true, `value="13"`: false,
-	} {
-		if strings.Contains(body, want) != there {
-			t.Errorf("%q in the page: %v", want, !there)
-		}
-	}
-	for query, want := range map[string]int{
-		"kind=series&id=4&episode=11&from=title": http.StatusSeeOther, "kind=movie&id=2": http.StatusSeeOther, "kind=series&id=4&episode=x": http.StatusBadRequest,
-	} {
-		values, _ := url.ParseQuery(query)
-		if res, _, _ := send(t, f, form("/swap", values)); res.Code != want {
-			t.Errorf("%s: status %d", query, res.Code)
-		}
-	}
-	if !strings.Contains(strings.Join(f.calls, ","), "swap series 4 11") || !strings.Contains(strings.Join(f.calls, ","), "swap movie 2 0") {
-		t.Errorf("calls %v", f.calls)
-	}
-	f.err = supervisor.ErrNothingToSwap
-	if res, _, _ := send(t, f, post("/swap", "movie", "2")); res.Code != http.StatusConflict {
-		t.Errorf("with nothing to swap: status %d", res.Code)
 	}
 }
 

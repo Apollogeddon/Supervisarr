@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,78 @@ type fakes struct {
 	folder     string           // where those are
 	dropped    []string         // the hashes of the torrents deleted from it
 	known      map[string]bool  // the hashes that were ever added, as others aren't there yet
+	many       map[string]*torrent
+	results    func(query url.Values) string // what the indexer finds, if not the usual
+}
+
+// torrent is one of many that the client gets when they're added, by hash.
+type torrent struct {
+	name     string
+	folder   string // that its own is in
+	files    []map[string]any
+	category string
+	added    bool
+}
+
+// offer has a torrent with those files ready for when it's added. done is how far it then is.
+func (f *fakes) offer(t *testing.T, hash, name, folder string, video []byte, done float64, files ...string) {
+	t.Helper()
+	x := &torrent{name: name, folder: folder}
+	for i, file := range files {
+		path := filepath.Join(folder, name, file)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, video, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		x.files = append(x.files, map[string]any{"index": i, "name": name + "/" + file, "size": len(video), "progress": done, "priority": 1})
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.many == nil {
+		f.many = map[string]*torrent{}
+	}
+	f.many[hash] = x
+}
+
+// finish has one of many arrive.
+func (f *fakes) finish(hash string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, file := range f.many[hash].files {
+		file["progress"] = 1.0
+	}
+}
+
+// has lists which of many the client has.
+func (f *fakes) has() (out []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for hash, x := range f.many {
+		if x.added {
+			out = append(out, hash)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// info is what the client says of a torrent.
+func (x *torrent) info(hash string) map[string]any {
+	size, got := 0.0, 0.0
+	for _, f := range x.files {
+		n, _ := f["size"].(int)
+		p, _ := f["progress"].(float64)
+		if f["priority"] != 0 {
+			size, got = size+float64(n), got+float64(n)*p
+		}
+	}
+	state := "downloading"
+	if got == size {
+		state = "uploading"
+	}
+	return map[string]any{
+		"hash": hash, "name": x.name, "category": x.category, "state": state, "size": size, "progress": got / max(size, 1), "eta": 60,
+		"save_path": x.folder, "content_path": filepath.Join(x.folder, x.name), "ratio": 0, "seeding_time": 0,
+	}
 }
 
 // finishTorrent leaves qBittorrent with one torrent that is done.
@@ -195,6 +268,9 @@ func startFakes(t *testing.T) *fakes {
 			}
 			f.mu.Unlock()
 		}
+		if f.results != nil {
+			results = f.results(q)
+		}
 		_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><rss xmlns:torznab="http://torznab.com/schemas/2015/feed" version="2.0"><channel>%s</channel></rss>`, results)
 	})
 
@@ -208,7 +284,7 @@ func startFakes(t *testing.T) *fakes {
 	text("app/version", "v5.1.0")
 	text("app/webapiVersion", "2.11.4")
 	text("app/preferences", `{"dht": true, "save_path": "/tmp"}`)
-	mux.HandleFunc("/api/v2/torrents/info", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/api/v2/torrents/info", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		out := []map[string]any{}
@@ -217,11 +293,20 @@ func startFakes(t *testing.T) *fakes {
 				out = append(out, x)
 			}
 		}
+		for hash, x := range f.many {
+			if want := r.FormValue("category"); x.added && (want == "" || want == x.category) {
+				out = append(out, x.info(hash))
+			}
+		}
 		write(w, out)
 	})
 	mux.HandleFunc("/api/v2/torrents/files", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if x := f.many[strings.ToLower(r.FormValue("hash"))]; x != nil && x.added {
+			write(w, x.files)
+			return
+		}
 		if hash := strings.ToLower(r.FormValue("hash")); len(f.torrents) == 0 || f.torrents[0]["hash"] != hash || !f.known[hash] {
 			http.NotFound(w, r)
 			return
@@ -234,6 +319,10 @@ func startFakes(t *testing.T) *fakes {
 		defer f.mu.Unlock()
 		for id := range strings.SplitSeq(r.FormValue("id"), "|") {
 			i, _ := strconv.Atoi(id)
+			if x := f.many[strings.ToLower(r.FormValue("hash"))]; x != nil {
+				x.files[i]["priority"], _ = strconv.Atoi(r.FormValue("priority"))
+				continue
+			}
 			f.files[i]["priority"], _ = strconv.Atoi(r.FormValue("priority"))
 			path := filepath.Join(f.folder, f.files[i]["name"].(string))
 			from, to := path, path+".hidden"
@@ -248,7 +337,13 @@ func startFakes(t *testing.T) *fakes {
 	mux.HandleFunc("/api/v2/torrents/delete", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.torrents = nil
+		if x := f.many[strings.ToLower(r.FormValue("hashes"))]; x != nil {
+			if x.added = false; r.FormValue("deleteFiles") == "true" {
+				_ = os.RemoveAll(filepath.Join(x.folder, x.name))
+			}
+		} else {
+			f.torrents = nil
+		}
 		delete(f.known, strings.ToLower(r.FormValue("hashes")))
 		f.dropped = append(f.dropped, strings.ToLower(r.FormValue("hashes"))+" "+r.FormValue("deleteFiles"))
 		_, _ = w.Write([]byte("Ok."))
@@ -276,6 +371,9 @@ func startFakes(t *testing.T) *fakes {
 		}
 		hash := strings.ToLower(strings.TrimPrefix(magnet.Query().Get("xt"), "urn:btih:"))
 		f.grabs, f.known[hash] = append(f.grabs, hash), true
+		if x := f.many[hash]; x != nil {
+			x.added, x.category = true, r.FormValue("category")
+		}
 		_, _ = w.Write([]byte("Ok."))
 	})
 

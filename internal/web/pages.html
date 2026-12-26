@@ -224,8 +224,9 @@
 {{with .Lead}}<p class="lead">{{.}}</p>{{end}}
 {{with .Keep}}<p class="status {{.Tone}}">{{.Text}}</p><p class="quiet">{{$.KeepSays}}</p>{{end}}
 {{range .More}}<p class="quiet">{{.}}</p>{{end}}
-{{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
-{{if and (not .NotLive) (or .CanSearch .Again .CanSwap .Starts .Rest .KeepsIn)}}<div class="title-actions">
+{{if and .Known (not .Swap)}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
+{{with .Swap}}{{with .Text}}<p class="status {{$.Swap.Tone}}">{{.}}</p>{{end}}{{with .Rows}}<ul class="swapping" aria-label="The swap">{{range .}}<li><span>{{.Name}}</span><span class="status {{.Tone}}">{{.Text}}</span></li>{{end}}</ul>{{end}}{{end}}
+{{if and (not .NotLive) (or .CanSearch .Again .CanSwap .Swap .Starts .Rest .KeepsIn)}}<div class="title-actions">
 {{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary">{{icon "search"}}Search now</button></form>{{end}}
 {{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 {{if .Starts}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="start-from">{{icon "play"}}Start from</button>
@@ -253,20 +254,20 @@
 {{if .Streams}}<p>You can go on watching the stream until you delete it in Plex.</p>{{end}}
 {{template "space" .Space}}
 <button class="btn btn-primary">Keep in {{.KeepsIn}}</button></form></div></dialog>{{end}}
+{{with .Swap}}{{if and .Button (not $.NotLive)}}<form method="post" action="/swap/stop"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}"><button class="btn btn-secondary">{{icon "x"}}{{.Button}}</button></form>{{end}}{{end}}
 {{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap">{{icon "repeat-2"}}Swap</button>
-<dialog class="modal" id="swap" aria-labelledby="swap-title"><div class="modal-body">
-<header><h2 id="swap-title">Swap it for another copy</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
-<form method="post" action="/swap"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-<p>For a copy that won't play or is the wrong one. This deletes it and looks for another, so there may be nothing to watch until one is found.</p>
-{{with .Swaps}}<label for="episode">Episode</label><select id="episode" name="episode">{{range .}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
-<button class="btn btn-danger">{{icon "trash-2"}}Delete and find another</button></form></div></dialog>{{end}}
+<dialog class="modal" id="swap" aria-labelledby="swap-title" data-from="/swap/{{.Kind}}/{{.ID}}"><div class="modal-body">
+<header><h2 id="swap-title">{{if .Seasons}}Swap for a better copy{{else}}Swap for another copy{{end}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p class="sr-only" role="status"></p>
+<div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Asking your indexers. This can take up to a minute.</p></div></div>
+</div></dialog>{{end}}
 </div>{{end}}
 </div>
 </section>
 {{if .Seasons}}<section>
 <header class="section-top"><h2>Episodes</h2>{{if .Starts}}<span class="quiet needs-script">Pick one to start from it</span>{{end}}</header>
 <div class="episodes{{if .Rest}} more-to-get{{end}}">
-{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get season</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Start}}<button type="button" aria-haspopup="dialog" data-opens="start-here" data-episode="{{.Start.ID}}" data-name="{{.Start.Name}}" aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol></div>
+{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get season</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Start}}<button type="button" aria-haspopup="dialog" data-opens="start-here" data-episode="{{.Start.ID}}" data-name="{{.Start.Name}}"{{if .Start.Swaps}} data-swaps{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol></div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
 {{if .Starts}}<dialog class="modal" id="start-here" aria-labelledby="start-here-title"><div class="modal-body">
@@ -274,6 +275,7 @@
 <p>supervisarr gets this episode and the next few, then more as you watch. Any of them you deleted are fetched again.</p>
 <form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
 <button class="btn btn-primary">{{icon "play"}}Start from here</button></form>
+{{if $.CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-episode="">{{icon "repeat-2"}}Swap its copy</button>{{end}}
 </div></dialog>{{end}}
 {{if .Rest}}<dialog class="modal" id="get-season" aria-labelledby="get-season-title"><div class="modal-body">
 <header><h2 id="get-season-title">Get all of <span class="asks">this season</span>?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
@@ -288,6 +290,32 @@
 <details class="more" data-key="history"><summary>What happened</summary>
 {{if .Events}}{{template "events" .Events}}{{else}}<p class="quiet">Nothing in the last 90 days.</p>{{end}}</details>
 {{template "bottom" "Titles"}}{{end}}
+
+{{define "swap"}}<div class="offer" data-title="{{.Title}}"{{if .Looking}} data-looking{{end}}>
+{{if .Looking}}<div class="wait"><progress class="meter"{{if gt .Of 1}} value="{{.Done}}" max="{{.Of}}"{{end}} aria-label="Searching"></progress><p class="says">{{.Wait}}</p><p>You can close this and come back.</p></div>
+{{else if .Problem}}<div class="wait"><p class="says" role="alert">{{.Problem}}</p></div>
+{{else}}<form class="picks" method="post" action="/swap"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="scope" value="{{.Scope}}"><input type="hidden" name="episode" value="{{.Around}}">
+<div class="intro">{{if .Seasons}}<div class="does"><p><b>{{.Does}}</b><small>{{.Says}}</small></p><button type="button" class="link" data-scopes>Change</button></div>{{else}}<p>{{.Have}}</p>{{end}}
+{{with .Warning}}<p class="short">{{.}}</p>{{end}}{{if .DryRun}}<p>This is a dry run, so nothing is swapped.</p>{{end}}</div>
+{{if .Copies}}<ul class="copies">
+{{range $i, $c := .Copies}}{{if .Heading}}<li><h3>Your rules turn these down</h3></li>{{end}}
+<li><label><input type="radio" name="choice" value="{{.ID}}" data-does="{{.Does}}" data-says="{{.Says}}"{{if .Best}} checked{{end}} required><span><b>{{.Name}}</b>{{if .Best}}<span class="best">Best match</span>{{end}}</span><span class="size">{{.Size}}</span><small>{{.About}}</small>{{with .Against}}<small class="why">{{.}}</small>{{end}}<small>{{.Release}}</small></label>
+{{if .Parts}}<ul class="parts">{{range .Parts}}<li><span>{{.Name}}<small>{{.About}}</small></span><span class="size" data-bytes="{{.Bytes}}">{{.Size}}</span>{{if .Others}}<button type="button" class="link" aria-label="Change {{.Name}}">Change</button><select name="season-{{.Season}}" aria-label="Pack for {{.Name}}" hidden>{{range .Others}}<option value="{{.ID}}" data-bytes="{{.Bytes}}">{{.Name}}</option>{{end}}</select>{{end}}</li>{{end}}</ul>{{end}}</li>
+{{end}}</ul>
+<div class="end"><label class="tick"><input type="checkbox" name="never" value="yes"><span>Never pick my current copy again</span></label>
+<button class="btn btn-primary">{{if .Seasons}}Swap{{else}}Swap to this copy{{end}}</button>
+{{if .NoneGood}}<button class="btn btn-secondary" formaction="/swap/look" formnovalidate>Keep looking for a better one</button>{{end}}</div>
+{{else}}<div class="wait"><p class="says"><b>There's no other copy right now</b></p><p>Yours stays where it is. supervisarr can keep looking, and swap it when one turns up.</p><button class="btn btn-primary" formaction="/swap/look">Keep looking</button></div>{{end}}
+</form>{{end}}
+{{if and .Seasons (not .Problem)}}<form class="scopes" method="get" hidden data-title="What should it replace?"><input type="hidden" name="episode" value="{{.Around}}">
+<ul class="scope">
+<li><label><input type="radio" name="scope" value=""{{if eq .Scope ""}} checked{{end}}><span>What your rules suggest{{with .Suggested}}<small>{{.}}</small>{{end}}</span></label></li>
+<li><label><input type="radio" name="scope" value="show"{{if eq .Scope "show"}} checked{{end}}><span>The whole show<small>{{.Everything}}, even where yours is as good</small></span></label></li>
+<li><label for="scope-season"><input type="radio" id="scope-season" name="scope" value="season"{{if .InSeason}} checked{{end}}><span>One season</span></label><select name="season" aria-label="Season">{{range .Seasons}}<option value="{{.ID}}"{{if eq .ID $.InSeason}} selected{{end}}>{{.Name}}</option>{{end}}</select></li>
+<li><label for="scope-episode"><input type="radio" id="scope-episode" name="scope" value="episode"{{if .InEpisode}} checked{{end}}><span>One episode</span></label><select name="one" aria-label="Episode">{{range .Episodes}}<option value="{{.ID}}"{{if eq .ID $.InEpisode}} selected{{end}}>{{.Name}}</option>{{end}}</select></li>
+</ul>
+<div class="end"><button class="btn btn-primary">Show copies</button></div></form>{{end}}
+</div>{{end}}
 
 {{define "failed"}}{{template "top" .Tab}}
 <div class="card empty" id="failed">{{icon "triangle-alert"}}<h1>{{.What}}</h1><p>{{template "words" .Instead}}</p><a class="btn btn-secondary" href="{{.Path}}">{{.Link}}</a></div>

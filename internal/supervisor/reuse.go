@@ -178,19 +178,8 @@ func (s *Supervisor) lacks(ctx context.Context, t store.Target, r arr.Release) b
 
 func (s *Supervisor) lacksWanted(ctx context.Context, t store.Target, r arr.Release) (bool, error) {
 	d := grabbed{kind: t.Kind, id: t.ID, title: t.Title, hash: r.Hash, name: r.Title, wanted: wantedFrom(r)}
-	noted := 0
-	keys := s.lacksKeys(ctx, d)
-	for _, key := range keys {
-		names, err := s.store.SwappedOut(ctx, key)
-		if err != nil {
-			return false, err
-		}
-		if slices.ContainsFunc(names, func(n string) bool { return plain(n) == plain(r.Title) }) {
-			noted++
-		}
-	}
-	if noted > 0 && noted == len(keys) {
-		return true, nil
+	if noted, err := s.lacksNoted(ctx, d); err != nil || noted {
+		return noted, err
 	}
 	if r.Hash == "" {
 		return false, nil
@@ -216,6 +205,22 @@ func (s *Supervisor) lacksWanted(ctx context.Context, t store.Target, r arr.Rele
 	}
 	_, f, err := s.fault(ctx, d, files)
 	return f.why != "", err
+}
+
+// lacksNoted reports whether it's on record that a release lacks all that it would be grabbed for.
+func (s *Supervisor) lacksNoted(ctx context.Context, d grabbed) (bool, error) {
+	noted := 0
+	keys := s.lacksKeys(ctx, d)
+	for _, key := range keys {
+		names, err := s.store.SwappedOut(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(names, func(n string) bool { return plain(n) == plain(d.name) }) {
+			noted++
+		}
+	}
+	return noted > 0 && noted == len(keys), nil
 }
 
 // clearLacking clears a torrent in use that wasn't in the queue yet when it turned out to lack what it was

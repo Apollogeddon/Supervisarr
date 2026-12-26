@@ -54,6 +54,7 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, de
 		return err
 	}
 	for _, m := range movies {
+		s.Swaps(ctx)
 		if !s.now().Before(deadline) {
 			return nil
 		}
@@ -65,6 +66,9 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, de
 			continue
 		}
 		if queued.Has(m.ID) {
+			continue
+		}
+		if swapping, err := s.swappingNow(ctx, kindFilm, m.ID); err != nil || swapping[0] {
 			continue
 		}
 		if err := s.fetchMovie(ctx, m); err != nil {
@@ -148,6 +152,7 @@ func (s *Supervisor) fetchShows(ctx context.Context, lib *library, dry bool, dea
 		return err
 	}
 	for _, sh := range shows {
+		s.Swaps(ctx)
 		if !s.now().Before(deadline) {
 			return nil
 		}
@@ -191,8 +196,12 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	due := map[int][]arr.Episode{}
 	first := map[int]bool{} // seasons with an episode that hasn't been searched for before
 	need := map[int]bool{}
+	swapping, err := s.swappingNow(ctx, kindShow, sh.ID)
+	if err != nil {
+		return err
+	}
 	for _, e := range p.missing {
-		if !queued.Has(e.ID) {
+		if !queued.Has(e.ID) && !swapping[e.ID] {
 			need[e.ID] = true
 		}
 	}
@@ -453,7 +462,7 @@ func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season
 
 func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r arr.Release, because string) error {
 	why := cmp.Or(because, "best release with enough seeders")
-	if r.Seeders < s.cfg.Releases.MinSeeders {
+	if r.Seeders < s.cfg.Releases.MinSeeders && because != youChose {
 		why = "most seeders, as no release has enough"
 	}
 	do := func() error { return c.Grab(ctx, r) }
@@ -484,8 +493,19 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 // tooNew is why a release that the app's delay profile holds back is turned down.
 const tooNew = "Posted too recently for your delay profile"
 
-// search runs a search once enough time has passed since the one before.
+// search runs a search of a pass.
 func (s *Supervisor) search(ctx context.Context, do func() ([]arr.Release, error)) ([]arr.Release, error) {
+	return s.searchWith(ctx, s.delay, do)
+}
+
+// searchWith runs a search once enough time has passed since the one before, whoever asked for that.
+func (s *Supervisor) searchWith(ctx context.Context, delay arr.Delay, do func() ([]arr.Release, error)) ([]arr.Release, error) {
+	select {
+	case s.searching <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-s.searching }()
 	if wait := s.cfg.Releases.SearchGap - s.now().Sub(s.searchedAt); wait > 0 {
 		if err := s.sleep(ctx, wait); err != nil {
 			return nil, err
@@ -495,7 +515,7 @@ func (s *Supervisor) search(ctx context.Context, do func() ([]arr.Release, error
 	releases, err := do()
 	for i, r := range releases {
 		// The app leaves this to whoever asked for the search.
-		if s.delay.Holds(r) {
+		if delay.Holds(r) {
 			releases[i].Approved = false
 			releases[i].Rejections = append([]string{tooNew}, r.Rejections...)
 		}

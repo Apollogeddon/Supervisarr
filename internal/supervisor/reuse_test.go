@@ -278,9 +278,7 @@ func TestSwapsWithoutDroppingATorrentInUse(t *testing.T) {
 			if err := h.store.SetSearched(t.Context(), tc.note, testNow); err != nil {
 				t.Fatal(err)
 			}
-			if err := h.Swap(t.Context(), kindShow, 1, 1); err != nil {
-				t.Fatal(err)
-			}
+			h.dropDownload(t, 1)
 			if len(s.writes) != 1 || !strings.Contains(s.writes[0], tc.want) {
 				t.Errorf("wrote %v, want %s", s.writes, tc.want)
 			}

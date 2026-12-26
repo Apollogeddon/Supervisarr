@@ -61,7 +61,10 @@ type Source interface {
 	Status(ctx context.Context) (supervisor.Status, error)
 	Decisions(ctx context.Context, limit int) ([]store.Decision, error)
 	SearchNow(ctx context.Context, kind string, id int) error
-	Swap(ctx context.Context, kind string, id, episode int) error
+	OfferSwap(ctx context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error)
+	Swap(ctx context.Context, kind string, id int, pick supervisor.Picked) error
+	KeepLooking(ctx context.Context, kind string, id int, pick supervisor.Picked) error
+	StopSwap(ctx context.Context, kind string, id int) error
 	Keep(ctx context.Context, kind string, id int) error
 	StartFrom(ctx context.Context, kind string, id, episode int) error
 	GetAll(ctx context.Context, kind string, id, season int) error
@@ -107,10 +110,13 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))
 	mux.HandleFunc("POST /again", h.guard.protect(h.act(whole(source.GetAgain), "again")))
-	mux.HandleFunc("POST /swap", h.guard.protect(h.act(source.Swap, "swap")))
+	mux.HandleFunc("POST /swap", h.guard.protect(h.act(picked(source.Swap), "swap")))
+	mux.HandleFunc("POST /swap/look", h.guard.protect(h.act(picked(source.KeepLooking), "look")))
+	mux.HandleFunc("POST /swap/stop", h.guard.protect(h.act(whole(source.StopSwap), "stop")))
+	mux.HandleFunc("GET /swap/{kind}/{id}", h.guard.protect(h.offerSwap))
 	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
-	mux.HandleFunc("POST /start", h.guard.protect(h.act(source.StartFrom, "start")))
-	mux.HandleFunc("POST /all", h.guard.protect(h.act(source.GetAll, "all")))
+	mux.HandleFunc("POST /start", h.guard.protect(h.act(oneOf(source.StartFrom), "start")))
+	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
 		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
@@ -168,16 +174,20 @@ func (h *handler) render(w http.ResponseWriter, status int, name string, data an
 
 // action does something to a title, or to one part of it when that isn't 0: the season for "all", and
 // an episode for the rest.
-type action func(ctx context.Context, kind string, id, part int) error
+type action func(r *http.Request, kind string, id, part int) error
+
+func oneOf(do func(context.Context, string, int, int) error) action {
+	return func(r *http.Request, kind string, id, part int) error { return do(r.Context(), kind, id, part) }
+}
 
 // whole is an action that is only for a whole title.
 func whole(do func(context.Context, string, int) error) action {
-	return func(ctx context.Context, kind string, id, _ int) error { return do(ctx, kind, id) }
+	return func(r *http.Request, kind string, id, _ int) error { return do(r.Context(), kind, id) }
 }
 
 func (h *handler) act(do action, name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<13)
 		id, err := strconv.Atoi(r.PostFormValue("id"))
 		tab, path, from := cameFrom(r, id)
 		refuse := func(status int, why failure) { h.fail(w, status, why.at(tab, path, from)) }
@@ -194,7 +204,7 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 			return
 		}
-		err = do(r.Context(), r.PostFormValue("kind"), id, part)
+		err = do(r, r.PostFormValue("kind"), id, part)
 		switch {
 		case errors.Is(err, supervisor.ErrUnknownTitle):
 			h.fail(w, http.StatusNotFound, gone(tab))
@@ -204,6 +214,12 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
 			refuse(http.StatusConflict, failure{What: "There is nothing to swap any more", Instead: "Its file or download has gone since you opened the page."})
+			return
+		case errors.Is(err, supervisor.ErrOldChoice), errors.Is(err, supervisor.ErrNotSearched):
+			refuse(http.StatusConflict, failure{What: "That copy isn't on offer any more", Instead: "Nothing was changed. Open Swap again to see what there is now."})
+			return
+		case errors.Is(err, supervisor.ErrSwapping):
+			refuse(http.StatusConflict, failure{What: "A swap is on its way already", Instead: "Stop that one first to pick another copy."})
 			return
 		case errors.Is(err, supervisor.ErrNothingToGet):
 			refuse(http.StatusConflict, failure{What: "There is nothing more to get", Instead: "Every episode that is out is here or on its way already."})
@@ -306,7 +322,11 @@ func doneNotice(done string) string {
 	case "search":
 		return "Searching now. This page changes once something is found, which can take a few minutes."
 	case "swap":
-		return "Swapping it. This page changes once another copy is found, which can take a few minutes."
+		return "Swapping it. The copy you have stays until the new one is ready."
+	case "look":
+		return "Looking for another copy. The one you have stays until there is one."
+	case "stop":
+		return "Stopped. What you have stays as it is."
 	case "start":
 		return "Starting from there. Episodes are looked for in the next check, which can take a few minutes."
 	case "all":

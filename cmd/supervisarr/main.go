@@ -24,6 +24,9 @@ import (
 // version is set by the build.
 var version = "dev"
 
+// swapInterval is how often to look at the swaps that are on their way.
+const swapInterval = 15 * time.Second
+
 func main() {
 	path := flag.String("config", "/config/supervisarr.yaml", "path of the config file")
 	once := flag.Bool("once", false, "run one pass, then exit")
@@ -93,20 +96,30 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 
 	tick := time.NewTicker(cfg.Interval)
 	defer tick.Stop()
+	// Between passes, so that a new copy takes the place of the old one soon after it has arrived.
+	swaps := time.NewTicker(swapInterval)
+	defer swaps.Stop()
 	for {
 		if err := sup.Pass(ctx); err == nil {
 			monitor.Good()
 		} else if ctx.Err() == nil {
 			log.Error("pass failed", "err", err)
 		}
-		select {
-		case <-ctx.Done():
-			log.Info("stopping")
-			return nil
-		case err := <-failed:
-			return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
-		case <-tick.C:
-		case <-wake:
+		for waiting := true; waiting; {
+			select {
+			case <-ctx.Done():
+				log.Info("stopping")
+				return nil
+			case err := <-failed:
+				return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
+			case <-swaps.C:
+				sup.Swaps(ctx)
+			case <-tick.C:
+				waiting = false
+			case <-wake:
+				sup.Swaps(ctx) // the user may have just asked for one
+				waiting = false
+			}
 		}
 	}
 }
