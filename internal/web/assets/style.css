@@ -545,7 +545,7 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
   .shelf { grid-auto-columns: 172px; padding: 1rem; scroll-padding: 1rem; }
   /* clear of the buttons */
   .toast { inset: 64px 1rem auto; }
-  .arrival, .soon, .episodes, .none { padding-inline: 1rem; }
+  .card-header, .arrival, .soon, .episodes, .none { padding-inline: 1rem; }
   /* only the name and summary fit beside the poster */
   .hero { display: flow-root; }
   .hero .poster { float: left; width: 110px; margin: 0 1rem 1rem 0; }

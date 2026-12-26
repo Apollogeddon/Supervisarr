@@ -270,7 +270,7 @@
 {{template "bottom" "Titles"}}{{end}}
 
 {{define "gone"}}{{template "top" "Titles"}}
-<div class="card empty">{{icon "tv"}}<p>This title isn't here any more. It may have left your watchlist. <a href="/titles">See all titles</a></p></div>
+<div class="card empty"><h1 class="sr-only">Title not found</h1>{{icon "tv"}}<p>This title isn't here any more. It may have left your watchlist. <a href="/titles">See all titles</a></p></div>
 {{template "bottom" "Titles"}}{{end}}
 
 {{define "activity"}}{{template "top" "Activity"}}
