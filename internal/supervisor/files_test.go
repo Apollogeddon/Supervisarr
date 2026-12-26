@@ -150,6 +150,90 @@ func TestTakesTheNextEpisodesFromASeasonPack(t *testing.T) {
 	}
 }
 
+// airing adds an episode to come to every season.
+func airing(episodes []obj) []obj {
+	for n := 1; n <= 3; n++ {
+		episodes = append(episodes, episode(90+n, obj{"seasonNumber": n, "airDateUtc": testNow.Add(72 * time.Hour)}))
+	}
+	return episodes
+}
+
+// With the files to choose from, a well-seeded pack goes before single episodes however few are wanted.
+func TestPacksGoFirstWhenFilesCanBeChosen(t *testing.T) {
+	hashed := func(o obj, weight, score int) obj {
+		return with(o, obj{"infoHash": "ABC", "qualityWeight": weight, "customFormatScore": score})
+	}
+	singles := []obj{release("e1", 90, 1), release("e2", 90, 2), release("e3", 90, 3)}
+	pick := func(more ...obj) []obj { return append(slices.Clone(singles), more...) }
+	season := func(guid string, seeders int, weight, score int) obj {
+		return hashed(pack(guid, seeders, 1, 2), weight, score)
+	}
+	several := func(guid string, seeders int, weight, score int) obj {
+		return hashed(seriesPack(guid, seeders, allSix), weight, score)
+	}
+	show := series(1, nil)
+	for name, tc := range map[string]struct {
+		client   bool
+		episodes []obj
+		found    []obj
+		want     []string
+		wanted   string // the episodes of the first grab
+	}{
+		"several seasons":                 {true, threeSeasons(), pick(several("series", 20, 1, 0)), []string{"series"}, "[1 2 3]"},
+		"one season, the rest on its own": {true, airing(threeSeasons()), pick(season("s1", 20, 1, 0)), []string{"s1", "e3"}, "<nil>"},
+		"not on its own when it's over":   {true, threeSeasons(), pick(season("s1", 20, 1, 0)), []string{"s1"}, "<nil>"},
+		"singles while it airs":           {true, airing(sixEpisodes()), singles, []string{"e1", "e2", "e3"}, "<nil>"},
+		"nothing when there is no pack":   {true, sixEpisodes(), singles, nil, ""},
+		"the better quality":              {true, sixEpisodes(), pick(several("series", 90, 1, 9), hashed(pack("s1", 20, allSix...), 2, 0)), []string{"s1"}, "[1 2 3]"},
+		"then the better score":           {true, sixEpisodes(), pick(hashed(pack("s1", 90, allSix...), 1, 0), several("series", 20, 1, 9)), []string{"series"}, "[1 2 3]"},
+		"then the most seeders":           {true, sixEpisodes(), pick(several("series", 20, 1, 0), hashed(pack("s1", 90, allSix...), 1, 0)), []string{"s1"}, "[1 2 3]"},
+		"but not with too few seeders":    {true, airing(sixEpisodes()), pick(several("series", 2, 9, 9)), []string{"e1", "e2", "e3"}, "<nil>"},
+		"nor when the files are not ours": {false, sixEpisodes(), pick(several("series", 90, 9, 9)), []string{"e1", "e2", "e3"}, "<nil>"},
+		"for the last one that is wanted": {true, sixEpisodes(1, 2), pick(several("series", 90, 1, 0)), []string{"series"}, "[3]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			torrents, names := oneSeason()
+			s := &fakeArr{titles: []obj{show}, episodes: tc.episodes, names: names, season: tc.found, single: map[string][]obj{"3": {release("e3", 90, 3)}}}
+			change := threeAhead(torrents.serve(t), config.Stream)
+			h := newHarness(t, nil, s, []string{"s1"}, func(c *config.Config) {
+				if change(c); !tc.client {
+					c.TorrentClient = config.TorrentClient{}
+				}
+			})
+			h.sleep = noSleep
+			h.pass(t)
+			equal(t, "grabs", s.grabs, tc.want)
+			if len(tc.want) == 0 {
+				return
+			}
+			if got := fmt.Sprint(s.wanted[0]); got != tc.wanted {
+				t.Errorf("grabbed for episodes %s, want %s", got, tc.wanted)
+			}
+		})
+	}
+}
+
+// A pack of several seasons goes on giving episodes when a season ends, without another search.
+func TestCrossesSeasonsInAPack(t *testing.T) {
+	torrents, names := oneSeason()
+	for id := range 6 {
+		torrents.files[id]["priority"] = 0
+	}
+	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(1, 2), names: names, season: []obj{release("e3", 90, 3)}}
+	h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
+	if err := h.store.KeepPack(t.Context(), h.key(kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.StartFrom(t.Context(), "series", 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	h.pass(t)
+	equal(t, "grabs", s.grabs, nil)
+	if got := torrents.chosen(); !slices.Contains(got, "2") || !slices.Contains(got, "3") || slices.Contains(got, "4") {
+		t.Errorf("turned on %v", got)
+	}
+}
+
 func TestChoosesLate(t *testing.T) {
 	torrents, names := oneSeason()
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(1), names: names}
@@ -183,7 +267,7 @@ func TestSearchesAgainWhenAPackIsOfNoUse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			torrents, names := oneSeason()
 			change(torrents)
-			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(2, 3, 4, 5, 6), names: names, single: map[string][]obj{"1": {release("e1", 50, 1)}}}
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(2, 3, 4, 5, 6), names: names, season: []obj{with(pack("s2", 50, allSix...), obj{"infoHash": "DEF"})}}
 			h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
 			if err := h.store.KeepPack(t.Context(), h.key(kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
 				t.Fatal(err)
@@ -194,7 +278,7 @@ func TestSearchesAgainWhenAPackIsOfNoUse(t *testing.T) {
 				h.clock = h.clock.Add(7 * time.Hour)
 				h.pass(t)
 			}
-			equal(t, "grabs", s.grabs, []string{"e1"})
+			equal(t, "grabs", s.grabs, []string{"s2"})
 		})
 	}
 }

@@ -27,14 +27,18 @@ func rank(releases []arr.Release, minSeeders int) []arr.Release {
 
 // season is what a choice of releases for one season depends on.
 type season struct {
-	wanted  map[int]bool           // episodes to get
-	deleted map[int]bool           // episodes the user deleted, which must not come back
-	packs   bool                   // whether a season pack is worth its size
-	need    map[int]bool           // the whole show's episodes that are still to get, which series packs can cover
-	part    bool                   // whether a season pack has episodes that aren't wanted, or not yet
-	settled bool                   // whether such a pack is no longer a last resort, as single episodes won't do
-	choosy  bool                   // whether to wait for better than such a pack with too few seeders
-	found   map[string]arr.Release // the series packs that this pass found for the show, by GUID
+	wanted   map[int]bool           // episodes to get
+	deleted  map[int]bool           // episodes the user deleted, which must not come back
+	packs    bool                   // whether a season pack is worth its size
+	need     map[int]bool           // the whole show's episodes that are still to get, which series packs can cover
+	part     bool                   // whether a season pack has episodes that aren't wanted, or not yet
+	settled  bool                   // whether such a pack is no longer a last resort, as single episodes won't do
+	choosy   bool                   // whether to wait for better than such a pack with too few seeders
+	choose   bool                   // whether only the wanted files of a pack are taken, so that one costs nothing extra
+	packOnly bool                   // whether single episodes won't do, as the season is over and packs of it can be had
+	min      int                    // how many seeders are enough
+	whole    bool                   // whether to search for the season before its episodes
+	found    map[string]arr.Release // the series packs that this pass found for the show, by GUID
 }
 
 // withPacks adds the series packs found for other seasons, as a search for season 2 often misses a
@@ -74,6 +78,9 @@ func (s season) fits(r arr.Release, left map[int]bool) bool {
 	if r.FullSeason && !s.packs {
 		return false
 	}
+	if s.packOnly && len(r.Episodes) < 2 {
+		return false
+	}
 	useful := false
 	for _, e := range r.Episodes {
 		// Skip a release that repeats an episode grabbed here, or brings back a deleted one.
@@ -88,7 +95,55 @@ func (s season) fits(r arr.Release, left map[int]bool) bool {
 // spare reports whether a release is a last resort, as a pack with episodes that aren't needed is,
 // though still better than a release that hardly anyone has.
 func (s season) spare(r arr.Release) bool {
-	return !s.settled && s.extra(r)
+	return !s.settled && !s.packOnly && s.extra(r) && !s.chosen(r)
+}
+
+// chosen reports whether a release is a well-seeded pack that only the wanted files are taken from.
+func (s season) chosen(r arr.Release) bool {
+	return s.choose && r.Wanted != nil && r.Seeders >= s.min
+}
+
+// packsFirst puts the well-seeded packs before the other releases: those with every episode in left
+// first, then by quality, score and seeders. Sonarr's own order also goes by how much a pack holds,
+// and has no place for those that another season's search found.
+func (s season) packsFirst(ranked []arr.Release, left map[int]bool) []arr.Release {
+	var packs, others []arr.Release
+	for _, r := range ranked {
+		if r.FullSeason && r.Seeders >= s.min {
+			packs = append(packs, r)
+		} else {
+			others = append(others, r)
+		}
+	}
+	all := func(r arr.Release) int {
+		has := 0
+		for _, id := range s.gets(r) {
+			if left[id] {
+				has++
+			}
+		}
+		if has == len(left) {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(packs, func(a, b arr.Release) int {
+		return cmp.Or(cmp.Compare(all(b), all(a)), cmp.Compare(b.Weight, a.Weight), cmp.Compare(b.Score, a.Score), cmp.Compare(b.Seeders, a.Seeders))
+	})
+	return append(packs, others...)
+}
+
+// gets returns the episodes that a release would bring.
+func (s season) gets(r arr.Release) []int {
+	if r.Wanted != nil {
+		needed, _ := s.neededFrom(r)
+		return needed
+	}
+	ids := make([]int, 0, len(r.Episodes))
+	for _, e := range r.Episodes {
+		ids = append(ids, e.ID)
+	}
+	return ids
 }
 
 // extra reports whether a release is a pack with episodes that aren't needed.
@@ -112,8 +167,8 @@ func (s season) covered(releases []arr.Release, left map[int]bool, minSeeders in
 	has := map[int]bool{}
 	for _, r := range releases {
 		if r.Approved && r.Seeders >= minSeeders && !s.spare(r) && s.fits(r, left) {
-			for _, e := range r.Episodes {
-				has[e.ID] = true
+			for _, id := range s.gets(r) {
+				has[id] = true
 			}
 		}
 	}
