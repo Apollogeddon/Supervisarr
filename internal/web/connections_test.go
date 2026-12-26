@@ -71,14 +71,14 @@ func TestPartsOfAFailedCheck(t *testing.T) {
 func TestAppThatOnlySaysItsThere(t *testing.T) {
 	all := []string{supervisor.CheckIndexers, supervisor.CheckMessages, supervisor.CheckDisks, supervisor.CheckFolders, supervisor.CheckDownloads}
 	st := supervisor.Status{
-		Connections: []supervisor.Connection{{Name: "Radarr", Version: "7"}, {Name: "Sonarr", Version: "5"}},
+		Connections: []supervisor.Connection{{Name: "Client", Version: "v5.3"}, {Name: "Radarr", Version: "7"}, {Name: "Sonarr", Version: "5"}},
 		Health:      supervisor.Health{At: time.Now(), Unknown: []supervisor.Unknown{{App: "Radarr", Checks: all[:2], Err: errors.New("status 500")}, {App: "Radarr", Checks: all[2:], Err: context.DeadlineExceeded}, {App: "Sonarr", Checks: all[:1], Err: errors.New("odd")}}},
 	}
 	_, services, checks := newRows(st, time.Now())
-	if want := []indicator{{markUnknown, "Radarr", "Couldn't be checked"}, {markOK, "Sonarr", ""}}; !slices.Equal(services, want) {
+	if want := []indicator{{markOK, "Client", ""}, {markUnknown, "Radarr", "Couldn't be checked"}, {markOK, "Sonarr", ""}}; !slices.Equal(services, want) {
 		t.Errorf("services: %+v", services)
 	}
-	for _, want := range []string{"Radarr: couldn't check indexers and health messages, as status 500", "Radarr: couldn't check disk space, folders and downloads, as it took too long to answer"} {
+	for _, want := range []string{"Versions: Client 5.3, Radarr 7, Sonarr 5", "Radarr: couldn't check indexers and health messages, as status 500", "Radarr: couldn't check disk space, folders and downloads, as it took too long to answer"} {
 		if !slices.Contains(checks, check{markUnknown, want}) {
 			t.Errorf("no %q in %+v", want, checks)
 		}

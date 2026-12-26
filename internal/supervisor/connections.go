@@ -65,12 +65,7 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 			app.Version, app.Err = version, err
 		})
 	}
-	if s.radarr != nil {
-		ask("Radarr", s.radarr.Version)
-	}
-	if s.sonarr != nil {
-		ask("Sonarr", s.sonarr.Version)
-	}
+	// In the order that pages list them.
 	if s.torrents != nil {
 		ask("Client", func(ctx context.Context) (string, error) {
 			version, err := s.torrents.Version(ctx)
@@ -81,6 +76,12 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 			}
 			return version, err
 		})
+	}
+	if s.radarr != nil {
+		ask("Radarr", s.radarr.Version)
+	}
+	if s.sonarr != nil {
+		ask("Sonarr", s.sonarr.Version)
 	}
 	wg.Wait()
 	if s.cfg.HomeAssistant.URL != "" {

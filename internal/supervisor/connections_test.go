@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
@@ -51,5 +52,28 @@ func TestConnections(t *testing.T) {
 	h = newHarness(t, nil, nil, nil, func(c *config.Config) { c.TorrentClient.URL = elsewhere.URL })
 	if got := look()["Client"]; got.Err == nil || got.Err.Error() != "there is no client at its address" {
 		t.Errorf("at a wrong address: %+v", got)
+	}
+}
+
+func TestOrderOfConnections(t *testing.T) {
+	works := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("v5.3")) }))
+	defer works.Close()
+	names := func(h *harness) (out []string) {
+		for _, c := range h.connections(t.Context()) {
+			out = append(out, c.Name)
+		}
+		return out
+	}
+	broken := &fakeArr{broken: map[string]bool{"GET system/status": true}}
+	for _, client := range []string{works.URL, "http://127.0.0.1:1"} {
+		all := func(c *config.Config) { c.TorrentClient.URL, c.HomeAssistant.URL = client, works.URL }
+		for _, radarr := range []*fakeArr{{}, broken} {
+			if got := names(newHarness(t, radarr, &fakeArr{}, nil, all)); !slices.Equal(got, []string{"Plex", "Client", "Radarr", "Sonarr", "Home Assistant"}) {
+				t.Errorf("got %q", got)
+			}
+		}
+	}
+	if got := names(newHarness(t, nil, &fakeArr{}, nil, nil)); !slices.Equal(got, []string{"Plex", "Sonarr"}) {
+		t.Errorf("without the rest: %q", got)
 	}
 }
