@@ -323,6 +323,49 @@ func TestWaitsBeforeTakingAPackWithFewSeeders(t *testing.T) {
 	}
 }
 
+// A season search often misses some of an episode's releases, so the best it has may be one the app dislikes.
+func TestLooksFurtherThanADislikedRelease(t *testing.T) {
+	scored := func(guid string, score, episode int) obj {
+		return with(release(guid, 90, episode), obj{"customFormatScore": score})
+	}
+	for name, tc := range map[string]struct {
+		season   []obj
+		single   map[string][]obj
+		want     []string
+		searches int
+	}{
+		"a better one of its own":    {[]obj{scored("dub", -380, 1)}, map[string][]obj{"1": {scored("good", 210, 1), scored("dub", -380, 1)}}, []string{"good", "e2"}, 3},
+		"when there is nothing else": {[]obj{scored("dub", -380, 1)}, map[string][]obj{"1": {scored("dub", -380, 1)}}, []string{"e2", "dub"}, 3},
+		"not when it's liked":        {[]obj{scored("fine", 20, 1)}, map[string][]obj{"1": {scored("good", 210, 1)}}, []string{"fine", "e2"}, 1},
+		"not when another is":        {[]obj{scored("fine", 20, 1), scored("dub", -380, 1)}, nil, []string{"fine", "e2"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil), episode(2, nil)}, season: append(tc.season, release("e2", 90, 2)), single: tc.single}
+			h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{}, t, 2))
+			h.pass(t)
+			equal(t, "grabs", s.grabs, tc.want)
+			if len(s.searches) != tc.searches {
+				t.Errorf("searched %d times, want %d", len(s.searches), tc.searches)
+			}
+		})
+	}
+}
+
+// What a search for one episode finds comes after what the season's found, so the order isn't the app's.
+func TestTakesTheBestOfSeveralSearches(t *testing.T) {
+	scored := func(guid string, weight, score int) obj {
+		return with(release(guid, 90, 1), obj{"qualityWeight": weight, "customFormatScore": score})
+	}
+	s := &fakeArr{
+		titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil), episode(2, nil), episode(3, nil)},
+		season: []obj{pack("season", 90, 1, 2, 3), scored("fair", 1, 10)},
+		single: map[string][]obj{"1": {scored("poor", 0, 500), scored("best", 1, 210)}, "2": {release("e2", 90, 2)}},
+	}
+	h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{}, t, 2))
+	h.pass(t)
+	equal(t, "grabs", s.grabs, []string{"best", "e2"})
+}
+
 // Stopping between a show's episodes would repeat its searches on the next pass.
 func TestFinishesTheEpisodesOfAShowItStarted(t *testing.T) {
 	s := &fakeArr{
