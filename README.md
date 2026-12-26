@@ -126,7 +126,7 @@ Set `for_you: true` for a page of suggestions. It needs no key beyond the ones y
 - **Shows for you** and **Films for you**, the best picks of each
 - **New and popular**, for what suits your taste
 - **More like …**, for up to three favourites
-- **More from …**, for up to two people who made or were in what you liked
+- **More from …**, for up to two people who directed or starred in at least two titles you liked
 - **Next in a series**, for the next film of a series you started
 - **Ready to watch**, for what you have and haven't started, with your watchlist first
 - **Hidden gems**, for well-rated titles that few people have seen
@@ -134,7 +134,7 @@ Set `for_you: true` for a page of suggestions. It needs no key beyond the ones y
 
 A row with too little to show is left out, and a title is in one row at most.
 
-Pick a genre at the top to see only that one. There are up to six, your favourites first, and each has its own picks rather than what is left of the others.
+Pick a genre at the top to see only that one. There are up to six, chosen by what you like and how much there is of it, and each has its own picks rather than what is left of the others.
 
 Each title says why it's there, and has three buttons. **Seen it** is the eye, and **Not interested** the thumb.
 

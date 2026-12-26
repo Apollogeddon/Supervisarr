@@ -115,7 +115,7 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 }
 
 func film(id string, extra obj) obj {
-	return with(obj{"ratingKey": "10" + id[1:], "guid": "plex://movie/" + id, "title": "Title " + id, "year": 2020}, extra)
+	return with(obj{"ratingKey": "10" + id[1:], "guid": "plex://movie/" + id, "title": "Title " + id, "year": 2020, "Media": []obj{{"id": 1}}}, extra)
 }
 
 func (f *fakeCatalogue) harness(t *testing.T, r, s *fakeArr, change func(*config.Config)) *harness {
@@ -572,5 +572,54 @@ func TestReadsTrendingShelvesFirstAndPastBrokenOnes(t *testing.T) {
 	// The festive one takes the place of the one that failed.
 	if len(got) != maxShelves || got[0].ID != "trend-1" || got[len(got)-1].ID != "festive" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestReadyToWatchNeedsAFile(t *testing.T) {
+	f := &fakeCatalogue{held: []obj{
+		film("f1", nil), film("f2", nil), film("f3", nil), film("f4", obj{"Media": nil}), film("f5", obj{"deletedAt": 1}),
+	}}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	equal(t, "ready", headings(t, h)["Ready to watch"], []string{"f1", "f2", "f3"})
+}
+
+// Otherwise the similar titles of those that count the most are the only ones there are.
+func TestEveryTasteHasCandidates(t *testing.T) {
+	f := &fakeCatalogue{similar: map[string][]string{}}
+	seen := func(id string, daysAgo int) {
+		f.history = append(f.history, obj{"accountID": 1, "type": "movie", "title": "Title " + id, "originallyAvailableAt": "2020-01-01", "viewedAt": lastSeen(daysAgo)})
+	}
+	for i := range maxLikely/10 + 1 {
+		id := "f" + strconv.Itoa(i+1)
+		seen(id, 1)
+		for j := range 10 {
+			f.similar[id] = append(f.similar[id], "f"+strconv.Itoa(1000+10*i+j))
+		}
+	}
+	seen("f900", 600)
+	f.similar["f900"] = []string{"f9001"}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	l := &learner{Supervisor: h.Supervisor, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}}
+	if err := l.learn(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	in, err := l.input(t.Context())
+	if _, ok := in.Titles[feed.Key{Kind: kindFilm, ID: "f9001"}]; err != nil || !ok || len(in.Titles) != maxLikely {
+		t.Errorf("%d candidates, and none from the last taste: %v", len(in.Titles), err)
+	}
+}
+
+func TestAShowIsNotKnownForItsDirectors(t *testing.T) {
+	var a plex.About
+	if err := json.Unmarshal([]byte(`{"title": "x", "Director": [{"tag": "Someone"}], "Role": [{"tag": "Star"}]}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	star, director := feed.Person{Name: "Star"}, feed.Person{Name: "Someone", Maker: true}
+	if got := newTitle(feed.Key{Kind: kindShow}, a).People; !slices.Equal(got, []feed.Person{star}) {
+		t.Errorf("a show: %v", got)
+	}
+	if got := newTitle(feed.Key{Kind: kindFilm}, a).People; !slices.Equal(got, []feed.Person{director, star}) {
+		t.Errorf("a film: %v", got)
 	}
 }
