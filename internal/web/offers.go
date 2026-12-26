@@ -182,6 +182,9 @@ func (h *handler) pickOffer(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, supervisor.ErrDryRun):
 		done = "dry"
+	case errors.Is(err, supervisor.ErrNotLive):
+		refuse(http.StatusConflict, notLive)
+		return
 	case errors.Is(err, supervisor.ErrHaveIt):
 		done = "there"
 	case errors.Is(err, supervisor.ErrUnknownTitle):

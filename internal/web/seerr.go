@@ -356,6 +356,8 @@ func (a *api) refused(w http.ResponseWriter, what string, err error) {
 		refuse(w, http.StatusConflict, "Request for this media already exists.")
 	case errors.Is(err, supervisor.ErrDryRun):
 		refuse(w, http.StatusConflict, "This is a dry run, which changes nothing.")
+	case errors.Is(err, supervisor.ErrNotLive):
+		refuse(w, http.StatusConflict, "supervisarr only acts on the titles in watchlist.only, and this isn't one.")
 	case errors.Is(err, supervisor.ErrNotOnPlex):
 		refuse(w, http.StatusNotFound, "Plex doesn't have this title, so it can't go on the watchlist.")
 	case errors.Is(err, supervisor.ErrUnknownTitle):

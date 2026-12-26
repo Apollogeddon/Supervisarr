@@ -20,7 +20,7 @@ import (
 var collectionName = regexp.MustCompile(`(?i)\b(collection|trilogy|duology|dilogy|quadrilogy|tetralogy|pentalogy|hexalogy|anthology|saga)\b|\b(19|20)\d\d *- *(19|20)\d\d\b`)
 
 // allFilms is where the collections for every film are kept.
-func (s *Supervisor) allFilms() string { return s.key(kindFilm, 0) }
+func (s *Supervisor) allFilms(ctx context.Context) string { return s.key(ctx, kindFilm, 0) }
 
 // words is a release or title with one space between words, in lower case.
 func words(name string) string {
@@ -62,7 +62,7 @@ func (s *Supervisor) grabFilms(ctx context.Context, m store.Target, r arr.Releas
 	if err := s.radarr.GrabFor(ctx, r, m.ID); err != nil {
 		return err
 	}
-	return s.store.KeepPack(ctx, s.key(kindFilm, m.ID), store.Pack{Hash: strings.ToLower(r.Hash), Name: r.Title})
+	return s.store.KeepPack(ctx, s.key(ctx, kindFilm, m.ID), store.Pack{Hash: strings.ToLower(r.Hash), Name: r.Title})
 }
 
 // fromCollection gets a movie out of a collection that was grabbed for it, or for another. It
@@ -71,18 +71,18 @@ func (s *Supervisor) fromCollection(ctx context.Context, m arr.Movie) (bool, err
 	if s.torrents == nil {
 		return false, nil
 	}
-	turnedDown, err := s.store.SwappedOut(ctx, s.key(kindFilm, m.ID))
+	turnedDown, err := s.store.SwappedOut(ctx, s.key(ctx, kindFilm, m.ID))
 	if err != nil {
 		return false, err
 	}
 	asked := false
-	for _, key := range []string{s.key(kindFilm, m.ID), s.allFilms()} {
+	for _, key := range []string{s.key(ctx, kindFilm, m.ID), s.allFilms(ctx)} {
 		packs, err := s.store.Packs(ctx, key)
 		if err != nil {
 			return false, err
 		}
 		if len(packs) > 0 && !asked {
-			since, err := s.store.WantedAgain(ctx, s.key(kindFilm, m.ID))
+			since, err := s.store.WantedAgain(ctx, s.key(ctx, kindFilm, m.ID))
 			if err != nil {
 				return false, err
 			}
@@ -96,7 +96,7 @@ func (s *Supervisor) fromCollection(ctx context.Context, m arr.Movie) (bool, err
 			if slices.ContainsFunc(turnedDown, func(name string) bool { return plain(name) == plain(p.Name) }) {
 				continue
 			}
-			if wait, err := s.takeFilm(ctx, m, p, key != s.allFilms()); err != nil || wait {
+			if wait, err := s.takeFilm(ctx, m, p, key != s.allFilms(ctx)); err != nil || wait {
 				return wait, err
 			}
 		}
@@ -114,14 +114,14 @@ func (s *Supervisor) takeFilm(ctx context.Context, m arr.Movie, p store.Pack, ou
 	if err != nil {
 		return false, err
 	}
-	since, err := s.store.LastSearch(ctx, s.key("from", m.ID)+"/"+p.Hash)
+	since, err := s.store.LastSearch(ctx, s.key(ctx, "from", m.ID)+"/"+p.Hash)
 	if err != nil {
 		return false, err
 	}
 	if since.IsZero() {
 		since = s.now()
 		if ours || len(files) > 0 {
-			if err := s.store.SetSearched(ctx, s.key("from", m.ID)+"/"+p.Hash, since); err != nil {
+			if err := s.store.SetSearched(ctx, s.key(ctx, "from", m.ID)+"/"+p.Hash, since); err != nil {
 				return false, err
 			}
 		}
@@ -138,13 +138,13 @@ func (s *Supervisor) takeFilm(ctx context.Context, m arr.Movie, p store.Pack, ou
 			return false, nil
 		}
 		return false, s.act(ctx, "give up on", kindFilm, m.Title, "it can't be had from "+p.Name,
-			func() error { return s.store.SwapOut(ctx, s.key(kindFilm, m.ID), p.Name, s.now()) })
+			func() error { return s.store.SwapOut(ctx, s.key(ctx, kindFilm, m.ID), p.Name, s.now()) })
 	}
 	if i < 0 {
 		return ours, nil // the files aren't known yet
 	}
 	film := chosen[i]
-	if s.cfg.DryRun {
+	if s.dry(ctx) {
 		return true, nil
 	}
 	if ours && p.Path == "" {
@@ -162,17 +162,17 @@ func (s *Supervisor) takeFilm(ctx context.Context, m arr.Movie, p store.Pack, ou
 	}
 	if d.Path != "" && p.Path != d.Path {
 		p.Path = d.Path
-		if err := errors.Join(s.store.KeepPack(ctx, s.key(kindFilm, m.ID), p), s.store.KeepPack(ctx, s.allFilms(), p)); err != nil {
+		if err := errors.Join(s.store.KeepPack(ctx, s.key(ctx, kindFilm, m.ID), p), s.store.KeepPack(ctx, s.allFilms(ctx), p)); err != nil {
 			return false, err
 		}
 	}
 	if !film.Done() || p.Path == "" {
 		return true, nil
 	}
-	if due, err := s.due(ctx, s.key("import film", m.ID), nil); err != nil || !due {
+	if due, err := s.due(ctx, s.key(ctx, "import film", m.ID), nil); err != nil || !due {
 		return true, err
 	}
-	if err := s.store.SetSearched(ctx, s.key("import film", m.ID), s.now()); err != nil {
+	if err := s.store.SetSearched(ctx, s.key(ctx, "import film", m.ID), s.now()); err != nil {
 		return false, err
 	}
 	if film.Quality.Quality.ID == 0 {

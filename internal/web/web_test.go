@@ -344,6 +344,8 @@ func TestFailedButtons(t *testing.T) {
 		"app down, from titles":  {title("/keep", "titles"), down, http.StatusBadGateway, "Sonarr didn&#39;t answer", "/titles?find=harbour"},
 		"title gone":             {title("/keep", "title"), supervisor.ErrUnknownTitle, http.StatusNotFound, "isn&#39;t here any more", "/titles"},
 		"nowhere to keep it":     {title("/keep", "title"), supervisor.ErrNowhereToKeep, http.StatusConflict, "no permanent library", "/title/series/4"},
+		"not live":               {title("/keep", "title"), supervisor.ErrNotLive, http.StatusConflict, "isn&#39;t live yet", "/title/series/4"},
+		"found, not live":        {pick("stream"), supervisor.ErrNotLive, http.StatusConflict, "watchlist.only", "/titles?find=harbour"},
 		"bad request":            {post("/search", "movie", "x"), nil, http.StatusBadRequest, "didn&#39;t understand", "/titles"},
 		"found, app down":        {pick("keep"), down, http.StatusBadGateway, "Radarr didn&#39;t answer", "/titles?find=harbour"},
 		"found, Plex down":       {pick("stream"), down, http.StatusBadGateway, "Plex or Radarr didn&#39;t answer", "/titles?find=harbour"},
@@ -394,6 +396,27 @@ func TestPage(t *testing.T) {
 	}
 	if n := strings.Count(body, `action="/search"`); n != 1 {
 		t.Errorf("%d search buttons", n)
+	}
+}
+
+func TestSaysHowManyTitlesAreLive(t *testing.T) {
+	for want, l := range map[string]supervisor.Limits{
+		"Only 2 titles are live.":    {On: true, Known: true, Titles: 2},
+		"Only 1 title is live.":      {On: true, Known: true, Titles: 1},
+		"No title is live.":          {On: true, Known: true},
+		"Only some titles are live.": {On: true},
+	} {
+		for _, path := range []string{"/", "/titles"} {
+			if _, body, _ := send(t, &fakeSource{status: supervisor.Status{Limits: l}}, get(path)); !strings.Contains(body, want) {
+				t.Errorf("%s: no %q", path, want)
+			}
+		}
+	}
+	if _, body, _ := send(t, &fakeSource{}, get("/titles")); strings.Contains(body, "live.") {
+		t.Error("says so when all of them are")
+	}
+	if p := newTitlePage(supervisor.Details{NotLive: true}, "", time.Now()); p.Trial == nil {
+		t.Error("a title's page doesn't say that it isn't live")
 	}
 }
 

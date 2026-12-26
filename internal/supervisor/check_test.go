@@ -359,7 +359,7 @@ func TestTurnsDownACollectionWithAProgram(t *testing.T) {
 	r.queue = []obj{with(onItsWay(11, 0, "abc", "M Collection"), obj{"movieId": 0})}
 	h := newHarness(t, r, nil, []string{"m1"}, threeAhead(torrents.serve(t), config.Stream))
 	h.ours(t, kindFilm, "M Collection")
-	if err := h.store.KeepPack(t.Context(), h.key(kindFilm, 1), store.Pack{Hash: "abc", Name: "M Collection"}); err != nil {
+	if err := h.store.KeepPack(t.Context(), h.key(t.Context(), kindFilm, 1), store.Pack{Hash: "abc", Name: "M Collection"}); err != nil {
 		t.Fatal(err)
 	}
 	h.pass(t)

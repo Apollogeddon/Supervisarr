@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,18 @@ func TestEnvironmentTurnsDryRunOff(t *testing.T) {
 	}
 }
 
+func TestOnlySomeTitles(t *testing.T) {
+	const ok = "plex: {token: p}\nradarr: {url: http://r, api_key: k}\n"
+	for yaml, want := range map[string][]string{
+		"": nil, "watchlist: {only: }\n": nil, "watchlist: {only: []}\n": nil, "watchlist: {only: Rain}\n": {"Rain"},
+		"watchlist:\n  only:\n  - 1917\n  - 'Harbour: Lights'\n  - tmdb:12\n": {"1917", "Harbour: Lights", "tmdb:12"},
+	} {
+		if c, err := load(t, ok+yaml); err != nil || !slices.Equal(c.Watchlist.Only, want) {
+			t.Errorf("%q: got %q, %v", yaml, c.Watchlist.Only, err)
+		}
+	}
+}
+
 func TestRejectsMistakes(t *testing.T) {
 	const ok = "plex: {token: p}\nradarr: {url: http://r, api_key: k}\n"
 	for yaml, want := range map[string]string{
@@ -45,6 +58,9 @@ func TestRejectsMistakes(t *testing.T) {
 		"radarr: {url: http://r}\n":               "radarr.api_key",
 		ok + "watchlist: {mode: both}\n":          "watchlist.mode",
 		ok + "interval: 1s\n":                     "interval",
+		ok + "watchlist: {only: [Rain, ' ']}\n":   "watchlist.only has an empty title",
+		ok + "watchlist: {only: ['TVDB: x']}\n":   "watchlist.only",
+		ok + "watchlist: {only: ['tmdb:0']}\n":    "watchlist.only",
 		ok + "dryrun: false\n":                    "dryrun",
 		ok + "home_assistant: {url: http://ha}\n": "web.api_key",
 		ok + "web: {api_key: 123456789012345678901234}\nhome_assistant: {url: ha:8123}\n":             "home_assistant.url",

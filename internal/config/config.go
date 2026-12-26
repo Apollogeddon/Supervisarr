@@ -117,6 +117,9 @@ type Watchlist struct {
 	Mode Mode `yaml:"mode"`
 	// Tag marks the titles supervisarr manages, and picks their download client in Radarr and Sonarr.
 	Tag string `yaml:"tag"`
+	// Only is the titles to act on, by name, tmdb:ID for a movie or tvdb:ID for a show. The rest are as in
+	// a dry run. Without any it's every title.
+	Only Values `yaml:"only"`
 }
 
 // Releases is how one release is chosen over another.
@@ -244,6 +247,13 @@ func (c Config) validate() error {
 	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
 	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")
+	for _, entry := range c.Watchlist.Only {
+		check(strings.TrimSpace(entry) != "", "watchlist.only has an empty title")
+		if prefix, id, ok := strings.Cut(strings.ToLower(strings.TrimSpace(entry)), ":"); ok && (prefix == "tmdb" || prefix == "tvdb") {
+			n, err := strconv.Atoi(strings.TrimSpace(id))
+			check(err == nil && n > 0, "watchlist.only: %q has no number after the colon", entry)
+		}
+	}
 	check(c.Interval >= time.Minute, "interval is %s, under the minimum of 1m", c.Interval)
 	check(c.Releases.MinSeeders >= 0, "releases.min_seeders is negative")
 	check(c.Releases.StalledAfter == 0 || c.Releases.StalledAfter >= time.Hour,

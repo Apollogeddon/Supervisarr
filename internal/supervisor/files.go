@@ -128,8 +128,8 @@ func (s *Supervisor) only(ctx context.Context, hash string, files []qbit.File, c
 }
 
 // chosenKey is where it's noted that the files of a pack have been chosen.
-func (s *Supervisor) chosenKey(hash string) string {
-	return s.key("chosen", 0) + "/" + strings.ToLower(hash)
+func (s *Supervisor) chosenKey(ctx context.Context, hash string) string {
+	return s.key(ctx, "chosen", 0) + "/" + strings.ToLower(hash)
 }
 
 // chooseEpisodes leaves only those episodes in a pack. It leaves the pack whole when it has none of
@@ -143,7 +143,7 @@ func (s *Supervisor) chooseEpisodes(ctx context.Context, title, hash string, fil
 	} else {
 		s.log.Warn("could not tell which files of a pack are the episodes to get", "title", title, "files", len(files))
 	}
-	return s.store.SetSearched(ctx, s.chosenKey(hash), s.now())
+	return s.store.SetSearched(ctx, s.chosenKey(ctx, hash), s.now())
 }
 
 // chooseQueued chooses the episodes in the packs on their way whose files weren't known before.
@@ -166,7 +166,8 @@ func (s *Supervisor) chooseQueued(ctx context.Context, lib *library) error {
 		if i < 0 || len(holds[hash]) < 2 {
 			continue
 		}
-		if at, err := s.store.LastSearch(ctx, s.chosenKey(hash)); err != nil {
+		ctx := s.forTitle(ctx, kindShow, lib.series[i].Details)
+		if at, err := s.store.LastSearch(ctx, s.chosenKey(ctx, hash)); err != nil {
 			return err
 		} else if !at.IsZero() {
 			if err := s.chooseMore(ctx, lib.series[i], d, holds[hash], at); err != nil {
@@ -258,7 +259,7 @@ func (s *Supervisor) chooseMore(ctx context.Context, sh arr.Series, d arr.Downlo
 	if err != nil {
 		return err
 	}
-	return s.store.SetSearched(ctx, s.chosenKey(d.Hash), s.now())
+	return s.store.SetSearched(ctx, s.chosenKey(ctx, d.Hash), s.now())
 }
 
 // fromTorrent takes the episodes in fresh out of a pack that the torrent client has, and out of need.
@@ -285,7 +286,7 @@ func (s *Supervisor) fromTorrent(ctx context.Context, sh arr.Series, p store.Pac
 			on = append(on, f.Index)
 		}
 	}
-	if len(on) > 0 && !s.cfg.DryRun {
+	if len(on) > 0 && !s.dry(ctx) {
 		if err := s.torrents.Want(ctx, p.Hash, on, true); err != nil {
 			return false, err
 		}
@@ -325,7 +326,7 @@ func (s *Supervisor) fromTorrent(ctx context.Context, sh arr.Series, p store.Pac
 
 // arriving reports whether to go on waiting for episodes whose file in a pack is being downloaded.
 func (s *Supervisor) arriving(ctx context.Context, episodes []int, names map[int]string, p store.Pack) (bool, error) {
-	key := s.key("arriving", episodes[0])
+	key := s.key(ctx, "arriving", episodes[0])
 	since, err := s.store.LastSearch(ctx, key)
 	if err != nil {
 		return false, err
@@ -343,7 +344,7 @@ func (s *Supervisor) arriving(ctx context.Context, episodes []int, names map[int
 	}
 	// The next pass looks again.
 	for _, id := range episodes {
-		if err := s.store.ForgetSearches(ctx, s.key("import", id)); err != nil {
+		if err := s.store.ForgetSearches(ctx, s.key(ctx, "import", id)); err != nil {
 			return false, err
 		}
 	}
@@ -353,7 +354,7 @@ func (s *Supervisor) arriving(ctx context.Context, episodes []int, names map[int
 // wholeAgain has the torrent client fetch all of the packs of a show that is to be kept. Sonarr may
 // choose one of them again, and would only find the files chosen before.
 func (s *Supervisor) wholeAgain(ctx context.Context, series int) error {
-	packs, err := s.store.Packs(ctx, s.key(kindShow, series))
+	packs, err := s.store.Packs(ctx, s.key(ctx, kindShow, series))
 	if err != nil || s.torrents == nil {
 		return err
 	}

@@ -28,6 +28,8 @@ type Client struct {
 	http *http.Client
 	// SearchTimeout is how long a search may take, as it waits on every indexer.
 	SearchTimeout time.Duration
+	// Allow is asked before anything is changed, if set.
+	Allow func(context.Context) error
 }
 
 func newClient(base, key string) Client {
@@ -50,6 +52,11 @@ func (e *StatusError) Error() string {
 
 // send makes a request, and returns a successful reply for the caller to close.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, in any) (*http.Response, error) {
+	if method != http.MethodGet && c.Allow != nil {
+		if err := c.Allow(ctx); err != nil {
+			return nil, fmt.Errorf("%s %s: %w", method, path, err)
+		}
+	}
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)

@@ -236,7 +236,7 @@ func TestCrossesSeasonsInAPack(t *testing.T) {
 	}
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(1, 2), names: names, season: []obj{release("e3", 90, 3)}}
 	h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
-	if err := h.store.KeepPack(t.Context(), h.key(kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
+	if err := h.store.KeepPack(t.Context(), h.key(t.Context(), kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.StartFrom(t.Context(), "series", 1, 2); err != nil {
@@ -284,7 +284,7 @@ func TestSearchesAgainWhenAPackIsOfNoUse(t *testing.T) {
 			change(torrents)
 			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(2, 3, 4, 5, 6), names: names, season: []obj{with(pack("s2", 50, allSix...), obj{"infoHash": "DEF"})}}
 			h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
-			if err := h.store.KeepPack(t.Context(), h.key(kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
+			if err := h.store.KeepPack(t.Context(), h.key(t.Context(), kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
 				t.Fatal(err)
 			}
 			h.pass(t)
@@ -302,7 +302,7 @@ func TestKeepingAShowGetsTheRestOfItsPacks(t *testing.T) {
 	torrents, _ := oneSeason()
 	torrents.files[4]["priority"] = 0
 	h := newHarness(t, nil, &fakeArr{}, nil, threeAhead(torrents.serve(t), config.Download))
-	if err := h.store.KeepPack(t.Context(), h.key(kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
+	if err := h.store.KeepPack(t.Context(), h.key(t.Context(), kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.wholeAgain(t.Context(), 1); err != nil {

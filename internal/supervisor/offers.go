@@ -24,7 +24,7 @@ const askedFor = 15 * time.Minute
 // titleKey names a title that a search turned up.
 type titleKey struct {
 	kind string
-	tmdb int
+	id   int
 }
 
 // Room is what keeping a title takes, in bytes.
@@ -48,12 +48,13 @@ type Offer struct {
 type Offers struct {
 	Titles          []Offer
 	Streams, DryRun bool
+	Limits          Limits
 }
 
 // Offer returns the titles that match what someone typed and that supervisarr doesn't have. It may
 // return some along with an error, as when only one of the apps answers.
 func (s *Supervisor) Offer(ctx context.Context, term string) (Offers, error) {
-	out := Offers{Streams: s.cfg.Watchlist.Mode == config.Stream, DryRun: s.cfg.DryRun}
+	out := Offers{Streams: s.cfg.Watchlist.Mode == config.Stream, DryRun: s.cfg.DryRun, Limits: s.limits()}
 	found, err := s.Find(ctx, term)
 	if len(found) == 0 {
 		return out, err
@@ -70,7 +71,7 @@ func (s *Supervisor) Offer(ctx context.Context, term string) (Offers, error) {
 			continue
 		}
 		o := Offer{Found: f, ID: id, There: id != 0, KeepsIn: s.keepsIn(f.Kind, f.Details)}
-		o.Keeping = o.There && s.keeping(keeps, f.Kind, id, files)
+		o.Keeping = o.There && s.keeping(s.forTitle(ctx, f.Kind, f.Details), keeps, f.Kind, id, files)
 		o.Room = kept.room(f.Kind, f.Details, s.folderOf(o.KeepsIn))
 		s.mu.Lock()
 		o.Asked = s.now().Sub(s.asked[titleKey{f.Kind, f.TMDB}]) < askedFor && !o.There
@@ -102,6 +103,9 @@ func (s *Supervisor) Undo(ctx context.Context, kind string, tmdb int) error {
 	if err != nil {
 		return err
 	}
+	if ctx, err = s.picked(ctx, kind, f.Details); err != nil {
+		return err
+	}
 	key, err := s.onPlex(ctx, f)
 	if err != nil {
 		return err
@@ -124,6 +128,9 @@ func (s *Supervisor) KeepNew(ctx context.Context, kind string, tmdb int) error {
 	}
 	f, err := s.LookUp(ctx, kind, tmdb)
 	if err != nil {
+		return err
+	}
+	if ctx, err = s.picked(ctx, kind, f.Details); err != nil {
 		return err
 	}
 	if id, err := s.idOf(ctx, f); err != nil {
@@ -159,7 +166,7 @@ func (s *Supervisor) KeepNew(ctx context.Context, kind string, tmdb int) error {
 		return err
 	}
 	// The next pass hands it over, and tries again if the app doesn't answer.
-	return s.store.AddKeep(ctx, s.key(kind, id), store.Keep{Kind: kind, ID: id, At: s.now()})
+	return s.store.AddKeep(ctx, s.key(ctx, kind, id), store.Keep{Kind: kind, ID: id, At: s.now()})
 }
 
 func (s *Supervisor) appOf(kind string) (*arr.Client, config.Arr) {

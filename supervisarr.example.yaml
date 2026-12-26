@@ -103,6 +103,13 @@ watchlist:
   # unmonitored in Radarr and Sonarr, so that only supervisarr picks what to download. Give a download client
   # in Radarr and Sonarr the same tag to send these titles to that client.
   tag: supervisarr
+  # Go live on a few titles first: with dry_run off, supervisarr only acts on these, and logs what it
+  # would do for the rest. Use the name that Plex shows, or tmdb:ID for a movie and tvdb:ID for a show
+  # if two titles share a name. Put one with a colon in quotes. Settings that every stream needs, such as hard links, are still
+  # changed. Leave it out, or empty, for every title.
+  # only:
+  #   - Harbour Lights
+  #   - tvdb:123456
 
 releases:
   # The best release with at least this many seeders wins, or the most seeded if none has.

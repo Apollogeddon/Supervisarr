@@ -24,7 +24,7 @@ func (s *Supervisor) ahead() int {
 
 // upTo is where the user is up to in a show.
 func (s *Supervisor) upTo(ctx context.Context, series int) (store.Place, error) {
-	return s.store.Place(ctx, s.key(kindShow, series))
+	return s.store.Place(ctx, s.key(ctx, kindShow, series))
 }
 
 // followProgress notes the latest episode that the user watched of each show. The latest rather than
@@ -67,8 +67,12 @@ func (s *Supervisor) followProgress(ctx context.Context, lib *library) error {
 			}
 		}
 	}
-	for id, v := range latest {
-		if err := s.store.SetPlace(ctx, s.key(kindShow, id), store.Place{Season: v.Season, Episode: v.Number, Seen: true, At: v.At}); err != nil {
+	for _, sh := range shows {
+		v, ok := latest[sh.ID]
+		if !ok {
+			continue
+		}
+		if err := s.store.SetPlace(ctx, s.key(s.forTitle(ctx, kindShow, sh.Details), kindShow, sh.ID), store.Place{Season: v.Season, Episode: v.Number, Seen: true, At: v.At}); err != nil {
 			return err
 		}
 	}
@@ -104,6 +108,10 @@ func (s *Supervisor) StartFrom(ctx context.Context, kind string, id, episode int
 	if kind != kindShow {
 		return ErrUnknownTitle
 	}
+	ctx, err := s.pressed(ctx, kind, id)
+	if err != nil {
+		return err
+	}
 	if err := s.SearchNow(ctx, kind, id); err != nil {
 		return err
 	}
@@ -118,12 +126,12 @@ func (s *Supervisor) StartFrom(ctx context.Context, kind string, id, episode int
 	from := store.Place{Season: episodes[i].Season, Episode: episodes[i].Number, At: s.now()}
 	for _, e := range episodes {
 		if !from.Past(e.Season, e.Number) {
-			if err := s.store.WantAgain(ctx, s.key("episode", e.ID), s.now()); err != nil {
+			if err := s.store.WantAgain(ctx, s.key(ctx, "episode", e.ID), s.now()); err != nil {
 				return err
 			}
 		}
 	}
-	return s.store.SetPlace(ctx, s.key(kindShow, id), from)
+	return s.store.SetPlace(ctx, s.key(ctx, kindShow, id), from)
 }
 
 // ErrNothingToGet means that there is no more of a show or season to ask for.
@@ -134,6 +142,10 @@ var ErrNothingToGet = errors.New("nothing to get")
 func (s *Supervisor) GetAll(ctx context.Context, kind string, id, season int) error {
 	if kind != kindShow {
 		return ErrUnknownTitle
+	}
+	ctx, err := s.pressed(ctx, kind, id)
+	if err != nil {
+		return err
 	}
 	if err := s.SearchNow(ctx, kind, id); err != nil {
 		return err
@@ -149,14 +161,14 @@ func (s *Supervisor) GetAll(ctx context.Context, kind string, id, season int) er
 		return ErrNothingToGet
 	}
 	for _, e := range episodes {
-		if err := s.store.Ask(ctx, s.key(kind, id), e.ID, s.now()); err != nil {
+		if err := s.store.Ask(ctx, s.key(ctx, kind, id), e.ID, s.now()); err != nil {
 			return err
 		}
-		if err := s.store.WantAgain(ctx, s.key("episode", e.ID), s.now()); err != nil {
+		if err := s.store.WantAgain(ctx, s.key(ctx, "episode", e.ID), s.now()); err != nil {
 			return err
 		}
 		// A pack from before may have it, whatever was tried lately.
-		if err := s.store.ForgetSearches(ctx, s.key("import", e.ID), s.key("arriving", e.ID)); err != nil {
+		if err := s.store.ForgetSearches(ctx, s.key(ctx, "import", e.ID), s.key(ctx, "arriving", e.ID)); err != nil {
 			return err
 		}
 	}
@@ -166,7 +178,7 @@ func (s *Supervisor) GetAll(ctx context.Context, kind string, id, season int) er
 // askedFor returns the episodes that the user asked for and when. One that has had a file since is
 // done, so that deleting it is the end of it.
 func (s *Supervisor) askedFor(ctx context.Context, series int) (map[int]time.Time, error) {
-	asks, err := s.store.Asks(ctx, s.key(kindShow, series))
+	asks, err := s.store.Asks(ctx, s.key(ctx, kindShow, series))
 	if err != nil || len(asks) == 0 {
 		return nil, err
 	}
@@ -187,7 +199,7 @@ func (s *Supervisor) startAt(ctx context.Context, series int, e arr.Episode, now
 	if err != nil || !from.Past(e.Season, e.Number) {
 		return err
 	}
-	return s.store.SetPlace(ctx, s.key(kindShow, series), store.Place{Season: e.Season, Episode: e.Number, At: now})
+	return s.store.SetPlace(ctx, s.key(ctx, kindShow, series), store.Place{Season: e.Season, Episode: e.Number, At: now})
 }
 
 // startAtDeleted goes back to the first episode that the user deleted, as they want it again.

@@ -184,6 +184,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case errors.Is(err, supervisor.ErrUnknownTitle):
 			h.fail(w, http.StatusNotFound, gone(tab))
 			return
+		case errors.Is(err, supervisor.ErrNotLive):
+			refuse(http.StatusConflict, notLive)
+			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
 			refuse(http.StatusConflict, failure{What: "There is nothing to swap any more", Instead: "Its file or download has gone since you opened the page."})
 			return
@@ -222,6 +225,7 @@ type notices struct {
 	Notice   string
 	Undo     *undo // takes back what Notice says was done
 	DryRun   bool
+	Trial    *warning // says which titles are live, if not all of them
 	Warnings []warning
 	Checked  string
 }
@@ -242,7 +246,7 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 }
 
 func newNotices(st supervisor.Status, done string, now time.Time) notices {
-	v := notices{DryRun: st.DryRun, Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
+	v := notices{DryRun: st.DryRun, Trial: trial(st.Limits), Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
 	if !st.Last.At.IsZero() {
 		v.Checked = "Watchlist checked " + ago(now.Sub(st.Last.At)) + "."
 		if st.Last.Err != nil {
@@ -258,6 +262,28 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 	}
 	return v
 }
+
+// trial says for how many titles supervisarr is live, or nothing when that's all of them.
+func trial(l supervisor.Limits) *warning {
+	const rest = "For the rest it changes nothing, and Activity says what it would do. That's set by watchlist.only."
+	switch {
+	case !l.On:
+		return nil
+	case !l.Known:
+		return &warning{"Only some titles are live.", rest}
+	case l.Titles == 0:
+		return &warning{"No title is live.", "Nothing on your watchlist is in watchlist.only, so supervisarr changes nothing and Activity says what it would do."}
+	case l.Titles == 1:
+		return &warning{"Only 1 title is live.", rest}
+	}
+	return &warning{fmt.Sprintf("Only %d titles are live.", l.Titles), rest}
+}
+
+// notLive is about a title that watchlist.only leaves out.
+var (
+	notLiveYet = warning{"This title isn't live yet.", "supervisarr changes nothing for it, and only says what it would do, until you add it to watchlist.only."}
+	notLive    = failure{What: "This title isn't live yet", Instead: "supervisarr only acts on the titles in watchlist.only. Add this one there to use its buttons."}
+)
 
 // doneNotice says what the button that was just pressed does.
 func doneNotice(done string) string {

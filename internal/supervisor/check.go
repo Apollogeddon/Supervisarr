@@ -156,19 +156,19 @@ func anotherFilm(p arr.Parsed, m arr.Movie) bool {
 	})
 }
 
-func (s *Supervisor) checkedKey(hash string) string {
-	return s.key("checked", 0) + "/" + strings.ToLower(hash)
+func (s *Supervisor) checkedKey(ctx context.Context, hash string) string {
+	return s.key(ctx, "checked", 0) + "/" + strings.ToLower(hash)
 }
 
-func (s *Supervisor) doubtKey(n int) string { return s.key("doubt", n) }
+func (s *Supervisor) doubtKey(ctx context.Context, n int) string { return s.key(ctx, "doubt", n) }
 
 // passed notes that the files of a download are fine, so that they aren't looked at again.
 func (s *Supervisor) passed(ctx context.Context, hash string) error {
 	var doubts []string
 	for n := range maxDoubts {
-		doubts = append(doubts, s.doubtKey(n))
+		doubts = append(doubts, s.doubtKey(ctx, n))
 	}
-	return errors.Join(s.store.SetSearched(ctx, s.checkedKey(hash), s.now()), s.store.ForgetSearches(ctx, doubts...))
+	return errors.Join(s.store.SetSearched(ctx, s.checkedKey(ctx, hash), s.now()), s.store.ForgetSearches(ctx, doubts...))
 }
 
 // believed reports whether to act on a fault. A client that has the wrong idea of its torrents would
@@ -186,7 +186,7 @@ func (s *Supervisor) believed(ctx context.Context, f fault) (bool, error) {
 		return true, nil
 	}
 	for n := range maxDoubts {
-		at, err := s.store.LastSearch(ctx, s.doubtKey(n))
+		at, err := s.store.LastSearch(ctx, s.doubtKey(ctx, n))
 		if err != nil {
 			return false, err
 		}
@@ -200,16 +200,16 @@ func (s *Supervisor) believed(ctx context.Context, f fault) (bool, error) {
 
 // doubt counts a download that was turned down for something that could be a misunderstanding.
 func (s *Supervisor) doubt(ctx context.Context, f fault) error {
-	if f.plain || s.cfg.DryRun {
+	if f.plain || s.dry(ctx) {
 		return nil
 	}
 	for n := range maxDoubts {
-		at, err := s.store.LastSearch(ctx, s.doubtKey(n))
+		at, err := s.store.LastSearch(ctx, s.doubtKey(ctx, n))
 		if err != nil {
 			return err
 		}
 		if at.IsZero() {
-			return s.store.SetSearched(ctx, s.doubtKey(n), s.now())
+			return s.store.SetSearched(ctx, s.doubtKey(ctx, n), s.now())
 		}
 	}
 	return nil
@@ -302,6 +302,7 @@ type grabbed struct {
 	hash   string
 	name   string
 	wanted map[int]bool // the episodes, if known
+	about  arr.Details  // when it isn't known yet whether the title is live
 }
 
 func (s *Supervisor) fault(ctx context.Context, d grabbed, files []qbit.File) ([]torrentFile, fault, error) {
@@ -346,7 +347,7 @@ func (s *Supervisor) turnDown(ctx context.Context, d grabbed, f fault, search bo
 	if err != nil || !ok {
 		return err
 	}
-	it := item{kind: d.kind, id: d.id, title: d.title, keys: []string{s.key(d.kind, d.id)}, download: &q}
+	it := item{kind: d.kind, id: d.id, title: d.title, keys: []string{s.key(ctx, d.kind, d.id)}, download: &q}
 	if d.kind == kindShow {
 		if it, err = s.episodeItem(ctx, d.id, episode); err != nil {
 			return err
@@ -365,14 +366,14 @@ func (s *Supervisor) turnDown(ctx context.Context, d grabbed, f fault, search bo
 	if !slices.Contains(names, d.name) {
 		names = append(names, d.name)
 	}
-	if err := s.act(ctx, "turn down", it.kind, it.title, fmt.Sprintf("%s: %s", f.why, d.name), func() error { return s.discard(ctx, it, names) }); err != nil || s.cfg.DryRun {
+	if err := s.act(ctx, "turn down", it.kind, it.title, fmt.Sprintf("%s: %s", f.why, d.name), func() error { return s.discard(ctx, it, names) }); err != nil || s.dry(ctx) {
 		return err
 	}
 	if err := s.doubt(ctx, f); err != nil || !search {
 		return err
 	}
 	// The first time it's searched for at once. After that it waits as it does after a failed grab.
-	key := s.key("turned down/"+d.kind, d.id)
+	key := s.key(ctx, "turned down/"+d.kind, d.id)
 	last, err := s.store.LastSearch(ctx, key)
 	if err != nil {
 		return err
@@ -401,7 +402,7 @@ func (s *Supervisor) checkQueued(ctx context.Context, lib *library) error {
 		return err
 	}
 	for _, d := range append(films, shows...) {
-		err := s.checkOne(ctx, d)
+		err := s.checkOne(s.forTitle(ctx, d.kind, d.about), d)
 		if errors.Is(err, errNoAnswer) {
 			return err // nor would it for the rest
 		}
@@ -426,19 +427,19 @@ func (s *Supervisor) queuedFilms(ctx context.Context, lib *library) ([]grabbed, 
 			continue
 		}
 		if d, ok := queued[m.ID]; ok && d.Hash != "" && d.State != "importing" {
-			out = append(out, grabbed{kind: kindFilm, id: m.ID, title: m.Title, hash: d.Hash})
+			out = append(out, grabbed{kind: kindFilm, id: m.ID, title: m.Title, hash: d.Hash, about: m.Details})
 		}
 		if m.HasFile {
 			continue
 		}
 		// Radarr can't tell which film a collection is for, and one with a path is being taken from.
-		packs, err := s.store.Packs(ctx, s.key(kindFilm, m.ID))
+		packs, err := s.store.Packs(ctx, s.key(s.forTitle(ctx, kindFilm, m.Details), kindFilm, m.ID))
 		if err != nil {
 			return nil, err
 		}
 		for _, p := range packs {
 			if p.Path == "" && !strings.EqualFold(p.Hash, queued[m.ID].Hash) {
-				out = append(out, grabbed{kind: kindFilm, id: m.ID, title: m.Title, hash: p.Hash})
+				out = append(out, grabbed{kind: kindFilm, id: m.ID, title: m.Title, hash: p.Hash, about: m.Details})
 			}
 		}
 	}
@@ -462,7 +463,7 @@ func (s *Supervisor) queuedShows(ctx context.Context, lib *library) ([]grabbed, 
 		for _, d := range queued {
 			if d.Series == sh.ID && !seen[d.Hash] && d.State != "importing" {
 				seen[d.Hash] = true
-				out = append(out, grabbed{kind: kindShow, id: sh.ID, title: sh.Title, hash: d.Hash})
+				out = append(out, grabbed{kind: kindShow, id: sh.ID, title: sh.Title, hash: d.Hash, about: sh.Details})
 			}
 		}
 	}
@@ -471,7 +472,7 @@ func (s *Supervisor) queuedShows(ctx context.Context, lib *library) ([]grabbed, 
 }
 
 func (s *Supervisor) checkOne(ctx context.Context, d grabbed) error {
-	if at, err := s.store.LastSearch(ctx, s.checkedKey(d.hash)); err != nil || !at.IsZero() {
+	if at, err := s.store.LastSearch(ctx, s.checkedKey(ctx, d.hash)); err != nil || !at.IsZero() {
 		return err
 	}
 	files, err := s.torrents.Files(ctx, d.hash)
@@ -504,7 +505,7 @@ func (s *Supervisor) checkOne(ctx context.Context, d grabbed) error {
 		return err
 	}
 	if imported {
-		return s.store.SetSearched(ctx, s.checkedKey(d.hash), s.now())
+		return s.store.SetSearched(ctx, s.checkedKey(ctx, d.hash), s.now())
 	}
 	_, f, err := s.fault(ctx, d, files)
 	if err != nil {

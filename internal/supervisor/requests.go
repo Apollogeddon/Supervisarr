@@ -160,6 +160,9 @@ func (s *Supervisor) request(ctx context.Context, kind string, tmdb int, why str
 	if err != nil {
 		return f, err
 	}
+	if ctx, err = s.picked(ctx, kind, f.Details); err != nil {
+		return f, err
+	}
 	id, err := s.idOf(ctx, f)
 	if err != nil {
 		return f, err

@@ -119,6 +119,9 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		row: newRow(d.TitleStatus, "", now), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
 		Initials: initials(d.Title), Facts: newFacts(d, now),
 	}
+	if d.NotLive {
+		p.Trial = &notLiveYet
+	}
 	p.StreamMode, p.Streams = d.Streams, d.Streams && d.Has(supervisor.Ready)
 	p.Keep, p.KeepSays = newKeep(d)
 	p.Space = newSpace(d.Room)

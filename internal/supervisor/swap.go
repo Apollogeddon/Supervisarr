@@ -43,6 +43,10 @@ type item struct {
 // Swap gives up on the release that a movie or episode has, deleting its file or download, and
 // makes it due for another. episode is an episode's ID, or 0 for a movie.
 func (s *Supervisor) Swap(ctx context.Context, kind string, id, episode int) error {
+	ctx, err := s.pressed(ctx, kind, id)
+	if err != nil {
+		return err
+	}
 	it, err := s.item(ctx, kind, id, episode)
 	if err != nil {
 		return err
@@ -79,7 +83,7 @@ func (s *Supervisor) movieItem(ctx context.Context, id int) (item, error) {
 	if err != nil {
 		return item{}, err
 	}
-	it := item{kind: kindFilm, id: id, title: movies[i].Title, keys: []string{s.key(kindFilm, id)}}
+	it := item{kind: kindFilm, id: id, title: movies[i].Title, keys: []string{s.key(ctx, kindFilm, id)}}
 	if movies[i].HasFile {
 		it.file = movies[i].File.ID
 	}
@@ -119,7 +123,7 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 	if err != nil {
 		return item{}, err
 	}
-	asks, err := s.store.Asks(ctx, s.key(kindShow, id))
+	asks, err := s.store.Asks(ctx, s.key(ctx, kindShow, id))
 	if err != nil {
 		return item{}, err
 	}
@@ -131,7 +135,7 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 		}
 		if other.ID == e.ID || it.download == nil && other.HasFile && other.FileID == e.FileID ||
 			it.download != nil && queued.Has(other.ID) && queued[other.ID].Hash == it.download.Hash {
-			it.keys = append(it.keys, s.key("episode", other.ID))
+			it.keys = append(it.keys, s.key(ctx, "episode", other.ID))
 			if _, ok := asks[other.ID]; ok {
 				it.asked = append(it.asked, other.ID)
 			}
@@ -195,7 +199,7 @@ func (s *Supervisor) releaseNames(ctx context.Context, it item) ([]string, error
 // and nothing that is gone is taken for deleted by the user.
 func (s *Supervisor) discard(ctx context.Context, it item, names []string) error {
 	for _, name := range names {
-		if err := s.store.SwapOut(ctx, s.key(it.kind, it.id), name, s.now()); err != nil {
+		if err := s.store.SwapOut(ctx, s.key(ctx, it.kind, it.id), name, s.now()); err != nil {
 			return err
 		}
 	}
@@ -205,7 +209,7 @@ func (s *Supervisor) discard(ctx context.Context, it item, names []string) error
 		}
 	}
 	for _, episode := range it.asked {
-		if err := s.store.Ask(ctx, s.key(kindShow, it.id), episode, s.now().Add(afterSwap)); err != nil {
+		if err := s.store.Ask(ctx, s.key(ctx, kindShow, it.id), episode, s.now().Add(afterSwap)); err != nil {
 			return err
 		}
 	}
@@ -225,7 +229,7 @@ func (s *Supervisor) discard(ctx context.Context, it item, names []string) error
 
 // withoutSwapped turns down the releases that were swapped out for a title.
 func (s *Supervisor) withoutSwapped(ctx context.Context, kind string, id int, releases []arr.Release) ([]arr.Release, error) {
-	names, err := s.store.SwappedOut(ctx, s.key(kind, id))
+	names, err := s.store.SwappedOut(ctx, s.key(ctx, kind, id))
 	if err != nil || len(names) == 0 {
 		return releases, err
 	}
@@ -254,7 +258,7 @@ func plain(name string) string {
 
 // had returns the episodes that had a file which the user has since deleted, if it's gone.
 func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) {
-	since, err := s.store.WantedAgain(ctx, s.key(kindShow, series))
+	since, err := s.store.WantedAgain(ctx, s.key(ctx, kindShow, series))
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +268,7 @@ func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) 
 	}
 	out := map[int]bool{}
 	for id, at := range last {
-		again, err := s.store.WantedAgain(ctx, s.key("episode", id))
+		again, err := s.store.WantedAgain(ctx, s.key(ctx, "episode", id))
 		if err != nil {
 			return nil, err
 		}
@@ -277,6 +281,7 @@ func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) 
 type trying struct {
 	kind        string
 	id, episode int
+	about       arr.Details
 	hash        string
 	stalled     bool
 	refused     bool
@@ -311,6 +316,7 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 		if !d.stalled || d.id == 0 || offline && !d.refused {
 			continue
 		}
+		ctx := s.forTitle(ctx, d.kind, d.about)
 		why := "no progress for " + period + " with"
 		if d.refused {
 			why = "could not be imported for " + period + ":"
@@ -349,7 +355,8 @@ func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after tim
 		if _, seen := out[d.Hash]; seen && t.id == 0 || d.Hash == "" || !d.Trying() && !t.refused && !again {
 			return nil
 		}
-		since, err := s.store.SeeProgress(ctx, s.key(t.kind, 0)+"/"+d.Hash, int64(d.Left), s.now(), max(3*s.cfg.Interval, longPass))
+		ctx := s.forTitle(ctx, t.kind, t.about)
+		since, err := s.store.SeeProgress(ctx, s.key(ctx, t.kind, 0)+"/"+d.Hash, int64(d.Left), s.now(), max(3*s.cfg.Interval, longPass))
 		t.stalled = s.now().Sub(since) >= after
 		if !again {
 			out[d.Hash] = t
@@ -361,14 +368,16 @@ func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after tim
 		if err != nil {
 			return nil, fmt.Errorf("radarr: %w", err)
 		}
-		ours := map[int]bool{}
+		ours := map[int]arr.Details{}
 		for _, m := range lib.movies {
-			ours[m.ID] = managed(m.Tags, lib.forMovies.Tag)
+			if managed(m.Tags, lib.forMovies.Tag) {
+				ours[m.ID] = m.Details
+			}
 		}
 		for id, d := range queued {
 			t := trying{kind: kindFilm}
-			if ours[id] {
-				t.id = id
+			if about, ok := ours[id]; ok {
+				t.id, t.about = id, about
 			}
 			if err := see(d, t); err != nil {
 				return nil, err
@@ -380,14 +389,16 @@ func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after tim
 		if err != nil {
 			return nil, fmt.Errorf("sonarr: %w", err)
 		}
-		ours := map[int]bool{}
+		ours := map[int]arr.Details{}
 		for _, sh := range lib.series {
-			ours[sh.ID] = managed(sh.Tags, lib.forTV.Tag)
+			if managed(sh.Tags, lib.forTV.Tag) {
+				ours[sh.ID] = sh.Details
+			}
 		}
 		for id, d := range queued {
 			t := trying{kind: kindShow}
-			if ours[d.Series] {
-				t.id, t.episode = d.Series, id
+			if about, ok := ours[d.Series]; ok {
+				t.id, t.episode, t.about = d.Series, id, about
 			}
 			if err := see(d, t); err != nil {
 				return nil, err

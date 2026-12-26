@@ -225,6 +225,7 @@ func TestSeerrRequests(t *testing.T) {
 		{supervisor.ErrHaveIt, "movie", 409},
 		{supervisor.ErrHaveIt, "tv", 202},
 		{supervisor.ErrDryRun, "movie", 409},
+		{supervisor.ErrNotLive, "movie", 409},
 		{supervisor.ErrNotOnPlex, "movie", 404},
 		{supervisor.ErrUnknownTitle, "tv", 404},
 		{errors.New("private"), "movie", 502},

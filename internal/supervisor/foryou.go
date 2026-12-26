@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
@@ -46,6 +47,7 @@ var (
 // ForYou is the feed of suggestions.
 type ForYou struct {
 	DryRun  bool
+	Limits  Limits
 	Streams bool // whether titles are streamed, and not downloaded
 	Rows    []feed.Row
 	At      time.Time // zero until there is one
@@ -59,7 +61,7 @@ func (s *Supervisor) ForYouOn() bool { return s.cfg.ForYou }
 
 // ForYou returns the latest feed, without what was marked since. It reads only the database.
 func (s *Supervisor) ForYou(ctx context.Context) (ForYou, error) {
-	out := ForYou{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream}
+	out := ForYou{DryRun: s.cfg.DryRun, Limits: s.limits(), Streams: s.cfg.Watchlist.Mode == config.Stream}
 	s.mu.Lock()
 	out.Err = s.feedErr
 	s.mu.Unlock()
@@ -125,6 +127,15 @@ func (s *Supervisor) AddSuggested(ctx context.Context, kind, id string) error {
 	t, err := s.suggested(ctx, kind, id)
 	if err != nil {
 		return err
+	}
+	if s.limits().On {
+		tmdb, tvdb, err := s.plexIDs(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		if ctx, err = s.picked(ctx, kind, arr.Details{Title: t.Name, TMDB: tmdb, TVDB: tvdb}); err != nil {
+			return err
+		}
 	}
 	if err := s.act(ctx, "request", kind, t.Name, "picked from For You", func() error { return s.plex.AddToWatchlist(ctx, t.ID) }); err != nil {
 		return err
