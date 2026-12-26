@@ -3,11 +3,13 @@ package supervisor
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/logs"
 )
 
 func equal(t *testing.T, what string, got, want []string) {
@@ -254,6 +256,32 @@ func TestDryRunChangesNothing(t *testing.T) {
 	h.cfg.DryRun = false
 	h.pass(t)
 	equal(t, "grabs once live", r.grabs, []string{"a"})
+}
+
+// The Logs page has decisions from the database, so the log it keeps only has those that never got there.
+func TestDecisionsAreNotKeptTwice(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	kept, err := logs.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = kept.Close() }()
+	h.log = slog.New(kept.Handler())
+	for want := range 2 {
+		if err := h.act(t.Context(), "add movie", kindFilm, "Pell", "why", nil); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		for _, line := range kept.Lines() {
+			if line.Text == "add movie" {
+				n++
+			}
+		}
+		if n != want {
+			t.Errorf("kept %d times, want %d", n, want)
+		}
+		_ = h.store.Close() // so that the next can't be recorded
+	}
 }
 
 func TestSlowSeasonSearchFallsBackToEpisodes(t *testing.T) {

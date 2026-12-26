@@ -1,9 +1,7 @@
 package web
 
 import (
-	"context"
 	"fmt"
-	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,7 +23,8 @@ type event struct {
 	Before, Title, After string // the sentence, with the title apart
 	Path                 string // of the title's page, or "" when there is none
 	At                   string
-	Key                  string // the same each time the page is drawn
+	last                 time.Time // when it last did it
+	Key                  string    // the same each time the page is drawn
 	Why                  []why
 	same                 same
 	of                   *episodesOf
@@ -40,21 +39,6 @@ func (e event) What() string { return e.Before + e.Title + e.After }
 type same struct {
 	action, kind, title string
 	dry                 bool
-}
-
-func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
-	decisions, err := h.source.Decisions(r.Context(), shownDecisions)
-	if err != nil {
-		h.unreadable(w, r, "Activity", err)
-		return
-	}
-	days := newEvents(decisions, h.now())
-	if len(days) > 0 {
-		ctx, cancel := context.WithTimeout(r.Context(), linkTimeout)
-		defer cancel()
-		link(days, h.source.Pages(ctx))
-	}
-	h.render(w, http.StatusOK, "activity", days)
 }
 
 // link gives the events the paths of their titles. Nothing says which one is meant when two have the
@@ -130,7 +114,7 @@ func newEvents(decisions []store.Decision, now time.Time) []events {
 			if !merges {
 				key += at.Format(" 15:04:05")
 			}
-			today.List = append(today.List, event{At: reason.At, same: a, Key: key, of: &episodesOf{seasons: map[int]map[int]bool{}}})
+			today.List = append(today.List, event{At: reason.At, last: at, same: a, Key: key, of: &episodesOf{seasons: map[int]map[int]bool{}}})
 			i = len(today.List) - 1
 		}
 		e := &today.List[i]

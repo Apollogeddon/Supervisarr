@@ -11,6 +11,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/logs"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/qbit"
 	"github.com/Apollogeddon/supervisarr/internal/store"
@@ -193,8 +194,12 @@ func (s *Supervisor) act(ctx context.Context, action, kind, title, reason string
 			return nil
 		}
 	}
-	s.log.Info(action, "title", title, "reason", reason, "dry_run", dry)
 	err := s.store.Record(ctx, store.Decision{At: s.now(), DryRun: dry, Action: action, Kind: kind, Title: title, Reason: reason})
+	logged := ctx
+	if err == nil {
+		logged = logs.Decided(ctx)
+	}
+	s.log.InfoContext(logged, action, "title", title, "reason", reason, "dry_run", dry)
 	if err != nil {
 		// The action itself is done, so this must not read as a failure to do it.
 		s.log.Error("could not record a decision", "title", title, "err", err)

@@ -504,7 +504,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 :is(.season li, .key i).unaired { border-color: var(--text-3); border-style: dashed; background: none; color: var(--text-3); }
 .none { color: var(--text-2); }
 
-/* ---- Activity ---- */
+/* ---- What happened to a title ---- */
 
 .day h2 { font-size: 1.25rem; }
 .day ol { display: grid; gap: 0.9rem; max-width: 46rem; margin: 0.75rem 0 0; padding: 0; list-style: none; }
@@ -516,6 +516,39 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .day details > p span::first-letter { text-transform: uppercase; }
 .more .day { margin-top: 1rem; }
 .more .day h2 { font-size: 1rem; }
+
+/* ---- Logs ---- */
+
+.log-top { align-items: center; margin: 0; }
+.log-top .btn { margin-right: -0.6rem; }
+.log-top h1:focus { outline: none; box-shadow: none; }
+.log-top + .find-box { margin-top: 1rem; }
+#log { margin-top: 1.5rem; }
+#log > * + * { margin-top: 2rem; }
+#log h2 { font-size: 1.25rem; }
+#log ol { margin: 0.5rem 0 0; padding: 0; list-style: none; }
+#log li { display: grid; grid-template-columns: 4.75rem 5.5rem minmax(0, 1fr); gap: 0.15rem 1rem; align-items: baseline; padding: 0.7rem 0; border-top: 1px solid var(--border); }
+#log li:first-child { border-top: 0; }
+#log li p, #log dd { overflow-wrap: anywhere; }
+#log li div > p { max-width: 46rem; }
+#log time { color: var(--text-2); font-size: 0.9375rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#log details > p { display: flex; gap: 0.75rem; margin-top: 0.35rem; }
+.reason::first-letter { text-transform: uppercase; }
+.reason, #log dd { white-space: pre-line; }
+#log dl { display: flex; flex-wrap: wrap; gap: 0.1rem 1.1rem; margin: 0.15rem 0 0; font-size: 0.9375rem; }
+#log dl div { min-width: 0; max-width: 100%; }
+#log dt, #log dd { display: inline; }
+#log dt { color: var(--text-2); }
+#log dt::after { content: ":"; }
+#log dd { margin: 0; }
+.tag { justify-self: start; padding: 0.05rem 0.5rem; border-radius: 6px; background: var(--idle-soft); color: var(--idle); font-size: 0.8125rem; font-weight: 600; }
+.tag.tone-did { background: var(--accent-soft); color: var(--accent-text); }
+.tag.tone-warn { background: var(--warn-soft); color: var(--warn); }
+.tag.tone-bad { background: var(--danger-soft); color: var(--danger); }
+/* over the page, so that it moves nothing */
+.content > .fresh { position: sticky; top: 1rem; z-index: 10; height: 0; margin: 0; text-align: center; }
+.fresh .btn { box-shadow: var(--shadow-lg); }
+@media (max-width: 899.98px) { .content > .fresh { top: 68px; } } /* below the top bar */
 
 @media (max-width: 599.98px) {
   h1 { font-size: 1.35rem; }
@@ -532,6 +565,9 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .shelf, .shelf.wraps { grid-auto-flow: column; grid-auto-columns: 148px; grid-template-columns: none; gap: 0.9rem; margin-inline: -1rem; padding-inline: 1rem; overflow-x: auto; scroll-padding: 1rem; }
   .shelf:not(.wraps) { grid-auto-columns: 172px; }
   .dates > li { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.5rem; }
+  #log li { grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.6rem; }
+  #log li > div { grid-column: 1 / -1; }
+  .log-top ~ .chips a { padding: 0 0.6rem; } /* all on one line */
   /* clear of the buttons */
   .toast { inset: 64px 1rem auto; }
   /* only the name and summary fit beside the poster */
@@ -554,7 +590,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 
 /* The system's own colours leave only shape to tell things apart by. */
 @media (forced-colors: active) {
-  .chips a { border: 1px solid; }
+  .chips a, .tag { border: 1px solid; }
   :is(.season li, .key i) { background: none !important; }
   :is(.season li, .key i).ready, .chips a[aria-current] { forced-color-adjust: none; border-color: Highlight; background: Highlight !important; color: HighlightText; }
   .season li.ready button { forced-color-adjust: none; }

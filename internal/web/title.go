@@ -110,6 +110,7 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 		why.Tab, why.Path, why.Link = "Titles", r.URL.Path, "Try again"
 		h.fail(w, http.StatusBadGateway, why)
 	default:
+		h.hideSecrets(d.History)
 		h.render(w, http.StatusOK, "title", newTitlePage(d, r.URL.Query().Get("done"), h.now()))
 	}
 }

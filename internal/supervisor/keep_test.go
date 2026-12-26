@@ -178,7 +178,7 @@ func TestWhatCannotBeKept(t *testing.T) {
 	}
 }
 
-// Activity goes without the links to one app's titles while that is down.
+// Logs goes without the links to one app's titles while that is down.
 func TestPages(t *testing.T) {
 	r := &fakeArr{titles: []obj{movie(1, nil)}}
 	s := &fakeArr{titles: []obj{series(2, obj{"tags": []int{}})}}
