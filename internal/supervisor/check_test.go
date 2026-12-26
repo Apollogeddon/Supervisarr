@@ -63,7 +63,11 @@ func (h *harness) turnedDown(t *testing.T) (out []string) {
 }
 
 func TestWhatIsWrongWithTheFilesOfAnEpisode(t *testing.T) {
-	names := map[string]obj{"Show.S01E01": understood(1), "Show.S01E02": understood(2), "S 1x03": understood(3)}
+	names := map[string]obj{
+		"Show.S01E01": understood(1), "Show.S01E02": understood(2), "S 1x03": understood(3),
+		// Without a season they're of the first.
+		"S 05": understood(5), "S E06 - Name": understood(6), "S E02": understood(2), "S - Part 2": understood(2),
+	}
 	for name, tc := range map[string]struct {
 		files   []string
 		release string
@@ -82,6 +86,11 @@ func TestWhatIsWrongWithTheFilesOfAnEpisode(t *testing.T) {
 		"another, by its number alone": {files: []string{"1x03.mkv"}, want: "going by their names, its files are other episodes"},
 		"a name that says nothing":     {files: []string{"abc123.mkv"}},
 		"one that does and one not":    {files: []string{"Show.S01E02.mkv", "extra.mkv"}},
+		"only the number":              {files: []string{"05.mkv"}},
+		"a number and a name":          {files: []string{"E06 - Name.mkv"}},
+		"the show and a number":        {files: []string{"S E02.mkv"}},
+		"a part":                       {files: []string{"a/S - Part 2.mkv"}},
+		"a site as a folder's note":    {files: []string{"Show.S01E01.mkv", "Downloaded from www.site.com", "www.site.com", "site.com"}},
 		"another beside a disc":        {files: []string{"Show.S01E02.mkv", "disc.iso"}},
 		"the right one among others":   {files: []string{"Show.S01E02.mkv", "Show.S01E01.mkv"}},
 		"other subtitles don't matter": {files: []string{"Show.S01E01.mkv", "Show.S01E02.srt"}},
@@ -98,6 +107,15 @@ func TestWhatIsWrongWithTheFilesOfAnEpisode(t *testing.T) {
 				t.Errorf("%q, %v, want %q", f.why, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestAProgramCalledCom(t *testing.T) {
+	for name, want := range map[string]string{"a/setup.com": "it has a program in it, setup.com", "www.site.com": "", "From site.com": ""} {
+		f, err := findFault("x", []qbit.File{{Name: "x.mkv", Size: 9}, {Name: name, Size: 9}}, func(int) (string, error) { return "", nil })
+		if err != nil || f.why != want {
+			t.Errorf("%s: %q, %v", name, f.why, err)
+		}
 	}
 }
 

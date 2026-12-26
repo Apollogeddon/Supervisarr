@@ -111,18 +111,25 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		return err
 	}
 	ranked := rank(found, s.cfg.Releases.MinSeeders)
-	ranked = ranked[:min(len(ranked), maxFailedGrabs)]
-	for i, r := range ranked {
+	failed := 0
+	for _, r := range ranked {
+		if failed == maxFailedGrabs {
+			break
+		}
+		if s.lacks(ctx, target, r) {
+			continue
+		}
 		if s.grab(ctx, &s.radarr.Client, target, r, "") == nil {
-			s.logSearch(ctx, target, found, 1, i, nil)
+			s.logSearch(ctx, target, found, 1, failed, nil)
 			return nil
 		}
+		failed++
 	}
-	s.logSearch(ctx, target, found, 0, len(ranked), nil)
-	if len(ranked) > 0 {
+	s.logSearch(ctx, target, found, 0, failed, nil)
+	if failed > 0 {
 		s.retrySoon(ctx, key, nil)
 	}
-	return s.nothing(ctx, kindFilm, m.Title, len(found), len(ranked))
+	return s.nothing(ctx, kindFilm, m.Title, len(found), failed)
 }
 
 func (s *Supervisor) fetchShows(ctx context.Context, lib *library, dry bool, deadline time.Time) (err error) {
@@ -415,6 +422,10 @@ func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season
 		if !ok {
 			break
 		}
+		if s.lacks(ctx, t, r) {
+			ranked = slices.DeleteFunc(ranked, func(x arr.Release) bool { return x.GUID == r.GUID })
+			continue
+		}
 		because := ""
 		switch {
 		case s.ahead() == 0 || !want.extra(r):
@@ -453,6 +464,11 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 	case r.Wanted != nil:
 		why += fmt.Sprintf(", for %d of its %d episodes", len(r.Wanted), len(r.Episodes))
 		do = func() error { return s.sonarr.GrabWanted(ctx, r, t.ID) }
+	}
+	if !s.dry(ctx) && s.removed(ctx, r.Hash) {
+		if err := s.store.SetSearched(ctx, s.anewKey(ctx, r.Hash), s.now()); err != nil {
+			return err
+		}
 	}
 	err := s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders), do)
 	if err != nil || s.dry(ctx) {

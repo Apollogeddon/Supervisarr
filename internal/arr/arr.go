@@ -520,6 +520,33 @@ func imported(history []historyRecord, hash string) bool {
 	})
 }
 
+// Import is a file that an app took from a download. Episode is 0 for a movie.
+type Import struct {
+	Episode int
+	At      time.Time
+}
+
+// ImportsFrom returns what the app took from a download, for any title.
+func (c *Client) ImportsFrom(ctx context.Context, hash string) ([]Import, error) {
+	var out []Import
+	// It minds the case, which is as it was sent with an import by hand and in capitals otherwise.
+	for _, id := range []string{strings.ToUpper(hash), strings.ToLower(hash)} {
+		var page struct {
+			Records []historyRecord `json:"records"`
+		}
+		if err := c.get(ctx, "history", url.Values{"downloadId": {id}, "page": {"1"}, "pageSize": {"1000"}}, &page); err != nil {
+			return nil, err
+		}
+		for _, h := range page.Records {
+			// Not every version has that filter.
+			if h.EventType == "downloadFolderImported" && strings.EqualFold(h.Hash, hash) {
+				out = append(out, Import{h.EpisodeID, h.Date})
+			}
+		}
+	}
+	return out, nil
+}
+
 func idQuery(name string, id int) url.Values { return url.Values{name: {strconv.Itoa(id)}} }
 
 // keepFiles is how a title is removed: its files are the user's to delete.

@@ -26,6 +26,7 @@ type fakeArr struct {
 	episodes []obj
 	queue    []obj
 	history  []obj
+	others   []obj // the history of titles that the test isn't about
 	files    []obj // episode files
 	season   []obj
 	seasons  map[string][]obj // by season, in place of season
@@ -103,6 +104,15 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("queue", func(*http.Request) any { return obj{"records": f.queue} })
 	reply("history/movie", func(*http.Request) any { return f.history })
 	reply("history/series", func(*http.Request) any { return f.history })
+	reply("history", func(r *http.Request) any {
+		out := []obj{}
+		for _, h := range slices.Concat(f.history, f.others) {
+			if h["downloadId"] == r.URL.Query().Get("downloadId") { // it minds the case
+				out = append(out, h)
+			}
+		}
+		return obj{"totalRecords": len(out), "records": out}
+	})
 	reply("delayprofile", func(*http.Request) any { return append([]obj{}, f.delays...) })
 	reply("qualityprofile", func(*http.Request) any {
 		return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default", "items": []obj{

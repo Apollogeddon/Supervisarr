@@ -35,7 +35,8 @@ var (
 type torrentFile struct {
 	qbit.File
 	arr.Parsed
-	video bool
+	video  bool
+	season bool // whether its name says which season it's of
 }
 
 // hasAny reports whether the file is of one of these episodes.
@@ -62,11 +63,12 @@ func readNames(files []qbit.File, parse func(name string) (arr.Parsed, error)) (
 		if !video && !slices.Contains(subtitles, ext) || sampleName.MatchString(f.Name) {
 			continue
 		}
-		p, err := parse(strings.TrimSuffix(path.Base(f.Name), path.Ext(f.Name)))
+		name := strings.TrimSuffix(path.Base(f.Name), path.Ext(f.Name))
+		p, err := parse(name)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, torrentFile{File: f, Parsed: p, video: video})
+		out = append(out, torrentFile{File: f, Parsed: p, video: video, season: numbers.MatchString(name)})
 	}
 	return out, nil
 }
@@ -113,7 +115,8 @@ func (s *Supervisor) newFiles(ctx context.Context, hash string) ([]qbit.File, er
 	}
 }
 
-// only has the torrent client leave out every file but the ones chosen.
+// only has the torrent client leave out every file but the ones chosen. In a torrent in use the others
+// stay as they are.
 func (s *Supervisor) only(ctx context.Context, hash string, files []qbit.File, chosen []torrentFile) error {
 	var on, off []int
 	for _, f := range files {
@@ -122,6 +125,13 @@ func (s *Supervisor) only(ctx context.Context, hash string, files []qbit.File, c
 			on = append(on, f.Index)
 		case !want && f.Priority > 0:
 			off = append(off, f.Index)
+		}
+	}
+	if len(off) > 0 {
+		if used, err := s.inUse(ctx, hash); err != nil {
+			return err
+		} else if used {
+			off = nil
 		}
 	}
 	return errors.Join(s.torrents.Want(ctx, hash, off, false), s.torrents.Want(ctx, hash, on, true))

@@ -22,6 +22,7 @@ const (
 	movieWeb   = "0000000000000000000000000000000000000006"
 	wholeShow  = "0000000000000000000000000000000000000007"
 	collection = "0000000000000000000000000000000000000010"
+	wrongPack  = "0000000000000000000000000000000000000011"
 )
 
 const caps = `<caps><server/><limits max="100" default="100"/><searching><search available="yes" supportedParams="q"/>` +
@@ -40,6 +41,9 @@ type fakes struct {
 	grabs      []string
 	torrents   []map[string]any // what qBittorrent has
 	films      string           // the title of a collection that the indexer has as well
+	pack       string           // the title of the only pack that it has, if not the usual ones
+	packHash   string
+	quiet      bool             // the indexer doesn't say the hashes, which are only in what it links to
 	files      []map[string]any // of the torrent
 	folder     string           // where those are
 	dropped    []string         // the hashes of the torrents deleted from it
@@ -150,6 +154,10 @@ func startFakes(t *testing.T) *fakes {
 		write(w, map[string]any{"MediaContainer": map[string]any{"Metadata": []any{map[string]any{"Guid": []any{map[string]string{"id": id}}}}}})
 	})
 
+	mux.HandleFunc("GET /link", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "magnet:?xt=urn:btih:"+r.URL.Query().Get("id")+"&dn=x")
+		w.WriteHeader(http.StatusFound)
+	})
 	mux.HandleFunc("GET /api", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
 		q := r.URL.Query()
@@ -168,6 +176,15 @@ func startFakes(t *testing.T) *fakes {
 				result(wholeShowName, 40, wholeShow, 5040) +
 				result("Finished Show S01-S03 CAM x264-BAD", 400, hash(9), 5040)
 		}
+		f.mu.Lock()
+		if f.pack != "" {
+			results = result(f.pack, 60, f.packHash, 5040)
+		}
+		if f.quiet {
+			results = strings.ReplaceAll(results, `name="infohash"`, `name="nothing"`)
+			results = strings.ReplaceAll(results, "magnet:?xt=urn:btih:", f.url+"/link?id=")
+		}
+		f.mu.Unlock()
 		if strings.Contains(q.Get("cat"), "2040") {
 			results = result("Test Movie 2020 1080p BluRay x265-GRP", 2, hash(5), 2040) +
 				result("Test Movie 2020 1080p WEB-DL x264-POP", 70, movieWeb, 2040)

@@ -2,6 +2,7 @@ package integration
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,6 +120,94 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 			if strings.HasPrefix(name, "S03") || name == "S02E03.mkv" {
 				t.Errorf("Sonarr opened %s", name)
 			}
+		}
+	})
+	seasons := func(name string, n int) (out []string) {
+		for i := range n {
+			out = append(out, fmt.Sprintf("%s/Season %d/S0%dE0%d.mkv", name, i/3+1, i/3+1, i%3+1))
+		}
+		return out
+	}
+	// library is the size of each episode there.
+	library := func() map[string]int64 {
+		out := map[string]int64{}
+		files, _ := filepath.Glob(filepath.Join(media, "tv", "Finished Show", "*", "*.mkv"))
+		for _, f := range files {
+			if info, err := os.Stat(f); err == nil {
+				out[f] = info.Size()
+			}
+		}
+		return out
+	}
+	t.Run("a pack in use that lacks the next episode", func(t *testing.T) {
+		before := library()
+		if len(before) < 4 {
+			t.Fatalf("too little was imported: %v", before)
+		}
+		// Another indexer has the same torrent by another name, which claims season 3 as well.
+		r.fakes.pack, r.fakes.packHash = "Finished Show S01-S03 1080p BluRay x265-ALT", wholeShow
+		r.fakes.setFiles(t, downloads, video, seasons(wholeShowName, 6)...)
+		r.fakes.finishTorrent(wholeShowName, wholeShow, "tv-sonarr", downloads)
+		dropped := len(r.fakes.dropped)
+		for _, quiet := range []bool{false, true} {
+			// Without the hash it only turns out once Sonarr has grabbed it.
+			r.fakes.quiet = quiet
+			s, _ := r.supervisor(t, false, config.Stream, fmt.Sprintf("s%d", finishedShow))
+			if err := s.StartFrom(t.Context(), "series", 2, 17); err != nil {
+				t.Fatal(err)
+			}
+			for range 3 {
+				if err := s.Pass(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(2 * time.Second)
+			}
+			if quiet {
+				r.wantGrabs(t, wholeShow)
+			} else {
+				r.wantGrabs(t)
+			}
+			waitFor(t, r.sonarr, "a tidy queue", func() bool {
+				q, err := arr.NewSonarr(r.sonarr.url, apiKey).QueuedEpisodes(t.Context())
+				return err == nil && len(q) == 0
+			})
+		}
+		r.fakes.quiet = false
+		if len(r.fakes.dropped) != dropped {
+			t.Errorf("dropped %v", r.fakes.dropped[dropped:])
+		}
+		for _, f := range r.fakes.files {
+			if f["priority"] != 1 {
+				t.Errorf("switched off %v", f["name"])
+			}
+		}
+		if after := library(); !maps.Equal(before, after) {
+			t.Errorf("the library had %v and has %v", before, after)
+		}
+	})
+	t.Run("another pack when one has the wrong episodes", func(t *testing.T) {
+		// Sonarr lists the episodes that are there already as well, and the first is one of those.
+		const name = "Finished Show S02-S03 1080p BluRay x265-GRP"
+		before := library()
+		r.fakes.pack, r.fakes.packHash = name, wrongPack
+		r.fakes.setFiles(t, downloads, video, seasons(name, 3)...)
+		r.fakes.finishTorrent(name, wrongPack, "tv-sonarr", downloads)
+		s, dir := r.supervisor(t, false, config.Stream, fmt.Sprintf("s%d", finishedShow))
+		if err := s.StartFrom(t.Context(), "series", 2, 17); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		r.wantGrabs(t, wrongPack)
+		if want := wrongPack + " true"; !slices.Contains(r.fakes.dropped, want) {
+			t.Errorf("dropped %v, want %s", r.fakes.dropped, want)
+		}
+		if got := metrics(t, dir, `SELECT reason FROM decisions WHERE action = 'turn down'`); len(got) != 1 || !strings.HasSuffix(got[0], name) {
+			t.Errorf("said %q", got)
+		}
+		if after := library(); !maps.Equal(before, after) {
+			t.Errorf("the library had %v and has %v", before, after)
 		}
 	})
 	t.Run("another film when one has a program in it", func(t *testing.T) {

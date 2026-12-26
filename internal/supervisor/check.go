@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -33,9 +34,11 @@ var (
 var (
 	// programs is what runs when it's opened. Not .url, which many a good release has to say where it's from.
 	programs = []string{
-		".exe", ".scr", ".lnk", ".bat", ".cmd", ".com", ".msi", ".msp", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+		".exe", ".scr", ".lnk", ".bat", ".cmd", ".msi", ".msp", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
 		".jar", ".hta", ".pif", ".cpl", ".scf", ".reg", ".apk", ".dmg", ".pkg",
 	}
+	// comProgram is a program too. With more in its name it's an address, as many a release has.
+	comProgram = regexp.MustCompile(`(?i)^[^\s.]+\.com$`)
 	// otherVideos are those that supervisarr doesn't choose from, but that the apps can take.
 	otherVideos = []string{".vob", ".iso", ".img", ".divx", ".xvid", ".ogm", ".ogv", ".flv", ".asf", ".rm", ".rmvb", ".3gp", ".m2v", ".mk3d", ".wtv", ".strm"}
 )
@@ -57,7 +60,7 @@ func findFault(release string, files []qbit.File, others func(videos int) (strin
 	videoCount := 0
 	for _, f := range files {
 		ext := extension(f.Name)
-		if slices.Contains(programs, ext) {
+		if slices.Contains(programs, ext) || f.Size > 0 && comProgram.MatchString(path.Base(f.Name)) {
 			return fault{"it has a program in it, " + path.Base(f.Name), true}, nil
 		}
 		// The title itself can have the word.
@@ -83,8 +86,9 @@ func (s *Supervisor) episodesFault(ctx context.Context, series int, title, relea
 			if !n.video {
 				continue
 			}
-			// A name that can't be read proves nothing.
-			if n.Series != series || len(n.Episodes) == 0 || n.hasAny(wanted) {
+			// A name that can't be read proves nothing, nor does a number without its season, which the
+			// app takes for one of the first.
+			if !n.season || n.Series != series || len(n.Episodes) == 0 || n.hasAny(wanted) {
 				return "", nil
 			}
 			videos--
@@ -248,21 +252,25 @@ func (s *Supervisor) settleFiles(ctx context.Context, t store.Target, r arr.Rele
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	wanted := map[int]bool{}
-	for _, id := range r.Wanted {
-		wanted[id] = true
-	}
-	if r.Wanted == nil {
-		for _, e := range r.Episodes {
-			wanted[e.ID] = true
-		}
-	}
+	wanted := wantedFrom(r)
 	d := grabbed{kind: t.Kind, id: t.ID, title: t.Title, hash: hash, name: r.Title, wanted: wanted}
 	named, f, err := s.fault(ctx, d, files)
 	if err != nil {
 		return err
 	}
 	if f.why != "" {
+		if used, err := s.inUse(ctx, hash); err != nil {
+			return err
+		} else if used {
+			s.log.Info("a release is a download in use that lacks what it was grabbed for", "title", t.Title, "release", r.Title, "why", f.why)
+			if err := s.noteLacks(ctx, d); err != nil {
+				return err
+			}
+			if err := s.clearUnused(ctx, d); err != nil {
+				s.log.Warn("could not have a download in use left alone", "title", t.Title, "err", err)
+			}
+			return errTurnedDown
+		}
 		ok, err := s.believed(ctx, f)
 		if err != nil || !ok {
 			return err
@@ -274,7 +282,8 @@ func (s *Supervisor) settleFiles(ctx context.Context, t store.Target, r arr.Rele
 		if ok, err := s.waitQueued(ctx, d); err != nil || !ok {
 			return err
 		}
-		if err := s.turnDown(ctx, d, f, false); err != nil {
+		// The next pass has another look at one that wasn't dropped.
+		if dropped, err := s.turnDown(ctx, d, f, false); err != nil || !dropped {
 			return err
 		}
 		return errTurnedDown
@@ -312,25 +321,25 @@ func (s *Supervisor) fault(ctx context.Context, d grabbed, files []qbit.File) ([
 	return s.episodesFault(ctx, d.id, d.title, d.name, files, d.wanted)
 }
 
-// queuedAs returns a download as its app has it in the queue, with an episode of a show.
-func (s *Supervisor) queuedAs(ctx context.Context, d grabbed) (q arr.Download, episode int, ok bool, err error) {
+// queuedAs returns a download as its app has it in the queue. For a show that is by one of its episodes.
+func (s *Supervisor) queuedAs(ctx context.Context, d grabbed) (q arr.Download, ok bool, err error) {
 	if d.kind == kindFilm {
-		q, ok, err = s.radarr.Downloading(ctx, d.hash)
-		return q, 0, ok, err
+		return s.radarr.Downloading(ctx, d.hash)
 	}
 	queued, err := s.sonarr.QueuedEpisodes(ctx)
+	first := 0
 	for id, q := range queued {
-		if strings.EqualFold(q.Hash, d.hash) && q.Series == d.id && (!ok || id < episode) {
-			episode, ok = id, true
+		if strings.EqualFold(q.Hash, d.hash) && q.Series == d.id && (!ok || id < first) {
+			first, ok = id, true
 		}
 	}
-	return queued[episode], episode, ok, err
+	return queued[first], ok, err
 }
 
 // waitQueued waits for an app to have a new download in its queue, which is where it can drop it.
 func (s *Supervisor) waitQueued(ctx context.Context, d grabbed) (bool, error) {
 	for try := 1; ; try++ {
-		_, _, ok, err := s.queuedAs(ctx, d)
+		_, ok, err := s.queuedAs(ctx, d)
 		if ok || err != nil || try == fileTries {
 			return ok, err
 		}
@@ -341,51 +350,81 @@ func (s *Supervisor) waitQueued(ctx context.Context, d grabbed) (bool, error) {
 }
 
 // turnDown drops a download for its files, and has another found. search is whether that is a matter
-// of searching again, rather than of taking the next release from a search that is going on.
-func (s *Supervisor) turnDown(ctx context.Context, d grabbed, f fault, search bool) error {
-	q, episode, ok, err := s.queuedAs(ctx, d)
+// of searching again, rather than of taking the next release from a search that is going on. It reports
+// whether the download was really dropped.
+func (s *Supervisor) turnDown(ctx context.Context, d grabbed, f fault, search bool) (dropped bool, err error) {
+	it, ok, err := s.queuedItem(ctx, d)
 	if err != nil || !ok {
-		return err
-	}
-	it := item{kind: d.kind, id: d.id, title: d.title, keys: []string{s.key(ctx, d.kind, d.id)}, download: &q}
-	if d.kind == kindShow {
-		if it, err = s.episodeItem(ctx, d.id, episode); err != nil {
-			return err
-		}
-		if it.download == nil || !strings.EqualFold(it.download.Hash, d.hash) {
-			return nil
-		}
-		if len(it.keys) > 1 {
-			it.title = d.title // rather than one of its episodes
-		}
+		return false, err
 	}
 	names, err := s.releaseNames(ctx, it)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !slices.Contains(names, d.name) {
 		names = append(names, d.name)
 	}
 	if err := s.act(ctx, "turn down", it.kind, it.title, fmt.Sprintf("%s: %s", f.why, d.name), func() error { return s.discard(ctx, it, names) }); err != nil || s.dry(ctx) {
-		return err
+		return false, err
 	}
 	if err := s.doubt(ctx, f); err != nil || !search {
-		return err
+		return true, err
 	}
 	// The first time it's searched for at once. After that it waits as it does after a failed grab.
 	key := s.key(ctx, "turned down/"+d.kind, d.id)
 	last, err := s.store.LastSearch(ctx, key)
 	if err != nil {
-		return err
+		return true, err
 	}
 	if s.now().Sub(last) < retryAfter {
 		for _, k := range it.keys {
 			s.retrySoon(ctx, k, it.at.Aired)
 		}
 	} else if err := s.store.ForgetSearches(ctx, it.keys...); err != nil {
-		return err
+		return true, err
 	}
-	return s.store.SetSearched(ctx, key, s.now())
+	return true, s.store.SetSearched(ctx, key, s.now())
+}
+
+// queuedItem is a download that is to be dropped, with everything that must be found again for it. Its
+// app may list episodes for it that have a file from elsewhere, or that the user deleted.
+func (s *Supervisor) queuedItem(ctx context.Context, d grabbed) (item, bool, error) {
+	q, ok, err := s.queuedAs(ctx, d)
+	it := item{kind: d.kind, id: d.id, title: d.title, download: &q}
+	if err != nil || !ok || d.kind == kindFilm {
+		it.keys = []string{s.key(ctx, d.kind, d.id)}
+		return it, ok, err
+	}
+	queued, err := s.sonarr.QueuedEpisodes(ctx)
+	if err != nil {
+		return it, false, err
+	}
+	episodes, err := s.sonarr.Episodes(ctx, d.id)
+	if err != nil {
+		return it, false, err
+	}
+	had, err := s.had(ctx, d.id)
+	if err != nil {
+		return it, false, err
+	}
+	asks, err := s.store.Asks(ctx, s.key(ctx, kindShow, d.id))
+	if err != nil {
+		return it, false, err
+	}
+	for _, e := range episodes {
+		if e.HasFile || had[e.ID] || !strings.EqualFold(queued[e.ID].Hash, d.hash) {
+			continue
+		}
+		if it.keys = append(it.keys, s.key(ctx, "episode", e.ID)); len(it.keys) == 1 {
+			it.at, it.title = e, episodeName(d.title, e)
+		} else {
+			it.title = d.title
+		}
+		if _, ok := asks[e.ID]; ok {
+			it.asked = append(it.asked, e.ID)
+		}
+	}
+	return it, true, nil
 }
 
 // checkQueued looks at the files of the downloads whose files weren't known when they were grabbed.
@@ -488,10 +527,8 @@ func (s *Supervisor) checkOne(ctx context.Context, d grabbed) error {
 	if d.name, err = s.grabbedBySupervisarr(ctx, d); err != nil || d.name == "" {
 		return err
 	}
-	var imported bool
-	if d.kind == kindFilm {
-		imported, err = s.radarr.Imported(ctx, d.id, d.hash)
-	} else if imported, err = s.sonarr.Imported(ctx, d.id, d.hash); err == nil {
+	used, err := s.inUse(ctx, d.hash)
+	if err == nil && d.kind == kindShow {
 		var grabs []arr.Grab
 		grabs, err = s.sonarr.Grabs(ctx, d.id, s.now().Add(-keepDecisions))
 		d.wanted = map[int]bool{}
@@ -504,7 +541,7 @@ func (s *Supervisor) checkOne(ctx context.Context, d grabbed) error {
 	if err != nil {
 		return err
 	}
-	if imported {
+	if used {
 		return s.store.SetSearched(ctx, s.checkedKey(ctx, d.hash), s.now())
 	}
 	_, f, err := s.fault(ctx, d, files)
@@ -517,7 +554,8 @@ func (s *Supervisor) checkOne(ctx context.Context, d grabbed) error {
 	if ok, err := s.believed(ctx, f); err != nil || !ok {
 		return err
 	}
-	return s.turnDown(ctx, d, f, true)
+	_, err = s.turnDown(ctx, d, f, true)
+	return err
 }
 
 // grabbedBySupervisarr returns the name of the release that supervisarr grabbed a download as, or "" when
