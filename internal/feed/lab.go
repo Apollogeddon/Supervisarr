@@ -1,27 +1,50 @@
 package feed
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
-// Place is where a title comes among the candidates of its kind, from 1, and how many there are.
-// It's 0 for one that the rules leave out.
-func Place(in Input, k Key) (int, int) {
-	r := newRanker(in)
-	fits := func(t Title) bool { return r.out(t) && r.next(t) && r.fits(t) }
-	place, of, mine := 1, 0, r.score(in.Titles[k])
-	for _, t := range in.Titles {
-		if t.Kind != k.Kind || !fits(t) {
-			continue
-		}
-		of++
-		if r.score(t) > mine {
-			place++
-		}
-	}
-	if !fits(in.Titles[k]) {
-		place = 0
-	}
-	return place, of
+// Placed is where a title comes among the candidates of its kind that the rules allow.
+type Placed struct {
+	Place, Plain int    // from 1, and how it would be if every genre said as much
+	Out          string // the rule that leaves it out, or ""
+	Parts        string // of its score
 }
+
+// Place finds where the rules put a title.
+func Place(in Input, k Key) Placed {
+	t := in.Titles[k]
+	r := newRanker(in)
+	place := func() int {
+		place, mine := 1, r.score(t)
+		for _, x := range in.Titles {
+			if x.Kind == k.Kind && r.out(x) && r.next(x) && r.fits(x) && r.score(x) > mine {
+				place++
+			}
+		}
+		return place
+	}
+	out := Placed{Place: place(), Parts: fmt.Sprintf("%.1f %.1f %.1f %.1f", leadWeight*r.lead(t), genreWeight*r.genre(t), peopleWeight*r.person(t), reviewWeight*review(t))}
+	switch {
+	case !r.out(t):
+		out.Out = "not out yet"
+	case !r.next(t):
+		out.Out = InSeries
+	case !r.fits(t) && !r.near(t):
+		out.Out = "years"
+	case !r.fits(t):
+		out.Out = "rating"
+	}
+	for g := range r.common {
+		r.common[g] = 1
+	}
+	out.Plain = place()
+	return out
+}
+
+// InSeries is for a film with an earlier one that the user hasn't seen.
+const InSeries = "an earlier film first"
 
 // Alone makes every row on its own, so that none loses a title to another.
 func Alone(in Input, n int) []Row {

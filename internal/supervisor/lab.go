@@ -13,6 +13,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/feedold"
+	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -41,7 +42,18 @@ func (s *Supervisor) Lab(ctx context.Context, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var before, after, alone []labRow
+	oldTitles := map[feedold.Key]feedold.Title{}
+	for key := range in.Titles {
+		if oldTitles[feedold.Key(key)], err = l.oldAbout(ctx, key); err != nil {
+			return err
+		}
+	}
+	for _, t := range in.Tastes {
+		if oldTitles[feedold.Key(t.Key)], err = l.oldAbout(ctx, t.Key); err != nil {
+			return err
+		}
+	}
+	var before, after []labRow
 	for i, r := range feedold.Build(old, feedold.Sizes{Top: 30, Row: 18}) {
 		most := 12
 		if i == 0 {
@@ -64,7 +76,7 @@ func (s *Supervisor) Lab(ctx context.Context, w io.Writer) error {
 		}
 		return out
 	}
-	after, alone = convert(rows), convert(feed.Alone(in, feedShown))
+	after = convert(rows)
 
 	p := &printer{w: w}
 	p.line("# What it learned from\n\nOld rules: %d titles, %d candidates. New rules: %d titles, %d candidates, %d in the library to watch.\n", len(old.Tastes), len(old.Titles), len(in.Tastes), len(in.Titles), len(in.Library))
@@ -79,10 +91,28 @@ func (s *Supervisor) Lab(ctx context.Context, w io.Writer) error {
 	p.columns(was, now)
 	p.line("\n# The page, side by side\n\n| # | Old rules | New rules |\n| :-- | :-- | :-- |")
 	p.columns(flat(before), flat(after))
-	p.rows("The new rows, with the reasons", after)
-	p.rows("Every group on its own, with titles that other rows may have taken", alone)
+	p.rows("What the page shows in each group", after)
+	p.line("\n# How many titles each group has\n\nOn its own means without the titles that other groups take. A group with too few on the page is left out of it.\n\n| Group | On the page | On its own |\n| :-- | --: | --: |")
+	onPage := map[string]int{}
+	for _, row := range rows {
+		onPage[row.Heading] = min(len(row.Picks), feedShown)
+	}
+	own := map[string]bool{}
+	for _, row := range feed.Alone(in, 1000) {
+		own[row.Heading] = true
+		p.line("| %s | %d | %d |", row.Heading, onPage[row.Heading], len(row.Picks))
+	}
+	for _, row := range rows {
+		if !own[row.Heading] {
+			p.line("| %s | %d | more, after groups above it had too few |", row.Heading, onPage[row.Heading])
+		}
+	}
+	p.sources(in)
+	if err := l.withoutFile(ctx, p); err != nil {
+		return err
+	}
 	p.genres(in, genres)
-	p.hideOne(old, in)
+	p.hideOne(old, in, oldTitles)
 	return p.err
 }
 
@@ -182,30 +212,77 @@ func (p *printer) rows(heading string, rows []labRow) {
 	}
 }
 
+// sources prints how many candidates come from each taste.
+func (p *printer) sources(in feed.Input) {
+	p.line("\n# Where the candidates come from\n\n| Title | Its first genres | Similar titles | Of those, candidates |\n| :-- | :-- | --: | --: |")
+	for _, t := range in.Tastes {
+		found := 0
+		for _, x := range t.Leads {
+			if _, ok := in.Titles[x.Key]; ok {
+				found++
+			}
+		}
+		p.line("| %s | %s | %d | %d |", strings.ReplaceAll(t.Name, "|", "/"), strings.Join(t.Genres[:min(len(t.Genres), 3)], ", "), len(t.Leads), found)
+	}
+}
+
+// withoutFile prints what is in a library and can't be played.
+func (l *learner) withoutFile(ctx context.Context, p *printer) error {
+	if l.cfg.Plex.URL == "" {
+		return nil
+	}
+	p.line("\n# In a library without a file\n\nThese aren't in Ready to watch.\n")
+	server := plex.New(l.cfg.Plex.URL, l.cfg.Plex.Token)
+	libraries, err := server.Libraries(ctx)
+	if err != nil {
+		return err
+	}
+	found := 0
+	for _, lib := range libraries {
+		if kindOf(lib.Type) == "" {
+			continue
+		}
+		held, err := server.Contents(ctx, lib)
+		if err != nil {
+			return err
+		}
+		for _, h := range held {
+			if !h.Playable() {
+				p.line("- %s (%d)", h.Title, h.Year)
+				found++
+			}
+		}
+	}
+	p.line("\n%d titles.", found)
+	return nil
+}
+
 // hideOne takes out each title that was played and liked, and finds where both rules would have
 // put it among the same candidates.
-func (p *printer) hideOne(old feedold.Input, in feed.Input) {
-	p.line("\n# Hide one\n\nEach title that was played and liked is taken out in turn. The place is where it would come among the candidates of its kind, so lower is better.\n")
-	p.line("| Title | Old rules | New rules | Of |\n| :-- | --: | --: | --: |")
-	titles := map[feedold.Key]feedold.Title{}
+func (p *printer) hideOne(old feedold.Input, in feed.Input, titles map[feedold.Key]feedold.Title) {
+	p.line("\n# Hide one\n\nEach title that was played and liked is taken out in turn. The place is where it would come among the candidates of its kind, so lower is better. The place without rarity is by the new rules if every genre said as much. Parts are what similar titles, genres, people and the rating add to a score.\n")
+	p.line("| Title | Old rules | New rules | Without rarity | Of | Left out for | Old parts | New parts |\n| :-- | --: | --: | --: | --: | :-- | :-- | :-- |")
 	leads := map[feedold.Key][]feedold.Lead{}
-	for k, t := range in.Titles {
-		titles[feedold.Key(k)] = oldTitle(t)
-	}
 	for _, t := range in.Tastes {
 		for _, x := range t.Leads {
 			leads[feedold.Key(t.Key)] = append(leads[feedold.Key(t.Key)], feedold.Lead{Key: feedold.Key(x.Key), Strength: x.Strength})
 		}
 	}
-	var was, now []int
+	candidates := map[feedold.Key]feedold.Title{}
+	for key := range in.Titles {
+		candidates[feedold.Key(key)] = titles[feedold.Key(key)]
+	}
+	// all has every title but those of a series, and allowed only those that no rule leaves out.
+	var all, allowed [3][]int
+	out := map[string]int{}
 	for _, hidden := range in.Tastes {
 		if hidden.How != feed.Watched && hidden.How != feed.Rated || hidden.Like < 0.5 {
 			continue
 		}
 		a, b := old, in
 		key := feedold.Key(hidden.Key)
-		a.Titles, b.Titles = maps.Clone(titles), maps.Clone(in.Titles)
-		a.Titles[key], b.Titles[hidden.Key] = oldTitle(hidden.Title), hidden.Title
+		a.Titles, b.Titles = maps.Clone(candidates), maps.Clone(in.Titles)
+		a.Titles[key], b.Titles[hidden.Key] = titles[key], hidden.Title
 		a.Tastes = nil
 		for _, t := range old.Tastes {
 			if t.Key != key {
@@ -217,25 +294,46 @@ func (p *printer) hideOne(old feedold.Input, in feed.Input) {
 			}
 		}
 		b.Tastes = slices.DeleteFunc(slices.Clone(in.Tastes), func(t feed.Taste) bool { return t.Key == hidden.Key })
-		x, of := feedold.Place(a, key)
-		y, _ := feed.Place(b, hidden.Key)
-		shown := fmt.Sprint(y)
-		if y == 0 {
-			shown, y = "left out", of
+		was, of, parts := feedold.Place(a, key)
+		now := feed.Place(b, hidden.Key)
+		p.line("| %s | %d | %d | %d | %d | %s | %s | %s |", strings.ReplaceAll(hidden.Name, "|", "/"), was, now.Place, now.Plain, of, now.Out, parts, now.Parts)
+		if now.Out != "" {
+			out[now.Out]++
 		}
-		p.line("| %s | %d | %s | %d |", strings.ReplaceAll(hidden.Name, "|", "/"), x, shown, of)
-		was, now = append(was, x), append(now, y)
+		if now.Out == feed.InSeries {
+			continue
+		}
+		last := now
+		if now.Out != "" {
+			last.Place, last.Plain = of, of
+		}
+		for i, place := range []int{was, last.Place, last.Plain} {
+			all[i] = append(all[i], place)
+			if now.Out == "" {
+				allowed[i] = append(allowed[i], place)
+			}
+		}
 	}
-	if len(was) == 0 {
+	for _, why := range slices.Sorted(maps.Keys(out)) {
+		p.line("\n%d left out for: %s.", out[why], why)
+	}
+	p.summary("All but the films with an earlier one first, which are left out on purpose. Others that a rule leaves out count as last.", all)
+	p.summary("Only those that no rule leaves out, so this is just how well they rank.", allowed)
+}
+
+func (p *printer) summary(what string, places [3][]int) {
+	if len(places[0]) == 0 {
 		p.line("\nNothing was played and liked.")
 		return
 	}
-	p.line("\n%d titles. A title that the new rules leave out counts as last.\n\n| | Old rules | New rules |\n| :-- | --: | --: |", len(was))
-	slices.Sort(was)
-	slices.Sort(now)
-	p.line("| Middle place | %d | %d |", was[len(was)/2], now[len(now)/2])
+	p.line("\n%s %d titles.\n\n| | Old rules | New rules | Without rarity |\n| :-- | --: | --: | --: |", what, len(places[0]))
+	for i := range places {
+		slices.Sort(places[i])
+	}
+	half := len(places[0]) / 2
+	p.line("| Middle place | %d | %d | %d |", places[0][half], places[1][half], places[2][half])
 	for _, n := range []int{12, 30, 60} {
-		p.line("| In the first %d | %d | %d |", n, within(was, n), within(now, n))
+		p.line("| In the first %d | %d | %d | %d |", n, within(places[0], n), within(places[1], n), within(places[2], n))
 	}
 }
 
@@ -257,6 +355,22 @@ func oldTitle(t feed.Title) feedold.Title {
 		out.People = append(out.People, feedold.Person(p))
 	}
 	return out
+}
+
+// oldAbout reads about a title as the old rules did, with the directors of a show's episodes.
+func (l *learner) oldAbout(ctx context.Context, key feed.Key) (feedold.Title, error) {
+	a, err := l.about(ctx, key.ID)
+	out := oldTitle(newTitle(key, a))
+	out.People = nil
+	for _, p := range a.Makers {
+		out.People = append(out.People, feedold.Person{Name: p.Name, Maker: true})
+	}
+	for _, p := range a.Cast[:min(len(a.Cast), maxCast)] {
+		if !slices.ContainsFunc(out.People, func(x feedold.Person) bool { return x.Name == p.Name }) {
+			out.People = append(out.People, feedold.Person{Name: p.Name})
+		}
+	}
+	return out, err
 }
 
 func (v viewing) oldLike(kind string) float64 {
@@ -326,7 +440,9 @@ func (l *learner) oldInput(ctx context.Context) (feedold.Input, error) {
 		if a.Title == "" {
 			continue
 		}
-		t.Title = oldTitle(newTitle(feed.Key(t.Key), a))
+		if t.Title, err = l.oldAbout(ctx, feed.Key(t.Key)); err != nil {
+			return in, err
+		}
 		for _, key := range similar(a) {
 			if l.has(key.Kind) && !hidden[key] {
 				t.Leads = append(t.Leads, feedold.Lead{Key: feedold.Key(key), Strength: 1})
@@ -343,7 +459,7 @@ func (l *learner) oldInput(ctx context.Context) (feedold.Input, error) {
 	for _, key := range popular {
 		in.Popular = append(in.Popular, feedold.Key(key))
 	}
-	for _, key := range slices.Concat(likely[:min(len(likely), maxLikely)], popular) {
+	for _, key := range slices.Concat(likely[:min(len(likely), 200)], popular) {
 		if _, ok := in.Titles[feedold.Key(key)]; ok {
 			continue
 		}
@@ -352,7 +468,9 @@ func (l *learner) oldInput(ctx context.Context) (feedold.Input, error) {
 			return in, err
 		}
 		if a.Title != "" && l.suggestable(key, a) {
-			in.Titles[feedold.Key(key)] = oldTitle(newTitle(key, a))
+			if in.Titles[feedold.Key(key)], err = l.oldAbout(ctx, key); err != nil {
+				return in, err
+			}
 		}
 	}
 	return in, nil

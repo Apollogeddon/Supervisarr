@@ -9,7 +9,7 @@ import (
 
 func TestLab(t *testing.T) {
 	f := &fakeCatalogue{
-		held:      []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil), film("f3", nil), film("f4", nil)},
+		held:      []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil), film("f3", nil), film("f4", nil), film("f15", obj{"Media": nil})},
 		watchlist: []string{"f5"},
 		history: []obj{
 			{"accountID": 1, "type": "movie", "title": "Title f1", "ratingKey": "101", "originallyAvailableAt": "2020-01-01", "viewedAt": lastSeen(3)},
@@ -25,7 +25,7 @@ func TestLab(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log(out.String())
-	for _, want := range []string{"**Top picks for you**", "**Films for you**", "## Ready to watch", "## More like Title f1", "| Drama | 7 | 3 |", "| Title f9 | 1 | 1 |", "| Middle place |"} {
+	for _, want := range []string{"**Top picks for you**", "**Films for you**", "## Ready to watch", "- Title f15 (2020)", "| Title f1 | Drama | 4 |", "| Drama | 7 | 3 |", "| Title f9 | 1 | 1 | 1 |", "| Middle place |"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q", want)
 		}
