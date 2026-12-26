@@ -43,7 +43,7 @@ func newSeerr(t *testing.T) *seerr {
 	show := about(t, `{"title":"Show","tmdbId":20,"tvdbId":200,"year":2021,"seasons":[{"seasonNumber":0,"statistics":{"totalEpisodeCount":9}},{"seasonNumber":1,"statistics":{"totalEpisodeCount":4}}]}`)
 	s := &seerr{fakeSource: &fakeSource{status: supervisor.Status{
 		Last:        supervisor.LastPass{At: at(0)},
-		Connections: []supervisor.Connection{{Name: "Plex", At: at(0)}, {Name: "Radarr", Version: "7"}, {Name: "Sonarr", Err: errors.New("private")}, {Name: "Home Assistant"}},
+		Connections: []supervisor.Connection{{Name: "Plex", At: at(0)}, {Name: "Client", Version: "5.3"}, {Name: "Radarr", Version: "7"}, {Name: "Sonarr", Err: errors.New("private")}, {Name: "Home Assistant"}},
 		Titles: []supervisor.TitleStatus{
 			{
 				Kind: "series", ID: 1, Title: "Show", State: supervisor.Coming, About: show, Added: at(-1), Download: arr.Download{Size: 100, Left: 40},
@@ -117,7 +117,7 @@ func TestSeerrReads(t *testing.T) {
 	for path, want := range map[string]map[string]string{
 		"/status": {
 			"version": "1.2.3", "updateAvailable": "false", "restartRequired": "false", "dryRun": "false", "lastCheck.ok": "true", "lastCheck.at": "2026-06-10T12:00:00.000Z",
-			"connections.plex": "ok", "connections.radarr": "ok", "connections.sonarr": "down", "connections.homeAssistant": "unused",
+			"connections.plex": "ok", "connections.radarr": "ok", "connections.sonarr": "down", "connections.torrentClient": "ok", "connections.": "missing", "connections.homeAssistant": "unused",
 		},
 		"/auth/me": {"id": "1", "requestCount": "5", "email": "<nil>"},
 		"/user/1":  {"id": "1"},

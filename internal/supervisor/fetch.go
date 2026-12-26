@@ -54,6 +54,7 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, de
 		return err
 	}
 	for _, m := range movies {
+		s.Swaps(ctx)
 		if !s.now().Before(deadline) {
 			return nil
 		}
@@ -65,6 +66,9 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, de
 			continue
 		}
 		if queued.Has(m.ID) {
+			continue
+		}
+		if swapping, err := s.swappingNow(ctx, kindFilm, m.ID); err != nil || swapping[0] {
 			continue
 		}
 		if err := s.fetchMovie(ctx, m); err != nil {
@@ -148,6 +152,7 @@ func (s *Supervisor) fetchShows(ctx context.Context, lib *library, dry bool, dea
 		return err
 	}
 	for _, sh := range shows {
+		s.Swaps(ctx)
 		if !s.now().Before(deadline) {
 			return nil
 		}
@@ -191,8 +196,12 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	due := map[int][]arr.Episode{}
 	first := map[int]bool{} // seasons with an episode that hasn't been searched for before
 	need := map[int]bool{}
+	swapping, err := s.swappingNow(ctx, kindShow, sh.ID)
+	if err != nil {
+		return err
+	}
 	for _, e := range p.missing {
-		if !queued.Has(e.ID) {
+		if !queued.Has(e.ID) && !swapping[e.ID] {
 			need[e.ID] = true
 		}
 	}
@@ -378,9 +387,7 @@ func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, episodes []ar
 		}
 	}
 	// Each search came in the app's order, but not all of them together.
-	slices.SortStableFunc(releases, func(a, b arr.Release) int {
-		return cmp.Or(cmp.Compare(b.Weight, a.Weight), cmp.Compare(b.Score, a.Score))
-	})
+	slices.SortStableFunc(releases, func(a, b arr.Release) int { return arr.Rank(b, a) })
 	releases, err := s.usable(ctx, t.ID, want.need, releases)
 	if err != nil {
 		return err
@@ -458,7 +465,7 @@ func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season
 
 func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r arr.Release, because string) error {
 	why := cmp.Or(because, "best release with enough seeders")
-	if r.Seeders < s.cfg.Releases.MinSeeders {
+	if r.Seeders < s.cfg.Releases.MinSeeders && because != youChose {
 		why = "most seeders, as no release has enough"
 	}
 	do := func() error { return c.Grab(ctx, r) }
@@ -471,14 +478,19 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 		do = func() error { return s.sonarr.GrabWanted(ctx, r, t.ID) }
 	}
 	var had func(string) bool
-	if !s.dry(ctx) && s.torrents != nil && r.Protocol != "usenet" {
-		if had = s.before(ctx, r); r.Hash != "" {
-			if err := s.noteTorrent(ctx, r.Hash, had(r.Hash)); err != nil {
-				return err
+	err := func() error {
+		// Nothing removes an old copy between a look at what the client has and the grab of it.
+		s.useLock.Lock()
+		defer s.useLock.Unlock()
+		if !s.dry(ctx) && s.torrents != nil && r.Protocol != "usenet" {
+			if had = s.before(ctx, r); r.Hash != "" {
+				if err := s.noteTorrent(ctx, r.Hash, had(r.Hash)); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	err := s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders), do)
+		return s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders), do)
+	}()
 	if err != nil || s.dry(ctx) {
 		return err
 	}
@@ -489,8 +501,19 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 // tooNew is why a release that the app's delay profile holds back is turned down.
 const tooNew = "Posted too recently for your delay profile"
 
-// search runs a search once enough time has passed since the one before.
+// search runs a search of a pass.
 func (s *Supervisor) search(ctx context.Context, do func() ([]arr.Release, error)) ([]arr.Release, error) {
+	return s.searchWith(ctx, s.delay, do)
+}
+
+// searchWith runs a search once enough time has passed since the one before, whoever asked for that.
+func (s *Supervisor) searchWith(ctx context.Context, delay arr.Delay, do func() ([]arr.Release, error)) ([]arr.Release, error) {
+	select {
+	case s.searching <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-s.searching }()
 	if wait := s.cfg.Releases.SearchGap - s.now().Sub(s.searchedAt); wait > 0 {
 		if err := s.sleep(ctx, wait); err != nil {
 			return nil, err
@@ -500,7 +523,7 @@ func (s *Supervisor) search(ctx context.Context, do func() ([]arr.Release, error
 	releases, err := do()
 	for i, r := range releases {
 		// The app leaves this to whoever asked for the search.
-		if s.delay.Holds(r) {
+		if delay.Holds(r) {
 			releases[i].Approved = false
 			releases[i].Rejections = append([]string{tooNew}, r.Rejections...)
 		}

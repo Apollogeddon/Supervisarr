@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -143,7 +144,14 @@ func (s *Supervisor) clearPacks(ctx context.Context, lib *library) error {
 		seasons[d.Hash][d.Season] = true
 		holds[d.Hash] = append(holds[d.Hash], id)
 	}
+	swapping, err := s.inSwap(ctx)
+	if err != nil {
+		return err
+	}
 	for hash, d := range packs {
+		if swapping[strings.ToLower(hash)] {
+			continue
+		}
 		i := slices.IndexFunc(lib.series, func(sh arr.Series) bool { return sh.ID == d.Series && managed(sh.Tags, lib.forTV.Tag) })
 		if i < 0 || len(seasons[hash]) < 2 && (s.torrents == nil || len(holds[hash]) < 2) {
 			continue
@@ -251,7 +259,9 @@ func (s *Supervisor) fromPacks(ctx context.Context, sh arr.Series, episodes []ar
 				continue
 			}
 			if err := s.act(ctx, "import", kindShow, fresh[f.Episodes[0]], "it's in a pack that is there already: "+p.Name,
-				func() error { return s.sonarr.ImportFile(ctx, sh.ID, p.Hash, f) }); err != nil {
+				func() error {
+					return s.takes(ctx, p.Hash, func() error { return s.sonarr.ImportFile(ctx, sh.ID, p.Hash, f) })
+				}); err != nil {
 				return err
 			}
 			for _, id := range f.Episodes {

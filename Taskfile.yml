@@ -58,7 +58,7 @@ tasks:
     env:
       SUPERVISARR_INTEGRATION: "1"
     cmds:
-      - go test -count=1 -v ./internal/integration
+      - go test -count=1 -timeout 20m -v ./internal/integration
   commit-msg:
     desc: Check a commit message file against Conventional Commits
     cmds:

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/feed"
+	"github.com/Apollogeddon/supervisarr/internal/logs"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
@@ -21,6 +22,7 @@ import (
 const password = "correct horse battery"
 
 type fakeSource struct {
+	offered   supervisor.Offered
 	status    supervisor.Status
 	decisions []store.Decision
 	err       error
@@ -34,6 +36,7 @@ type fakeSource struct {
 	forYou    *supervisor.ForYou // nil when it's off
 	offers    supervisor.Offers
 	pages     []supervisor.Page
+	lines     []logs.Line
 }
 
 func (f *fakeSource) Offer(_ context.Context, term string) (supervisor.Offers, error) {
@@ -162,9 +165,24 @@ func episodes(states ...supervisor.State) []supervisor.Episode {
 	return out
 }
 
-func (f *fakeSource) Swap(_ context.Context, kind string, id, episode int) error {
-	f.calls = append(f.calls, fmt.Sprintf("swap %s %d %d", kind, id, episode))
-	return f.err
+func (f *fakeSource) OfferSwap(_ context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error) {
+	f.calls = append(f.calls, fmt.Sprintf("offer %s %d %q %d", kind, id, scope, episode))
+	return f.offered, f.err
+}
+
+func (f *fakeSource) Swap(_ context.Context, kind string, id int, pick supervisor.Picked) error {
+	f.calls = append(f.calls, fmt.Sprintf("swap %s %d %+v", kind, id, pick))
+	return f.refuse
+}
+
+func (f *fakeSource) KeepLooking(_ context.Context, kind string, id int, pick supervisor.Picked) error {
+	f.calls = append(f.calls, fmt.Sprintf("look %s %d %+v", kind, id, pick))
+	return f.refuse
+}
+
+func (f *fakeSource) StopSwap(_ context.Context, kind string, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("stop %s %d", kind, id))
+	return f.refuse
 }
 
 func (f *fakeSource) SearchNow(_ context.Context, kind string, id int) error {
@@ -220,7 +238,7 @@ func TestNeedsALogin(t *testing.T) {
 	f := &fakeSource{}
 	h := New(f, password, slog.New(slog.DiscardHandler), func() { t.Error("woken") })
 	for _, cookie := range []string{"", "made-up"} {
-		for _, r := range []*http.Request{get("/"), get("/titles"), get("/title/movie/1"), get("/poster/movie/1"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1"), post("/swap", "movie", "1")} {
+		for _, r := range []*http.Request{get("/"), get("/titles"), get("/title/movie/1"), get("/poster/movie/1"), get("/logs"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1"), post("/swap", "movie", "1")} {
 			r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
 			res := httptest.NewRecorder()
 			h.ServeHTTP(res, r)
@@ -235,7 +253,7 @@ func TestLogout(t *testing.T) {
 	h := New(&fakeSource{}, password, slog.New(slog.DiscardHandler), func() {})
 	c := logIn(t, h)
 	for i, want := range []int{http.StatusOK, http.StatusSeeOther, http.StatusSeeOther} {
-		r := get("/activity")
+		r := get("/logs")
 		if i == 1 {
 			r = form("/logout", nil)
 		}
@@ -450,7 +468,7 @@ func TestOnlyLiveTitlesHaveButtons(t *testing.T) {
 			"titles":   {"/titles", &fakeSource{status: status}, []string{`action="/search"`, `action="/again"`}, "Rain"},
 			"film":     {"/title/movie/1", &fakeSource{details: supervisor.Details{TitleStatus: film}}, []string{`action="/search"`, `action="/keep"`, `class="title-actions"`}, "Fog"},
 			"show": {"/title/series/3", &fakeSource{details: supervisor.Details{TitleStatus: show}}, []string{
-				`action="/swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Pick one to start",
+				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Pick one to start",
 			}, "Season 1"},
 			"search":  {"/new?find=sleet", &fakeSource{offers: found}, []string{`value="stream"`, `value="keep"`}, "Sleet"},
 			"for you": {"/for-you", &fakeSource{forYou: picks}, []string{`value="add"`, "puts it on your Plex watchlist"}, `value="seen"`},
@@ -480,50 +498,8 @@ func TestEmptyAndFailedPages(t *testing.T) {
 	}
 }
 
-func TestActivity(t *testing.T) {
-	now := time.Now()
-	f := &fakeSource{decisions: []store.Decision{
-		{At: now, DryRun: true, Action: "grab", Title: "New"},
-		{At: now, Action: "other", Title: "Odd"},
-		{At: now.Add(-50 * time.Hour), Action: "add movie", Title: "Old", Reason: "why"},
-	}}
-	_, body, _ := send(t, f, get("/activity"))
-	for _, want := range []string{"Added Old from your watchlist", "<span>why</span>", "Today", past(now.Add(-50*time.Hour), now), "Would get New", "Other: Odd"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("no %q in the page", want)
-		}
-	}
-	if _, body, _ := send(t, &fakeSource{}, get("/activity")); !strings.Contains(body, "Nothing yet") {
-		t.Error("no words for an empty list")
-	}
-}
-
-func TestActivityLinksToTitles(t *testing.T) {
-	now := time.Now()
-	f := &fakeSource{
-		decisions: []store.Decision{
-			{At: now, Action: "grab", Kind: "series", Title: "Fog & Tide S02E03"},
-			{At: now, Action: "undo", Kind: "movie", Title: "Pell"},
-			{At: now, Action: "add movie", Kind: "movie", Title: "Gone"},
-			{At: now, Action: "add movie", Kind: "movie", Title: "Twice"},
-			{At: now, Action: "add movie", Title: "Pell"}, // from before a kind was kept
-		},
-		pages: []supervisor.Page{{Kind: "series", ID: 4, Title: "Fog & Tide"}, {Kind: "movie", ID: 5, Title: "Pell"}, {Kind: "movie", ID: 6, Title: "Twice"}, {Kind: "movie", ID: 7, Title: "Twice"}, {Kind: "series", ID: 8, Title: "Gone"}},
-	}
-	_, body, _ := send(t, f, get("/activity"))
-	for _, want := range []string{
-		`<p>Started getting season 2, episode 3 of <a href="/title/series/4">Fog &amp; Tide</a></p>`,
-		`<p>Took <a href="/title/movie/5">Pell</a> off your watchlist again</p>`,
-		"<p>Added Gone from your watchlist</p>", "<p>Added Twice from your watchlist</p>", "<p>Added Pell from your watchlist</p>",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("no %q in the page", want)
-		}
-	}
-}
-
 func TestAssets(t *testing.T) {
-	for path, kind := range map[string]string{"style.css": "text/css", "inter.woff2": "font/woff2", "favicon.svg": "image/svg+xml", "refresh.js": "text/javascript", "manifest.json": "application/json", "icon-180.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png"} {
+	for path, kind := range map[string]string{"style.css": "text/css", "inter.woff2": "font/woff2", "favicon.svg": "image/svg+xml", "refresh.js": "text/javascript", "logs.js": "text/javascript", "manifest.json": "application/json", "icon-180.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png"} {
 		if res, _, _ := send(t, &fakeSource{}, get("/assets/"+path)); res.Code != http.StatusOK || !strings.HasPrefix(res.Header().Get("Content-Type"), kind) {
 			t.Errorf("%s: %d %s", path, res.Code, res.Header().Get("Content-Type"))
 		}

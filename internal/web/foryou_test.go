@@ -73,7 +73,7 @@ func TestForYouButtons(t *testing.T) {
 
 func TestForYouIsHiddenWhenOff(t *testing.T) {
 	for on, f := range map[bool]*fakeSource{false: {}, true: {forYou: suggestions()}} {
-		_, body, _ := send(t, f, get("/activity"))
+		_, body, _ := send(t, f, get("/logs"))
 		if strings.Contains(body, `href="/for-you"`) != on {
 			t.Errorf("on is %v, and the menu says otherwise", on)
 		}

@@ -183,7 +183,9 @@ func (s *Supervisor) takeFilm(ctx context.Context, m arr.Movie, p store.Pack, ou
 		film.Quality = whole.Quality
 	}
 	if err := s.act(ctx, "import", kindFilm, m.Title, "it's in a collection: "+p.Name,
-		func() error { return s.radarr.ImportParsed(ctx, m.ID, p.Hash, film.at(p.Path), film.Parsed) }); err != nil {
+		func() error {
+			return s.takes(ctx, p.Hash, func() error { return s.radarr.ImportParsed(ctx, m.ID, p.Hash, film.at(p.Path), film.Parsed) })
+		}); err != nil {
 		return false, err
 	}
 	if queued {

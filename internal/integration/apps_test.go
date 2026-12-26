@@ -295,6 +295,20 @@ func (a *app) insert(t *testing.T, table string, rows ...row) {
 	}
 }
 
+// count returns the number that a query of the app's database results in.
+func (a *app) count(t *testing.T, query string) (n int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(a.data, strings.ToLower(a.name)+".db")+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.QueryRowContext(t.Context(), query).Scan(&n); err != nil {
+		t.Fatalf("%s: %s: %v", a.name, query, err)
+	}
+	return n
+}
+
 func (a *app) exec(t *testing.T, query string, values ...any) {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(a.data, strings.ToLower(a.name)+".db")+"?_pragma=busy_timeout(10000)")
@@ -351,26 +365,6 @@ func seedSonarr(t *testing.T, a *app, root string) {
 	}
 	const episodeFileDeleted = 5
 	a.insert(t, "History", row{"EpisodeId": 3, "SeriesId": 1, "SourceTitle": "x", "Date": added, "Quality": quality, "Data": "{}", "EventType": episodeFileDeleted, "Languages": "[1]"})
-}
-
-// seedEpisodeFile gives episode 1 a file that was downloaded as a release.
-func seedEpisodeFile(t *testing.T, a *app, path, hash string) {
-	t.Helper()
-	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte("x"), 0o600)); err != nil {
-		t.Fatal(err)
-	}
-	a.insert(t, "EpisodeFiles", row{
-		"Id": 1, "SeriesId": 1, "SeasonNumber": 1, "RelativePath": filepath.Base(path), "Size": 1, "DateAdded": added,
-		"Quality": quality, "Languages": "[1]", "IndexerFlags": 0, "ReleaseType": 1,
-	})
-	a.exec(t, `UPDATE "Episodes" SET "EpisodeFileId" = 1 WHERE "Id" = 1`)
-	const grabbed, imported = 1, 3
-	for _, event := range []int{grabbed, imported} {
-		a.insert(t, "History", row{
-			"EpisodeId": 1, "SeriesId": 1, "SourceTitle": "Test Show S01E01 1080p WEB-DL x264-POP", "Date": added, "Quality": quality,
-			"Data": "{}", "EventType": event, "Languages": "[1]", "DownloadId": strings.ToUpper(hash),
-		})
-	}
 }
 
 // seedFinishedShow adds a show with three seasons of three episodes, IDs 11 to 19. It has the first

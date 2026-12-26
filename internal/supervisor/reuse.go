@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -60,11 +61,137 @@ func (s *Supervisor) inUse(ctx context.Context, hash string) (bool, error) {
 	return s.imported(ctx, hash, since)
 }
 
-// mustStay reports whether a torrent that is given up on stays in the client. Unlike inUse it lets go of
-// one that supervisarr knows nothing about, as when the user swaps what they grabbed themselves.
-func (s *Supervisor) mustStay(ctx context.Context, hash string) (bool, error) {
-	if s.torrents == nil || hash == "" {
+// takingFor is how long an app may take to import a file from a torrent that it was told to.
+const takingFor = time.Hour
+
+// takingKey is where it's noted that an app was told to import from a torrent, or soon will be.
+func takingKey(hash string) string { return "torrent/taking/" + strings.ToLower(hash) }
+
+// takes has an app import something from a torrent that the client has already, so that nothing deletes it
+// meanwhile. The app only has it on record once it's done.
+func (s *Supervisor) takes(ctx context.Context, hash string, do func() error) error {
+	s.useLock.Lock()
+	defer s.useLock.Unlock()
+	if err := s.store.SetSearched(ctx, takingKey(hash), s.now()); err != nil || do == nil {
+		return err
+	}
+	return do()
+}
+
+// taking reports whether an app may still be importing from a torrent.
+func (s *Supervisor) taking(ctx context.Context, hash string) (bool, error) {
+	at, err := s.store.LastSearch(ctx, takingKey(hash))
+	return err != nil || s.now().Sub(at) < takingFor, err
+}
+
+// inUnreadable reports whether a torrent may be part of a swap that can't be read.
+func (s *Supervisor) inUnreadable(ctx context.Context, hash string) (bool, error) {
+	swaps, err := s.store.Unreadable(ctx)
+	for _, text := range swaps {
+		// One that is cut short may have lost the hash.
+		if !json.Valid([]byte(text)) || strings.Contains(strings.ToLower(text), strings.ToLower(hash)) {
+			return true, err
+		}
+	}
+	return err != nil, err
+}
+
+// knows reports whether an app has a title, managed or not. It forgets where the files of one that is removed
+// came from.
+func (s *Supervisor) knows(ctx context.Context, kind string, id int) (bool, error) {
+	if kind == kindFilm {
+		if s.radarr == nil {
+			return false, nil
+		}
+		movies, err := s.radarr.Movies(ctx)
+		return slices.ContainsFunc(movies, func(m arr.Movie) bool { return m.ID == id }), err
+	}
+	if s.sonarr == nil {
 		return false, nil
+	}
+	shows, err := s.sonarr.Series(ctx)
+	return slices.ContainsFunc(shows, func(sh arr.Series) bool { return sh.ID == id }), err
+}
+
+// untraced reports whether a title has a file that the app can't say the origin of, as after the title was
+// removed and added again. One that it had before since is from something else than a torrent added then.
+func (s *Supervisor) untraced(ctx context.Context, kind string, id int, since time.Time) (bool, error) {
+	var ids []int
+	var files []arr.HeldFile
+	if kind == kindFilm {
+		file, from, err := s.fileOf(ctx, kind, id, 0)
+		if err != nil || file == 0 || from.Hash != "" {
+			return err != nil, err
+		}
+		ids = []int{file}
+		if files, err = s.radarr.Files(ctx, id); err != nil {
+			return true, err
+		}
+	} else {
+		past, err := s.sonarr.Past(ctx, id)
+		if err != nil {
+			return true, err
+		}
+		episodes, err := s.sonarr.Episodes(ctx, id)
+		if err != nil {
+			return true, err
+		}
+		for _, e := range episodes {
+			if e.HasFile && past.Origin(e.ID).Hash == "" {
+				ids = append(ids, e.FileID)
+			}
+		}
+		if len(ids) == 0 {
+			return false, nil
+		}
+		if files, err = s.sonarr.Files(ctx, id); err != nil {
+			return true, err
+		}
+	}
+	return slices.ContainsFunc(ids, func(id int) bool {
+		i := slices.IndexFunc(files, func(f arr.HeldFile) bool { return f.ID == id })
+		return i < 0 || files[i].Added.IsZero() || !files[i].Added.Before(since)
+	}), nil
+}
+
+// drop takes a download for a title out of its app's queue, and out of the client if nothing can be using it.
+func (s *Supervisor) drop(ctx context.Context, kind string, id int, q arr.Download) error {
+	s.useLock.Lock()
+	defer s.useLock.Unlock()
+	var app *arr.Client
+	if kind == kindFilm {
+		app = &s.radarr.Client
+	} else {
+		app = &s.sonarr.Client
+	}
+	var err error
+	stays := q.State == "importing"
+	switch {
+	case stays:
+	case q.Protocol == "usenet":
+		// Each is a download of its own, so none can have been there before.
+		if stays, err = s.imported(ctx, q.Hash, time.Time{}); err == nil && !stays {
+			var known bool
+			known, err = s.knows(ctx, kind, id)
+			stays = !known
+		}
+	default:
+		stays, err = s.mustStay(ctx, kind, id, q.Hash)
+	}
+	if err != nil {
+		return err
+	}
+	if stays {
+		return app.ClearDownload(ctx, q.QueueID)
+	}
+	return app.DropDownload(ctx, q.QueueID)
+}
+
+// mustStay reports whether a torrent for a title that is given up on stays in the client. It does unless
+// it's sure that nothing plays from it, and nobody can tell without a client.
+func (s *Supervisor) mustStay(ctx context.Context, kind string, id int, hash string) (bool, error) {
+	if s.torrents == nil || hash == "" {
+		return true, nil
 	}
 	had, err := s.store.LastSearch(ctx, hadKey(hash))
 	if err != nil || !had.IsZero() {
@@ -74,20 +201,40 @@ func (s *Supervisor) mustStay(ctx context.Context, hash string) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	return s.imported(ctx, hash, since)
+	if used, err := s.imported(ctx, hash, since); err != nil || used {
+		return true, err
+	}
+	// Only then is it sure that the app hadn't forgotten yet what it said nothing of.
+	if known, err := s.knows(ctx, kind, id); err != nil {
+		return true, err
+	} else if known && !since.IsZero() {
+		if maybe, err := s.untraced(ctx, kind, id, since); err != nil || !maybe {
+			return err != nil, err
+		}
+	}
+	// Nothing can have come from one that has no whole file yet.
+	files, err := s.torrents.Files(ctx, hash)
+	if errors.Is(err, qbit.ErrNotFound) {
+		return true, nil
+	}
+	return err != nil || slices.ContainsFunc(files, qbit.File.Done), err
 }
 
 // imported reports whether any film or episode came from a torrent since it was added. One from before
 // counts for as long as it has a file, as a client that is still starting says that it has no torrents.
 func (s *Supervisor) imported(ctx context.Context, hash string, since time.Time) (bool, error) {
-	none := true
+	if maybe, err := s.inUnreadable(ctx, hash); err != nil || maybe {
+		return true, err
+	}
+	if now, err := s.taking(ctx, hash); err != nil || now {
+		return true, err
+	}
 	if s.radarr != nil {
 		imports, err := s.radarr.ImportsFrom(ctx, hash)
 		if err != nil {
 			return false, err
 		}
 		if len(imports) > 0 {
-			none = false
 			movies, err := s.radarr.Movies(ctx)
 			if err != nil {
 				return false, err
@@ -106,7 +253,6 @@ func (s *Supervisor) imported(ctx context.Context, hash string, since time.Time)
 		}
 		shows := map[int][]arr.Episode{}
 		for _, i := range imports {
-			none = false
 			if i.At.After(since) {
 				return true, nil
 			}
@@ -119,9 +265,6 @@ func (s *Supervisor) imported(ctx context.Context, hash string, since time.Time)
 				return true, nil
 			}
 		}
-	}
-	if !none {
-		return false, nil
 	}
 	// The apps may have forgotten.
 	return s.store.HasPack(ctx, hash)
@@ -178,19 +321,8 @@ func (s *Supervisor) lacks(ctx context.Context, t store.Target, r arr.Release) b
 
 func (s *Supervisor) lacksWanted(ctx context.Context, t store.Target, r arr.Release) (bool, error) {
 	d := grabbed{kind: t.Kind, id: t.ID, title: t.Title, hash: r.Hash, name: r.Title, wanted: wantedFrom(r)}
-	noted := 0
-	keys := s.lacksKeys(ctx, d)
-	for _, key := range keys {
-		names, err := s.store.SwappedOut(ctx, key)
-		if err != nil {
-			return false, err
-		}
-		if slices.ContainsFunc(names, func(n string) bool { return plain(n) == plain(r.Title) }) {
-			noted++
-		}
-	}
-	if noted > 0 && noted == len(keys) {
-		return true, nil
+	if noted, err := s.lacksNoted(ctx, d); err != nil || noted {
+		return noted, err
 	}
 	if r.Hash == "" {
 		return false, nil
@@ -216,6 +348,22 @@ func (s *Supervisor) lacksWanted(ctx context.Context, t store.Target, r arr.Rele
 	}
 	_, f, err := s.fault(ctx, d, files)
 	return f.why != "", err
+}
+
+// lacksNoted reports whether it's on record that a release lacks all that it would be grabbed for.
+func (s *Supervisor) lacksNoted(ctx context.Context, d grabbed) (bool, error) {
+	noted := 0
+	keys := s.lacksKeys(ctx, d)
+	for _, key := range keys {
+		names, err := s.store.SwappedOut(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(names, func(n string) bool { return plain(n) == plain(d.name) }) {
+			noted++
+		}
+	}
+	return noted > 0 && noted == len(keys), nil
 }
 
 // clearLacking clears a torrent in use that wasn't in the queue yet when it turned out to lack what it was

@@ -3,6 +3,7 @@ package arr
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -293,11 +294,15 @@ type Release struct {
 	Hash       string  `json:"infoHash"` // of its torrent, if the indexer says
 	Protocol   string  `json:"protocol"` // torrent or usenet
 	Quality    Quality `json:"quality"`
+	Size       int64   `json:"size"`
+	Group      string  `json:"releaseGroup"`
+	Movie      int     `json:"mappedMovieId"`  // which it's of, or 0
+	Series     int     `json:"mappedSeriesId"` // likewise
 	// Rejections is why the app didn't approve the release.
 	Rejections []string `json:"rejections"`
 	Minutes    float64  `json:"ageMinutes"` // since it was posted
 	Score      int      `json:"customFormatScore"`
-	Weight     int      `json:"qualityWeight"` // where its quality is in the profile, higher for better
+	Weight     int      `json:"qualityWeight"` // where its quality is in the profile, higher for better: see Rank
 	Episodes   []struct {
 		ID int `json:"id"`
 	} `json:"mappedEpisodeInfo"`
@@ -307,6 +312,12 @@ type Release struct {
 	Wanted []int `json:"-"`
 	// Films is set on a collection of films that is taken for one of them.
 	Films bool `json:"-"`
+}
+
+// Rank compares two releases by quality, then score, and is above 0 when a is the better one. The
+// weight's last two digits are the revision: a repack isn't a better quality, however bad its score.
+func Rank(a, b Release) int {
+	return cmp.Or(cmp.Compare(a.Weight/100, b.Weight/100), cmp.Compare(a.Score, b.Score))
 }
 
 // seriesPack is how Sonarr turns down every release with more than one season. It leaves them for
@@ -366,15 +377,16 @@ type Download struct {
 	// TimeLeft is the download client's own estimate, or 0 without one.
 	TimeLeft Span `json:"timeleft"`
 	// QueueID is the app's ID for it. The episodes of a season pack each have their own.
-	QueueID int    `json:"id"`
-	Hash    string `json:"downloadId"`
-	Name    string `json:"title"`
-	Path    string `json:"outputPath"` // where its files are, once it has them
-	Status  string `json:"status"`
-	State   string `json:"trackedDownloadState"`
-	Health  string `json:"trackedDownloadStatus"`
-	Series  int    `json:"seriesId"`     // of an episode
-	Season  int    `json:"seasonNumber"` // of an episode
+	QueueID  int    `json:"id"`
+	Hash     string `json:"downloadId"`
+	Name     string `json:"title"`
+	Path     string `json:"outputPath"` // where its files are, once it has them
+	Status   string `json:"status"`
+	State    string `json:"trackedDownloadState"`
+	Health   string `json:"trackedDownloadStatus"`
+	Protocol string `json:"protocol"`     // usenet or torrent
+	Series   int    `json:"seriesId"`     // of an episode
+	Season   int    `json:"seasonNumber"` // of an episode
 }
 
 // Span is a length of time, which the apps write as 1.02:03:04 with the days first.
@@ -466,6 +478,9 @@ type historyRecord struct {
 	EpisodeID int       `json:"episodeId"`
 	EventType string    `json:"eventType"`
 	Date      time.Time `json:"date"`
+	Data      struct {
+		Dropped string `json:"droppedPath"` // where the file of an import was in its download
+	} `json:"data"`
 }
 
 // hadFile reports whether an event since then means that there was a file.

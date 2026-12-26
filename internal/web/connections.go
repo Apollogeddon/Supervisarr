@@ -10,55 +10,50 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
-// connection is how an app is doing, in the user's words.
-type connection struct {
-	Name, State, Tone, Detail string
-	Stops                     string // what can't happen without it, when it doesn't work
-	Says                      string // that it doesn't
-}
+// client is what the torrent client is called.
+const client = "Client"
 
 // stops is what each app is for.
 var stops = map[string]string{
 	"Plex":           "New titles on your watchlist aren't picked up until it answers.",
-	"Radarr":         "New films can't start until it answers.",
-	"Sonarr":         "New episodes can't start until it answers.",
-	"Torrent client": "New downloads can't start until it answers.",
+	"Radarr":         "New films can't start, and your films are missing from this page, until it answers.",
+	"Sonarr":         "New episodes can't start, and your shows are missing from this page, until it answers.",
+	client:           "New downloads can't start until it answers.",
 	"Home Assistant": "It isn't told about titles that are ready.",
 }
 
-// newConnections also returns those that don't work.
-func newConnections(in []supervisor.Connection, now time.Time) (out, broken []connection) {
-	for _, c := range in {
-		v := connection{Name: c.Name, State: "Connected", Tone: "tone-ok"}
-		switch {
-		case errors.Is(c.Err, supervisor.ErrWrongKey):
-			v.State, v.Tone, v.Detail = "Wrong API key", "tone-warn", "It turned the key down"
-		case c.Err != nil:
-			v.State, v.Tone, v.Detail = "Not working", "tone-warn", "Problem: "+cause(c.Err)
-			if !c.At.IsZero() {
-				v.Detail += ". Last worked " + ago(now.Sub(c.At))
+// indicator is how one service or indexer is doing. Says is empty for one that works.
+type indicator struct{ Mark, Name, Says string }
+
+// newServices says how each app is doing, and what the ones that don't work stop.
+func newServices(st supervisor.Status, now time.Time) (all []indicator, broken []trouble) {
+	for _, c := range st.Connections {
+		one := indicator{Mark: markOK, Name: c.Name}
+		if c.Err == nil {
+			switch {
+			case c.Version == "" && c.At.IsZero():
+				one.Mark, one.Says = markUnknown, "Not checked"
+			case st.Health.Unchecked(c.Name):
+				one.Mark, one.Says = markUnknown, "Couldn't be checked"
 			}
-		case c.Version != "":
-			v.Detail = "Version " + c.Version
-		case !c.At.IsZero():
-			v.Detail = "Last used " + ago(now.Sub(c.At))
-		default:
-			v.State, v.Tone, v.Detail = "Not used yet", "tone-wait", "Nothing to do with it so far"
+			all = append(all, one)
+			continue
 		}
-		out = append(out, v)
-		if c.Err != nil {
-			name := c.Name
-			if name == "Torrent client" {
-				name = "The torrent client"
-			}
-			v.Stops, v.Says = stops[c.Name], name+" isn't answering"
-			if errors.Is(c.Err, supervisor.ErrWrongKey) {
-				v.Says, v.Stops = name+" turned down its API key", strings.Replace(v.Stops, "until it answers", "until the key in the settings is right", 1)
-			}
-			broken = append(broken, v)
+		name := c.Name
+		if name == client {
+			name = "The client"
 		}
+		one.Mark, one.Says = markWarn, "Not answering"
+		t := trouble{Key: c.Name, Says: name + " isn't answering", Stops: stops[c.Name], Details: []string{"Problem: " + cause(c.Err) + "."}}
+		if errors.Is(c.Err, supervisor.ErrWrongKey) {
+			one.Says, t.Says, t.Details = "Wrong key", name+" turned down its API key", nil
+			t.Stops = strings.Replace(t.Stops, "until it answers", "until the key in the settings is right", 1)
+		} else if !c.At.IsZero() {
+			t.Details[0] += " It last worked " + ago(now.Sub(c.At)) + "."
+		}
+		all, broken = append(all, one), append(broken, t)
 	}
-	return out, broken
+	return all, broken
 }
 
 // cause is the short reason at the bottom of a network error, without the address.

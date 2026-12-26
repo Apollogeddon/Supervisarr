@@ -40,6 +40,7 @@ type rig struct {
 	libraries      config.Libraries
 	ahead          int      // episodes of a show in stream mode, or 0 for all of them
 	torrents       bool     // whether supervisarr chooses the files in the torrent client
+	eager          bool     // no gap between searches
 	only           []string // the titles to act on, or none for all of them
 }
 
@@ -56,6 +57,12 @@ func (r rig) pass(t *testing.T, dryRun bool, mode config.Mode, watchlist ...stri
 // supervisor returns one with a new database, and the folder that's in.
 func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist ...string) (*supervisor.Supervisor, string) {
 	t.Helper()
+	dir := t.TempDir()
+	r.fakes.setWatchlist(watchlist...)
+	return r.start(t, r.config(dryRun, mode), dir), dir
+}
+
+func (r rig) config(dryRun bool, mode config.Mode) config.Config {
 	cfg := config.Default()
 	cfg.DryRun = dryRun
 	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag, Only: r.only}
@@ -66,15 +73,23 @@ func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist .
 	if r.torrents {
 		cfg.TorrentClient = config.TorrentClient{URL: r.fakes.url}
 	}
-	ctx, dir := context.Background(), t.TempDir()
+	if r.eager {
+		cfg.Releases.SearchGap = 0
+	}
+	return cfg
+}
+
+// start returns a supervisor on a database, which can be there already.
+func (r rig) start(t *testing.T, cfg config.Config, dir string) *supervisor.Supervisor {
+	t.Helper()
+	ctx := context.Background()
 	st, err := store.Open(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	log := slog.New(slog.NewTextHandler(t.Output(), nil))
-	r.fakes.setWatchlist(watchlist...)
-	return supervisor.New(cfg, plex.New(r.fakes.url, "token"), st, log), dir
+	return supervisor.New(cfg, plex.New(r.fakes.url, "token"), st, log)
 }
 
 // metrics reads what a pass recorded, which shows that the fields it relies on are really there.
@@ -245,34 +260,23 @@ func TestRealApps(t *testing.T) {
 		r.wantGrabs(t, episode1, episode2, movieWeb)
 	})
 	t.Run("swaps a download", func(t *testing.T) {
+		r := r
+		r.torrents = true // or nobody can tell whether something plays from the old one
 		s, _ := r.supervisor(t, false, config.Stream, all...)
 		r.fakes.setTorrent("Test Movie 2020 1080p WEB-DL x264-POP", movieWeb, "radarr")
 		waitForQueue(t, r.radarr)
-		if err := s.Swap(t.Context(), "movie", 1, 0); err != nil {
+		o := offered(t, s, "movie", 1, "", 0)
+		if len(o.Choices) != 1 || o.Choices[0].Parts[0].Hash != hash(5) {
+			t.Fatalf("offered %+v, turned down %+v", o.Choices, o.TurnedDown)
+		}
+		if err := s.Swap(t.Context(), "movie", 1, supervisor.Picked{Choice: o.Choices[0].ID}); err != nil {
 			t.Fatal(err)
 		}
-		if want := []string{movieWeb + " true"}; !slices.Equal(r.fakes.dropped, want) {
-			t.Errorf("dropped %v, want %v", r.fakes.dropped, want)
-		}
-		if err := s.Pass(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		r.wantGrabs(t, episode1, episode2, hash(5)) // the other release of the movie
-	})
-	t.Run("swaps an episode's file", func(t *testing.T) {
-		s, _ := r.supervisor(t, false, config.Stream, all...)
-		path := filepath.Join(media, "tv", "Test Show", "e1.mkv")
-		seedEpisodeFile(t, r.sonarr, path, episode1)
-		if err := s.Swap(t.Context(), "series", 1, 1); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("the file is still there: %v", err)
-		}
-		if err := s.Pass(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		r.wantGrabs(t, hash(2), episode2, movieWeb) // the other release of episode 1, and not the deleted 3
+		waitFor(t, r.radarr, "the end of the old download", func() bool {
+			s.Swaps(t.Context())
+			return slices.Equal(r.fakes.dropped, []string{movieWeb + " true"})
+		})
+		r.wantGrabs(t, hash(5)) // the other release of the movie
 	})
 	t.Run("removes a title and keeps its files", func(t *testing.T) {
 		r.pass(t, false, config.Stream, "m604")

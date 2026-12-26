@@ -278,9 +278,7 @@ func TestSwapsWithoutDroppingATorrentInUse(t *testing.T) {
 			if err := h.store.SetSearched(t.Context(), tc.note, testNow); err != nil {
 				t.Fatal(err)
 			}
-			if err := h.Swap(t.Context(), kindShow, 1, 1); err != nil {
-				t.Fatal(err)
-			}
+			h.dropDownload(t, 1)
 			if len(s.writes) != 1 || !strings.Contains(s.writes[0], tc.want) {
 				t.Errorf("wrote %v, want %s", s.writes, tc.want)
 			}
@@ -292,6 +290,9 @@ func TestSwapsWithoutDroppingATorrentInUse(t *testing.T) {
 func TestDropsAPackWhoseFirstEpisodeIsThere(t *testing.T) {
 	torrents, s := inUse()
 	s.history = nil
+	for id := 1; id <= 3; id++ {
+		s.files = append(s.files, obj{"id": id, "dateAdded": "2025-01-01T00:00:00Z"})
+	}
 	torrents.files = holding("S01E01.mkv", "S01E02.mkv")
 	h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
 	h.startAtFour(t)

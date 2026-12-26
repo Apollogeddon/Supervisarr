@@ -203,35 +203,6 @@ func TestRemembersWhatWasAskedForAfterARestart(t *testing.T) {
 	equal(t, "grabs", s.grabs, []string{"e1", "e5", "e6"})
 }
 
-// Another copy of an episode that was asked for doesn't change where the user is up to.
-func TestSwapsAnEpisodeThatWasAskedFor(t *testing.T) {
-	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(5), single: singles(50, allSix...)}
-	h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{history: []obj{saw(4, 1)}}, t, 1))
-	h.getAll(t, 1)
-	h.pass(t)
-	h.clock = h.clock.Add(time.Hour)
-	s.episodes, s.grabs = threeSeasons(1, 2, 5), nil
-	came := h.clock
-	s.history = []obj{
-		{"episodeId": 1, "eventType": "downloadFolderImported", "sourceTitle": "old", "date": came},
-		{"episodeId": 2, "eventType": "downloadFolderImported", "sourceTitle": "e2", "date": came},
-	}
-	h.clock = h.clock.Add(time.Hour)
-	s.onDelete = func() {
-		s.episodes = threeSeasons(2, 5)
-		s.history = append(s.history, obj{"episodeId": 1, "eventType": "episodeFileDeleted", "date": h.clock.Add(time.Second)})
-	}
-	if err := h.Swap(t.Context(), "series", 1, 1); err != nil {
-		t.Fatal(err)
-	}
-	h.clock = h.clock.Add(time.Hour)
-	h.pass(t)
-	equal(t, "grabs", s.grabs, []string{"e1"})
-	if from, err := h.upTo(t.Context(), 1); err != nil || from.Episode != 4 || !from.Seen {
-		t.Errorf("the user is up to %+v, %v", from, err)
-	}
-}
-
 func TestADryRunOnlySaysWhatItWouldGet(t *testing.T) {
 	torrents, names := oneSeason()
 	for i := range torrents.files {

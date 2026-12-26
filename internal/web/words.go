@@ -158,6 +158,8 @@ func missing(t supervisor.TitleStatus) string {
 func problem(t supervisor.TitleStatus) string {
 	turned := strings.ToLower(t.TurnedDown)
 	switch {
+	case t.NoIndexer:
+		return "None of " + appOf(t.Kind) + "'s indexers is working, so it can't be searched for."
 	case t.Reason == "":
 		return ""
 	case strings.Contains(t.Reason, "could not be grabbed"):
@@ -176,6 +178,9 @@ func problem(t supervisor.TitleStatus) string {
 
 // looksAgain says when a title is searched for next.
 func looksAgain(t supervisor.TitleStatus, now time.Time) string {
+	if t.NoIndexer {
+		return "It goes on by itself once one works."
+	}
 	if wait := t.Next.Sub(now); wait > 0 {
 		return "It looks again in " + span(wait) + "."
 	}
@@ -221,6 +226,8 @@ func where(t supervisor.TitleStatus, only supervisor.State, now time.Time) strin
 		return comesOut(t.Upcoming, now)
 	}
 	switch {
+	case watch != "" && t.NoIndexer:
+		return watch + ". Can't look for " + missing(t) + ", as no indexer works"
 	case watch != "" && t.Count(supervisor.Looking) > 0 && t.Reason != "":
 		return watch + ". Can't find " + missing(t) + " yet"
 	case watch != "":
@@ -239,6 +246,9 @@ func where(t supervisor.TitleStatus, only supervisor.State, now time.Time) strin
 
 func lookingFor(t supervisor.TitleStatus, now time.Time) string {
 	what := or(missing(t), "it")
+	if t.NoIndexer {
+		return "Can't look for " + what + ", as no indexer works"
+	}
 	if t.Reason != "" {
 		return "Can't find " + what + " yet"
 	}
@@ -251,7 +261,7 @@ func lookingFor(t supervisor.TitleStatus, now time.Time) string {
 // tone is the colour that goes with where.
 func tone(t supervisor.TitleStatus) string {
 	switch {
-	case t.CanSearch() && t.Reason != "":
+	case t.CanSearch() && (t.Reason != "" || t.NoIndexer):
 		return "tone-warn"
 	case t.Has(supervisor.Ready):
 		return "tone-ok"

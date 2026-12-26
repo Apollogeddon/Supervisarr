@@ -16,16 +16,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/logs"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
 const (
 	loadTimeout = 45 * time.Second
-	// linkTimeout is how long Activity waits to know which titles have a page. It does without.
+	// linkTimeout is how long Logs waits to know which titles have a page. It does without.
 	linkTimeout = 3 * time.Second
-	// shownDecisions is how many decisions Activity lists.
-	shownDecisions = 200
 )
 
 //go:embed pages.html
@@ -60,8 +59,13 @@ func words(text string) []word {
 type Source interface {
 	Status(ctx context.Context) (supervisor.Status, error)
 	Decisions(ctx context.Context, limit int) ([]store.Decision, error)
+	Lines() []logs.Line
+	Redact(text string) string
 	SearchNow(ctx context.Context, kind string, id int) error
-	Swap(ctx context.Context, kind string, id, episode int) error
+	OfferSwap(ctx context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error)
+	Swap(ctx context.Context, kind string, id int, pick supervisor.Picked) error
+	KeepLooking(ctx context.Context, kind string, id int, pick supervisor.Picked) error
+	StopSwap(ctx context.Context, kind string, id int) error
 	Keep(ctx context.Context, kind string, id int) error
 	StartFrom(ctx context.Context, kind string, id, episode int) error
 	GetAll(ctx context.Context, kind string, id, season int) error
@@ -89,6 +93,7 @@ type handler struct {
 	now    func() time.Time
 	guard  *guard
 	pages  *template.Template
+	paths  paths
 }
 
 // New returns the pages' handler, which asks for password. wake is called when a pass should run at
@@ -104,13 +109,17 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /new", h.guard.protect(h.pickOffer))
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
-	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
+	mux.HandleFunc("GET /logs", h.guard.protect(h.logs))
+	mux.HandleFunc("GET /activity", h.guard.protect(movedActivity))
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))
 	mux.HandleFunc("POST /again", h.guard.protect(h.act(whole(source.GetAgain), "again")))
-	mux.HandleFunc("POST /swap", h.guard.protect(h.act(source.Swap, "swap")))
+	mux.HandleFunc("POST /swap", h.guard.protect(h.act(picked(source.Swap), "swap")))
+	mux.HandleFunc("POST /swap/look", h.guard.protect(h.act(picked(source.KeepLooking), "look")))
+	mux.HandleFunc("POST /swap/stop", h.guard.protect(h.act(whole(source.StopSwap), "stop")))
+	mux.HandleFunc("GET /swap/{kind}/{id}", h.guard.protect(h.offerSwap))
 	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
-	mux.HandleFunc("POST /start", h.guard.protect(h.act(source.StartFrom, "start")))
-	mux.HandleFunc("POST /all", h.guard.protect(h.act(source.GetAll, "all")))
+	mux.HandleFunc("POST /start", h.guard.protect(h.act(oneOf(source.StartFrom), "start")))
+	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
 		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
@@ -168,16 +177,20 @@ func (h *handler) render(w http.ResponseWriter, status int, name string, data an
 
 // action does something to a title, or to one part of it when that isn't 0: the season for "all", and
 // an episode for the rest.
-type action func(ctx context.Context, kind string, id, part int) error
+type action func(r *http.Request, kind string, id, part int) error
+
+func oneOf(do func(context.Context, string, int, int) error) action {
+	return func(r *http.Request, kind string, id, part int) error { return do(r.Context(), kind, id, part) }
+}
 
 // whole is an action that is only for a whole title.
 func whole(do func(context.Context, string, int) error) action {
-	return func(ctx context.Context, kind string, id, _ int) error { return do(ctx, kind, id) }
+	return func(r *http.Request, kind string, id, _ int) error { return do(r.Context(), kind, id) }
 }
 
 func (h *handler) act(do action, name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<13)
 		id, err := strconv.Atoi(r.PostFormValue("id"))
 		tab, path, from := cameFrom(r, id)
 		refuse := func(status int, why failure) { h.fail(w, status, why.at(tab, path, from)) }
@@ -194,7 +207,7 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 			return
 		}
-		err = do(r.Context(), r.PostFormValue("kind"), id, part)
+		err = do(r, r.PostFormValue("kind"), id, part)
 		switch {
 		case errors.Is(err, supervisor.ErrUnknownTitle):
 			h.fail(w, http.StatusNotFound, gone(tab))
@@ -204,6 +217,12 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
 			refuse(http.StatusConflict, failure{What: "There is nothing to swap any more", Instead: "Its file or download has gone since you opened the page."})
+			return
+		case errors.Is(err, supervisor.ErrOldChoice), errors.Is(err, supervisor.ErrNotSearched):
+			refuse(http.StatusConflict, failure{What: "That copy isn't on offer any more", Instead: "Nothing was changed. Open Swap again to see what there is now."})
+			return
+		case errors.Is(err, supervisor.ErrSwapping):
+			refuse(http.StatusConflict, failure{What: "A swap is on its way already", Instead: "Stop that one first to pick another copy."})
 			return
 		case errors.Is(err, supervisor.ErrNothingToGet):
 			refuse(http.StatusConflict, failure{What: "There is nothing more to get", Instead: "Every episode that is out is here or on its way already."})
@@ -246,7 +265,10 @@ type notices struct {
 }
 
 // warning is something the user may need to do something about. Detail is what the computer says.
-type warning struct{ Text, Detail string }
+type warning struct {
+	Text, Detail string
+	err          error // that Detail is from
+}
 
 // withStatus draws a page from where every title is up to.
 func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string, view func(supervisor.Status, notices) any) {
@@ -257,8 +279,15 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 		h.unreadable(w, r, map[string]string{"overview": "Overview", "titles": "Titles"}[page], err)
 		return
 	}
-	h.render(w, http.StatusOK, page, view(st, newNotices(st, r.URL.Query().Get("done"), h.now())))
+	top := newNotices(st, r.URL.Query().Get("done"), h.now())
+	for i := range top.Warnings {
+		top.Warnings[i].Detail = h.source.Redact(top.Warnings[i].Detail)
+	}
+	h.render(w, http.StatusOK, page, view(st, top))
 }
+
+// onHold is why nothing is downloaded.
+const onHold = "Downloads are on hold, as there is too little free space. Delete something you've finished with."
 
 func newNotices(st supervisor.Status, done string, now time.Time) notices {
 	v := notices{DryRun: st.DryRun, Trial: trial(st.Limits), Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
@@ -266,37 +295,37 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 		v.Checked = "Watchlist checked " + ago(now.Sub(st.Last.At)) + "."
 		if st.Last.Err != nil {
 			v.Checked = ""
-			v.Warnings = append(v.Warnings, warning{"The last check, " + ago(now.Sub(st.Last.At)) + ", didn't finish. It's tried again by itself.", st.Last.Err.Error()})
+			v.Warnings = append(v.Warnings, warning{"The last check, " + ago(now.Sub(st.Last.At)) + ", didn't finish. It's tried again by itself.", st.Last.Err.Error(), st.Last.Err})
 		}
 	}
 	if st.Last.Full {
-		v.Warnings = append(v.Warnings, warning{Text: "Downloads are on hold, as there is too little free space. Delete something you've finished with."})
+		v.Warnings = append(v.Warnings, warning{Text: onHold})
 	}
 	for _, p := range st.Problems {
-		v.Warnings = append(v.Warnings, warning{"Some titles are missing from this page.", p.Error()})
+		v.Warnings = append(v.Warnings, warning{"Some titles are missing from this page.", p.Error(), p})
 	}
 	return v
 }
 
 // trial says for how many titles supervisarr is live, or nothing when that's all of them.
 func trial(l supervisor.Limits) *warning {
-	const rest = "For the rest it changes nothing, and Activity says what it would do. That's set by `watchlist.only` in the configuration file."
+	const rest = "For the rest it changes nothing, and Logs shows what it would do. That's set by `watchlist.only` in the configuration file."
 	switch {
 	case !l.On:
 		return nil
 	case !l.Known:
-		return &warning{"Only some titles are live.", rest}
+		return &warning{Text: "Only some titles are live.", Detail: rest}
 	case l.Titles == 0:
-		return &warning{"No title is live.", "Nothing on your watchlist is in the configuration file's `watchlist.only`, so supervisarr changes nothing and Activity says what it would do."}
+		return &warning{Text: "No title is live.", Detail: "Nothing on your watchlist is in the configuration file's `watchlist.only`, so supervisarr changes nothing and Logs shows what it would do."}
 	case l.Titles == 1:
-		return &warning{"Only 1 title is live.", rest}
+		return &warning{Text: "Only 1 title is live.", Detail: rest}
 	}
-	return &warning{fmt.Sprintf("Only %d titles are live.", l.Titles), rest}
+	return &warning{Text: fmt.Sprintf("Only %d titles are live.", l.Titles), Detail: rest}
 }
 
 // notLive is about a title that watchlist.only leaves out.
 var (
-	notLiveYet = warning{"This title isn't live yet.", "supervisarr changes nothing for it and only says what it would do, so there are no buttons here. To make it live, add it to `watchlist.only` in the configuration file."}
+	notLiveYet = warning{Text: "This title isn't live yet.", Detail: "supervisarr changes nothing for it and only says what it would do, so there are no buttons here. To make it live, add it to `watchlist.only` in the configuration file."}
 	notLive    = failure{What: "This title isn't live yet", Instead: "supervisarr only acts on the titles in `watchlist.only`, in the configuration file. Add this one there to use its buttons."}
 )
 
@@ -306,7 +335,11 @@ func doneNotice(done string) string {
 	case "search":
 		return "Searching now. This page changes once something is found, which can take a few minutes."
 	case "swap":
-		return "Swapping it. This page changes once another copy is found, which can take a few minutes."
+		return "Swapping it. The copy you have stays until the new one is ready."
+	case "look":
+		return "Looking for another copy. The one you have stays until there is one."
+	case "stop":
+		return "Stopped. What you have stays as it is."
 	case "start":
 		return "Starting from there. Episodes are looked for in the next check, which can take a few minutes."
 	case "all":

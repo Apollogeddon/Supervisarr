@@ -65,20 +65,23 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 			app.Version, app.Err = version, err
 		})
 	}
+	// In the order that pages list them.
+	if s.torrents != nil {
+		ask("Client", func(ctx context.Context) (string, error) {
+			version, err := s.torrents.Version(ctx)
+			if errors.Is(err, qbit.ErrLogin) {
+				err = ErrWrongKey
+			} else if errors.Is(err, qbit.ErrNotFound) {
+				err = errors.New("there is no client at its address")
+			}
+			return version, err
+		})
+	}
 	if s.radarr != nil {
 		ask("Radarr", s.radarr.Version)
 	}
 	if s.sonarr != nil {
 		ask("Sonarr", s.sonarr.Version)
-	}
-	if s.torrents != nil {
-		ask("Torrent client", func(ctx context.Context) (string, error) {
-			version, err := s.torrents.Version(ctx)
-			if errors.Is(err, qbit.ErrLogin) {
-				err = ErrWrongKey
-			}
-			return version, err
-		})
 	}
 	wg.Wait()
 	if s.cfg.HomeAssistant.URL != "" {

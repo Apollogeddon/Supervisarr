@@ -29,6 +29,8 @@ type fakeTorrents struct {
 	apps   []*fakeArr // which it gets its torrents from
 	had    []string   // the hashes that it had before any of that
 	noList bool       // it can't say what it has
+
+	deleted []string
 }
 
 // fakeClients are the clients by address, for the harness to tie to its apps.
@@ -109,6 +111,10 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(f.files)
+	})
+	mux.HandleFunc("POST /api/v2/torrents/delete", func(_ http.ResponseWriter, r *http.Request) {
+		f.deleted = append(f.deleted, r.FormValue("hashes"))
+		delete(f.more, r.FormValue("hashes"))
 	})
 	mux.HandleFunc("POST /api/v2/torrents/filePrio", func(_ http.ResponseWriter, r *http.Request) {
 		f.calls++
@@ -234,7 +240,7 @@ func airing(episodes []obj) []obj {
 // With the files to choose from, a well-seeded pack goes before single episodes however few are wanted.
 func TestPacksGoFirstWhenFilesCanBeChosen(t *testing.T) {
 	hashed := func(o obj, weight, score int) obj {
-		return with(o, obj{"infoHash": "ABC", "qualityWeight": weight, "customFormatScore": score})
+		return with(o, obj{"infoHash": "ABC", "qualityWeight": 100 * weight, "customFormatScore": score})
 	}
 	singles := []obj{release("e1", 90, 1), release("e2", 90, 2), release("e3", 90, 3)}
 	pick := func(more ...obj) []obj { return append(slices.Clone(singles), more...) }
@@ -259,6 +265,7 @@ func TestPacksGoFirstWhenFilesCanBeChosen(t *testing.T) {
 		"nothing when there is no pack":   {true, sixEpisodes(), singles, nil, ""},
 		"the better quality":              {true, sixEpisodes(), pick(several("series", 90, 1, 9), hashed(pack("s1", 20, allSix...), 2, 0)), []string{"s1"}, "[1 2 3]"},
 		"then the better score":           {true, sixEpisodes(), pick(hashed(pack("s1", 90, allSix...), 1, 0), several("series", 20, 1, 9)), []string{"series"}, "[1 2 3]"},
+		"not a repack of a worse one":     {true, sixEpisodes(), pick(with(hashed(pack("repack", 90, allSix...), 1, -9), obj{"qualityWeight": 102}), hashed(pack("s1", 20, allSix...), 1, 9)), []string{"s1"}, "[1 2 3]"},
 		"then the most seeders":           {true, sixEpisodes(), pick(several("series", 20, 1, 0), hashed(pack("s1", 90, allSix...), 1, 0)), []string{"s1"}, "[1 2 3]"},
 		"but not with too few seeders":    {true, airing(sixEpisodes()), pick(several("series", 2, 9, 9)), []string{"e1", "e2", "e3"}, "<nil>"},
 		"nor when the files are not ours": {false, sixEpisodes(), pick(several("series", 90, 9, 9)), []string{"e1", "e2", "e3"}, "<nil>"},

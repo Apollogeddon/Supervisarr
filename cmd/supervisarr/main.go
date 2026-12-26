@@ -15,6 +15,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/health"
+	"github.com/Apollogeddon/supervisarr/internal/logs"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
@@ -23,6 +24,9 @@ import (
 
 // version is set by the build.
 var version = "dev"
+
+// swapInterval is how often to look at the swaps that are on their way.
+const swapInterval = 15 * time.Second
 
 func main() {
 	path := flag.String("config", "/config/supervisarr.yaml", "path of the config file")
@@ -51,10 +55,28 @@ func main() {
 	}
 }
 
+// source is what the pages show.
+type source struct {
+	*supervisor.Supervisor
+	*logs.Log
+}
+
 func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger) (err error) {
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
+	}
+	kept, problem := logs.Open(cfg.DataDir, cfg.Plex.Token, cfg.Radarr.APIKey, cfg.Sonarr.APIKey, cfg.Web.Password, cfg.Web.APIKey, cfg.TorrentClient.Password)
+	defer func() {
+		if err != nil {
+			// The caller prints it, which the page would never show.
+			slog.New(kept.Handler()).Error("stopped", "err", err)
+		}
+		_ = kept.Close()
+	}()
+	log = slog.New(slog.NewMultiHandler(log.Handler(), kept.Handler()))
+	if problem != nil {
+		log.Warn("the log is only kept until supervisarr stops", "err", problem)
 	}
 	st, err := store.Open(ctx, cfg.DataDir)
 	if err != nil {
@@ -82,7 +104,7 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 		mux.Handle("/api/v1/", web.NewAPI(sup, cfg.Web.APIKey, version, log, soon))
 	}
 	if cfg.Web.Password != "" {
-		mux.Handle("/", web.New(sup, cfg.Web.Password, log, soon))
+		mux.Handle("/", web.New(source{sup, kept}, cfg.Web.Password, log, soon))
 	}
 	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
 	failed := make(chan error, 1)
@@ -90,23 +112,34 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	defer func() { _ = srv.Close() }()
 
 	go sup.KeepForYou(ctx)
+	go sup.WatchHealth(ctx)
 
 	tick := time.NewTicker(cfg.Interval)
 	defer tick.Stop()
+	// Between passes, so that a new copy takes the place of the old one soon after it has arrived.
+	swaps := time.NewTicker(swapInterval)
+	defer swaps.Stop()
 	for {
 		if err := sup.Pass(ctx); err == nil {
 			monitor.Good()
 		} else if ctx.Err() == nil {
 			log.Error("pass failed", "err", err)
 		}
-		select {
-		case <-ctx.Done():
-			log.Info("stopping")
-			return nil
-		case err := <-failed:
-			return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
-		case <-tick.C:
-		case <-wake:
+		for waiting := true; waiting; {
+			select {
+			case <-ctx.Done():
+				log.Info("stopping")
+				return nil
+			case err := <-failed:
+				return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
+			case <-swaps.C:
+				sup.Swaps(ctx)
+			case <-tick.C:
+				waiting = false
+			case <-wake:
+				sup.Swaps(ctx) // the user may have just asked for one
+				waiting = false
+			}
 		}
 	}
 }
