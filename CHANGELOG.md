@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.16.0...v0.17.0) (2026-12-26)
+
+
+### Features
+
+* list the whole watchlist on titles ([#49](https://github.com/Apollogeddon/Supervisarr/issues/49)) ([c871607](https://github.com/Apollogeddon/Supervisarr/commit/c87160709c577e1812e07e75105b012e1a51ec74))
+
 ## [0.16.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.15.1...v0.16.0) (2026-12-26)
 
 
