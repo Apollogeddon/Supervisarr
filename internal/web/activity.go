@@ -93,6 +93,7 @@ var said = map[string][2]string{
 	"clear":               {"Tidied up after %s", "Would tidy up after %s"},
 	"keep":                {"Started keeping %s for good", "Would keep %s for good"},
 	"swap":                {"Dropped a copy of %s, to find another", "Would drop a copy of %s, to find another"},
+	"unmonitor":           {"Stopped Radarr and Sonarr fetching %s by themselves", "Would stop Radarr and Sonarr fetching %s by themselves"},
 	"stop fetching":       {"Stopped looking for %s, as you deleted it", "Would stop looking for %s, as you deleted it"},
 	"use hard links":      {"Turned on hard links in %s", "Would turn on hard links in %s"},
 	"keep offline titles": {"Stopped Plex emptying the trash on %s", "Would stop Plex emptying the trash on %s"},

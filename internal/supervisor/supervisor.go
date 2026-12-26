@@ -132,6 +132,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 			return false, err
 		}
 	}
+	if err := s.unmonitor(ctx, lib); err != nil {
+		s.log.Error("could not stop Radarr or Sonarr from fetching titles by themselves", "err", err)
+	}
 	// After adding, as a new show may have been watched before.
 	if err := s.followProgress(ctx, lib); err != nil {
 		// What was known before still holds.

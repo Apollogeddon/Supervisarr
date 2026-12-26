@@ -28,6 +28,7 @@ type Series struct {
 	ID         int       `json:"id"`
 	Tags       []int     `json:"tags"`
 	Added      time.Time `json:"added"`
+	Monitored  bool      `json:"monitored"`
 	Statistics struct {
 		Files int `json:"episodeFileCount"`
 	} `json:"statistics"`
@@ -119,6 +120,12 @@ func (s *Sonarr) GetBest(ctx context.Context, id int) error {
 		return err
 	}
 	return s.command(ctx, "SeriesSearch", "seriesId", id)
+}
+
+// Unmonitor stops Sonarr from fetching shows by itself, whatever their episodes say. It still searches
+// when asked to, and imports.
+func (s *Sonarr) Unmonitor(ctx context.Context, ids []int) error {
+	return s.do(ctx, callTimeout, http.MethodPut, "series/editor", nil, map[string]any{"seriesIds": ids, "monitored": false}, nil)
 }
 
 // Episodes returns every episode of a show.

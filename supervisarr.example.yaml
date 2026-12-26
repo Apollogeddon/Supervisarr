@@ -99,7 +99,8 @@ watchlist:
   # download, for a client such as qBittorrent: stops when disk space runs low.
   # stream, for a client such as distribyted: can take whole packs, as only what you play takes space.
   mode: download
-  # Marks the titles supervisarr manages; it never touches one without it. Give a download client
+  # Marks the titles supervisarr manages; it never touches one without it. Those with it are
+  # unmonitored in Radarr and Sonarr, so that only supervisarr picks what to download. Give a download client
   # in Radarr and Sonarr the same tag to send these titles to that client.
   tag: supervisarr
 
