@@ -484,8 +484,8 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 		queued = maps.Clone(queued)
 		maps.DeleteFunc(queued, func(id int, d arr.Download) bool { return swapping[strings.ToLower(d.Hash)] && !mine[id] })
 	}
-	p := s.plan(episodes, had, asked, from)
-	t.CanStart, t.From = s.ahead() > 0, from
+	p := s.plan(ctx, episodes, had, asked, from)
+	t.CanStart, t.From = s.ahead(ctx) > 0, from
 	if from.Seen {
 		t.Watched = &from
 	}
@@ -540,7 +540,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 			estimated = estimated && (queued[e.ID].TimeLeft > 0 || queued[e.ID].Finished())
 		case missing[e.ID]:
 			state = Looking
-		case s.ahead() > 0 && from.Past(e.Season, e.Number):
+		case s.ahead(ctx) > 0 && from.Past(e.Season, e.Number):
 			state = Past
 		}
 		if n := len(t.Seasons); n == 0 || t.Seasons[n-1].Number != e.Season {

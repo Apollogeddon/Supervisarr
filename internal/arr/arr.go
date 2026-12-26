@@ -568,3 +568,39 @@ func idQuery(name string, id int) url.Values { return url.Values{name: {strconv.
 
 // keepFiles is how a title is removed: its files are the user's to delete.
 var keepFiles = url.Values{"deleteFiles": {"false"}, "addImportListExclusion": {"false"}}
+
+// withFiles is how a suggestion that nobody played is removed. Nothing else may use it.
+var withFiles = url.Values{"deleteFiles": {"true"}, "addImportListExclusion": {"false"}}
+
+// editTags is what either app's editor takes to add a tag to a title, or to remove one.
+func editTags(ids string, id, tag int, how string) map[string]any {
+	return map[string]any{ids: []int{id}, "tags": []int{tag}, "applyTags": how}
+}
+
+// ClientsFor returns the IDs of the download clients that titles with a tag go to: those with the tag, or
+// those without any when none has it.
+func (c *Client) ClientsFor(ctx context.Context, tag int) ([]int, error) {
+	var clients []struct {
+		ID     int   `json:"id"`
+		Enable bool  `json:"enable"`
+		Tags   []int `json:"tags"`
+	}
+	if err := c.get(ctx, "downloadclient", nil, &clients); err != nil {
+		return nil, err
+	}
+	var tagged, others []int
+	for _, d := range clients {
+		switch {
+		case !d.Enable:
+		case slices.Contains(d.Tags, tag):
+			tagged = append(tagged, d.ID)
+		case len(d.Tags) == 0:
+			others = append(others, d.ID)
+		}
+	}
+	if len(tagged) == 0 {
+		tagged = others
+	}
+	slices.Sort(tagged)
+	return tagged, nil
+}

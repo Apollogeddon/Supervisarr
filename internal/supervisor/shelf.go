@@ -60,6 +60,10 @@ func (s *Supervisor) KeptTitles(ctx context.Context) ([]KeptTitle, error) {
 	if err != nil {
 		return nil, err
 	}
+	picks, err := s.picks(ctx)
+	if err != nil {
+		return nil, err
+	}
 	asked := map[about]bool{}
 	for _, d := range decisions {
 		if d.Action == "keep" && !d.DryRun {
@@ -71,6 +75,9 @@ func (s *Supervisor) KeptTitles(ctx context.Context) ([]KeptTitle, error) {
 		known := d.TMDB
 		if kind == kindShow {
 			known = d.TVDB
+		}
+		if _, ok := picks[titleKey{kind, known}]; ok {
+			return false // only a suggestion so far
 		}
 		return !ours && (on[titleKey{kind, known}] || asked[about{kind, d.Title}])
 	}

@@ -316,7 +316,14 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	if err != nil {
 		return out, err
 	}
-	l := &learner{Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}}
+	picks, err := s.store.Picks(ctx)
+	if err != nil {
+		return out, err
+	}
+	l := &learner{Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}, picked: map[feed.Key]bool{}}
+	for _, p := range picks {
+		l.picked[feed.Key{Kind: p.Kind, ID: p.ID}] = !p.Yours
+	}
 	if err := l.learn(ctx); err != nil {
 		return out, err
 	}
@@ -469,6 +476,7 @@ type learner struct {
 	wanted map[feed.Key]int  // the place of each title on the watchlist
 	held   map[feed.Key]bool // what is in a library
 	owned  map[owned]bool
+	picked map[feed.Key]bool // what is or was in a library as a suggestion only
 }
 
 func (l *learner) learn(ctx context.Context) error {
@@ -626,6 +634,9 @@ func plexTypeOf(kind string) string {
 func (l *learner) had() []store.Marked {
 	var out []store.Marked
 	for key, v := range l.seen {
+		if _, wanted := l.wanted[key]; l.picked[key] && !v.watched && !wanted {
+			continue
+		}
 		out = append(out, store.Marked{Kind: key.Kind, ID: key.ID, Title: v.name, Year: v.year, Mark: store.Had, At: l.now()})
 	}
 	return out
@@ -758,7 +769,7 @@ func (l *learner) library(ctx context.Context, in *feed.Input) error {
 	}
 	var keys []feed.Key
 	for key := range l.held {
-		if !l.seen[key].watched && !unwanted[key] {
+		if !l.seen[key].watched && !unwanted[key] && !l.picked[key] {
 			keys = append(keys, key)
 		}
 	}

@@ -70,6 +70,14 @@ func TestRejectsMistakes(t *testing.T) {
 		ok + "for_you: true\n":                                                                        "SUPERVISARR_PASSWORD",
 		"plex: {token: p, url: http://p, ratings: metacritic}\nradarr: {url: http://r, api_key: k}\n": "plex.ratings",
 		"plex: {token: p, ratings: tmdb}\nradarr: {url: http://r, api_key: k}\n":                      "plex.url",
+		"plex: {token: p}\nradarr: {url: http://r, api_key: k}\nfor_you_rows: {enabled: true}\n":      "needs for_you,",
+		ok + "torrent_client: {url: http://q}\nfor_you_rows: {enabled: true}\n":                       "needs plex.url",
+		ok + "for_you: true\nfor_you_rows: {enabled: true}\n":                                         "needs torrent_client.url",
+		ok + "for_you_rows: {enabled: true, films: 51}\n":                                             "for_you_rows.films",
+		ok + "for_you_rows: {enabled: true, shows: -1}\n":                                             "for_you_rows.shows",
+		ok + "for_you_rows: {enabled: true, per_day: 11}\n":                                           "for_you_rows.per_day",
+		ok + "for_you_rows: {enabled: true, tag: My picks}\n":                                         "for_you_rows.tag",
+		ok + "for_you_rows: {enabled: true, tag: mine}\nwatchlist: {tag: Mine}\n":                     "same as watchlist.tag",
 		ok + "web: {api_key: short}\n":                                                                "web.api_key",
 	} {
 		if _, err := load(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
@@ -86,8 +94,16 @@ func TestCheckNeedsNoSecrets(t *testing.T) {
 		ok + "for_you: true\n":            "",
 		ok + "watchlst: {mode: stream}\n": "watchlst",
 		ok + "interval: 1s\n":             "interval",
-		ok + "web: {api_key: short}\n":    "web.api_key",
-		"interval: 5m\n":                  "radarr.url or sonarr.url",
+		"plex: {token: p}\nradarr: {url: http://r, api_key: k}\nfor_you_rows: {enabled: true}\n": "needs for_you,",
+		ok + "torrent_client: {url: http://q}\nfor_you_rows: {enabled: true}\n":                  "needs plex.url",
+		ok + "for_you: true\nfor_you_rows: {enabled: true}\n":                                    "needs torrent_client.url",
+		ok + "for_you_rows: {enabled: true, films: 51}\n":                                        "for_you_rows.films",
+		ok + "for_you_rows: {enabled: true, shows: -1}\n":                                        "for_you_rows.shows",
+		ok + "for_you_rows: {enabled: true, per_day: 11}\n":                                      "for_you_rows.per_day",
+		ok + "for_you_rows: {enabled: true, tag: My picks}\n":                                    "for_you_rows.tag",
+		ok + "for_you_rows: {enabled: true, tag: mine}\nwatchlist: {tag: Mine}\n":                "same as watchlist.tag",
+		ok + "web: {api_key: short}\n":                                                           "web.api_key",
+		"interval: 5m\n":                                                                         "radarr.url or sonarr.url",
 	} {
 		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 			t.Fatal(err)

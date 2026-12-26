@@ -51,6 +51,7 @@ var (
 
 // Swaps takes every swap on its way as far as it goes for now.
 func (s *Supervisor) Swaps(ctx context.Context) {
+	ctx = context.WithValue(ctx, trialKey{}, (*trial)(nil))
 	swaps, err := s.store.Replacing(ctx)
 	unreadable, err2 := s.store.Unreadable(ctx)
 	if err := errors.Join(err, err2); err != nil {
@@ -734,65 +735,82 @@ func (m *mover) anyWaitsFor(ctx context.Context, hash string) (bool, error) {
 // dropOld removes a torrent that a swap took everything from, if supervisarr brought it and nothing else
 // uses it. It reports whether that is settled, either way.
 func (m *mover) dropOld(ctx context.Context, hash string) (done bool, err error) {
-	if m.torrents == nil {
-		return true, nil
-	}
-	if !m.useLock.TryLock() {
-		return false, nil // something starts to use it, maybe
-	}
-	defer m.useLock.Unlock()
-	ours, err := m.store.LastSearch(ctx, newKey(hash))
-	if err != nil || ours.IsZero() {
-		return err == nil, err
-	}
-	if waits, err := m.anyWaitsFor(ctx, hash); err != nil || waits {
-		return false, err
-	}
-	if maybe, err := m.inUnreadable(ctx, hash); err != nil || maybe {
-		return false, err
-	}
-	if now, err := m.taking(ctx, hash); err != nil || now {
-		return false, err
-	}
-	if m.radarr != nil {
-		if _, ok, err := m.radarr.Downloading(ctx, hash); err != nil || ok {
-			return false, err
-		}
-	}
-	if m.sonarr != nil {
-		if _, episodes, err := m.sonarr.Downloading(ctx, hash); err != nil || len(episodes) > 0 {
-			return false, err
-		}
-	}
-	if used, err := m.playsFrom(ctx, hash); err != nil || used {
-		return used, err
-	}
-	if maybe, err := m.untraced(ctx, m.swap.Kind, m.swap.ID, ours); err != nil || maybe {
-		return maybe, err
-	}
-	// Only then is it sure that the app hadn't forgotten yet what it said nothing of.
-	if _, err := m.copiesOf(ctx, m.swap.Kind, m.swap.ID); err != nil {
-		return false, err
-	}
-	key := m.swapKey(ctx, m.swap.Kind, m.swap.ID)
-	if elsewhere, err := m.store.PackElsewhere(ctx, hash, key); err != nil || elsewhere {
-		return elsewhere, err
-	}
-	if _, err := m.torrents.Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
-		return true, m.store.ForgetPack(ctx, hash)
-	} else if err != nil {
-		return false, err
-	}
-	name := hash
+	old := leftover{kind: m.swap.Kind, title: m.swap.Title, hash: hash, name: hash, key: m.swapKey(ctx, m.swap.Kind, m.swap.ID)}
 	for _, p := range m.swap.Parts {
 		for _, u := range p.Moving {
 			if strings.EqualFold(u.Hash, hash) && len(u.Old) > 0 {
-				name = u.Old[0]
+				old.name = u.Old[0]
 			}
 		}
 	}
-	err = m.act(ctx, "remove old", m.swap.Kind, m.swap.Title, "nothing uses it any more: "+name, func() error {
-		return errors.Join(m.torrents.Delete(ctx, hash), m.store.ForgetPack(ctx, hash))
+	return m.dropUnused(ctx, old, func(ours time.Time) (bool, error) {
+		if maybe, err := m.untraced(ctx, m.swap.Kind, m.swap.ID, ours); err != nil || maybe {
+			return maybe, err
+		}
+		// Only then is it sure that the app hadn't forgotten yet what it said nothing of.
+		_, err := m.copiesOf(ctx, m.swap.Kind, m.swap.ID)
+		return false, err
+	})
+}
+
+// leftover is a torrent that a title no longer needs.
+type leftover struct {
+	kind, title string
+	hash, name  string
+	key         string // what the packs of the title are kept under
+}
+
+// dropUnused removes a torrent if supervisarr brought it and nothing uses it. mayUse has the last word on
+// whether the title still does, given when the torrent was grabbed. It reports whether that is settled,
+// either way.
+func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(ours time.Time) (bool, error)) (done bool, err error) {
+	if s.torrents == nil {
+		return true, nil
+	}
+	if !s.useLock.TryLock() {
+		return false, nil // something starts to use it, maybe
+	}
+	defer s.useLock.Unlock()
+	hash := old.hash
+	ours, err := s.store.LastSearch(ctx, newKey(hash))
+	if err != nil || ours.IsZero() {
+		return err == nil, err
+	}
+	if waits, err := (&mover{Supervisor: s}).anyWaitsFor(ctx, hash); err != nil || waits {
+		return false, err
+	}
+	if maybe, err := s.inUnreadable(ctx, hash); err != nil || maybe {
+		return false, err
+	}
+	if now, err := s.taking(ctx, hash); err != nil || now {
+		return false, err
+	}
+	if s.radarr != nil {
+		if _, ok, err := s.radarr.Downloading(ctx, hash); err != nil || ok {
+			return false, err
+		}
+	}
+	if s.sonarr != nil {
+		if _, episodes, err := s.sonarr.Downloading(ctx, hash); err != nil || len(episodes) > 0 {
+			return false, err
+		}
+	}
+	if used, err := s.playsFrom(ctx, hash); err != nil || used {
+		return used, err
+	}
+	if maybe, err := mayUse(ours); err != nil || maybe {
+		return maybe, err
+	}
+	if elsewhere, err := s.store.PackElsewhere(ctx, hash, old.key); err != nil || elsewhere {
+		return elsewhere, err
+	}
+	if _, err := s.torrents.Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
+		return true, s.store.ForgetPack(ctx, hash)
+	} else if err != nil {
+		return false, err
+	}
+	err = s.act(ctx, "remove old", old.kind, old.title, "nothing uses it any more: "+old.name, func() error {
+		return errors.Join(s.torrents.Delete(ctx, hash), s.store.ForgetPack(ctx, hash))
 	})
 	return err == nil, err
 }

@@ -30,7 +30,7 @@ func words(name string) string {
 // collections approves the collections that may have a movie, if nothing else will do.
 func (s *Supervisor) collections(ctx context.Context, m arr.Movie, releases []arr.Release) ([]arr.Release, error) {
 	enough := s.cfg.Releases.MinSeeders
-	if s.torrents == nil || slices.ContainsFunc(releases, func(r arr.Release) bool { return r.Approved && r.Seeders >= enough }) {
+	if s.torrents == nil || trialOf(ctx) != nil || slices.ContainsFunc(releases, func(r arr.Release) bool { return r.Approved && r.Seeders >= enough }) {
 		return releases, nil
 	}
 	starts := []string{words(m.Title)}

@@ -30,6 +30,16 @@ type Watched struct {
 
 // History returns what the server's owner watched since then, newest first.
 func (c *Client) History(ctx context.Context, since time.Time) ([]Watched, error) {
+	return c.history(ctx, since, owner)
+}
+
+// AnyonesHistory returns what anyone on the server watched since then, newest first.
+func (c *Client) AnyonesHistory(ctx context.Context, since time.Time) ([]Watched, error) {
+	return c.history(ctx, since, 0)
+}
+
+// history is of one account, or of all with 0.
+func (c *Client) history(ctx context.Context, since time.Time, account int) ([]Watched, error) {
 	var out []Watched
 	for start := 0; start < maxHistory; {
 		var page struct {
@@ -49,17 +59,21 @@ func (c *Client) History(ctx context.Context, since time.Time) ([]Watched, error
 				} `json:"Metadata"`
 			} `json:"MediaContainer"`
 		}
-		err := c.read(ctx, "/status/sessions/history/all", url.Values{
-			"accountID": {strconv.Itoa(owner)}, "sort": {"viewedAt:desc"}, "viewedAt>": {strconv.FormatInt(max(since.Unix(), 0), 10)},
+		query := url.Values{
+			"sort": {"viewedAt:desc"}, "viewedAt>": {strconv.FormatInt(max(since.Unix(), 0), 10)},
 			"X-Plex-Container-Start": {strconv.Itoa(start)}, "X-Plex-Container-Size": {strconv.Itoa(historyPage)},
-		}, &page)
+		}
+		if account != 0 {
+			query.Set("accountID", strconv.Itoa(account))
+		}
+		err := c.read(ctx, "/status/sessions/history/all", query, &page)
 		if err != nil {
 			return nil, err
 		}
 		got := page.MediaContainer.Metadata
 		for _, m := range got {
 			// Checked again, as one person's feed must not learn from another's viewing.
-			if m.AccountID != owner {
+			if account != 0 && m.AccountID != account {
 				continue
 			}
 			w := Watched{Type: m.Type, At: time.Unix(m.ViewedAt, 0)}
@@ -96,6 +110,7 @@ type Held struct {
 	Views      int     `json:"viewCount"`  // of a film
 	Episodes   int     `json:"leafCount"`
 	Viewed     int     `json:"viewedLeafCount"` // episodes
+	Offset     int64   `json:"viewOffset"`      // how far into a film the owner is
 	LastViewed int64   `json:"lastViewedAt"`
 	LastRated  int64   `json:"lastRatedAt"`
 	GUIDs      []struct {

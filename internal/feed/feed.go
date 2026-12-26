@@ -185,14 +185,20 @@ type list struct {
 	leaves bool // whether it leaves some for the other rows when there are few
 }
 
+// The rows that Plex can have too.
+const (
+	ShowsForYou = "Shows for you"
+	FilmsForYou = "Films for you"
+)
+
 // groups are the kinds of row, in the order of the page. One that comes first also chooses first.
 var groups = []struct {
 	heading string // %s is what the row is about
 	most    int    // rows
 	lists   func(*ranker) []list
 }{
-	{"Shows for you", 1, one((*ranker).shows)},
-	{"Films for you", 1, one((*ranker).films)},
+	{ShowsForYou, 1, one((*ranker).shows)},
+	{FilmsForYou, 1, one((*ranker).films)},
 	{"New and popular", 1, one((*ranker).newAndPopular)},
 	{"More like %s", 3, (*ranker).becauseWatched},
 	{"More from %s", 2, (*ranker).moreFrom},

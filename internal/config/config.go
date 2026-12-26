@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,7 +39,9 @@ type Config struct {
 	// TorrentClient is the one that Radarr and Sonarr send managed titles to. It's optional.
 	TorrentClient TorrentClient `yaml:"torrent_client"`
 	// ForYou turns on the page of suggestions.
-	ForYou        bool          `yaml:"for_you"`
+	ForYou bool `yaml:"for_you"`
+	// ForYouRows has the best suggestions ready to play in Plex.
+	ForYouRows    ForYouRows    `yaml:"for_you_rows"`
 	Watchlist     Watchlist     `yaml:"watchlist"`
 	HomeAssistant HomeAssistant `yaml:"home_assistant"`
 	Releases      Releases      `yaml:"releases"`
@@ -51,6 +54,18 @@ type Web struct {
 	Password string `yaml:"password"`
 	// APIKey is for the API, which is only served when it's set.
 	APIKey string `yaml:"api_key"`
+}
+
+// ForYouRows is a row of suggestions on Plex's Home for films and one for shows.
+type ForYouRows struct {
+	Enabled bool `yaml:"enabled"`
+	// Films and Shows are how many titles each row has, or 0 for no new ones.
+	Films int `yaml:"films"`
+	Shows int `yaml:"shows"`
+	// PerDay is how many titles are fetched for the rows in a day, as each takes a few searches.
+	PerDay int `yaml:"per_day"`
+	// Tag marks these titles in Radarr and Sonarr, to tell them from those on the watchlist.
+	Tag string `yaml:"tag"`
 }
 
 // HomeAssistant is told when a title is ready or stuck, if it has a URL.
@@ -147,14 +162,15 @@ type StreamRules struct {
 // shows what it would do before it does anything.
 func Default() Config {
 	return Config{
-		Interval:  5 * time.Minute,
-		DryRun:    true,
-		DataDir:   "/data",
-		Listen:    ":8787",
-		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr"},
-		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour, SearchGap: 30 * time.Second},
-		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
-		Stream:    StreamRules{Ahead: 3},
+		Interval:   5 * time.Minute,
+		DryRun:     true,
+		DataDir:    "/data",
+		Listen:     ":8787",
+		ForYouRows: ForYouRows{Films: 10, Shows: 10, PerDay: 3, Tag: "supervisarr-picks"},
+		Watchlist:  Watchlist{Mode: Download, Tag: "supervisarr"},
+		Releases:   Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour, SearchGap: 30 * time.Second},
+		Download:   DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
+		Stream:     StreamRules{Ahead: 3},
 	}
 }
 
@@ -212,10 +228,19 @@ func read(path string) (Config, error) {
 	return c, nil
 }
 
+// tagName is what Radarr and Sonarr take as a tag.
+var tagName = regexp.MustCompile(`^[a-z0-9-]+$`)
+
 func isServer(address string) bool {
 	u, err := url.Parse(address)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.RawQuery == "" && u.Fragment == ""
 }
+
+// The most of each that for_you_rows takes: more would fill Home, or have indexers block the address.
+const (
+	maxRow    = 50
+	maxPerDay = 10
+)
 
 func (c Config) validate() error {
 	var errs []error
@@ -243,6 +268,16 @@ func (c Config) validate() error {
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
+	if r := c.ForYouRows; r.Enabled {
+		check(c.ForYou, "for_you_rows needs for_you, which has the suggestions")
+		check(c.Plex.URL != "", "for_you_rows needs plex.url")
+		check(c.TorrentClient.URL != "", "for_you_rows needs torrent_client.url, to remove the torrents of what you didn't play")
+		check(r.Films >= 0 && r.Films <= maxRow, "for_you_rows.films is %d, outside 0 to %d", r.Films, maxRow)
+		check(r.Shows >= 0 && r.Shows <= maxRow, "for_you_rows.shows is %d, outside 0 to %d", r.Shows, maxRow)
+		check(r.PerDay >= 1 && r.PerDay <= maxPerDay, "for_you_rows.per_day is %d, outside 1 to %d", r.PerDay, maxPerDay)
+		check(tagName.MatchString(r.Tag), "for_you_rows.tag is %q, not lower-case letters, digits and hyphens", r.Tag)
+		check(!strings.EqualFold(r.Tag, c.Watchlist.Tag), "for_you_rows.tag is the same as watchlist.tag, which would make every suggestion one of your titles")
+	}
 	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
 	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")

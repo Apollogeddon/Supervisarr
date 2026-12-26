@@ -95,6 +95,21 @@ func (r *Radarr) RemoveMovie(ctx context.Context, id int) error {
 	return r.do(ctx, callTimeout, http.MethodDelete, "movie/"+strconv.Itoa(id), keepFiles, nil, nil)
 }
 
+// RemoveWithFiles removes a movie and its folder.
+func (r *Radarr) RemoveWithFiles(ctx context.Context, id int) error {
+	return r.do(ctx, callTimeout, http.MethodDelete, "movie/"+strconv.Itoa(id), withFiles, nil, nil)
+}
+
+// AddTag adds a tag to a movie.
+func (r *Radarr) AddTag(ctx context.Context, id, tag int) error {
+	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, editTags("movieIds", id, tag, "add"), nil)
+}
+
+// DropTag removes a tag from a movie.
+func (r *Radarr) DropTag(ctx context.Context, id, tag int) error {
+	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, editTags("movieIds", id, tag, "remove"), nil)
+}
+
 // Move changes where a movie goes, without p's tag and with its profile if it has one.
 func (r *Radarr) Move(ctx context.Context, id int, p Placement, files bool) error {
 	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, p.edit("movieIds", id, files), nil)
