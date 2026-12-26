@@ -1,43 +1,41 @@
-/* supervisarr looks like distribyted (github.com/Apollogeddon/distribyted), and this starts from its
-   stylesheet: change the shared parts in both. Colours are tokens with a light and a dark set, which
-   follows the system's setting. */
+/* Colours are tokens with a light and a dark set, which follows the system's setting. */
 
 /* Inter (variable weight, Latin), served with the app so the page needs no internet access */
 @font-face { font-family: "Inter"; font-display: swap; font-weight: 100 900; src: url("inter.woff2") format("woff2"); }
 
 :root {
   color-scheme: light;
-  --bg: #e4e4e4;
-  --surface: #fbf9f4;
-  --surface-2: #ececec;
-  --border: #dadada;
-  --border-strong: #c4c4c4;
-  --text: #1b1b1b;
-  --text-2: #4a4a4a;
-  --text-3: #636363;
+  --bg: #eeebf0;
+  --surface: #fdfcfe;
+  --surface-2: #f3f0f5;
+  --border: #dfdae3;
+  --border-strong: #8c8493;
+  --text: #1f1923;
+  --text-2: #4b4352;
+  --text-3: #635a6b;
   /* things to press or follow: links, buttons, the current page */
-  --accent: #3b44d6;
-  --accent-hover: #2f37b8;
+  --accent: #8f1d6e;
+  --accent-hover: #751558;
   --on-accent: #ffffff;
-  --accent-soft: rgba(59, 68, 214, 0.09);
-  --accent-text: #323bc2;
+  --accent-soft: rgba(143, 29, 110, 0.1);
+  --accent-text: #8f1d6e;
   /* cached data: the buffer, downloaded pieces, the cache, what's coming in */
-  --data: #0e8fa8;
-  --data-soft: rgba(14, 143, 168, 0.14);
+  --data: #1a74b0;
+  --data-soft: rgba(26, 116, 176, 0.14);
   /* health only: fine, needs a look, broken */
-  --ok: #17743f;
-  --ok-soft: #e1f4e8;
-  --warn: #a95807;
-  --warn-soft: #fcefd9;
-  --danger: #c8302c;
-  --danger-hover: #a92521;
-  --danger-soft: #fde4e2;
+  --ok: #17703d;
+  --ok-soft: #dff3e6;
+  --warn: #955005;
+  --warn-soft: #fdeed8;
+  --danger: #b32623;
+  --danger-hover: #981d1b;
+  --danger-soft: #fde6e4;
   /* states that need nothing from you: paused, connecting */
-  --idle: #595959;
-  --gone: #d2d2d0; /* an episode that is behind you */
-  --idle-soft: #e7e7e7;
-  --info: #2f5fd0;
-  --info-soft: #e2eafb;
+  --idle: #5d5565;
+  --gone: #bfb8c5; /* an episode that is behind you */
+  --idle-soft: rgba(93, 85, 101, 0.13);
+  --info: #5d5565;
+  --info-soft: rgba(93, 85, 101, 0.13);
   --chart-down: var(--data);
   --chart-up: var(--text-3);
   --backdrop: rgba(0, 0, 0, 0.45);
@@ -55,33 +53,33 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #161616;
-    --surface: #1f1f1f;
-    --surface-2: #282828;
-    --border: #343434;
-    --border-strong: #464646;
-    --text: #ebebeb;
-    --text-2: #bababa;
-    --text-3: #9b9b9b;
-    --accent: #9aa2ff;
-    --accent-hover: #b3b9ff;
-    --on-accent: #161616;
-    --accent-soft: rgba(154, 162, 255, 0.13);
-    --accent-text: #b3b9ff;
-    --data: #3ccbe4;
-    --data-soft: rgba(60, 203, 228, 0.16);
+    --bg: #161219;
+    --surface: #211b25;
+    --surface-2: #2c2532;
+    --border: #3a3140;
+    --border-strong: #7a6e82;
+    --text: #f1ecf3;
+    --text-2: #c4bac9;
+    --text-3: #a396aa;
+    --accent: #e678c0;
+    --accent-hover: #ef97d0;
+    --on-accent: #260b1e;
+    --accent-soft: rgba(230, 120, 192, 0.15);
+    --accent-text: #ef97d0;
+    --data: #8fd4ff;
+    --data-soft: rgba(143, 212, 255, 0.16);
     --ok: #4fd18b;
-    --ok-soft: rgba(79, 209, 139, 0.13);
+    --ok-soft: rgba(79, 209, 139, 0.14);
     --warn: #f2b443;
-    --warn-soft: rgba(242, 180, 67, 0.13);
-    --danger: #ff7a73;
+    --warn-soft: rgba(242, 180, 67, 0.14);
+    --danger: #ff7f78;
     --danger-hover: #ffa29d;
-    --danger-soft: rgba(255, 122, 115, 0.14);
-    --idle: #bababa;
-    --gone: #484848;
-    --idle-soft: rgba(186, 186, 186, 0.12);
-    --info: #93b4ff;
-    --info-soft: rgba(147, 180, 255, 0.14);
+    --danger-soft: rgba(255, 127, 120, 0.14);
+    --idle: #bcb2c2;
+    --gone: #514758;
+    --idle-soft: rgba(188, 178, 194, 0.13);
+    --info: #bcb2c2;
+    --info-soft: rgba(188, 178, 194, 0.13);
     --chart-down: var(--data);
     --chart-up: var(--text-3);
     --backdrop: rgba(0, 0, 0, 0.6);
@@ -309,10 +307,11 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .login-card .btn { width: 100%; margin-top: 1.5rem; }
 .login-card .alert { margin-bottom: 1rem; }
 
+/* the logo is the favicon's, so its colours are fixed and don't follow the theme */
 .brand-mark {
   display: inline-grid; place-items: center; flex: none;
   width: 30px; height: 30px; border-radius: 9px;
-  background: linear-gradient(135deg, var(--accent), var(--data));
+  background: linear-gradient(135deg, #8f1d6e, #1a74b0);
   color: #fff;
 }
 .brand-mark .icon { width: 18px; height: 18px; }

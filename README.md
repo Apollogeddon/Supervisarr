@@ -17,13 +17,16 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Gets the next episodes, not the whole show.** It has the next 3 ready from the last one you watched in Plex, even if that was before you added the show, and gets more as you watch. On a show's page, **Start from** picks any other episode, or the latest 3. You can also tap an episode there: it asks first, then starts from that one. **Get season** and **Get all** fetch every episode that is out, and any you deleted, without changing where you're up to. They stay with the rest of your watchlist, where **Keep** has a show for good. Set `ahead` for another number, or to 0 in `stream` mode for the whole show.
 - **Takes shows as they are shared.** Single episodes, season packs and packs of several seasons all count, and a pack with enough seeders goes first when you want all of it. When you only want the next few episodes, it still takes a pack first if it can choose the files (see below): the best one that has them all, of one season or several, by quality, then score, then seeders. It then only takes single episodes while a season airs, or in its first two weeks after, when no pack has them. If it can't choose the files, it looks for each episode before settling for a pack. From a pack of several seasons it takes only the episodes you lack, and never one you deleted. When you need more of them, it has Sonarr import them from the pack you already have.
 - **Takes only the files you want.** Give it your torrent client as `torrent_client` and it chooses the files in a pack: the next episodes, or one film of a collection. qBittorrent doesn't download the others, and distribyted leaves them out of its folders. As you watch, it turns on the next file and has Sonarr import that, on into the pack's later seasons, without another search. Radarr and Sonarr still find, fetch and import everything. A collection is only taken when a film has no release of its own with enough seeders.
+- **Checks what it downloads.** With `torrent_client` set, it looks at a download's files as soon as the client knows them. One with a program or shortcut in it, no video, or clearly another film or other episodes is dropped before anything is imported, and the next best release taken. **Activity** says why. While the client doesn't answer it waits, and it never judges a download that you or another app started. It leaves one as it is if something was imported from it, or if the client already had it.
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
 - **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Stream**.
 - **Uses the ratings you prefer.** Set `plex.ratings` to `tmdb` and every film library in Plex shows and sorts by TMDB's ratings, as shows already do.
+- **Uses the language you prefer.** Set `plex.language`, such as `en-AU`, and the Plex libraries you named in the config show their details in it, including those you had already. Others are left alone, and so are all of them if you don't set it.
 - **Keeps your favourites.** Press **Keep** on a title's page and it moves to your permanent library. Radarr or Sonarr then downloads it for good, the whole show and new episodes included, and goes on to a better release when one turns up. Set `keep_profile` to give these titles a quality profile of their own. A stream isn't copied: you can go on watching it until you delete it in Plex.
 - **Leaves deleting to you.** It never deletes a file you have unless you ask it to swap it, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps Plex from downloading your streams.** In `stream` mode it turns off what makes Plex read whole files in the libraries for watchlist titles: preview thumbnails, and the detection of intros, credits, ads and voices. Three more, for chapter thumbnails, loudness and extensive media analysis, are for the whole server, so they are only turned off if you set `plex.turn_off_analysis`.
 - **Checks the settings that streaming relies on.** In `stream` mode it turns on hard links in Radarr and Sonarr, as they would otherwise import a stream by copying, and so downloading, all of it. It warns when Plex doesn't allow deleting media, and when Plex empties its trash after every scan, which would drop every stream while your client is offline. Set `plex.turn_off_auto_trash` to have that turned off.
+- **Is the only one to pick releases for your watchlist.** It turns off monitoring in Radarr and Sonarr for the titles with its tag, so neither fetches one by itself. Titles you keep, and those without the tag, are left as they are.
 - **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release, unless every download has stopped, as that is more likely your connection. For a stream that won't play, press **Swap**. A release that was swapped isn't picked for that title again.
 - **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
 - **Is careful.** It removes nothing when the watchlist comes back empty, incomplete or suspiciously short. Every decision is logged with its reason.
@@ -57,7 +60,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
      ghcr.io/apollogeddon/supervisarr:latest
    ```
 
-4. Read the log. Once you are happy with what it would do, set `dry_run: false` and restart it.
+4. Read the log. Once you are happy with what it would do, set `dry_run: false` and restart it. To try it on a few titles first, list them in `watchlist.only`: it acts on those, and goes on only logging what it would do for the rest.
 
 To send these titles to their own download client, give that client the same tag as `watchlist.tag` in Radarr and Sonarr.
 
@@ -147,7 +150,7 @@ supervisarr answers the parts of [Seerr](https://github.com/seerr-team/seerr)'s 
 Good to know:
 
 - Answers about your titles can be a minute old.
-- A dry run refuses requests.
+- A dry run refuses requests, and so does a title that `watchlist.only` leaves out.
 - A request is always for a whole show, whichever seasons were asked for.
 - A show can only be asked for after a search has found it, as Sonarr can't look one up by its TMDB ID.
 - Shows have no poster in the API, as Seerr's posters come from TMDB and Sonarr's don't.

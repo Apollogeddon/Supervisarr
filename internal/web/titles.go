@@ -163,7 +163,7 @@ func newTitlesPage(st supervisor.Status, top notices, f filter, now time.Time) t
 }
 
 func newListed(t supervisor.TitleStatus, only supervisor.State, now time.Time) listed {
-	l := listed{row: newRow(t, only, now), Initials: initials(t.Title), Useful: t.CanSearch() && t.Reason != ""}
+	l := listed{row: newRow(t, only, now), Initials: initials(t.Title), Useful: t.CanSearch() && t.Reason != "" && !t.NotLive}
 	if t.State != supervisor.Deleted {
 		l.Again = "" // its page has that for a few episodes
 	}

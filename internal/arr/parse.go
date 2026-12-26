@@ -16,11 +16,16 @@ type Parsed struct {
 	Group    string
 	// Languages are as the app wants them back.
 	Languages json.RawMessage
+	// Titles and Year are what the name says of a film, whether the app has that film or not.
+	Titles []string
+	Year   int
 }
 
 type parsedInfo struct {
-	Quality Quality `json:"quality"`
-	Group   string  `json:"releaseGroup"`
+	Titles  []string `json:"movieTitles"`
+	Year    int      `json:"year"`
+	Quality Quality  `json:"quality"`
+	Group   string   `json:"releaseGroup"`
 }
 
 // Parse reads the name of a release or file, without its extension, which would pass for a quality.
@@ -51,7 +56,7 @@ func (c *Client) Parse(ctx context.Context, name string) (Parsed, error) {
 	}
 	for _, info := range []*parsedInfo{got.ForMovie, got.ForShow} {
 		if info != nil {
-			p.Quality, p.Group = info.Quality, info.Group
+			p.Quality, p.Group, p.Titles, p.Year = info.Quality, info.Group, info.Titles, info.Year
 		}
 	}
 	return p, nil

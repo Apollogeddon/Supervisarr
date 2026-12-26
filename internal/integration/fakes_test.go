@@ -22,6 +22,7 @@ const (
 	movieWeb   = "0000000000000000000000000000000000000006"
 	wholeShow  = "0000000000000000000000000000000000000007"
 	collection = "0000000000000000000000000000000000000010"
+	wrongPack  = "0000000000000000000000000000000000000011"
 )
 
 const caps = `<caps><server/><limits max="100" default="100"/><searching><search available="yes" supportedParams="q"/>` +
@@ -40,9 +41,13 @@ type fakes struct {
 	grabs      []string
 	torrents   []map[string]any // what qBittorrent has
 	films      string           // the title of a collection that the indexer has as well
+	pack       string           // the title of the only pack that it has, if not the usual ones
+	packHash   string
+	quiet      bool             // the indexer doesn't say the hashes, which are only in what it links to
 	files      []map[string]any // of the torrent
 	folder     string           // where those are
 	dropped    []string         // the hashes of the torrents deleted from it
+	known      map[string]bool  // the hashes that were ever added, as others aren't there yet
 }
 
 // finishTorrent leaves qBittorrent with one torrent that is done.
@@ -115,7 +120,7 @@ func hash(n int) string { return fmt.Sprintf("%040x", n) }
 
 func startFakes(t *testing.T) *fakes {
 	t.Helper()
-	f := &fakes{categories: map[string]map[string]string{}}
+	f := &fakes{categories: map[string]map[string]string{}, known: map[string]bool{}}
 	mux := http.NewServeMux()
 	write := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
 
@@ -150,6 +155,10 @@ func startFakes(t *testing.T) *fakes {
 		write(w, map[string]any{"MediaContainer": map[string]any{"Metadata": []any{map[string]any{"Guid": []any{map[string]string{"id": id}}}}}})
 	})
 
+	mux.HandleFunc("GET /link", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "magnet:?xt=urn:btih:"+r.URL.Query().Get("id")+"&dn=x")
+		w.WriteHeader(http.StatusFound)
+	})
 	mux.HandleFunc("GET /api", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
 		q := r.URL.Query()
@@ -168,6 +177,15 @@ func startFakes(t *testing.T) *fakes {
 				result(wholeShowName, 40, wholeShow, 5040) +
 				result("Finished Show S01-S03 CAM x264-BAD", 400, hash(9), 5040)
 		}
+		f.mu.Lock()
+		if f.pack != "" {
+			results = result(f.pack, 60, f.packHash, 5040)
+		}
+		if f.quiet {
+			results = strings.ReplaceAll(results, `name="infohash"`, `name="nothing"`)
+			results = strings.ReplaceAll(results, "magnet:?xt=urn:btih:", f.url+"/link?id=")
+		}
+		f.mu.Unlock()
 		if strings.Contains(q.Get("cat"), "2040") {
 			results = result("Test Movie 2020 1080p BluRay x265-GRP", 2, hash(5), 2040) +
 				result("Test Movie 2020 1080p WEB-DL x264-POP", 70, movieWeb, 2040)
@@ -193,11 +211,21 @@ func startFakes(t *testing.T) *fakes {
 	mux.HandleFunc("/api/v2/torrents/info", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		write(w, append([]map[string]any{}, f.torrents...))
+		out := []map[string]any{}
+		for _, x := range f.torrents {
+			if f.known[x["hash"].(string)] {
+				out = append(out, x)
+			}
+		}
+		write(w, out)
 	})
-	mux.HandleFunc("/api/v2/torrents/files", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/api/v2/torrents/files", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if hash := strings.ToLower(r.FormValue("hash")); len(f.torrents) == 0 || f.torrents[0]["hash"] != hash || !f.known[hash] {
+			http.NotFound(w, r)
+			return
+		}
 		write(w, f.files)
 	})
 	// As distribyted does, it takes the files that aren't wanted out of the folder.
@@ -221,6 +249,7 @@ func startFakes(t *testing.T) *fakes {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.torrents = nil
+		delete(f.known, strings.ToLower(r.FormValue("hashes")))
 		f.dropped = append(f.dropped, strings.ToLower(r.FormValue("hashes"))+" "+r.FormValue("deleteFiles"))
 		_, _ = w.Write([]byte("Ok."))
 	})
@@ -245,7 +274,8 @@ func startFakes(t *testing.T) *fakes {
 			t.Errorf("added %q", r.FormValue("urls"))
 			return
 		}
-		f.grabs = append(f.grabs, strings.ToLower(strings.TrimPrefix(magnet.Query().Get("xt"), "urn:btih:")))
+		hash := strings.ToLower(strings.TrimPrefix(magnet.Query().Get("xt"), "urn:btih:"))
+		f.grabs, f.known[hash] = append(f.grabs, hash), true
 		_, _ = w.Write([]byte("Ok."))
 	})
 

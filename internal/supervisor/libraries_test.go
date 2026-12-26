@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -214,5 +215,68 @@ func TestCreatesMissingLibraries(t *testing.T) {
 			t.Errorf("got %v", err)
 		}
 		equal(t, "created", *created, nil)
+	})
+}
+
+func TestUsesTheLanguageThatWasPicked(t *testing.T) {
+	path := func(key string) string { return "/library/sections/" + key }
+	setup := func(t *testing.T, change func(*config.Config)) (*fakeScans, *harness) {
+		f := newFakeScans()
+		// Shows is one that supervisarr doesn't know.
+		f.language = map[string]string{path("1"): "en-US", path("2"): "de-DE", path("3"): "en-US", path("4"): "en-US", path("5"): "de-de"}
+		return f, f.harness(t, func(c *config.Config) {
+			c.Watchlist.Mode, c.Plex.Language = config.Download, "de-DE"
+			c.Libraries.Permanent = []config.Library{
+				{Name: "Films", Type: config.Movies}, {Name: "Anime", Type: config.Shows, Match: config.Match{Genre: config.Values{"anime"}}},
+			}
+			if change != nil {
+				change(c)
+			}
+		})
+	}
+	t.Run("live", func(t *testing.T) {
+		f, h := setup(t, func(c *config.Config) { c.Watchlist.Only = []string{"tmdb:9"} })
+		h.pass(t)
+		h.pass(t)
+		equal(t, "changes", f.changes, []string{path("1"), path("3")})
+		if f.language[path("1")] != "de-DE" || f.language[path("4")] != "en-US" {
+			t.Errorf("languages %v", f.language)
+		}
+		if f.settings[path("1")]["enableCinemaTrailers"] != true {
+			t.Error("changed something else")
+		}
+	})
+	t.Run("not picked", func(t *testing.T) {
+		f, h := setup(t, func(c *config.Config) { c.Plex.Language = config.Default().Plex.Language })
+		h.pass(t)
+		equal(t, "changes", f.changes, nil)
+	})
+	t.Run("dry run", func(t *testing.T) {
+		f, h := setup(t, func(c *config.Config) { c.DryRun = true })
+		h.pass(t)
+		h.pass(t)
+		equal(t, "changes", f.changes, nil)
+		d, err := h.store.Decisions(t.Context(), 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var said []string
+		for _, x := range d {
+			if x.Action == "use language" {
+				said = append(said, x.Title)
+			}
+		}
+		slices.Sort(said)
+		equal(t, "decisions", said, []string{"Films", "Temp Films"})
+	})
+	t.Run("one that Plex doesn't take", func(t *testing.T) {
+		f, h := setup(t, nil)
+		f.deaf = true
+		h.pass(t)
+		h.pass(t)
+		equal(t, "changes", f.changes, []string{path("1"), path("3")})
+		h.clock = h.clock.Add(retryAfter)
+		h.pass(t)
+		equal(t, "later changes", f.changes, []string{path("1"), path("3"), path("1"), path("3")})
 	})
 }

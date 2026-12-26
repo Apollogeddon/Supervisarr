@@ -62,7 +62,7 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	}
 	defer func() { err = errors.Join(err, st.Close()) }()
 	sup := supervisor.New(cfg, plex.New(plexURL, cfg.Plex.Token), st, log)
-	log.Info("started", "version", version, "dry_run", cfg.DryRun, "mode", cfg.Watchlist.Mode, "tag", cfg.Watchlist.Tag)
+	log.Info("started", "version", version, "dry_run", cfg.DryRun, "mode", cfg.Watchlist.Mode, "tag", cfg.Watchlist.Tag, "only", len(cfg.Watchlist.Only))
 	if once {
 		return sup.Pass(ctx)
 	}

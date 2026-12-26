@@ -195,6 +195,7 @@ type Library struct {
 	Agent    string `json:"agent"`
 	Title    string `json:"title"`
 	Type     string `json:"type"` // Movie or Show, among others
+	Language string `json:"language"`
 	Location []struct {
 		Path string `json:"path"`
 	} `json:"Location"`

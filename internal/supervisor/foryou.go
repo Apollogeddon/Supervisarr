@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
@@ -46,10 +47,12 @@ var (
 // ForYou is the feed of suggestions.
 type ForYou struct {
 	DryRun  bool
+	Limits  Limits
 	Streams bool // whether titles are streamed, and not downloaded
 	Rows    []feed.Row
-	At      time.Time // zero until there is one
-	Err     error     // why the latest try at a new one failed
+	NotLive map[feed.Key]bool // the suggestions that watchlist.only leaves out
+	At      time.Time         // zero until there is one
+	Err     error             // why the latest try at a new one failed
 }
 
 type savedFeed struct{ Rows []feed.Row }
@@ -59,7 +62,7 @@ func (s *Supervisor) ForYouOn() bool { return s.cfg.ForYou }
 
 // ForYou returns the latest feed, without what was marked since. It reads only the database.
 func (s *Supervisor) ForYou(ctx context.Context) (ForYou, error) {
-	out := ForYou{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream}
+	out := ForYou{DryRun: s.cfg.DryRun, Limits: s.limits(), Streams: s.cfg.Watchlist.Mode == config.Stream}
 	s.mu.Lock()
 	out.Err = s.feedErr
 	s.mu.Unlock()
@@ -72,6 +75,7 @@ func (s *Supervisor) ForYou(ctx context.Context) (ForYou, error) {
 	if err != nil {
 		return out, err
 	}
+	out.NotLive = map[feed.Key]bool{}
 	for i, row := range rows {
 		row.Picks = slices.DeleteFunc(row.Picks, func(p feed.Pick) bool { return marked[p.Key] })
 		most := feedShown.Row
@@ -82,9 +86,39 @@ func (s *Supervisor) ForYou(ctx context.Context) (ForYou, error) {
 		if len(row.Picks) > 0 {
 			out.Rows = append(out.Rows, row)
 		}
+		for _, p := range row.Picks {
+			if !out.Limits.On {
+				break
+			}
+			tmdb, tvdb, err := s.knownIDs(ctx, p.ID)
+			if err != nil {
+				return out, err
+			}
+			if s.leftOut(s.forTitle(ctx, p.Kind, arr.Details{Title: p.Name, TMDB: tmdb, TVDB: tvdb})) {
+				out.NotLive[p.Key] = true
+			}
+		}
 	}
 	return out, nil
 }
+
+// knownIDs is plexIDs without asking Plex: making the feed read about every title that is in it.
+func (s *Supervisor) knownIDs(ctx context.Context, id string) (tmdb, tvdb int, err error) {
+	tmdb, tvdb, ok, err := s.store.PlexIDs(ctx, id)
+	if ok || err != nil {
+		return tmdb, tvdb, err
+	}
+	body, err := s.store.Cached(ctx, aboutKey(id), time.Time{})
+	if err != nil || body == nil {
+		return 0, 0, err
+	}
+	var a plex.About
+	err = json.Unmarshal(body, &a)
+	tmdb, tvdb = a.IDs()
+	return tmdb, tvdb, err
+}
+
+func aboutKey(id string) string { return "about " + id }
 
 func (s *Supervisor) savedFeed(ctx context.Context) ([]feed.Row, time.Time, error) {
 	body, at, err := s.store.Feed(ctx)
@@ -125,6 +159,15 @@ func (s *Supervisor) AddSuggested(ctx context.Context, kind, id string) error {
 	t, err := s.suggested(ctx, kind, id)
 	if err != nil {
 		return err
+	}
+	if s.limits().On {
+		tmdb, tvdb, err := s.plexIDs(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		if ctx, err = s.picked(ctx, kind, arr.Details{Title: t.Name, TMDB: tmdb, TVDB: tvdb}); err != nil {
+			return err
+		}
 	}
 	if err := s.act(ctx, "request", kind, t.Name, "picked from For You", func() error { return s.plex.AddToWatchlist(ctx, t.ID) }); err != nil {
 		return err
@@ -279,7 +322,7 @@ func cached[T any](ctx context.Context, s *Supervisor, key string, read func() (
 
 // about reads about a title. One that plex.tv doesn't know has no name.
 func (s *Supervisor) about(ctx context.Context, id string) (plex.About, error) {
-	return cached(ctx, s, "about "+id, func() (plex.About, error) {
+	return cached(ctx, s, aboutKey(id), func() (plex.About, error) {
 		a, err := s.catalogue.About(ctx, id)
 		if errors.Is(err, plex.ErrUnknown) {
 			err = nil

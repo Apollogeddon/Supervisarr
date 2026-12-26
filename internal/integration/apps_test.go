@@ -337,7 +337,7 @@ func seedSonarr(t *testing.T, a *app, root string) {
 	t.Helper()
 	a.insert(t, "Series", row{
 		"Id": 1, "TvdbId": show, "TvRageId": 0, "Title": "Test Show", "TitleSlug": "test-show", "CleanTitle": "testshow", "SortTitle": "test show",
-		"Status": 1, "Images": "[]", "Path": filepath.Join(root, "Test Show"), "Monitored": 0, "SeasonFolder": 1, "Runtime": 45, "SeriesType": 0,
+		"Status": 1, "Images": "[]", "Path": filepath.Join(root, "Test Show"), "Monitored": 1, "SeasonFolder": 1, "Runtime": 45, "SeriesType": 0,
 		"UseSceneNumbering": 0, "Seasons": `[{"seasonNumber":1,"monitored":true}]`, "Actors": "[]", "Ratings": "{}", "Genres": "[]",
 		"QualityProfileId": 1, "Tags": "[1]", "Added": added, "TvMazeId": 0, "OriginalLanguage": 1, "Year": 2020, "LastInfoSync": refreshed,
 		"FirstAired": "2020-01-01 00:00:00Z",
@@ -345,7 +345,7 @@ func seedSonarr(t *testing.T, a *app, root string) {
 	for i := 1; i <= 3; i++ {
 		day := fmt.Sprintf("2020-01-0%d", i)
 		a.insert(t, "Episodes", row{
-			"Id": i, "SeriesId": 1, "SeasonNumber": 1, "EpisodeNumber": i, "Title": fmt.Sprintf("E%d", i), "EpisodeFileId": 0, "Monitored": 0,
+			"Id": i, "SeriesId": 1, "SeasonNumber": 1, "EpisodeNumber": i, "Title": fmt.Sprintf("E%d", i), "EpisodeFileId": 0, "Monitored": 1,
 			"AirDateUtc": day + " 00:00:00Z", "AirDate": day, "Images": "[]", "UnverifiedSceneNumbering": 0, "Runtime": 45,
 		})
 	}
@@ -379,7 +379,7 @@ func seedFinishedShow(t *testing.T, a *app, root string) (file string) {
 	t.Helper()
 	a.insert(t, "Series", row{
 		"Id": 2, "TvdbId": finishedShow, "TvRageId": 0, "Title": "Finished Show", "TitleSlug": "finished-show", "CleanTitle": "finishedshow", "SortTitle": "finished show",
-		"Status": 1, "Images": "[]", "Path": filepath.Join(root, "Finished Show"), "Monitored": 0, "SeasonFolder": 1, "Runtime": 3, "SeriesType": 0,
+		"Status": 1, "Images": "[]", "Path": filepath.Join(root, "Finished Show"), "Monitored": 1, "SeasonFolder": 1, "Runtime": 3, "SeriesType": 0,
 		"UseSceneNumbering": 0, "Seasons": `[{"seasonNumber":1,"monitored":true},{"seasonNumber":2,"monitored":true},{"seasonNumber":3,"monitored":true}]`,
 		"Actors": "[]", "Ratings": "{}", "Genres": "[]", "QualityProfileId": 1, "Tags": "[1]", "Added": added, "TvMazeId": 0, "OriginalLanguage": 1,
 		"Year": 2020, "LastInfoSync": refreshed, "FirstAired": "2020-01-01 00:00:00Z",
@@ -388,7 +388,7 @@ func seedFinishedShow(t *testing.T, a *app, root string) (file string) {
 		season, number := i/3+1, i%3+1
 		day := fmt.Sprintf("202%d-01-0%d", season, number)
 		a.insert(t, "Episodes", row{
-			"Id": 11 + i, "SeriesId": 2, "SeasonNumber": season, "EpisodeNumber": number, "Title": fmt.Sprintf("E%d", number), "EpisodeFileId": 0, "Monitored": 0,
+			"Id": 11 + i, "SeriesId": 2, "SeasonNumber": season, "EpisodeNumber": number, "Title": fmt.Sprintf("E%d", number), "EpisodeFileId": 0, "Monitored": 1,
 			"AirDateUtc": day + " 00:00:00Z", "AirDate": day, "Images": "[]", "UnverifiedSceneNumbering": 0, "Runtime": 3,
 		})
 	}

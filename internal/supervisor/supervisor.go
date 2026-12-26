@@ -60,6 +60,8 @@ type Supervisor struct {
 	searchedAt time.Time
 	// delay is that of the app being searched. Only a pass uses it.
 	delay arr.Delay
+	// refused is when Plex last didn't take a language for a library, by key. Only a pass uses it.
+	refused map[string]time.Time
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
@@ -72,19 +74,27 @@ type Supervisor struct {
 	asked map[titleKey]time.Time
 	// feedErr is why the latest try at a new feed failed.
 	feedErr error
+	// named holds which titles the names in watchlist.only turned out to be, and live how many are on the watchlist.
+	named     map[string]map[titleKey]bool
+	unsure    map[string]bool // the names that could be more than one title
+	live      int
+	liveKnown bool
 }
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
+		s.radarr.Allow = s.mayWrite
 	}
 	if cfg.Sonarr.Enabled() {
 		s.sonarr = arr.NewSonarr(cfg.Sonarr.URL, cfg.Sonarr.APIKey)
+		s.sonarr.Allow = s.mayWrite
 	}
 	if c := cfg.TorrentClient; c.URL != "" {
 		s.torrents = qbit.New(c.URL, c.Username, c.Password)
+		s.torrents.Allow = s.mayWrite
 	}
 	return s
 }
@@ -108,29 +118,33 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err != nil {
 		return false, fmt.Errorf("read the watchlist: %w", err)
 	}
-	if err := s.findLibraries(ctx); err != nil {
+	if err := s.findLibraries(serverWide(ctx)); err != nil {
 		return false, fmt.Errorf("find the Plex libraries: %w", err)
 	}
 	// Before anything is added, as Plex starts on a new title at once.
-	s.checkSettings(ctx)
+	s.checkSettings(serverWide(ctx))
 	titles := s.resolve(ctx, items)
 	s.log.Info("read the watchlist", "titles", len(titles))
-
 	lib, err := s.library(ctx)
 	if err != nil {
 		return false, err
 	}
+	s.findLive(titles, lib)
 	// First, so that one that has left the watchlist isn't removed instead.
 	if err := s.keep(ctx, lib); err != nil {
 		s.log.Error("could not check for titles to keep", "err", err)
 	}
 	s.add(ctx, titles, lib)
-	s.remove(ctx, titles, lib)
+	left := s.remove(ctx, titles, lib)
 	if !s.cfg.DryRun {
 		// Read again, for what was just added and removed.
 		if lib, err = s.library(ctx); err != nil {
 			return false, err
 		}
+		left.drop(lib)
+	}
+	if err := s.unmonitor(ctx, lib); err != nil {
+		s.log.Error("could not stop Radarr or Sonarr from fetching titles by themselves", "err", err)
 	}
 	// After adding, as a new show may have been watched before.
 	if err := s.followProgress(ctx, lib); err != nil {
@@ -140,6 +154,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	s.logWaits(ctx, lib)
 	s.announce(ctx, lib)
 	full = lib.forMovies.full || lib.forTV.full
+	if err := s.checkQueued(ctx, lib); err != nil {
+		s.log.Error("could not check the files of what is on its way", "err", err)
+	}
 	if err := s.swapStalled(ctx, lib); err != nil {
 		s.log.Error("could not check for stalled downloads", "err", err)
 	}
@@ -155,16 +172,17 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions), s.now().Add(-keepMetrics))
 }
 
-// act records a decision and carries it out, or only records it in dry-run mode. kind is empty when
+// act records a decision and carries it out, or only records it in a dry run, which can be of only this title. kind is empty when
 // it isn't about a title.
 func (s *Supervisor) act(ctx context.Context, action, kind, title, reason string, do func() error) error {
-	if !s.cfg.DryRun && do != nil {
+	dry := s.dry(ctx)
+	if !dry && do != nil {
 		if err := do(); err != nil {
 			s.log.Error("could not "+action, "title", title, "err", err)
 			return err
 		}
 	}
-	if s.cfg.DryRun {
+	if dry {
 		// Nothing changed, so every pass comes to the same decisions.
 		key := action + "\n" + kind + "\n" + title + "\n" + reason
 		s.mu.Lock()
@@ -175,8 +193,8 @@ func (s *Supervisor) act(ctx context.Context, action, kind, title, reason string
 			return nil
 		}
 	}
-	s.log.Info(action, "title", title, "reason", reason, "dry_run", s.cfg.DryRun)
-	err := s.store.Record(ctx, store.Decision{At: s.now(), DryRun: s.cfg.DryRun, Action: action, Kind: kind, Title: title, Reason: reason})
+	s.log.Info(action, "title", title, "reason", reason, "dry_run", dry)
+	err := s.store.Record(ctx, store.Decision{At: s.now(), DryRun: dry, Action: action, Kind: kind, Title: title, Reason: reason})
 	if err != nil {
 		// The action itself is done, so this must not read as a failure to do it.
 		s.log.Error("could not record a decision", "title", title, "err", err)
@@ -226,7 +244,7 @@ func (s *Supervisor) place(ctx context.Context, c *arr.Client, cfg config.Arr, s
 		return p, err
 	}
 	if p.Tag == 0 && !s.cfg.DryRun {
-		if p.Tag, err = c.CreateTag(ctx, s.cfg.Watchlist.Tag); err != nil {
+		if p.Tag, err = c.CreateTag(serverWide(ctx), s.cfg.Watchlist.Tag); err != nil {
 			return p, err
 		}
 	}

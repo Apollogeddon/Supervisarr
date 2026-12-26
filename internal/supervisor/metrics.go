@@ -14,7 +14,7 @@ import (
 // logSearch records how a search ended. grabbed and failed count the releases tried.
 func (s *Supervisor) logSearch(ctx context.Context, t store.Target, releases []arr.Release, grabbed, failed int, err error) {
 	// A search cut short by a shutdown says nothing about the title.
-	if s.cfg.DryRun || ctx.Err() != nil {
+	if s.dry(ctx) || ctx.Err() != nil {
 		return
 	}
 	e := store.Search{Target: t, At: s.now(), Found: len(releases)}
@@ -51,7 +51,7 @@ func (s *Supervisor) logSearch(ctx context.Context, t store.Target, releases []a
 }
 
 func (s *Supervisor) logGrab(ctx context.Context, t store.Target, r arr.Release) {
-	if s.cfg.DryRun {
+	if s.dry(ctx) {
 		return
 	}
 	err := s.store.LogGrab(ctx, store.Grab{
@@ -106,7 +106,12 @@ func (s *Supervisor) logWaits(ctx context.Context, lib *library) {
 		return
 	}
 	for _, t := range titles {
-		wait, known := waits[s.key(t.kind, t.id)]
+		// Only one of the IDs is set.
+		ctx := s.forID(ctx, t.kind, t.tmdb+t.tvdb, t.title)
+		if s.dry(ctx) {
+			continue
+		}
+		wait, known := waits[s.key(ctx, t.kind, t.id)]
 		if !wait.Ready.IsZero() {
 			continue
 		}
@@ -117,7 +122,7 @@ func (s *Supervisor) logWaits(ctx context.Context, lib *library) {
 }
 
 func (s *Supervisor) logWait(ctx context.Context, t wanted, known bool) error {
-	key := s.key(t.kind, t.id)
+	key := s.key(ctx, t.kind, t.id)
 	switch {
 	case t.ready && !known:
 		return nil // it was here before anyone waited for it

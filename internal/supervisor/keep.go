@@ -24,6 +24,10 @@ const letGoWithin = 30 * time.Minute
 
 // Keep has a title moved to its permanent library, which the next pass does.
 func (s *Supervisor) Keep(ctx context.Context, kind string, id int) error {
+	ctx, err := s.pressed(ctx, kind, id)
+	if err != nil {
+		return err
+	}
 	var d arr.Details
 	switch {
 	case kind == kindFilm && s.radarr != nil:
@@ -52,7 +56,7 @@ func (s *Supervisor) Keep(ctx context.Context, kind string, id int) error {
 	if s.keepsIn(kind, d) == "" {
 		return ErrNowhereToKeep
 	}
-	return s.store.AddKeep(ctx, s.key(kind, id), store.Keep{Kind: kind, ID: id, At: s.now()})
+	return s.store.AddKeep(ctx, s.key(ctx, kind, id), store.Keep{Kind: kind, ID: id, At: s.now()})
 }
 
 // keepsIn returns the name of the permanent library for a title, or "" without one.
@@ -73,8 +77,8 @@ func (s *Supervisor) keepsIn(kind string, d arr.Details) string {
 
 // keeping reports whether nothing of a title that is kept has been downloaded for good yet. Until it's
 // handed over, any files are its streams.
-func (s *Supervisor) keeping(keeps map[string]store.Keep, kind string, id int, files bool) bool {
-	_, pending := keeps[s.key(kind, id)]
+func (s *Supervisor) keeping(ctx context.Context, keeps map[string]store.Keep, kind string, id int, files bool) bool {
+	_, pending := keeps[s.key(ctx, kind, id)]
 	return pending || !files
 }
 
@@ -107,7 +111,7 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 		return out, ErrUnknownTitle
 	}
 	out.Kind, out.ID, out.Title = kind, id, out.About.Title
-	out.Keeping = s.keeping(keeps, kind, id, files)
+	out.Keeping = s.keeping(s.forTitle(ctx, kind, out.About), keeps, kind, id, files)
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
 }
@@ -178,6 +182,10 @@ func (s *Supervisor) keep(ctx context.Context, lib *library) error {
 	for key, k := range keeps {
 		t, ok := s.toKeep(k, lib)
 		if ok {
+			ctx := s.forTitle(ctx, k.Kind, t.Details)
+			if s.dry(ctx) && key != s.key(ctx, k.Kind, k.ID) {
+				continue // asked for when the title was live, and done when it is again
+			}
 			done, err := s.keepOne(ctx, k, t, lib)
 			if err != nil {
 				s.log.Error("could not keep a title, trying again later", "title", t.Title, "err", err)
@@ -213,12 +221,15 @@ func (s *Supervisor) toKeep(k store.Keep, lib *library) (kept, bool) {
 // keepOne takes a title one step further, and reports whether that was the last.
 func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *library) (done bool, err error) {
 	streams := s.cfg.Watchlist.Mode == config.Stream
+	if s.dry(ctx) && !t.managed {
+		return true, nil // it was let go some other way
+	}
 	if t.managed {
 		name := s.keepsIn(k.Kind, t.Details)
 		if err := s.act(ctx, "keep", k.Kind, t.Title, "you asked to; goes in "+name, func() error { return s.move(ctx, k, t, lib, name, !streams) }); err != nil {
 			return false, err
 		}
-		if s.cfg.DryRun {
+		if s.dry(ctx) {
 			return true, nil // and not when it goes live, by surprise
 		}
 		if k.Kind == kindShow {

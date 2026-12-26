@@ -161,7 +161,7 @@ func problem(t supervisor.TitleStatus) string {
 	case t.Reason == "":
 		return ""
 	case strings.Contains(t.Reason, "could not be grabbed"):
-		return "There are copies, but " + appOf(t.Kind) + " couldn't fetch them."
+		return "There are copies, but none that could be used."
 	case strings.Contains(t.Reason, "pack has it"):
 		return "No copy of the whole season has turned up yet."
 	case strings.Contains(t.Reason, "among 0 found"):

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
@@ -344,6 +346,8 @@ func TestFailedButtons(t *testing.T) {
 		"app down, from titles":  {title("/keep", "titles"), down, http.StatusBadGateway, "Sonarr didn&#39;t answer", "/titles?find=harbour"},
 		"title gone":             {title("/keep", "title"), supervisor.ErrUnknownTitle, http.StatusNotFound, "isn&#39;t here any more", "/titles"},
 		"nowhere to keep it":     {title("/keep", "title"), supervisor.ErrNowhereToKeep, http.StatusConflict, "no permanent library", "/title/series/4"},
+		"not live":               {title("/keep", "title"), supervisor.ErrNotLive, http.StatusConflict, "isn&#39;t live yet", "/title/series/4"},
+		"found, not live":        {pick("stream"), supervisor.ErrNotLive, http.StatusConflict, "<code>watchlist.only</code>, in the configuration file", "/titles?find=harbour"},
 		"bad request":            {post("/search", "movie", "x"), nil, http.StatusBadRequest, "didn&#39;t understand", "/titles"},
 		"found, app down":        {pick("keep"), down, http.StatusBadGateway, "Radarr didn&#39;t answer", "/titles?find=harbour"},
 		"found, Plex down":       {pick("stream"), down, http.StatusBadGateway, "Plex or Radarr didn&#39;t answer", "/titles?find=harbour"},
@@ -394,6 +398,76 @@ func TestPage(t *testing.T) {
 	}
 	if n := strings.Count(body, `action="/search"`); n != 1 {
 		t.Errorf("%d search buttons", n)
+	}
+}
+
+func TestSaysHowManyTitlesAreLive(t *testing.T) {
+	for want, l := range map[string]supervisor.Limits{
+		"Only 2 titles are live.":    {On: true, Known: true, Titles: 2},
+		"Only 1 title is live.":      {On: true, Known: true, Titles: 1},
+		"No title is live.":          {On: true, Known: true},
+		"Only some titles are live.": {On: true},
+	} {
+		for _, path := range []string{"/", "/titles"} {
+			if _, body, _ := send(t, &fakeSource{status: supervisor.Status{Limits: l}}, get(path)); !strings.Contains(body, want) || !strings.Contains(body, "<code>watchlist.only</code>") {
+				t.Errorf("%s: no %q", path, want)
+			}
+		}
+	}
+	if _, body, _ := send(t, &fakeSource{}, get("/titles")); strings.Contains(body, "live.") {
+		t.Error("says so when all of them are")
+	}
+	if p := newTitlePage(supervisor.Details{TitleStatus: supervisor.TitleStatus{NotLive: true}}, "", time.Now()); p.Trial == nil {
+		t.Error("a title's page doesn't say that it isn't live")
+	}
+}
+
+// What would be refused isn't offered, and everything else still is.
+func TestOnlyLiveTitlesHaveButtons(t *testing.T) {
+	for _, notLive := range []bool{false, true} {
+		long := time.Now().AddDate(0, 0, -9)
+		film := supervisor.TitleStatus{Kind: "movie", ID: 1, Title: "Fog", State: supervisor.Looking, Reason: "no usable release among 0 found", Since: long, KeepsIn: "Films", NotLive: notLive}
+		gone := supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Rain", State: supervisor.Deleted, NotLive: notLive}
+		show := supervisor.TitleStatus{Kind: "series", ID: 3, Title: "Hail", State: supervisor.Ready, KeepsIn: "Shows", CanStart: true, NotLive: notLive, Seasons: []supervisor.Season{
+			{Number: 1, Episodes: episodes(supervisor.Ready, supervisor.Deleted, supervisor.Later)},
+		}}
+		status := supervisor.Status{Limits: supervisor.Limits{On: true}, Titles: []supervisor.TitleStatus{film, gone, show}}
+		picks := suggestions()
+		picks.NotLive = map[feed.Key]bool{}
+		for _, p := range picks.Rows[0].Picks {
+			picks.NotLive[p.Key] = notLive
+		}
+		found := supervisor.Offers{Limits: status.Limits, Titles: []supervisor.Offer{{
+			Found: supervisor.Found{Kind: "movie", Details: arr.Details{Title: "Sleet", TMDB: 9}}, KeepsIn: "Films", NotLive: notLive,
+		}}}
+		for name, page := range map[string]struct {
+			path    string
+			from    *fakeSource
+			buttons []string
+			stays   string
+		}{
+			"overview": {"/", &fakeSource{status: status}, []string{`action="/search"`}, "Fog"},
+			"titles":   {"/titles", &fakeSource{status: status}, []string{`action="/search"`, `action="/again"`}, "Rain"},
+			"film":     {"/title/movie/1", &fakeSource{details: supervisor.Details{TitleStatus: film}}, []string{`action="/search"`, `action="/keep"`, `class="title-actions"`}, "Fog"},
+			"show": {"/title/series/3", &fakeSource{details: supervisor.Details{TitleStatus: show}}, []string{
+				`action="/swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Pick one to start",
+			}, "Season 1"},
+			"search":  {"/new?find=sleet", &fakeSource{offers: found}, []string{`value="stream"`, `value="keep"`}, "Sleet"},
+			"for you": {"/for-you", &fakeSource{forYou: picks}, []string{`value="add"`, "puts it on your Plex watchlist"}, `value="seen"`},
+		} {
+			_, body, _ := send(t, page.from, get(page.path))
+			if !strings.Contains(body, page.stays) {
+				t.Errorf("%s: no %q", name, page.stays)
+			}
+			for _, b := range page.buttons {
+				if strings.Contains(body, b) == notLive {
+					t.Errorf("%s, not live is %v: %q is there or missing", name, notLive, b)
+				}
+			}
+			if notLive && name != "for you" && !strings.Contains(body, "<code>watchlist.only</code> in the configuration file") {
+				t.Errorf("%s: doesn't say why", name)
+			}
+		}
 	}
 }
 

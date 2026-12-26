@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -90,7 +91,7 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 			}
 		}
 		err := s.act(ctx, "create library", "", l.Name, "Plex has none by that name; it will show "+l.root, func() error {
-			return server.CreateLibrary(ctx, l.Name, plexType(l.Type), l.root, s.cfg.Plex.Language)
+			return server.CreateLibrary(ctx, l.Name, plexType(l.Type), l.root, cmp.Or(s.cfg.Plex.Language, "en-US"))
 		})
 		if err != nil {
 			return err

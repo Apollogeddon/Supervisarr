@@ -20,6 +20,13 @@ func (s *Store) KeepPack(ctx context.Context, key string, p Pack) error {
 	return err
 }
 
+// HasPack reports whether something was taken from a pack, for any title.
+func (s *Store) HasPack(ctx context.Context, hash string) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM packs WHERE hash = ? COLLATE NOCASE AND path != '')`, hash).Scan(&has)
+	return has, err
+}
+
 // Packs returns the packs of a show, newest first.
 func (s *Store) Packs(ctx context.Context, key string) ([]Pack, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT hash, name, path FROM packs WHERE key = ? ORDER BY rowid DESC`, key)

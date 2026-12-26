@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -82,5 +83,19 @@ func TestReportsOtherProblems(t *testing.T) {
 	url := serve(t, false, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no such file", http.StatusConflict) })
 	if err := New(url, "me", "a&b").Want(t.Context(), "ab", []int{9}, true); err == nil || err.Error() != "torrents/filePrio: status 409: no such file\n" {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestListsTorrents(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v2/torrents/info" {
+			t.Errorf("asked for %s", r.URL)
+		}
+		_, _ = w.Write([]byte(`[{"hash": "aa", "infohash_v1": "aa"}, {"hash": "cut", "infohash_v1": "bb"}, {"hash": "cc"}]`))
+	}))
+	defer srv.Close()
+	got, err := New(srv.URL, "", "").Hashes(t.Context())
+	if want := []string{"aa", "cut", "bb", "cc"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %v, %v, want %v", got, err, want)
 	}
 }

@@ -49,7 +49,10 @@
 
 {{define "notices"}}{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span>{{with $.Undo}}<form method="post" action="/new"><input type="hidden" name="do" value="undo"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="filter" value="{{.Filter.Query}}"><button class="btn-link">Undo</button></form>{{end}}</div>{{end}}
 {{if .DryRun}}<div class="alert">{{icon "info"}}<span><strong>This is a dry run.</strong> Nothing in Plex, Radarr or Sonarr is changed until you set <code>dry_run: false</code>.</span></div>{{end}}
+{{with .Trial}}<div class="alert">{{icon "info"}}<span><strong>{{.Text}}</strong> {{template "words" .Detail}}</span></div>{{end}}
 {{range .Warnings}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<div><p>{{.Text}}</p>{{if .Detail}}<details data-key="{{.Text}}"><summary>Details</summary><p>{{.Detail}}</p></details>{{end}}</div></div>{{end}}{{end}}
+
+{{define "words"}}{{range words .}}{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 
 {{define "none"}}<div class="empty">{{icon "tv"}}<p>No titles yet. Add a film or show to your Plex watchlist and it turns up here after the next check, or <a href="/titles#find">find something here</a>.</p></div>{{end}}
 
@@ -66,7 +69,7 @@
 {{define "foryou"}}{{template "top" "For You"}}
 <h1>For You</h1>
 {{template "notices" .}}
-{{if .Rows}}<ul class="legend"><li>{{.Add}} puts it on your Plex watchlist</li><li>{{icon "eye"}}Seen it</li><li>{{icon "thumbs-down"}}Not interested</li></ul>{{end}}
+{{if .Rows}}<ul class="legend">{{if .Addable}}<li>{{.Add}} puts it on your Plex watchlist</li>{{end}}<li>{{icon "eye"}}Seen it</li><li>{{icon "thumbs-down"}}Not interested</li></ul>{{end}}
 {{range $i, $row := .Rows}}<section id="row-{{$i}}">
 <header class="section-top"><h2>{{.Heading}}</h2><a class="skip-row" href="#after-row-{{$i}}">Skip this row</a></header>
 <ul class="shelf">
@@ -76,7 +79,7 @@
 <p class="quiet">{{.About}}</p>
 <p class="quiet">{{.Reason}}</p>
 <form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-<button class="btn btn-primary" name="answer" value="add" aria-label="{{$.Add}} {{.Name}}">{{$.Add}}</button>
+{{if not .NotLive}}<button class="btn btn-primary" name="answer" value="add" aria-label="{{$.Add}} {{.Name}}">{{$.Add}}</button>{{end}}
 <button class="btn-icon" name="answer" value="seen" aria-label="Seen it: {{.Name}}" title="Seen it">{{icon "eye"}}</button>
 <button class="btn-icon" name="answer" value="no" aria-label="Not interested in {{.Name}}" title="Not interested">{{icon "thumbs-down"}}</button>
 </form>
@@ -128,7 +131,7 @@
 </div>
 {{end}}{{range .Needs}}<div class="card need">
 <h3>{{.What}} <a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3><p>{{.Why}}</p>
-<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>
+{{if not .NotLive}}<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
 </div>
 {{end}}{{if .Stuck}}<p><a href="/titles?show=looking">{{.Stuck}} more can't be found</a></p>{{end}}
 </section>{{end}}
@@ -175,6 +178,7 @@
 {{define "new"}}{{template "top" "Titles"}}
 <p class="back"><a href="{{.Filter.Path}}">{{icon "arrow-left"}}Your titles</a></p>
 <h1>Add something new</h1>
+{{template "notices" .}}
 <section id="new">
 <header class="section-top"><h2 class="sr-only">What was found</h2><span class="quiet">{{.Count}}</span></header>
 {{with .Problem}}<p class="none" role="alert">{{.}}</p>{{end}}
@@ -184,7 +188,7 @@
 <div>
 <h3>{{if .ID}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
 <p class="quiet">{{.About}}</p>{{with .Pill}}<p class="status {{.Tone}}">{{.Text}}</p>{{end}}
-{{if not (or .There .Asked)}}<div class="title-actions">
+{{if not (or .There .Asked .NotLive)}}<div class="title-actions">
 <form method="post" action="/new"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.TMDB}}"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><button class="btn btn-primary" name="do" value="stream" aria-label="{{$.Add}} {{.Title}}">{{if $.Streams}}{{icon "play"}}{{else}}{{icon "plus"}}{{end}}{{$.Add}}</button></form>
 {{if .KeepsIn}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep-{{$i}}" aria-label="Keep {{.Title}}">{{icon "heart"}}Keep</button>
 <dialog class="modal" id="keep-{{$i}}" aria-labelledby="keep-title-{{$i}}"><div class="modal-body">
@@ -221,7 +225,7 @@
 {{with .Keep}}<p class="status {{.Tone}}">{{.Text}}</p><p class="quiet">{{$.KeepSays}}</p>{{end}}
 {{range .More}}<p class="quiet">{{.}}</p>{{end}}
 {{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
-{{if or .CanSearch .Again .CanSwap .Starts .Rest .KeepsIn}}<div class="title-actions">
+{{if and (not .NotLive) (or .CanSearch .Again .CanSwap .Starts .Rest .KeepsIn)}}<div class="title-actions">
 {{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary">{{icon "search"}}Search now</button></form>{{end}}
 {{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 {{if .Starts}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="start-from">{{icon "play"}}Start from</button>
@@ -286,7 +290,7 @@
 {{template "bottom" "Titles"}}{{end}}
 
 {{define "failed"}}{{template "top" .Tab}}
-<div class="card empty" id="failed">{{icon "triangle-alert"}}<h1>{{.What}}</h1><p>{{.Instead}}</p><a class="btn btn-secondary" href="{{.Path}}">{{.Link}}</a></div>
+<div class="card empty" id="failed">{{icon "triangle-alert"}}<h1>{{.What}}</h1><p>{{template "words" .Instead}}</p><a class="btn btn-secondary" href="{{.Path}}">{{.Link}}</a></div>
 {{template "bottom" .Tab}}{{end}}
 
 {{define "activity"}}{{template "top" "Activity"}}

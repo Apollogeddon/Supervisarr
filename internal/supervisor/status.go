@@ -87,6 +87,7 @@ type TitleStatus struct {
 	CanStart bool        // whether the user can pick which episode to start from
 	KeepsIn  string      // the permanent library it would go in, or ""
 	Keeping  bool        // the user asked to keep it, and nothing has been downloaded for good yet
+	NotLive  bool        // whether it is one that watchlist.only leaves out
 	Added    time.Time
 	About    arr.Details
 }
@@ -151,6 +152,7 @@ func (t TitleStatus) CanSearch() bool { return t.Has(Looking) }
 // Status is what the web page shows.
 type Status struct {
 	DryRun   bool
+	Limits   Limits
 	Last     LastPass
 	Titles   []TitleStatus // newest first
 	Problems []error       // apps that could not be read
@@ -165,6 +167,7 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	s.mu.Lock()
 	out := Status{DryRun: s.cfg.DryRun, Last: s.last}
 	s.mu.Unlock()
+	out.Limits = s.limits()
 	connections := make(chan []Connection, 1)
 	go func() { connections <- s.connections(ctx) }()
 	decisions, err := s.Decisions(ctx, recentDecisions)
@@ -231,11 +234,12 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 		return out, err
 	}
 	out.TitleStatus = st.Titles[0]
+	ctx = s.forTitle(ctx, kind, out.About)
 	waits, err := s.store.Waits(ctx)
 	if err != nil {
 		return out, err
 	}
-	if w := waits[s.key(kind, id)]; !w.Ready.IsZero() {
+	if w := waits[s.key(ctx, kind, id)]; !w.Ready.IsZero() {
 		out.Took = w.Ready.Sub(w.Since)
 	}
 	if out.KeepsIn != "" {
@@ -265,12 +269,14 @@ func (s *Supervisor) addRecords(ctx context.Context, st *Status) error {
 	}
 	for i := range st.Titles {
 		t := &st.Titles[i]
-		_, t.Keeping = keeps[s.key(t.Kind, t.ID)]
+		ctx := s.forTitle(ctx, t.Kind, t.About)
+		t.NotLive = s.leftOut(ctx)
+		_, t.Keeping = keeps[s.key(ctx, t.Kind, t.ID)]
 		key := store.TitleKey{Kind: t.Kind, ID: t.ID}
 		if g, ok := grabs[key]; ok {
 			t.Grab = &g
 		}
-		if ready := waits[s.key(t.Kind, t.ID)].Ready; ready.After(t.Arrived) {
+		if ready := waits[s.key(ctx, t.Kind, t.ID)].Ready; ready.After(t.Arrived) {
 			t.Arrived = ready
 		}
 		// Only the first episode's arrival is recorded. Later ones come soon after they're chosen.
@@ -310,29 +316,34 @@ var episodeSuffix = regexp.MustCompile(` S\d+E\d+$`)
 
 type about struct{ kind, title string }
 
-type reasons map[about]string
+// reasons is why the latest searches came to nothing, and live only those that were for real.
+type reasons struct{ all, live map[about]string }
 
-func (r reasons) of(kind, title string) string {
-	if why, ok := r[about{kind, title}]; ok {
+// of leaves out what a dry run couldn't find for a title that is live: that wasn't searched for yet.
+func (r reasons) of(kind, title string, dry bool) string {
+	from := r.live
+	if dry {
+		from = r.all
+	}
+	if why, ok := from[about{kind, title}]; ok {
 		return why
 	}
-	return r[about{"", title}] // from before decisions had a kind
+	return from[about{"", title}] // from before decisions had a kind
 }
 
 // waitReasons maps a title to why its latest search came to nothing. Decisions are newest first.
 func waitReasons(decisions []store.Decision) reasons {
-	out := reasons{}
+	out := reasons{map[about]string{}, map[about]string{}}
 	for _, d := range decisions {
-		name := about{d.Kind, d.Title}
+		name, why := about{d.Kind, d.Title}, ""
 		if d.Action == "wait" {
-			name.title = episodeSuffix.ReplaceAllString(d.Title, "")
+			name.title, why = episodeSuffix.ReplaceAllString(d.Title, ""), d.Reason
 		}
-		if _, seen := out[name]; seen {
-			continue
+		if _, seen := out.all[name]; !seen {
+			out.all[name] = why
 		}
-		out[name] = ""
-		if d.Action == "wait" {
-			out[name] = d.Reason
+		if _, seen := out.live[name]; !seen && !d.DryRun {
+			out.live[name] = why
 		}
 	}
 	return out
@@ -355,6 +366,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) (
 	}
 	var out []TitleStatus
 	for _, m := range movies {
+		ctx := s.forTitle(ctx, kindFilm, m.Details)
 		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, KeepsIn: s.keepsIn(kindFilm, m.Details), About: m.Details}
 		switch {
 		case m.HasFile:
@@ -364,7 +376,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) (
 		case !m.IsAvailable:
 			t.State, t.Upcoming = Unaired, s.release(m)
 		default:
-			key := s.key(kindFilm, m.ID)
+			key := s.key(ctx, kindFilm, m.ID)
 			since, err := s.store.WantedAgain(ctx, key)
 			if err != nil {
 				return out, err
@@ -377,7 +389,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) (
 				t.State = Deleted
 				break
 			}
-			t.Reason = why.of(kindFilm, m.Title)
+			t.Reason = why.of(kindFilm, m.Title, s.dry(ctx))
 			// A movie added before its release has only been waiting since then.
 			if w, ok := waits[key]; ok {
 				t.Since = w.Since
@@ -415,12 +427,13 @@ func (s *Supervisor) showStatuses(ctx context.Context, why reasons, only int) ([
 	}
 	var out []TitleStatus
 	for _, sh := range shows {
+		ctx := s.forTitle(ctx, kindShow, sh.Details)
 		t, err := s.showStatus(ctx, sh, queued)
 		if err != nil {
 			return out, err
 		}
 		if t.CanSearch() {
-			t.Reason = why.of(kindShow, sh.Title)
+			t.Reason = why.of(kindShow, sh.Title, s.dry(ctx))
 		}
 		out = append(out, t)
 	}
@@ -466,7 +479,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 		if oldest.IsZero() || since.Before(oldest) {
 			oldest = since
 		}
-		next, err := s.next(ctx, s.key("episode", e.ID), e.Aired)
+		next, err := s.next(ctx, s.key(ctx, "episode", e.ID), e.Aired)
 		if err != nil {
 			return t, err
 		}
@@ -552,6 +565,10 @@ func (s *Supervisor) managedShows(ctx context.Context) ([]arr.Series, error) {
 
 // SearchNow makes a title due, so that the next pass searches for what it lacks.
 func (s *Supervisor) SearchNow(ctx context.Context, kind string, id int) error {
+	ctx, err := s.pressed(ctx, kind, id)
+	if err != nil {
+		return err
+	}
 	switch {
 	case kind == kindFilm && s.radarr != nil:
 		movies, err := s.managedMovies(ctx)
@@ -561,7 +578,7 @@ func (s *Supervisor) SearchNow(ctx context.Context, kind string, id int) error {
 		if !slices.ContainsFunc(movies, func(m arr.Movie) bool { return m.ID == id }) {
 			return ErrUnknownTitle
 		}
-		return s.store.ForgetSearches(ctx, s.key(kindFilm, id))
+		return s.store.ForgetSearches(ctx, s.key(ctx, kindFilm, id))
 	case kind == kindShow && s.sonarr != nil:
 		shows, err := s.managedShows(ctx)
 		if err != nil {
@@ -576,7 +593,7 @@ func (s *Supervisor) SearchNow(ctx context.Context, kind string, id int) error {
 		}
 		var keys []string
 		for _, e := range episodes {
-			keys = append(keys, s.key("episode", e.ID))
+			keys = append(keys, s.key(ctx, "episode", e.ID))
 		}
 		return s.store.ForgetSearches(ctx, keys...)
 	}
@@ -585,6 +602,10 @@ func (s *Supervisor) SearchNow(ctx context.Context, kind string, id int) error {
 
 // GetAgain forgets that the user deleted a title or any of its episodes, and makes it due.
 func (s *Supervisor) GetAgain(ctx context.Context, kind string, id int) error {
+	ctx, err := s.pressed(ctx, kind, id)
+	if err != nil {
+		return err
+	}
 	if err := s.SearchNow(ctx, kind, id); err != nil {
 		return err
 	}
@@ -593,5 +614,5 @@ func (s *Supervisor) GetAgain(ctx context.Context, kind string, id int) error {
 			return err
 		}
 	}
-	return s.store.WantAgain(ctx, s.key(kind, id), s.now())
+	return s.store.WantAgain(ctx, s.key(ctx, kind, id), s.now())
 }

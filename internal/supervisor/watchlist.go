@@ -90,6 +90,7 @@ func (s *Supervisor) add(ctx context.Context, titles []title, lib *library) {
 		if t.Type == plex.Show {
 			kind = kindShow
 		}
+		ctx := s.forID(ctx, kind, t.id, t.Title)
 		_ = s.act(ctx, "add "+t.Type, kind, t.Title, reason, func() error {
 			if t.Type == plex.Movie {
 				return s.radarr.AddMovie(ctx, t.id, t.Title, t.Year, to)
@@ -100,13 +101,14 @@ func (s *Supervisor) add(ctx context.Context, titles []title, lib *library) {
 }
 
 // remove takes titles that left the watchlist out of Radarr and Sonarr, and out of lib, so that a
-// dry run doesn't go on to fetch them. Their files stay.
-func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) {
+// dry run doesn't go on to fetch them. Their files stay. It returns those that are only gone in a dry
+// run, and so still there when the apps are read again.
+func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) (dry leftOver) {
 	wanted := map[string]map[int]bool{plex.Movie: {}, plex.Show: {}}
 	for _, t := range titles {
 		if t.id == 0 {
 			s.log.Warn("not removing anything: a title on the watchlist has no ID, so it would look removed", "title", t.Title)
-			return
+			return nil
 		}
 		wanted[t.Type][t.id] = true
 	}
@@ -126,23 +128,33 @@ func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) {
 	tracked := len(movies) + len(series)
 	if tracked > 0 && len(titles) == 0 || tracked-len(titles) > maxRemovals {
 		s.log.Warn("not removing anything: the watchlist is suspiciously short", "watchlist", len(titles), "managed", tracked)
-		return
+		return nil
 	}
 
 	const reason = "no longer on the watchlist; files kept"
-	gone := map[string]map[int]bool{plex.Movie: {}, plex.Show: {}}
+	gone, dry := leftOver{}, leftOver{}
 	for _, m := range movies {
 		if !wanted[plex.Movie][m.TMDB] {
-			gone[plex.Movie][m.ID] = true
+			ctx := s.forTitle(ctx, kindFilm, m.Details)
+			gone[titleKey{kindFilm, m.ID}], dry[titleKey{kindFilm, m.ID}] = true, s.dry(ctx)
 			_ = s.act(ctx, "remove movie", kindFilm, m.Title, reason, func() error { return s.radarr.RemoveMovie(ctx, m.ID) })
 		}
 	}
 	for _, sh := range series {
 		if !wanted[plex.Show][sh.TVDB] {
-			gone[plex.Show][sh.ID] = true
+			ctx := s.forTitle(ctx, kindShow, sh.Details)
+			gone[titleKey{kindShow, sh.ID}], dry[titleKey{kindShow, sh.ID}] = true, s.dry(ctx)
 			_ = s.act(ctx, "remove show", kindShow, sh.Title, reason, func() error { return s.sonarr.RemoveSeries(ctx, sh.ID) })
 		}
 	}
-	lib.movies = slices.DeleteFunc(lib.movies, func(m arr.Movie) bool { return gone[plex.Movie][m.ID] })
-	lib.series = slices.DeleteFunc(lib.series, func(sh arr.Series) bool { return gone[plex.Show][sh.ID] })
+	gone.drop(lib)
+	return dry
+}
+
+// leftOver is titles that left the watchlist, by the IDs that the apps have them under.
+type leftOver map[titleKey]bool
+
+func (l leftOver) drop(lib *library) {
+	lib.movies = slices.DeleteFunc(lib.movies, func(m arr.Movie) bool { return l[titleKey{kindFilm, m.ID}] })
+	lib.series = slices.DeleteFunc(lib.series, func(sh arr.Series) bool { return l[titleKey{kindShow, sh.ID}] })
 }

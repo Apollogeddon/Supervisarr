@@ -95,6 +95,7 @@ func TestAnswersToSuggestions(t *testing.T) {
 	}{
 		"add":            {"add", nil, "add movie abc", 303, "/for-you?done=add", 1},
 		"add in dry run": {"add", supervisor.ErrDryRun, "add movie abc", 303, "/for-you?done=dry", 0},
+		"not live":       {"add", supervisor.ErrNotLive, "add movie abc", 409, "", 0},
 		"plex is down":   {"add", errors.New("down"), "add movie abc", 502, "", 0},
 		"gone":           {"seen", supervisor.ErrUnknownTitle, "seen movie abc", 404, "", 0},
 		"seen":           {"seen", nil, "seen movie abc", 303, "/for-you?done=seen", 0},

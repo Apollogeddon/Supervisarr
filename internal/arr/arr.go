@@ -28,6 +28,8 @@ type Client struct {
 	http *http.Client
 	// SearchTimeout is how long a search may take, as it waits on every indexer.
 	SearchTimeout time.Duration
+	// Allow is asked before anything is changed, if set.
+	Allow func(context.Context) error
 }
 
 func newClient(base, key string) Client {
@@ -50,6 +52,11 @@ func (e *StatusError) Error() string {
 
 // send makes a request, and returns a successful reply for the caller to close.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, in any) (*http.Response, error) {
+	if method != http.MethodGet && c.Allow != nil {
+		if err := c.Allow(ctx); err != nil {
+			return nil, fmt.Errorf("%s %s: %w", method, path, err)
+		}
+	}
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -284,6 +291,7 @@ type Release struct {
 	FullSeason bool    `json:"fullSeason"`
 	Indexer    string  `json:"indexer"`
 	Hash       string  `json:"infoHash"` // of its torrent, if the indexer says
+	Protocol   string  `json:"protocol"` // torrent or usenet
 	Quality    Quality `json:"quality"`
 	// Rejections is why the app didn't approve the release.
 	Rejections []string `json:"rejections"`
@@ -453,6 +461,8 @@ func (c *Client) ClearDownload(ctx context.Context, queueID int) error {
 type historyRecord struct {
 	Source    string    `json:"sourceTitle"`
 	Hash      string    `json:"downloadId"`
+	MovieID   int       `json:"movieId"`
+	SeriesID  int       `json:"seriesId"`
 	EpisodeID int       `json:"episodeId"`
 	EventType string    `json:"eventType"`
 	Date      time.Time `json:"date"`
@@ -492,6 +502,51 @@ func releaseNames(history []historyRecord, episode int, hash string) []string {
 		}
 	}
 	return names
+}
+
+// grabbedAs returns the ID of the download that a release was last grabbed as.
+func grabbedAs(history []historyRecord, release string) string {
+	var latest historyRecord
+	for _, h := range history {
+		if h.EventType == "grabbed" && h.Source == release && !h.Date.Before(latest.Date) {
+			latest = h
+		}
+	}
+	return latest.Hash
+}
+
+// imported reports whether a file came from a download.
+func imported(history []historyRecord, hash string) bool {
+	return slices.ContainsFunc(history, func(h historyRecord) bool {
+		return h.EventType == "downloadFolderImported" && strings.EqualFold(h.Hash, hash)
+	})
+}
+
+// Import is a file that an app took from a download, for a movie or an episode.
+type Import struct {
+	Movie, Series, Episode int
+	At                     time.Time
+}
+
+// ImportsFrom returns what the app took from a download, for any title.
+func (c *Client) ImportsFrom(ctx context.Context, hash string) ([]Import, error) {
+	var out []Import
+	// It minds the case, which is as it was sent with an import by hand and in capitals otherwise.
+	for _, id := range []string{strings.ToUpper(hash), strings.ToLower(hash)} {
+		var page struct {
+			Records []historyRecord `json:"records"`
+		}
+		if err := c.get(ctx, "history", url.Values{"downloadId": {id}, "page": {"1"}, "pageSize": {"1000"}}, &page); err != nil {
+			return nil, err
+		}
+		for _, h := range page.Records {
+			// Not every version has that filter.
+			if h.EventType == "downloadFolderImported" && strings.EqualFold(h.Hash, hash) {
+				out = append(out, Import{h.MovieID, h.SeriesID, h.EpisodeID, h.Date})
+			}
+		}
+	}
+	return out, nil
 }
 
 func idQuery(name string, id int) url.Values { return url.Values{name: {strconv.Itoa(id)}} }

@@ -17,7 +17,8 @@ import (
 type fakeScans struct {
 	settings map[string]map[string]any // by path
 	changes  []string
-	deaf     bool // accepts changes without making them
+	language map[string]string // by path
+	deaf     bool              // accepts changes without making them
 	broken   bool
 }
 
@@ -30,7 +31,7 @@ func newFakeScans() *fakeScans {
 	}
 	show := library()
 	show["enableIntroMarkerGeneration"] = true
-	return &fakeScans{settings: map[string]map[string]any{
+	return &fakeScans{language: map[string]string{}, settings: map[string]map[string]any{
 		"/library/sections/1": library(), "/library/sections/2": show,
 		"/library/sections/3": library(), "/library/sections/4": library(), "/library/sections/5": library(),
 		"/:": {"GenerateChapterThumbBehavior": "scheduled", "LoudnessAnalysisBehavior": "never", "ButlerTaskDeepMediaAnalysis": true, "GenerateBIFBehavior": "asap", "autoEmptyTrash": true, "allowMediaDeletion": false},
@@ -39,7 +40,7 @@ func newFakeScans() *fakeScans {
 
 func (f *fakeScans) serve(t *testing.T) string {
 	keyed := func(key, title, kind, path string) obj {
-		return with(plexLibrary(title, kind, path), obj{"key": key, "agent": "agent" + key})
+		return with(plexLibrary(title, kind, path), obj{"key": key, "agent": "agent" + key, "language": f.language["/library/sections/"+key]})
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		at := strings.TrimSuffix(r.URL.Path, "/prefs")
@@ -66,6 +67,12 @@ func (f *fakeScans) serve(t *testing.T) string {
 				if k == "agent" {
 					if v[0] != "agent"+strings.TrimPrefix(at, "/library/sections/") {
 						t.Errorf("%s was given the agent %s", at, v[0])
+					}
+					continue
+				}
+				if k == "language" {
+					if !f.deaf {
+						f.language[at] = v[0]
 					}
 					continue
 				}

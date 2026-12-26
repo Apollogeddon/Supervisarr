@@ -38,8 +38,9 @@ type rig struct {
 	radarr, sonarr *app
 	fakes          *fakes
 	libraries      config.Libraries
-	ahead          int  // episodes of a show in stream mode, or 0 for all of them
-	torrents       bool // whether supervisarr chooses the files in the torrent client
+	ahead          int      // episodes of a show in stream mode, or 0 for all of them
+	torrents       bool     // whether supervisarr chooses the files in the torrent client
+	only           []string // the titles to act on, or none for all of them
 }
 
 // pass runs one pass with a new database, and returns the folder it's in.
@@ -57,7 +58,7 @@ func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist .
 	t.Helper()
 	cfg := config.Default()
 	cfg.DryRun = dryRun
-	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag}
+	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag, Only: r.only}
 	cfg.Download.MinFreeSpaceGB, cfg.Stream.Ahead = 0, r.ahead
 	cfg.Libraries, cfg.Plex.URL = r.libraries, r.fakes.url
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
@@ -98,6 +99,27 @@ func (r rig) wantGrabs(t *testing.T, want ...string) {
 	if !slices.Equal(got, want) {
 		t.Errorf("grabbed %v, want %v", got, want)
 	}
+}
+
+func (r rig) wantMonitored(t *testing.T, want bool) {
+	t.Helper()
+	for _, x := range append(r.radarr.titles(t, "movie"), r.sonarr.titles(t, "series")...) {
+		if x.Monitored != want {
+			t.Errorf("%s is monitored: %v", x.Path, x.Monitored)
+		}
+	}
+}
+
+func (r rig) monitoredEpisodes(t *testing.T, series int) (n int) {
+	t.Helper()
+	var episodes []struct{ Monitored bool }
+	r.sonarr.call(t, http.MethodGet, fmt.Sprintf("episode?seriesId=%d", series), nil, &episodes)
+	for _, e := range episodes {
+		if e.Monitored {
+			n++
+		}
+	}
+	return n
 }
 
 // The subtests build on each other, as starting the apps takes most of the time.
@@ -159,6 +181,17 @@ func TestRealApps(t *testing.T) {
 		if n := len(r.radarr.titles(t, "movie")) + len(r.sonarr.titles(t, "series")); n != 3 {
 			t.Errorf("%d titles left, want 3", n)
 		}
+		r.wantMonitored(t, true)
+	})
+	t.Run("nor does it for titles that are not live", func(t *testing.T) {
+		some := r
+		some.only = []string{"no such title"}
+		some.pass(t, false, config.Stream, "m603")
+		r.wantGrabs(t)
+		if n := len(r.radarr.titles(t, "movie")) + len(r.sonarr.titles(t, "series")); n != 3 {
+			t.Errorf("%d titles left, want 3", n)
+		}
+		r.wantMonitored(t, true)
 	})
 	t.Run("turns hard links on and keeps the other settings", func(t *testing.T) {
 		const path = "config/mediamanagement"
@@ -186,10 +219,10 @@ func TestRealApps(t *testing.T) {
 		dir := r.pass(t, false, config.Stream, all...)
 		// Not the Bluray releases with 2 or 3 seeders, episode 3 or the other movie.
 		r.wantGrabs(t, episode1, episode2, movieWeb)
-		for _, m := range r.radarr.titles(t, "movie") {
-			if m.TMDB == deletedMovie && m.Monitored {
-				t.Error("the deleted movie is still monitored, so Radarr may fetch it again")
-			}
+		// They were before, and the apps would fetch releases for them.
+		r.wantMonitored(t, false)
+		if n := r.monitoredEpisodes(t, 1); n != 3 {
+			t.Errorf("%d episodes are still monitored, want them left as they were", n)
 		}
 		for _, g := range metrics(t, dir, `SELECT group_concat(concat_ws('|', kind, quality, seeders, enough_seeds, indexer), char(10)) FROM grabs`) {
 			if f := strings.Split(g, "|"); len(f) != 5 || !strings.HasPrefix(f[1], "WEBDL-1080p") || f[3] != "1" || f[4] == "" {
@@ -276,6 +309,7 @@ func TestRealApps(t *testing.T) {
 		}
 		r.fakes.finishTorrent(wholeShowName, wholeShow, "tv-sonarr", downloads)
 		sonarr := arr.NewSonarr(r.sonarr.url, apiKey)
+		r.wantMonitored(t, false) // and all of this works the same
 		// Episode 13 was deleted.
 		files := func() (ids []int) {
 			episodes, err := sonarr.Episodes(t.Context(), 2)

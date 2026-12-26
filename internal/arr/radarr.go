@@ -114,10 +114,9 @@ func (r *Radarr) GetBest(ctx context.Context, id int) error {
 	return r.command(ctx, "MoviesSearch", "movieIds", []int{id})
 }
 
-// UnmonitorMovie stops Radarr from fetching a movie by itself.
-func (r *Radarr) UnmonitorMovie(ctx context.Context, id int) error {
-	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil,
-		map[string]any{"movieIds": []int{id}, "monitored": false}, nil)
+// Unmonitor stops Radarr from fetching movies by itself. It still searches when asked to, and imports.
+func (r *Radarr) Unmonitor(ctx context.Context, ids []int) error {
+	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, map[string]any{"movieIds": ids, "monitored": false}, nil)
 }
 
 // SearchMovie returns the releases for a movie.
@@ -179,6 +178,18 @@ func (r *Radarr) history(ctx context.Context, id int) ([]historyRecord, error) {
 func (r *Radarr) ReleaseNames(ctx context.Context, id int, hash string) ([]string, error) {
 	history, err := r.history(ctx, id)
 	return releaseNames(history, 0, hash), err
+}
+
+// GrabbedAs returns the hash of the torrent that a release was last grabbed as, or "".
+func (r *Radarr) GrabbedAs(ctx context.Context, id int, release string) (string, error) {
+	history, err := r.history(ctx, id)
+	return grabbedAs(history, release), err
+}
+
+// Imported reports whether a movie's file came from a download.
+func (r *Radarr) Imported(ctx context.Context, id int, hash string) (bool, error) {
+	history, err := r.history(ctx, id)
+	return imported(history, hash), err
 }
 
 // MovieHadFile reports whether a movie has had a file since then.

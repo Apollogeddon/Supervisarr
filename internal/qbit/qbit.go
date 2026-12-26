@@ -28,6 +28,8 @@ var (
 type Client struct {
 	base, username, password string
 	http                     *http.Client
+	// Allow is asked before anything is changed, if set.
+	Allow func(context.Context) error
 }
 
 // New returns a client for the server at base. Without a username it doesn't log in.
@@ -65,10 +67,38 @@ func (c *Client) Files(ctx context.Context, hash string) ([]File, error) {
 	return out, nil
 }
 
+// Hashes returns the hashes of the torrents that the client has.
+func (c *Client) Hashes(ctx context.Context) ([]string, error) {
+	b, err := c.call(ctx, http.MethodGet, "torrents/info", nil)
+	if err != nil {
+		return nil, err
+	}
+	var all []struct {
+		Hash string `json:"hash"`
+		V1   string `json:"infohash_v1"` // which the apps go by, when it has both
+	}
+	if err := json.Unmarshal(b, &all); err != nil {
+		return nil, fmt.Errorf("torrents/info: %w", err)
+	}
+	var out []string
+	for _, t := range all {
+		out = append(out, t.Hash)
+		if t.V1 != "" && t.V1 != t.Hash {
+			out = append(out, t.V1)
+		}
+	}
+	return out, nil
+}
+
 // Want has the client fetch the files with those indexes, or leave them out.
 func (c *Client) Want(ctx context.Context, hash string, indexes []int, want bool) error {
 	if len(indexes) == 0 {
 		return nil
+	}
+	if c.Allow != nil {
+		if err := c.Allow(ctx); err != nil {
+			return fmt.Errorf("torrents/filePrio: %w", err)
+		}
 	}
 	ids := make([]string, len(indexes))
 	for i, n := range indexes {

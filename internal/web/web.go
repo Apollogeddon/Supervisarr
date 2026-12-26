@@ -34,11 +34,26 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "forYou": func() bool { return false }}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "forYou": func() bool { return false }}).Parse(pagesHTML))
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
 		`stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` + iconPaths[name] + `</svg>`)
+}
+
+// word is a part of a text. Code is what someone types in the configuration file.
+type word struct {
+	Text string
+	Code bool
+}
+
+// words splits a text around what is between backticks, which is code.
+func words(text string) []word {
+	var out []word
+	for i, part := range strings.Split(text, "`") {
+		out = append(out, word{part, i%2 == 1})
+	}
+	return out
 }
 
 // Source is what the page shows and acts on.
@@ -184,6 +199,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case errors.Is(err, supervisor.ErrUnknownTitle):
 			h.fail(w, http.StatusNotFound, gone(tab))
 			return
+		case errors.Is(err, supervisor.ErrNotLive):
+			refuse(http.StatusConflict, notLive)
+			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
 			refuse(http.StatusConflict, failure{What: "There is nothing to swap any more", Instead: "Its file or download has gone since you opened the page."})
 			return
@@ -222,6 +240,7 @@ type notices struct {
 	Notice   string
 	Undo     *undo // takes back what Notice says was done
 	DryRun   bool
+	Trial    *warning // says which titles are live, if not all of them
 	Warnings []warning
 	Checked  string
 }
@@ -242,7 +261,7 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 }
 
 func newNotices(st supervisor.Status, done string, now time.Time) notices {
-	v := notices{DryRun: st.DryRun, Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
+	v := notices{DryRun: st.DryRun, Trial: trial(st.Limits), Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
 	if !st.Last.At.IsZero() {
 		v.Checked = "Watchlist checked " + ago(now.Sub(st.Last.At)) + "."
 		if st.Last.Err != nil {
@@ -258,6 +277,28 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 	}
 	return v
 }
+
+// trial says for how many titles supervisarr is live, or nothing when that's all of them.
+func trial(l supervisor.Limits) *warning {
+	const rest = "For the rest it changes nothing, and Activity says what it would do. That's set by `watchlist.only` in the configuration file."
+	switch {
+	case !l.On:
+		return nil
+	case !l.Known:
+		return &warning{"Only some titles are live.", rest}
+	case l.Titles == 0:
+		return &warning{"No title is live.", "Nothing on your watchlist is in the configuration file's `watchlist.only`, so supervisarr changes nothing and Activity says what it would do."}
+	case l.Titles == 1:
+		return &warning{"Only 1 title is live.", rest}
+	}
+	return &warning{fmt.Sprintf("Only %d titles are live.", l.Titles), rest}
+}
+
+// notLive is about a title that watchlist.only leaves out.
+var (
+	notLiveYet = warning{"This title isn't live yet.", "supervisarr changes nothing for it and only says what it would do, so there are no buttons here. To make it live, add it to `watchlist.only` in the configuration file."}
+	notLive    = failure{What: "This title isn't live yet", Instead: "supervisarr only acts on the titles in `watchlist.only`, in the configuration file. Add this one there to use its buttons."}
+)
 
 // doneNotice says what the button that was just pressed does.
 func doneNotice(done string) string {
@@ -283,7 +324,7 @@ func newRow(t supervisor.TitleStatus, only supervisor.State, now time.Time) row 
 	if t.Keeping {
 		r.Where, r.Tone = keepingPill.Text, keepingPill.Tone
 	}
-	if t.CanGetAgain() {
+	if t.CanGetAgain() && !t.NotLive {
 		r.Again = "Get again"
 		if len(t.Seasons) > 0 {
 			r.Again = "Get deleted episodes again"

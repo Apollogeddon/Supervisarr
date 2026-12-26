@@ -26,6 +26,7 @@ type fakeArr struct {
 	episodes []obj
 	queue    []obj
 	history  []obj
+	others   []obj // the history of titles that the test isn't about
 	files    []obj // episode files
 	season   []obj
 	seasons  map[string][]obj // by season, in place of season
@@ -41,7 +42,8 @@ type fakeArr struct {
 	genres   []string // of every title that is looked up
 	lookups  int
 	onSearch func()
-	onDelete func()          // of a file or download
+	onDelete func() // of a file or download
+	onGrab   func(guid string)
 	broken   map[string]bool // "METHOD path" of the calls that fail
 
 	writes   []string
@@ -102,6 +104,15 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("queue", func(*http.Request) any { return obj{"records": f.queue} })
 	reply("history/movie", func(*http.Request) any { return f.history })
 	reply("history/series", func(*http.Request) any { return f.history })
+	reply("history", func(r *http.Request) any {
+		out := []obj{}
+		for _, h := range slices.Concat(f.history, f.others) {
+			if h["downloadId"] == r.URL.Query().Get("downloadId") { // it minds the case
+				out = append(out, h)
+			}
+		}
+		return obj{"totalRecords": len(out), "records": out}
+	})
 	reply("delayprofile", func(*http.Request) any { return append([]obj{}, f.delays...) })
 	reply("qualityprofile", func(*http.Request) any {
 		return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default", "items": []obj{
@@ -176,6 +187,8 @@ func (f *fakeArr) serve(t *testing.T) string {
 			f.wanted = append(f.wanted, body["episodeIds"])
 			if f.refuse[guid] {
 				w.WriteHeader(http.StatusConflict)
+			} else if f.onGrab != nil {
+				f.onGrab(guid)
 			}
 			return
 		}
@@ -287,6 +300,10 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 	if change != nil {
 		change(&cfg)
 	}
+	if f, ok := fakeClients.Load(cfg.TorrentClient.URL); ok {
+		client, _ := f.(*fakeTorrents)
+		client.apps = slices.DeleteFunc([]*fakeArr{radarr, sonarr}, func(a *fakeArr) bool { return a == nil })
+	}
 	dir := t.TempDir()
 	st, err := store.Open(context.Background(), dir)
 	if err != nil {
@@ -299,6 +316,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 		h.Supervisor.sonarr.SearchTimeout = 200 * time.Millisecond
 	}
 	h.now = func() time.Time { return h.clock }
+	h.sleep = noSleep
 	return h
 }
 
