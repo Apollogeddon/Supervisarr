@@ -2,6 +2,7 @@ package feed
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -85,12 +86,12 @@ func TestRanks(t *testing.T) {
 		"few votes say little": {
 			[]Taste{watched("x", "Drama", 1, "a", "b", "c")},
 			[]Title{change(title("a", "Drama"), func(x *Title) { x.Score, x.Votes = 10, 3 }), title("b", "Drama"), change(title("c", "Drama"), func(x *Title) { x.Score = 6.5 })},
-			[]string{"b", "a", "c"},
+			[]string{"b", "c", "a"},
 		},
 		"shared people": {
 			[]Taste{by("Mann", watched("x", "Drama", 1, "a", "b", "c")), by("Mann", watched("y", "Drama", 1)), by("Moss", watched("z", "Drama", 1))},
 			[]Title{title("a", "Drama"), change(title("b", "Drama"), func(x *Title) { x.People = []Person{{Name: "Moss", Maker: true}} }), change(title("c", "Drama"), func(x *Title) { x.People = []Person{{Name: "Mann", Maker: true}} })},
-			[]string{"c", "a", "b"}, // one title by Moss may be a coincidence
+			[]string{"c", "b", "a"},
 		},
 		"like one that was turned down": {
 			[]Taste{watched("x", "Drama", 1, "a", "b", "c", "d"), {Title: title("no", "Horror"), How: TurnedDown, Like: -1, At: now, Leads: []Lead{{key("a"), 1}}}},
@@ -137,9 +138,9 @@ func TestRows(t *testing.T) {
 	heat := watched("Heat", "Drama", 1, leads...)
 	heat.Genres = append(heat.Genres, "War")
 	rows := build([]Taste{heat, little}, popular, titles...)
-	order(t, rows, top, "l00", "l01", "n0", "l02") // and keeps the others for the last row
-	order(t, rows, "More like Heat", "l03", "l04", "l05", "l06")
-	order(t, rows, "New and popular", "n1", "n2", "n3")
+	order(t, rows, top, "l00", "l01", "l02", "l03") // and leaves the others for their rows
+	order(t, rows, "More like Heat", "l04", "l05", "l06", "l07")
+	order(t, rows, "New and popular", "n0", "n1", "n2", "n3")
 	order(t, rows, "A bit different", "o0", "o1", "o2", "o3")
 	for id, want := range map[string]string{
 		"l00": "Because you watched Heat", "l04": "More drama and war", "n0": "Because you watched Jaws",
@@ -239,7 +240,10 @@ func TestLeavesOutWhatDoesNotFit(t *testing.T) {
 	order(t, build(tastes, nil, all...), top, "a", "b", "c", "d")
 	// Enough liked titles lead to it.
 	tastes[2].Leads = []Lead{{key("bad"), 1}}
-	order(t, build(tastes, nil, a, b, bad), top, "a", "b", "bad")
+	order(t, build(tastes, nil, a, b, bad), top, "bad", "a", "b")
+	// Nothing makes up for this.
+	bad.Score = 5.9
+	order(t, build(tastes, nil, a, b, c, bad), top, "a", "b", "c")
 }
 
 func TestARareGenreSaysMore(t *testing.T) {
@@ -313,7 +317,9 @@ func TestSmallerRows(t *testing.T) {
 		titles = append(titles, x)
 	}
 	for _, id := range names(3, "gem") {
-		titles = append(titles, title(id, "Drama"))
+		x := title(id, "Crime")
+		x.Genres = append(x.Genres, "Drama", "Heist") // not much like x
+		titles = append(titles, x)
 	}
 	for i, id := range names(6, "p") {
 		x := title(id, "War")
@@ -414,52 +420,47 @@ func TestTimeIsJudgedByKindAndByMoreThanOneTitle(t *testing.T) {
 		tastes = append(tastes, x)
 	}
 	r := newRanker(input(tastes))
-	for year, want := range map[int]bool{1981: false, 1990: false, 2000: true, 2024: true} {
-		if got := r.fits(show("x", year)); got != want {
-			t.Errorf("a show from %d: got %v", year, got)
+	// 1995 and 2010 are the nearest two at first.
+	for year, want := range map[int]float64{1960: mostYears, 1983: 1.5, 1993: 0.5, 2000: 0, 2024: 0, 0: 0} {
+		if got := r.tooFar(show("x", year)); math.Abs(got-want) > 0.01 {
+			t.Errorf("a show from %d loses %v, want %v", year, got, want)
 		}
 	}
 	old := title("old", "Drama")
 	old.Year = 1940
-	if !r.fits(old) {
+	if r.tooFar(old) != 0 {
 		t.Error("judges a film by the shows")
 	}
-	// Enough liked titles lead to it.
-	for i := range leastLeads {
-		tastes[i].Leads = []Lead{{Key{"series", "x"}, 1}}
-	}
-	if r = newRanker(input(tastes)); !r.fits(show("x", 1981)) {
-		t.Error("leaves out what several titles lead to")
+	great := show("great", 1960)
+	great.Score = 8.1
+	if r.tooFar(great) != 0 {
+		t.Error("takes off for a classic")
 	}
 }
 
-func TestPopularNeedsMoreThanACommonGenre(t *testing.T) {
-	fresh := func(id, genre string) Title {
-		x := title(id, genre)
-		x.Released = now.AddDate(0, -1, 0)
-		return x
+func TestPopularIsTheHalfThatSuitsTheMost(t *testing.T) {
+	var titles []Title
+	in := input([]Taste{watched("x", "Drama", 1, "n03"), {Title: title("no", "Horror"), How: TurnedDown, Like: -1, At: now}})
+	for i := range 20 {
+		x := title(fmt.Sprintf("n%02d", i), "Drama")
+		x.Released, x.Score = now.AddDate(0, -1, 0), 8-float64(i)/20
+		switch i {
+		case 1:
+			x.Genres = []string{"Horror"}
+		case 2:
+			x.Released = now.AddDate(-3, 0, 0)
+		}
+		titles, in.Popular = append(titles, x), append(in.Popular, x.Key)
+		in.Titles[x.Key] = x
 	}
-	moss := fresh("person", "Drama")
-	moss.People = []Person{{Name: "Moss", Maker: true}}
-	titles := []Title{fresh("linked", "Drama"), moss, fresh("rare", "Heist")}
-	popular := []string{"linked", "person", "rare"}
-	for _, id := range names(9, "d") {
-		titles, popular = append(titles, fresh(id, "Drama")), append(popular, id)
+	keys := newRanker(in).newAndPopular().keys
+	if len(keys) != 9 || keys[0].ID != "n03" || slices.Contains(keys, titles[1].Key) || slices.Contains(keys, titles[2].Key) || slices.Contains(keys, titles[19].Key) {
+		t.Errorf("got %v", keys)
 	}
-	in := input([]Taste{by("Moss", watched("x", "Drama", 1, "linked")), by("Moss", watched("y", "Heist", 1))}, titles...)
-	for _, id := range popular {
-		in.Popular = append(in.Popular, key(id))
-	}
-	r := newRanker(in)
-	var got []string
-	for _, k := range r.newAndPopular().keys {
-		got = append(got, k.ID)
-	}
-	if want := []string{"linked", "person", "rare"}; !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-	if why := r.why(in.Titles[key("rare")]); why != "For your taste in heist" {
-		t.Errorf("because: %s", why)
+	// Of a few it keeps more than half.
+	in.Popular = in.Popular[:9]
+	if keys = newRanker(in).newAndPopular().keys; len(keys) != leastNew {
+		t.Errorf("got %d of a few", len(keys))
 	}
 }
 
@@ -495,7 +496,70 @@ func TestTwoTitlesWithOneName(t *testing.T) {
 	if why := r.why(x); why != "Because you watched Heat and Dark" {
 		t.Error(why)
 	}
-	if r.person(x) != 0 {
-		t.Error("a remake makes its people count")
+	if r.person(x) <= 0 || len(r.moreFrom()) != 0 {
+		t.Error("one title is enough for the score, and a remake isn't a second one")
+	}
+}
+
+func TestVotesSayHowMuchAScoreIsWorth(t *testing.T) {
+	x := func(score float64, votes int) Title {
+		x := title("x", "Drama")
+		x.Score, x.Votes = score, votes
+		return x
+	}
+	// Each is better than the next.
+	steps := []Title{x(8, 1e6), x(8, 30000), x(9, 500), x(0, 0), x(6.2, 1e6)}
+	for i := range steps[1:] {
+		if review(steps[i]) <= review(steps[i+1]) {
+			t.Errorf("%v of %d votes isn't better than %v of %d", steps[i].Score, steps[i].Votes, steps[i+1].Score, steps[i+1].Votes)
+		}
+	}
+	for votes, want := range map[int]float64{0: 0, 1000: 0, 31623: 0.5, 5e6: 1} {
+		if got := known(x(7, votes)); math.Abs(got-want) > 0.01 {
+			t.Errorf("%d votes: known %v, want %v", votes, got, want)
+		}
+	}
+}
+
+func TestKnownTitlesComeFirstExceptForGems(t *testing.T) {
+	little, well := title("little", "Drama"), title("well", "Drama")
+	// So that only how well they are known differs.
+	little.Score, little.Votes, well.Score, well.Votes = 0, 2000, 0, 50000
+	r := newRanker(input([]Taste{watched("x", "Drama", 1)}, little, well))
+	if r.score(well) <= r.score(little) || r.gems().score(well) != r.gems().score(little) {
+		t.Errorf("got %v and %v", r.score(well), r.score(little))
+	}
+}
+
+func TestFavouritesAreFilledInOrder(t *testing.T) {
+	seed := func(id string, daysAgo int, genres []string, leads ...string) Taste {
+		x := watched(id, "", daysAgo, leads...)
+		x.Genres = genres
+		return x
+	}
+	// The first has one similar title, and the second has many.
+	first, second := seed("First", 1, []string{"Comedy", "Crime"}, "similar"), seed("Second", 90, []string{"War", "Drama"}, names(6, "w")...)
+	var titles []Title
+	add := func(ids []string, score float64, genres ...string) {
+		for _, id := range ids {
+			x := title(id, "")
+			x.Genres, x.Score = genres, score
+			titles = append(titles, x)
+		}
+	}
+	add([]string{"similar"}, 7, "Comedy", "Crime")
+	add(names(5, "near"), 8, "Comedy", "Crime")
+	add(names(6, "w"), 8, "War", "Drama")
+	add([]string{"weak"}, 6.5, "Comedy", "Crime")
+	add([]string{"talk"}, 8, "Comedy", "Crime", "Talk")
+	add([]string{"far"}, 8, "Comedy", "Romance", "Music")
+	r := newRanker(input([]Taste{first, second}, titles...))
+	l := r.becauseWatched()[0]
+	var got []string
+	for _, p := range r.fill(l, r.pick(l, nil, 10), nil, 9) {
+		got = append(got, p.ID)
+	}
+	if want := []string{"similar", "near0", "near1", "near2", "near3", "near4"}; l.about != "First" || !slices.Equal(got[:min(len(got), 6)], want) || slices.Contains(got, "talk") || slices.Contains(got, "far") {
+		t.Errorf("%s: got %v, want %v first", l.about, got, want)
 	}
 }
