@@ -60,6 +60,8 @@ type Supervisor struct {
 	searchedAt time.Time
 	// delay is that of the app being searched. Only a pass uses it.
 	delay arr.Delay
+	// refused is when Plex last didn't take a language for a library, by key. Only a pass uses it.
+	refused map[string]time.Time
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
@@ -81,7 +83,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 		s.radarr.Allow = s.mayWrite

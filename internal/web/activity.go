@@ -101,6 +101,7 @@ var said = map[string][2]string{
 	"keep offline titles": {"Stopped Plex emptying the trash on %s", "Would stop Plex emptying the trash on %s"},
 	"stop scans":          {"Stopped Plex reading whole files for %s", "Would stop Plex reading whole files for %s"},
 	"use ratings":         {"Changed whose ratings Plex uses in %s", "Would change whose ratings Plex uses in %s"},
+	"use language":        {"Changed the language of %s in Plex", "Would change the language of %s in Plex"},
 	"create library":      {"Created the library %s in Plex", "Would create the library %s in Plex"},
 }
 

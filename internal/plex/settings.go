@@ -43,6 +43,11 @@ func (c *Client) Change(ctx context.Context, l Library, id, value string) error 
 	return c.put(ctx, "/library/sections/"+url.PathEscape(l.Key), url.Values{"agent": {l.Agent}, "prefs[" + id + "]": {value}})
 }
 
+// SetLanguage changes the language of a library's details.
+func (c *Client) SetLanguage(ctx context.Context, l Library, language string) error {
+	return c.put(ctx, "/library/sections/"+url.PathEscape(l.Key), url.Values{"agent": {l.Agent}, "language": {language}})
+}
+
 // ServerSettings returns the settings of the whole server.
 func (c *Client) ServerSettings(ctx context.Context) ([]Setting, error) {
 	page, err := c.get(ctx, "/:/prefs", nil)

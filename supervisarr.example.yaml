@@ -61,7 +61,10 @@ sonarr:
 #   # Whose ratings every film library shows and sorts by: tmdb, imdb or rotten_tomatoes. Left alone if
 #   # not set. Shows always have TMDB's. Refresh a library's metadata in Plex to see them on old titles.
 #   ratings: tmdb
-#   language: en-US # of the details in libraries it creates
+#   # The language of the details in the libraries below, those that you have already as well. If it's not
+#   # set those are left alone, and one that it creates gets en-US. Refresh a library's metadata in Plex
+#   # to see it on old titles.
+#   language: en-US
 #   # Also turn off what reads whole files on the entire server: chapter thumbnails, loudness analysis
 #   # and extensive media analysis. Plex can't do that for the temporary libraries alone.
 #   turn_off_analysis: false

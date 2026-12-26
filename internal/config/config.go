@@ -70,7 +70,7 @@ type Plex struct {
 	Token string `yaml:"token"`
 	// URL is only needed to look up Libraries.
 	URL string `yaml:"url"`
-	// Language is that of the details in libraries that are created.
+	// Language is that of the details in the libraries that are named here, or "" to leave those that are there.
 	Language string `yaml:"language"`
 	// TurnOffAnalysis is for the scans that read whole files and that Plex only has one setting for,
 	// so it changes the libraries that are kept too.
@@ -151,7 +151,6 @@ func Default() Config {
 		DryRun:    true,
 		DataDir:   "/data",
 		Listen:    ":8787",
-		Plex:      Plex{Language: "en-US"},
 		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr"},
 		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour, SearchGap: 30 * time.Second},
 		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},

@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
@@ -18,6 +19,9 @@ const mediaDeletion = "allowMediaDeletion"
 func (s *Supervisor) checkSettings(ctx context.Context) {
 	if s.cfg.Plex.Ratings != "" {
 		s.useRatings(ctx, plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token))
+	}
+	if s.cfg.Plex.Language != "" && s.cfg.Plex.URL != "" && !s.cfg.Libraries.Empty() {
+		s.useLanguage(ctx, plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token))
 	}
 	if s.cfg.Watchlist.Mode != config.Stream {
 		return
@@ -73,6 +77,40 @@ func (s *Supervisor) useRatings(ctx context.Context, server *plex.Client) {
 			}
 			return err
 		})
+	}
+}
+
+// useLanguage has the libraries that supervisarr knows by name use the language that the user picked.
+func (s *Supervisor) useLanguage(ctx context.Context, server *plex.Client) {
+	want := s.cfg.Plex.Language
+	libraries, err := server.Libraries(ctx)
+	if err != nil {
+		s.log.Error("could not check which language Plex uses", "err", err)
+		return
+	}
+	for _, l := range libraries {
+		ours := func(o config.Library) bool {
+			return o.Name == l.Title && plexType(o.Type) == l.Type && (o.Type == config.Movies && s.radarr != nil || o.Type == config.Shows && s.sonarr != nil)
+		}
+		if !slices.ContainsFunc(slices.Concat(s.cfg.Libraries.Temporary, s.cfg.Libraries.Permanent), ours) || strings.EqualFold(l.Language, want) {
+			continue
+		}
+		// One that Plex won't take isn't sent on every pass.
+		if s.now().Sub(s.refused[l.Key]) < retryAfter {
+			continue
+		}
+		if err := s.act(ctx, "use language", "", l.Title, "refresh the library's metadata in Plex to see "+want+" on what it has already", func() error {
+			if err := server.SetLanguage(ctx, l, want); err != nil {
+				return err
+			}
+			after, err := server.Libraries(ctx)
+			if err == nil && !slices.ContainsFunc(after, func(x plex.Library) bool { return x.Key == l.Key && strings.EqualFold(x.Language, want) }) {
+				return errStillOn
+			}
+			return err
+		}); err != nil {
+			s.refused[l.Key] = s.now()
+		}
 	}
 }
 
