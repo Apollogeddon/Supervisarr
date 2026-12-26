@@ -1,8 +1,8 @@
 package web
 
 import (
-	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,110 +13,139 @@ import (
 func says(troubles []trouble) string {
 	var out []string
 	for _, t := range troubles {
-		out = append(out, t.Title+t.Says+". "+t.Stops+" "+strings.Join(t.Details, " "))
+		out = append(out, t.Says+". "+strings.Join(append([]string{t.Stops}, t.Details...), " "))
 	}
 	return strings.Join(out, "\n")
 }
 
 func TestTroubles(t *testing.T) {
 	now := time.Now()
+	radarr, sonarr, both := []string{"Radarr"}, []string{"Sonarr"}, []string{"Radarr", "Sonarr"}
+	down := []supervisor.Connection{{Name: "Torrent client", Err: errors.New("refused")}}
+	missing := supervisor.Folder{App: "Radarr", Path: "/films", Missing: true, Titles: 3}
+	empty := supervisor.Folder{App: "Sonarr", Path: "/shows", Titles: 1}
+	for name, tt := range map[string]struct {
+		in   supervisor.Status
+		want string // a line for each row
+	}{
+		"nothing to do": {supervisor.Status{Health: supervisor.Health{
+			Indexers: []supervisor.Indexer{{Name: "One", Apps: both, Off: both}, {Name: "Two", Apps: both}},
+			Disks:    []supervisor.Disk{{Apps: radarr, Folders: []string{"/films"}, Free: 9e11, Total: 1e12}},
+			Folders:  []supervisor.Folder{{App: "Radarr", Path: "/films", Settling: true}},
+			Messages: []supervisor.Message{{Apps: both, Text: "It creaks"}},
+			Unknown:  []supervisor.Unknown{{App: "Radarr", Checks: []string{supervisor.CheckFolders}, Err: errors.New("x")}},
+		}}, ""},
+		"no indexers": {supervisor.Status{Health: supervisor.Health{
+			Indexers:  []supervisor.Indexer{{Name: "One", Apps: sonarr, Off: sonarr}},
+			NoIndexer: []supervisor.NoIndexer{{App: "Sonarr"}, {App: "Radarr", None: true}},
+		}}, `No indexer works in Sonarr. Nothing new can be found for your shows. They're tried again by themselves, so look into it if this lasts.
+No indexer set up in Radarr. Nothing new can be found for your films. Add an indexer there, with interactive search on.`},
+		"worst first": {supervisor.Status{Health: supervisor.Health{
+			Folders:   []supervisor.Folder{empty, missing},
+			NoIndexer: []supervisor.NoIndexer{{App: "Radarr"}, {App: "Sonarr"}},
+			Disks:     []supervisor.Disk{{Apps: both, Folders: []string{"/films", "/shows"}, Free: 4e10, Total: 1e12, Low: true}},
+			Messages:  []supervisor.Message{{Apps: radarr, Error: true, Text: "It broke"}, {Apps: radarr, Error: true, Text: "Again"}, {Apps: both, Error: true, Text: "Both"}},
+			Refused:   []supervisor.Refused{{App: "Radarr", Kind: "movie", ID: 4, Title: "A Film", Name: "a.film", Reasons: []string{"Sample."}}},
+		}}, `Films folder is missing. What was in it can't be watched. Check that the disk is connected and the torrent client is running. Radarr looks for it in /films.
+Shows folder is empty. What was in it can't be watched. Check that the disk is connected and the torrent client is running. Sonarr looks for it in /shows.
+No indexer works in Radarr and Sonarr. Nothing new can be found for your films and shows. They're tried again by themselves, so look into it if this lasts.
+Films and shows disk almost full, 40 GB left. New titles may not fit. Delete something you've finished with. It has /films and /shows.
+A Film wasn't imported. It can't be watched yet. Import or remove it under Activity in Radarr. Radarr says: Sample.
+Radarr reports two errors. This can stop new titles from arriving. See System in Radarr. It broke Again
+Radarr and Sonarr report an error. This can stop new titles from arriving. See System in Radarr and Sonarr. Both`},
+		"one cause": {supervisor.Status{Connections: down, Health: supervisor.Health{
+			Folders:  []supervisor.Folder{empty, missing},
+			Messages: []supervisor.Message{{Apps: radarr, Error: true, Source: "RemotePathMappingCheck", Text: "It isn't there"}},
+		}}, "The torrent client isn't answering. Its folder is gone or empty, so what is in it can't be watched, and new downloads can't start. Check that it's running. Problem: refused."},
+		"two causes": {supervisor.Status{Connections: []supervisor.Connection{{Name: "Torrent client", Err: supervisor.ErrWrongKey}}, Health: supervisor.Health{
+			Folders: []supervisor.Folder{{App: "Radarr", Path: "/new", Missing: true}, {App: "Radarr", Path: "/kept", Missing: true}},
+		}}, `The torrent client turned down its API key. New downloads can't start until the key in the settings is right.
+Films folders are missing. Nothing new can go in them. Check that the disk is connected and the torrent client is running. Radarr looks for it in /new. Radarr looks for it in /kept.`},
+		"several downloads": {supervisor.Status{Health: supervisor.Health{
+			Refused: []supervisor.Refused{{App: "Radarr", Name: "a.film"}, {App: "Sonarr", Name: "b.show", Reasons: []string{"1.", "2.", "3.", "4.", "5."}}},
+		}}, "Two downloads weren't imported. They can't be watched yet. Import or remove them under Activity in Radarr and Sonarr. a.film: no reason given. b.show: 1. 2. 3. And two other reasons."},
+	} {
+		rows, _ := newRows(tt.in, now)
+		if got := says(rows); got != tt.want {
+			t.Errorf("%s: got\n%s", name, got)
+		}
+	}
+}
+
+func TestChecks(t *testing.T) {
 	both := []string{"Radarr", "Sonarr"}
-	hour := now.Add(-time.Hour)
+	fine := supervisor.Health{
+		At: time.Now(), Indexers: []supervisor.Indexer{{Name: "One"}, {Name: "Two"}},
+		Disks: []supervisor.Disk{{Apps: both, Free: 9e11, Total: 1.5e12}},
+	}
+	bad := fine
+	bad.Indexers = []supervisor.Indexer{{Name: "One", Off: both}, {Name: "Two"}}
+	bad.Disks = []supervisor.Disk{{Apps: both[:1], Free: 1e10, Low: true}, {Apps: both[1:], Free: 9e11}}
+	bad.Folders = []supervisor.Folder{{App: "Radarr", Missing: true}, {App: "Sonarr", Settling: true}}
+	bad.Refused = []supervisor.Refused{{App: "Radarr"}}
+	bad.Messages = []supervisor.Message{{Apps: both[:1], Error: true, Text: "It broke"}, {Apps: both, Text: "It creaks."}}
+	silent := fine
+	silent.Indexers, silent.Disks = nil, nil
+	silent.Unknown = []supervisor.Unknown{{App: "Radarr", Checks: []string{supervisor.CheckIndexers, supervisor.CheckFolders}, Err: errors.New("x")}}
 	for name, tt := range map[string]struct {
 		in   supervisor.Health
-		want []string // in order
+		want []check
 	}{
-		"nothing": {supervisor.Health{
-			Indexers: []supervisor.Indexer{{Name: "One", Apps: both}}, Disks: []supervisor.Disk{{Folders: []string{"/films"}, Free: 9e11, Total: 1e12}},
-			Folders:  []supervisor.Folder{{App: "Radarr", Path: "/films", Settling: true}},
-			Messages: []supervisor.Message{{Apps: both, Chosen: true, Error: true, Text: "No RSS"}},
-			Unknown:  []supervisor.Unknown{{App: "Radarr", Checks: []string{"folders"}, Err: errors.New("x")}},
-		}, nil},
-		"one indexer off": {supervisor.Health{
-			Indexers: []supervisor.Indexer{{Name: "One", Apps: both, Off: both, Since: hour}, {Name: "Two", Apps: both}},
-		}, []string{"One of two indexers is switched off after failures. ", "One is off in Radarr and Sonarr, first seen 60 minutes ago."}},
-		"all off in one app": {supervisor.Health{
-			Indexers:  []supervisor.Indexer{{Name: "One", Apps: both, Off: []string{"Sonarr"}, Since: hour}},
-			NoIndexer: []supervisor.NoIndexer{{App: "Sonarr"}},
-		}, []string{"No indexer works in Sonarr. New episodes can't be found."}},
-		"none set up": {supervisor.Health{
-			NoIndexer: []supervisor.NoIndexer{{App: "Radarr", None: true}},
-		}, []string{"Radarr has no indexer to search. New films can't be found. Add an indexer"}},
-		"worst first": {supervisor.Health{
-			Folders:   []supervisor.Folder{{App: "Radarr", Path: "/films", Missing: true, Titles: 3, Since: hour}, {App: "Sonarr", Path: "/shows", Titles: 1, Since: hour}},
-			NoIndexer: []supervisor.NoIndexer{{App: "Radarr"}, {App: "Sonarr"}},
-			Disks:     []supervisor.Disk{{Folders: []string{"/films", "/shows"}, Free: 4e10, Total: 1e12, Low: true}},
-			Messages:  []supervisor.Message{{Apps: []string{"Radarr"}, Error: true, Text: "It broke"}, {Apps: both, Text: "It creaks."}},
-			Refused:   []supervisor.Refused{{App: "Radarr", Kind: "movie", ID: 4, Title: "A Film", Name: "a.film", Reasons: []string{"Sample."}}},
-		}, []string{
-			"Radarr can't find the folder /films. There should be three titles in it", "The folder /shows is empty, or can't be read. There should be a title in it",
-			"No indexer works in Radarr and Sonarr. New films and episodes", "Only 40 GB is free on the disk with /films and /shows.",
-			"Radarr reports a problem. It broke. See System in Radarr.", "A Film finished downloading but wasn't imported.", "Radarr says: Sample.", "Radarr and Sonarr report a problem. It creaks. See",
+		"not looked yet": {supervisor.Health{}, []check{{markUnknown, "Indexers, disks and folders: not checked yet"}}},
+		"fine": {fine, []check{
+			{markOK, "Indexers: all two working"},
+			{markOK, "Disks: 900 GB free for films and shows"},
+			{markOK, "Folders: all there"},
+			{markOK, "Finished downloads: all imported"},
+			{markOK, "Reported by the apps: nothing"},
 		}},
-		"several downloads": {supervisor.Health{
-			Refused: []supervisor.Refused{{App: "Radarr", Name: "a.film"}, {App: "Sonarr", Name: "b.show", Reasons: []string{"1.", "2.", "3.", "4.", "5."}}},
-		}, []string{"Two downloads finished but weren't imported. They can't be watched until Radarr and Sonarr import them.", "a.film, in Radarr: no reason given.", "b.show, in Sonarr: 1. 2. 3. And two other reasons."}},
+		"wrong": {bad, []check{
+			{markWarn, "Indexers: One is off in Radarr and Sonarr"},
+			{markWarn, "Disks: only 10 GB free for films"},
+			{markWarn, "Folders: films missing, shows empty just now, which can happen after a restart"},
+			{markWarn, "Finished downloads: one not imported"},
+			{markWarn, "Reported by the apps: an error in Radarr, It creaks (Radarr and Sonarr)"},
+		}},
+		"not known": {silent, []check{
+			{markUnknown, "Indexers: Radarr didn't say"},
+			{markUnknown, "Folders: all there, Radarr didn't say"},
+			{markOK, "Finished downloads: all imported"},
+			{markOK, "Reported by the apps: nothing"},
+		}},
 	} {
-		got := says(newTroubles(supervisor.Status{Health: tt.in}, now))
-		if len(tt.want) == 0 && got != "" {
-			t.Errorf("%s: %s", name, got)
-		}
-		rest := got
-		for _, want := range tt.want {
-			_, after, ok := strings.Cut(rest, want)
-			if !ok {
-				t.Errorf("%s: no %q, or not in its place, in\n%s", name, want, got)
-				break
-			}
-			rest = after
+		if got := newChecks(tt.in); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: %+v", name, got)
 		}
 	}
 }
 
 func TestOverviewHealth(t *testing.T) {
 	now := time.Now()
-	connected := []supervisor.Connection{{Name: "Radarr", Version: "7"}}
 	page := func(st supervisor.Status) string {
-		st.Connections = connected
+		st.Connections = []supervisor.Connection{{Name: "Radarr", Version: "7"}}
 		_, body, _ := send(t, &fakeSource{status: st}, get("/"))
 		return body
 	}
-	fine := supervisor.Health{At: now, Indexers: []supervisor.Indexer{{Name: "One"}, {Name: "Two"}}, Disks: []supervisor.Disk{{Folders: []string{"/films"}, Free: 9e11, Total: 1.5e12}}, NoSize: []string{"/stream"}}
-	body := page(supervisor.Status{Health: fine})
-	for _, want := range []string{"Everything is working", "all two work", "900 GB free of 1.5 TB", "/stream", "checked just now"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("all well: no %q", want)
-		}
-	}
-	if strings.Contains(body, "Needs a look") {
-		t.Error("something needs a look when all is well")
-	}
-
-	if body := page(supervisor.Status{}); strings.Contains(body, "Everything is working") || !strings.Contains(body, "still being checked") {
-		t.Error("says that all is well before anything was checked")
-	}
-	unknown := fine
-	unknown.Unknown = []supervisor.Unknown{{App: "Radarr", Checks: []string{"indexers", "folders"}, Err: context.DeadlineExceeded}}
-	if body := page(supervisor.Status{Health: unknown}); strings.Contains(body, "Everything is working") || !strings.Contains(body, "Not known: Radarr&#39;s indexers and folders. Problem: it took too long to answer.") {
-		t.Error("what isn't known is taken for fine")
+	fine := supervisor.Health{At: now}
+	if body := page(supervisor.Status{Health: fine}); strings.Contains(body, "Needs a look") || !strings.Contains(body, "<summary>Connections and checks</summary>") {
+		t.Error("something needs a look when all is well, or the checks aren't there")
 	}
 
 	bad := fine
-	bad.Messages = []supervisor.Message{{Apps: []string{"Radarr"}, Source: "ProxyCheck", Text: "<script>alert(1)</script> http://x/?apikey=0123456789abcdef"}}
+	bad.Messages = []supervisor.Message{{Apps: []string{"Radarr"}, Error: true, Text: "<script>alert(1)</script> http://x/?apikey=0123456789abcdef"}, {Apps: []string{"Radarr"}, Text: "http://x/?token=0123456789abcdef"}}
 	bad.Refused = []supervisor.Refused{{App: "Radarr", Kind: "movie", ID: 4, Title: "<b>Film</b>", Reasons: []string{"<i>no</i>"}}}
-	bad.Unknown = []supervisor.Unknown{{App: "Radarr", Checks: []string{"folders"}, Err: errors.New("http://x/?token=0123456789abcdef")}}
-	body = page(supervisor.Status{Health: bad, Problems: []error{errors.New("http://x/?apikey=0123456789abcdef")}})
-	for _, not := range []string{"<script>alert", "<b>Film", "<i>no", "0123456789abcdef"} {
+	body := page(supervisor.Status{Health: bad, Problems: []error{errors.New("http://x/?apikey=0123456789abcdef")}})
+	for _, not := range []string{"<script>alert", "<b>Film", "<i>no", "0123456789abcdef", "<details open"} {
 		if strings.Contains(body, not) {
 			t.Errorf("the page has %q", not)
 		}
 	}
-	if !strings.Contains(body, `<a href="/title/movie/4">`) || !strings.Contains(body, "Connections and checks") {
-		t.Error("no link to the title, or no full state")
+	if !strings.Contains(body, `<a href="/title/movie/4">`) || strings.Count(body, `class="card troubles"`) != 1 {
+		t.Error("no link to the title, or not one card")
 	}
 
 	low := fine
-	low.Disks = []supervisor.Disk{{Folders: []string{"/films"}, Free: 1e10, Total: 1.5e12, Low: true}}
+	low.Disks = []supervisor.Disk{{Apps: []string{"Radarr"}, Folders: []string{"/films"}, Free: 1e10, Total: 1.5e12, Low: true}}
 	full := supervisor.Status{Health: low, Last: supervisor.LastPass{At: now, Full: true}}
 	if body := page(full); strings.Contains(body, onHoldEscaped) || !strings.Contains(body, "Downloads are on hold until") {
 		t.Error("the overview has the low disk twice, or not that downloads are on hold")
@@ -138,10 +167,6 @@ func TestWaitsForAnIndexer(t *testing.T) {
 	}
 	if got := where(show, "", now); !strings.HasSuffix(got, "Can't look for season 1, episode 2, as no indexer works") {
 		t.Errorf("a show: %s", got)
-	}
-	n := newNeed(film, now)
-	if n.What != "Can't look for" || strings.Contains(n.Why, "sharing") || strings.Contains(n.Why, "again in") {
-		t.Errorf("on the overview: %s, %s", n.What, n.Why)
 	}
 	_, more := newLead(film, now)
 	if got := strings.Join(more, " "); !strings.Contains(got, "None of Radarr's indexers is working") {

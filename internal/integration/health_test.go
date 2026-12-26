@@ -123,10 +123,7 @@ func TestReadsHealthOfRealApps(t *testing.T) {
 		t.Errorf("folders: %+v", got.Folders)
 	}
 	for _, m := range got.Messages {
-		if m.Source == "IndexerRssCheck" && !m.Chosen {
-			t.Errorf("a choice is taken for a problem: %+v", m)
-		}
-		if strings.HasPrefix(m.Source, "Indexer") && m.Source != "IndexerRssCheck" || m.Source == "RootFolderCheck" {
+		if strings.HasPrefix(m.Source, "Indexer") || m.Source == "RootFolderCheck" {
 			t.Errorf("said twice: %+v", m)
 		}
 	}

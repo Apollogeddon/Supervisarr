@@ -352,19 +352,21 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .chips a[aria-current] { background: var(--accent); color: var(--on-accent); }
 .chips a:not(.kind) + .kind { margin-left: 0.75rem; }
 
-/* beside what it's about on a wider screen */
-.trouble { display: flex; gap: 0.5rem; }
-.trouble .icon { margin-top: 0.2em; color: var(--warn); }
-.trouble a { display: inline-block; text-decoration: underline; }
-#needs { scroll-margin-top: 72px; }
-@media (min-width: 740px) { .trouble { display: none; } }
+.troubles { margin: 0; padding: 0; border-left: 4px solid var(--warn); list-style: none; }
+.troubles li + li { border-top: 1px solid var(--border); }
+.troubles summary { display: flex; gap: 0.6rem; min-height: 44px; padding: 0.5rem 1.1rem; color: var(--text); font-size: 1rem; font-weight: 500; }
+.troubles summary:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-text); }
+.troubles summary span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.troubles .icon { color: var(--warn); }
+.troubles details > p { max-width: 70ch; padding: 0 1.1rem 0 2.9rem; }
+.troubles details > p + p { margin-top: 0.35rem; }
+.troubles details > p:last-child { padding-bottom: 0.9rem; }
 
 .need { padding: 0.9rem 1.1rem; border-left: 4px solid var(--warn); }
 .need + .need { margin-top: 0.75rem; }
 .need h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .need form { margin-top: 0.6rem; }
-.need p, .need li { color: var(--text-2); overflow-wrap: anywhere; }
-.need ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+.need p { color: var(--text-2); }
 
 .dates { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 1rem 2rem; margin: 0; padding: 0; list-style: none; }
 .dates > li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; }
@@ -373,7 +375,9 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 
 .foot { color: var(--text-2); font-size: 0.9375rem; }
 .foot ul { margin: 0.25rem 0 0.5rem; padding: 0; list-style: none; }
-.foot li { overflow-wrap: anywhere; }
+.foot li { display: flex; gap: 0.5rem; }
+.foot li span { min-width: 0; overflow-wrap: anywhere; }
+.foot li .icon { margin-top: 0.15em; }
 .foot > * + * { margin-top: 0.25rem; }
 .legend li { display: inline-flex; align-items: center; gap: 0.4rem; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }

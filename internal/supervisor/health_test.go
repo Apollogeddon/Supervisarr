@@ -132,7 +132,7 @@ func TestHealthy(t *testing.T) {
 	if len(got.Indexers) != 2 || !slices.Equal(got.Indexers[0].Apps, []string{"Radarr", "Sonarr"}) {
 		t.Errorf("indexers: %+v", got.Indexers)
 	}
-	if len(got.Disks) != 1 || !slices.Equal(got.Disks[0].Folders, []string{"/media/films", "/media/shows"}) || got.Disks[0].Total != 2000*gb {
+	if len(got.Disks) != 1 || !slices.Equal(got.Disks[0].Folders, []string{"/media/films", "/media/shows"}) || !slices.Equal(got.Disks[0].Apps, []string{"Radarr", "Sonarr"}) || got.Disks[0].Total != 2000*gb {
 		t.Errorf("disks: %+v", got.Disks)
 	}
 	for _, app := range []*stub{h.radarr, h.sonarr} {
@@ -212,7 +212,7 @@ func TestMessages(t *testing.T) {
 		t.Errorf("said by both: %+v", m)
 	}
 	h.sonarr.set("health", []obj{says("IndexerRssCheck", "error", "No indexers available with RSS sync enabled")})
-	if again, _ := h.after(t, 0); !again.Messages[0].Chosen && !again.Messages[1].Chosen && !again.Messages[2].Chosen {
+	if again, _ := h.after(t, 0); len(again.Messages) != 3 {
 		t.Errorf("a choice is taken for a problem: %+v", again.Messages)
 	}
 	for _, secret := range []string{"hunter2", "abc123"} {
@@ -246,9 +246,6 @@ func TestDisks(t *testing.T) {
 	}
 	if !slices.Equal(low, []string{"/full", "/small and low", "/big and low"}) || len(got.Disks) != 6 {
 		t.Errorf("low: %q of %+v", low, got.Disks)
-	}
-	if !slices.Equal(got.NoSize, []string{"/media/stream", "/none", "/made up"}) {
-		t.Errorf("without a size: %q", got.NoSize)
 	}
 	// It doesn't come and go around the limit.
 	h.sonarr.set("rootfolder", []obj{folder("/big and low", 101*gb, 8000*gb)})
@@ -376,7 +373,7 @@ func TestUnknownHealth(t *testing.T) {
 		h.radarr.set(path, nil)
 	}
 	got, log := h.after(t, time.Minute)
-	if len(got.Unknown) == 0 || got.Known(checkIndexers) || got.Known(checkDisks) || got.Known(checkFolders) || got.Known(checkDownloads) || got.Known(checkMessages) {
+	if len(got.Unknown) == 0 || slices.ContainsFunc([]string{CheckIndexers, CheckDisks, CheckFolders, CheckDownloads, CheckMessages}, func(check string) bool { return !slices.Equal(got.Silent(check), []string{"Radarr"}) }) {
 		t.Errorf("unknown: %+v", got.Unknown)
 	}
 	// Sonarr's still show.

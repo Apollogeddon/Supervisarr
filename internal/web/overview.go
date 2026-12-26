@@ -32,19 +32,14 @@ type overview struct {
 	Ready   []poster
 	More    int // how many are ready, when that is more than fit
 	Needs   []need
-	Stuck   int // how many more need a look
+	Stuck   int // how many more can't be found
 	Way     []arrival
 	MoreWay int    // how many are on their way, when that is more than fit
 	Usual   string // how long titles take to arrive, or "" when nobody knows
 	Soon    []soon
-	// Broken is what doesn't work, and what that stops. Connections is every app that supervisarr uses.
-	Broken      []connection
-	Connections []connection
-	// Troubles is what is wrong while the apps answer, and Checks the state of everything else.
+	// Troubles is what is wrong and needs the user, and Checks how every app and check is doing.
 	Troubles []trouble
-	Checks   []string
-	Summary  string // what Connections and Checks come down to
-	Trouble  string // what needs a look, in a line, for phones, where that is a long way down
+	Checks   []check
 }
 
 // poster is a title that can be watched.
@@ -81,15 +76,8 @@ func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 
 // redact hides the secrets in what other apps said.
 func (o *overview) redact(hide func(string) string) {
-	o.Trouble = hide(o.Trouble)
-	for i := range o.Broken {
-		o.Broken[i].Detail = hide(o.Broken[i].Detail)
-	}
-	for i := range o.Connections {
-		o.Connections[i].Detail = hide(o.Connections[i].Detail)
-	}
 	for i := range o.Checks {
-		o.Checks[i] = hide(o.Checks[i])
+		o.Checks[i].Text = hide(o.Checks[i].Text)
 	}
 	for i := range o.Troubles {
 		t := &o.Troubles[i]
@@ -110,7 +98,7 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 		if t.Has(supervisor.Coming) {
 			o.Way = append(o.Way, newArrival(t))
 		}
-		if t.Stuck(now) {
+		if t.Stuck(now) && !t.NoIndexer { // or one cause would be there once for every title
 			stuck = append(stuck, t)
 		}
 		if t.Upcoming != nil && t.Upcoming.At.Sub(now) <= comingUp {
@@ -140,26 +128,8 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 		o.Usual = span(st.Usual)
 	}
 	o.Soon = newSoon(next, now)
-	o.Connections, o.Broken = newConnections(st.Connections, now)
-	o.Troubles, o.Checks = newTroubles(st, now), newChecks(st.Health, now)
-	o.Summary = summary(o, st.Health)
-	if slices.ContainsFunc(st.Health.Disks, func(d supervisor.Disk) bool { return d.Low }) {
-		// Which disk it is says more.
-		o.Warnings = slices.DeleteFunc(slices.Clone(o.Warnings), func(w warning) bool { return w.Text == onHold })
-	}
-	// It counts every card, so that nobody looks for one that isn't there. Titles that can't be found
-	// yet are no reason for the line by themselves.
-	switch n := len(o.Broken) + len(o.Troubles) + len(o.Needs); {
-	case n == len(o.Needs):
-	case n > 1 && n == len(o.Broken):
-		o.Trouble = sentence(several(n, "app")) + " aren't working."
-	case n > 1:
-		o.Trouble = sentence(several(n, "thing")) + " need a look."
-	case len(o.Broken) == 1:
-		o.Trouble = o.Broken[0].Says + "."
-	default:
-		o.Trouble = o.Troubles[0].Title + o.Troubles[0].Says + "."
-	}
+	o.Troubles, o.Checks = newRows(st, now)
+	o.Warnings = slices.DeleteFunc(slices.Clone(o.Warnings), func(w warning) bool { return o.said(w, st) })
 	return o
 }
 
@@ -183,9 +153,6 @@ func newPoster(t supervisor.TitleStatus) poster {
 
 func newNeed(t supervisor.TitleStatus, now time.Time) need {
 	n := need{TitleStatus: t, What: "Can't find", Why: problem(t) + " " + looksAgain(t, now)}
-	if t.NoIndexer {
-		n.What = "Can't look for"
-	}
 	if part := missing(t); part != "" {
 		n.What += " " + part + " of"
 	}

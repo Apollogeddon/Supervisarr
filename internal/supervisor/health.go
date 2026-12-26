@@ -35,11 +35,11 @@ const (
 
 // The checks, by what they are called when one can't be made.
 const (
-	checkIndexers  = "indexers"
-	checkMessages  = "health messages"
-	checkDisks     = "disk space"
-	checkFolders   = "folders"
-	checkDownloads = "downloads"
+	CheckIndexers  = "indexers"
+	CheckMessages  = "health messages"
+	CheckDisks     = "disk space"
+	CheckFolders   = "folders"
+	CheckDownloads = "downloads"
 )
 
 // Health is what Radarr and Sonarr know about how things are. What both say is in it once.
@@ -49,7 +49,6 @@ type Health struct {
 	NoIndexer []NoIndexer
 	Messages  []Message // errors first
 	Disks     []Disk    // the least room first
-	NoSize    []string  // folders that don't say how much room they have, or make it up
 	Folders   []Folder
 	Refused   []Refused
 	Unknown   []Unknown
@@ -75,12 +74,12 @@ type Message struct {
 	Apps   []string
 	Source string
 	Error  bool // rather than a warning
-	Chosen bool // it's how the app is set up, which supervisarr does fine with
 	Text   string
 }
 
 // Disk is a disk with libraries on it.
 type Disk struct {
+	Apps        []string // whose libraries they are
 	Folders     []string
 	Free, Total int64
 	Low         bool
@@ -119,9 +118,15 @@ func (h Health) Searchable(app string) bool {
 	return !slices.ContainsFunc(h.NoIndexer, func(n NoIndexer) bool { return n.App == app })
 }
 
-// Known reports whether every app answered a check.
-func (h Health) Known(check string) bool {
-	return !slices.ContainsFunc(h.Unknown, func(u Unknown) bool { return slices.Contains(u.Checks, check) })
+// Silent returns the apps that didn't answer a check.
+func (h Health) Silent(check string) []string {
+	var out []string
+	for _, u := range h.Unknown {
+		if slices.Contains(u.Checks, check) {
+			out = append(out, u.App)
+		}
+	}
+	return out
 }
 
 // WatchHealth keeps looking at how things are until ctx is done.
@@ -279,7 +284,7 @@ func (c *checkup) examine(ctx context.Context, said []*answers) Health {
 		c.examineFolders(&h, a, swaps)
 		c.examineDisks(&h, a)
 		if err := cmp.Or(a.refusalsErr, a.titlesErr, err); err != nil {
-			h.unknown(a.name, checkDownloads, err)
+			h.unknown(a.name, CheckDownloads, err)
 		} else {
 			c.examineDownloads(ctx, &h, a, waitedFor(swaps))
 		}
@@ -332,7 +337,7 @@ func (h *Health) unknown(app, check string, err error) {
 
 func (c *checkup) examineIndexers(h *Health, a *answers) {
 	if err := cmp.Or(a.indexersErr, a.messagesErr); err != nil {
-		h.unknown(a.name, checkIndexers, err)
+		h.unknown(a.name, CheckIndexers, err)
 		return
 	}
 	off := a.switchedOff()
@@ -352,7 +357,7 @@ func (c *checkup) examineIndexers(h *Health, a *answers) {
 		one.Apps = append(one.Apps, a.name)
 		if slices.Contains(off, i.Name) {
 			one.Off = append(one.Off, a.name)
-			c.see(checkIndexers, a.name, key)
+			c.see(CheckIndexers, a.name, key)
 		} else {
 			working++
 		}
@@ -374,12 +379,12 @@ func (a *answers) switchedOff() []string {
 
 func (c *checkup) examineFolders(h *Health, a *answers, swaps map[string]store.Replacing) {
 	if err := cmp.Or(a.foldersErr, a.titlesErr, a.emptyErr); err != nil {
-		h.unknown(a.name, checkFolders, err)
+		h.unknown(a.name, CheckFolders, err)
 	}
 	for _, f := range a.folders {
 		if !f.Accessible || a.empty[f.Path] && !a.replacingAll(f.Path, swaps) {
 			h.Folders = append(h.Folders, Folder{App: a.name, Path: f.Path, Missing: !f.Accessible, Titles: a.titlesIn(f.Path)})
-			c.see(checkFolders, a.name, f.Path)
+			c.see(CheckFolders, a.name, f.Path)
 		}
 	}
 }
@@ -398,7 +403,7 @@ func (a *answers) replacingAll(root string, swaps map[string]store.Replacing) bo
 
 func (c *checkup) examineDisks(h *Health, a *answers) {
 	if a.foldersErr != nil {
-		h.unknown(a.name, checkDisks, a.foldersErr)
+		h.unknown(a.name, CheckDisks, a.foldersErr)
 		return
 	}
 	unknown := false
@@ -413,20 +418,23 @@ func (c *checkup) examineDisks(h *Health, a *answers) {
 		free, total := a.room(f)
 		// A mount that isn't a disk can say anything: nothing at all, or a lot with none of it in use.
 		if total <= 0 || free >= total {
-			if !slices.Contains(h.NoSize, f.Path) {
-				h.NoSize = append(h.NoSize, f.Path)
-			}
 			continue
 		}
 		at := slices.IndexFunc(h.Disks, func(d Disk) bool { return d.Total == total && max(d.Free-free, free-d.Free) <= sameDisk })
 		if at < 0 {
-			h.Disks = append(h.Disks, Disk{Folders: []string{f.Path}, Free: free, Total: total})
-		} else if !slices.Contains(h.Disks[at].Folders, f.Path) {
-			h.Disks[at].Folders = append(h.Disks[at].Folders, f.Path)
+			at = len(h.Disks)
+			h.Disks = append(h.Disks, Disk{Free: free, Total: total})
+		}
+		d := &h.Disks[at]
+		if !slices.Contains(d.Folders, f.Path) {
+			d.Folders = append(d.Folders, f.Path)
+		}
+		if !slices.Contains(d.Apps, a.name) {
+			d.Apps = append(d.Apps, a.name)
 		}
 	}
 	if unknown {
-		h.unknown(a.name, checkDisks, a.disksErr)
+		h.unknown(a.name, CheckDisks, a.disksErr)
 	}
 }
 
@@ -467,7 +475,7 @@ func (c *checkup) examineDownloads(ctx context.Context, h *Health, a *answers, s
 				r.ID, r.wait = t.ID, c.patience(c.forTitle(ctx, a.kind, t.Details), a.kind, t.ID, d.Hash)
 			}
 		}
-		c.see(checkDownloads, a.name, d.Hash)
+		c.see(CheckDownloads, a.name, d.Hash)
 		h.Refused = append(h.Refused, r)
 	}
 }
@@ -491,24 +499,23 @@ func (c *checkup) patience(ctx context.Context, kind string, id int, hash string
 	return wait
 }
 
-// news is the checks that are about updating the app.
-var news = []string{"UpdateCheck", "ReleaseBranchCheck", "AppDataLocationCheck"}
+// beside is the checks that say nothing about what supervisarr does: those about updating the app, and
+// about it fetching by itself.
+var beside = []string{"UpdateCheck", "ReleaseBranchCheck", "AppDataLocationCheck", "IndexerRssCheck", "IndexerSearchCheck"}
 
 func (c *checkup) examineMessages(h *Health, a *answers) {
 	if a.messagesErr != nil {
-		h.unknown(a.name, checkMessages, a.messagesErr)
+		h.unknown(a.name, CheckMessages, a.messagesErr)
 		return
 	}
 	for _, m := range a.messages {
-		if m.Type != "warning" && m.Type != "error" || slices.Contains(news, m.Source) || c.covered(h, a, m) {
+		if m.Type != "warning" && m.Type != "error" || slices.Contains(beside, m.Source) || c.covered(a, m) {
 			continue
 		}
 		text := logs.Redact(m.Text)
 		at := slices.IndexFunc(h.Messages, func(o Message) bool { return o.Source == m.Source && o.Text == text })
 		if at < 0 {
-			// What is left of these is about the app fetching by itself, which supervisarr does for it.
-			chosen := m.Source == "IndexerRssCheck" || m.Source == "IndexerSearchCheck"
-			h.Messages = append(h.Messages, Message{Source: m.Source, Error: m.Type == "error", Chosen: chosen, Text: text})
+			h.Messages = append(h.Messages, Message{Source: m.Source, Error: m.Type == "error", Text: text})
 			at = len(h.Messages) - 1
 		}
 		h.Messages[at].Apps = append(h.Messages[at].Apps, a.name)
@@ -516,18 +523,11 @@ func (c *checkup) examineMessages(h *Health, a *answers) {
 }
 
 // covered reports whether another check says what a message does.
-func (c *checkup) covered(h *Health, a *answers, m arr.Message) bool {
-	anyOff := func(does func(arr.Indexer) bool) bool {
-		return len(a.switchedOff()) > 0 && slices.ContainsFunc(a.indexers, does)
-	}
+func (c *checkup) covered(a *answers, m arr.Message) bool {
 	switch m.Source {
 	case "IndexerStatusCheck", "IndexerLongTermStatusCheck":
 		_, ok := m.SwitchedOff(a.indexers)
 		return ok
-	case "IndexerRssCheck":
-		return anyOff(func(i arr.Indexer) bool { return i.RSS })
-	case "IndexerSearchCheck":
-		return !h.Searchable(a.name) || anyOff(func(i arr.Indexer) bool { return i.Automatic })
 	case "RootFolderCheck":
 		return slices.ContainsFunc(a.folders, func(f arr.Folder) bool { return strings.Contains(m.Text, strings.TrimRight(f.Path, "/")) })
 	case "DownloadClientCheck", "DownloadClientStatusCheck":
@@ -541,21 +541,21 @@ func (c *checkup) settle(h *Health) {
 	for i := range h.Indexers {
 		one := &h.Indexers[i]
 		for _, app := range one.Off {
-			if at := c.seen(checkIndexers, app, one.key); one.Since.IsZero() || at.Before(one.Since) {
+			if at := c.seen(CheckIndexers, app, one.key); one.Since.IsZero() || at.Before(one.Since) {
 				one.Since = at
 			}
 		}
 	}
 	for i := range h.Folders {
 		f := &h.Folders[i]
-		f.Since = c.seen(checkFolders, f.App, f.Path)
+		f.Since = c.seen(CheckFolders, f.App, f.Path)
 		from := f.Since
 		if c.back.After(from) {
 			from = c.back
 		}
 		f.Settling = h.At.Sub(from) < settling
 	}
-	h.Refused = slices.DeleteFunc(h.Refused, func(r Refused) bool { return h.At.Sub(c.seen(checkDownloads, r.App, r.key)) < r.wait })
+	h.Refused = slices.DeleteFunc(h.Refused, func(r Refused) bool { return h.At.Sub(c.seen(CheckDownloads, r.App, r.key)) < r.wait })
 	for i := range h.Disks {
 		d := &h.Disks[i]
 		d.Low = d.Free < c.lowAt(*d)
@@ -574,7 +574,7 @@ func (c *checkup) lowAt(d Disk) int64 {
 	return int64(low)
 }
 
-func (d Disk) key() string { return checkDisks + "\n" + strings.Join(d.Folders, "\n") }
+func (d Disk) key() string { return CheckDisks + "\n" + strings.Join(d.Folders, "\n") }
 
 // trouble is a problem as the log has it.
 type trouble struct {
@@ -593,30 +593,27 @@ func (c *checkup) troubles(h Health) map[string]trouble {
 		if f.Missing {
 			start = "a library's folder is missing"
 		}
-		out[checkFolders+"\n"+f.App+"\n"+f.Path] = trouble{checkFolders, start, "a library's folder is back", []any{"app", f.App, "folder", f.Path}, []any{"titles", f.Titles}}
+		out[CheckFolders+"\n"+f.App+"\n"+f.Path] = trouble{CheckFolders, start, "a library's folder is back", []any{"app", f.App, "folder", f.Path}, []any{"titles", f.Titles}}
 	}
 	for _, n := range h.NoIndexer {
-		out["none\n"+n.App] = trouble{checkIndexers, "no indexer is working, so nothing can be found", "an indexer is working again", []any{"app", n.App}, nil}
+		out["none\n"+n.App] = trouble{CheckIndexers, "no indexer is working, so nothing can be found", "an indexer is working again", []any{"app", n.App}, nil}
 	}
 	for _, i := range h.Indexers {
 		if len(i.Off) > 0 {
-			out[checkIndexers+"\n"+i.key] = trouble{checkIndexers, "an indexer is switched off after failures", "an indexer is back on", []any{"indexer", i.Name}, []any{"app", strings.Join(i.Off, ", ")}}
+			out[CheckIndexers+"\n"+i.key] = trouble{CheckIndexers, "an indexer is switched off after failures", "an indexer is back on", []any{"indexer", i.Name}, []any{"app", strings.Join(i.Off, ", ")}}
 		}
 	}
 	for _, d := range h.Disks {
 		if d.Low {
-			out[d.key()] = trouble{checkDisks, "a disk is low on space", "a disk has enough space again", []any{"folders", strings.Join(d.Folders, ", ")}, []any{"free_gb", int(float64(d.Free) / 1e9)}}
+			out[d.key()] = trouble{CheckDisks, "a disk is low on space", "a disk has enough space again", []any{"folders", strings.Join(d.Folders, ", ")}, []any{"free_gb", int(float64(d.Free) / 1e9)}}
 		}
 	}
 	for _, m := range h.Messages {
-		if m.Chosen {
-			continue
-		}
 		apps := strings.Join(m.Apps, ", ")
-		out[checkMessages+"\n"+apps+"\n"+m.Source] = trouble{checkMessages, "an app reports a problem", "an app no longer reports a problem", []any{"app", apps, "check", m.Source}, []any{"message", m.Text}}
+		out[CheckMessages+"\n"+apps+"\n"+m.Source] = trouble{CheckMessages, "an app reports a problem", "an app no longer reports a problem", []any{"app", apps, "check", m.Source}, []any{"message", m.Text}}
 	}
 	for _, r := range h.Refused {
-		out[checkDownloads+"\n"+r.App+"\n"+r.key] = trouble{checkDownloads, "a finished download can't be imported", "a download that couldn't be imported is dealt with", []any{"app", r.App, "download", r.Name}, []any{"reason", strings.Join(r.Reasons, " ")}}
+		out[CheckDownloads+"\n"+r.App+"\n"+r.key] = trouble{CheckDownloads, "a finished download can't be imported", "a download that couldn't be imported is dealt with", []any{"app", r.App, "download", r.Name}, []any{"reason", strings.Join(r.Reasons, " ")}}
 	}
 	for _, u := range h.Unknown {
 		out["unknown\n"+u.App] = trouble{"", "could not check how an app is doing", "an app says how it's doing again", []any{"app", u.App}, []any{"missing", strings.Join(u.Checks, ", "), "err", logs.Redact(u.Err.Error())}}
@@ -637,7 +634,7 @@ func (c *checkup) report(h Health) {
 		if _, still := now[key]; still {
 			continue
 		}
-		if !h.Known(was.check) {
+		if len(h.Silent(was.check)) > 0 {
 			now[key] = was // nobody said that it's over
 			continue
 		}
