@@ -114,10 +114,9 @@ func (r *Radarr) GetBest(ctx context.Context, id int) error {
 	return r.command(ctx, "MoviesSearch", "movieIds", []int{id})
 }
 
-// UnmonitorMovie stops Radarr from fetching a movie by itself.
-func (r *Radarr) UnmonitorMovie(ctx context.Context, id int) error {
-	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil,
-		map[string]any{"movieIds": []int{id}, "monitored": false}, nil)
+// Unmonitor stops Radarr from fetching movies by itself. It still searches when asked to, and imports.
+func (r *Radarr) Unmonitor(ctx context.Context, ids []int) error {
+	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, map[string]any{"movieIds": ids, "monitored": false}, nil)
 }
 
 // SearchMovie returns the releases for a movie.

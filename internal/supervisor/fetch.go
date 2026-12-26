@@ -88,10 +88,7 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		return err
 	}
 	if deleted {
-		if !m.Monitored {
-			return nil
-		}
-		return s.act(ctx, "stop fetching", kindFilm, m.Title, "you deleted it", func() error { return s.radarr.UnmonitorMovie(ctx, m.ID) })
+		return nil
 	}
 	target := store.Target{Kind: kindFilm, ID: m.ID, Title: m.Title}
 	found, err := s.search(ctx, func() ([]arr.Release, error) { return s.radarr.SearchMovie(ctx, m.ID) })
