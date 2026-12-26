@@ -44,7 +44,7 @@ type overview struct {
 	Troubles []trouble
 	Checks   []string
 	Summary  string // what Connections and Checks come down to
-	Trouble  string // what is in Broken and Troubles, in a line, for phones, where that is a long way down
+	Trouble  string // what needs a look, in a line, for phones, where that is a long way down
 }
 
 // poster is a title that can be watched.
@@ -147,9 +147,11 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 		// Which disk it is says more.
 		o.Warnings = slices.DeleteFunc(slices.Clone(o.Warnings), func(w warning) bool { return w.Text == onHold })
 	}
-	switch n := len(o.Broken) + len(o.Troubles); {
-	case n == 0:
-	case n > 1 && len(o.Troubles) == 0:
+	// It counts every card, so that nobody looks for one that isn't there. Titles that can't be found
+	// yet are no reason for the line by themselves.
+	switch n := len(o.Broken) + len(o.Troubles) + len(o.Needs); {
+	case n == len(o.Needs):
+	case n > 1 && n == len(o.Broken):
 		o.Trouble = sentence(several(n, "app")) + " aren't working."
 	case n > 1:
 		o.Trouble = sentence(several(n, "thing")) + " need a look."

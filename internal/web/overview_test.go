@@ -155,3 +155,33 @@ func TestSaysAboveTheListThatSomethingIsBroken(t *testing.T) {
 		}
 	}
 }
+
+func TestCountsWhatNeedsALook(t *testing.T) {
+	stuck := func(n int) (out []supervisor.TitleStatus) {
+		for range n {
+			out = append(out, supervisor.TitleStatus{Kind: "movie", Title: "Quarry", State: supervisor.Looking, Reason: "x"})
+		}
+		return append(out, supervisor.TitleStatus{Kind: "movie", Title: "Pell", State: supervisor.Coming})
+	}
+	down := []supervisor.Connection{{Name: "Plex", Err: errors.New("refused")}, {Name: "Radarr", Err: errors.New("refused")}}
+	disk := supervisor.Health{Disks: []supervisor.Disk{{Folders: []string{"/films"}, Free: 1e10, Total: 1e12, Low: true}}}
+	for name, tc := range map[string]struct {
+		st    supervisor.Status
+		want  string
+		cards int
+	}{
+		"apps, a disk and a title": {supervisor.Status{Titles: stuck(1), Connections: down, Health: disk}, "Four things need a look.", 4},
+		"apps and a title":         {supervisor.Status{Titles: stuck(1), Connections: down}, "Three things need a look.", 3},
+		"a disk and a title":       {supervisor.Status{Titles: stuck(1), Health: disk}, "Two things need a look.", 2},
+		"more titles than fit":     {supervisor.Status{Titles: stuck(shownStuck + 3), Health: disk}, "Three things need a look.", 1 + shownStuck},
+		"only a title":             {supervisor.Status{Titles: stuck(1)}, "", 1},
+	} {
+		_, body, _ := send(t, &fakeSource{status: tc.st}, get("/"))
+		if n := strings.Count(body, `class="card need"`); n != tc.cards {
+			t.Errorf("%s: %d cards, not %d", name, n, tc.cards)
+		}
+		if strings.Contains(body, `class="trouble"`) != (tc.want != "") || !strings.Contains(body, tc.want) {
+			t.Errorf("%s: no line that says %q", name, tc.want)
+		}
+	}
+}
