@@ -96,6 +96,9 @@
 </div>
 {{template "bottom" "For You"}}{{end}}
 
+{{define "state"}}<li class="state {{.Mark}}">{{icon .Mark}}<span>{{.Name}}{{if .Says}}<small>{{.Says}}</small>{{else}}<span class="sr-only">: working</span>{{end}}</span></li>
+{{end}}
+
 {{define "overview"}}{{template "top" "Overview"}}
 <h1 class="sr-only">Overview</h1>
 {{template "notices" .}}
@@ -118,6 +121,12 @@
 {{if .More}}<p><a href="/titles?show=ready">See all {{.More}}</a></p>{{end}}{{else}}<p class="quiet">{{if .Way}}Something is on its way.{{else}}Titles turn up here once they can be watched.{{end}}</p>{{end}}
 </section>
 {{else}}{{template "none"}}{{end}}
+<div class="pair">
+<section><h2 class="states-top">Services</h2>
+<ul class="states">{{range .Services}}{{template "state" .}}{{end}}</ul></section>
+<section><h2 class="states-top">Indexers</h2>
+{{if .Indexers}}<ul class="states">{{range .Indexers}}{{template "state" .}}{{end}}</ul>{{else}}<p class="quiet">{{if .Unlooked}}Not checked yet{{else}}None set up{{end}}</p>{{end}}</section>
+</div>
 {{if or .Way .Needs}}<div class="pair">
 {{if .Way}}<section>
 <header class="section-top"><h2>On its way</h2></header>
@@ -145,7 +154,7 @@
 {{range .Soon}}<li><p class="quiet">{{.Day}}</p><div><h3><a href="{{.Path}}">{{.Title}}</a></h3><p class="quiet">{{.Part}}</p></div></li>
 {{end}}</ul>
 </section>{{end}}
-<div class="foot"><details data-key="connections"><summary>Connections and checks</summary>
+<div class="foot"><details data-key="checks"><summary>Other checks</summary>
 <ul>{{range .Checks}}<li>{{icon .Mark}}<span>{{.Text}}</span></li>
 {{end}}</ul></details>
 {{if not .Way}}{{with .Usual}}<p>Titles usually take about {{.}} to arrive.</p>{{end}}{{end}}

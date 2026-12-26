@@ -265,7 +265,10 @@ type notices struct {
 }
 
 // warning is something the user may need to do something about. Detail is what the computer says.
-type warning struct{ Text, Detail string }
+type warning struct {
+	Text, Detail string
+	err          error // that Detail is from
+}
 
 // withStatus draws a page from where every title is up to.
 func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string, view func(supervisor.Status, notices) any) {
@@ -292,14 +295,14 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 		v.Checked = "Watchlist checked " + ago(now.Sub(st.Last.At)) + "."
 		if st.Last.Err != nil {
 			v.Checked = ""
-			v.Warnings = append(v.Warnings, warning{"The last check, " + ago(now.Sub(st.Last.At)) + ", didn't finish. It's tried again by itself.", st.Last.Err.Error()})
+			v.Warnings = append(v.Warnings, warning{"The last check, " + ago(now.Sub(st.Last.At)) + ", didn't finish. It's tried again by itself.", st.Last.Err.Error(), st.Last.Err})
 		}
 	}
 	if st.Last.Full {
 		v.Warnings = append(v.Warnings, warning{Text: onHold})
 	}
 	for _, p := range st.Problems {
-		v.Warnings = append(v.Warnings, warning{"Some titles are missing from this page.", p.Error()})
+		v.Warnings = append(v.Warnings, warning{"Some titles are missing from this page.", p.Error(), p})
 	}
 	return v
 }
@@ -311,18 +314,18 @@ func trial(l supervisor.Limits) *warning {
 	case !l.On:
 		return nil
 	case !l.Known:
-		return &warning{"Only some titles are live.", rest}
+		return &warning{Text: "Only some titles are live.", Detail: rest}
 	case l.Titles == 0:
-		return &warning{"No title is live.", "Nothing on your watchlist is in the configuration file's `watchlist.only`, so supervisarr changes nothing and Logs shows what it would do."}
+		return &warning{Text: "No title is live.", Detail: "Nothing on your watchlist is in the configuration file's `watchlist.only`, so supervisarr changes nothing and Logs shows what it would do."}
 	case l.Titles == 1:
-		return &warning{"Only 1 title is live.", rest}
+		return &warning{Text: "Only 1 title is live.", Detail: rest}
 	}
-	return &warning{fmt.Sprintf("Only %d titles are live.", l.Titles), rest}
+	return &warning{Text: fmt.Sprintf("Only %d titles are live.", l.Titles), Detail: rest}
 }
 
 // notLive is about a title that watchlist.only leaves out.
 var (
-	notLiveYet = warning{"This title isn't live yet.", "supervisarr changes nothing for it and only says what it would do, so there are no buttons here. To make it live, add it to `watchlist.only` in the configuration file."}
+	notLiveYet = warning{Text: "This title isn't live yet.", Detail: "supervisarr changes nothing for it and only says what it would do, so there are no buttons here. To make it live, add it to `watchlist.only` in the configuration file."}
 	notLive    = failure{What: "This title isn't live yet", Instead: "supervisarr only acts on the titles in `watchlist.only`, in the configuration file. Add this one there to use its buttons."}
 )
 

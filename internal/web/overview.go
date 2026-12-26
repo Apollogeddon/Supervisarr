@@ -37,9 +37,12 @@ type overview struct {
 	MoreWay int    // how many are on their way, when that is more than fit
 	Usual   string // how long titles take to arrive, or "" when nobody knows
 	Soon    []soon
-	// Troubles is what is wrong and needs the user, and Checks how every app and check is doing.
-	Troubles []trouble
-	Checks   []check
+	// Troubles is what is wrong and needs the user, and Checks how everything but the services and
+	// the indexers is doing.
+	Troubles           []trouble
+	Services, Indexers []indicator
+	Checks             []check
+	Unlooked           bool // nothing was checked yet
 }
 
 // poster is a title that can be watched.
@@ -78,6 +81,12 @@ func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 func (o *overview) redact(hide func(string) string) {
 	for i := range o.Checks {
 		o.Checks[i].Text = hide(o.Checks[i].Text)
+	}
+	for i := range o.Indexers {
+		o.Indexers[i].Name = hide(o.Indexers[i].Name)
+	}
+	for i := range o.Warnings {
+		o.Warnings[i].Detail = hide(o.Warnings[i].Detail)
 	}
 	for i := range o.Troubles {
 		t := &o.Troubles[i]
@@ -128,8 +137,10 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 		o.Usual = span(st.Usual)
 	}
 	o.Soon = newSoon(next, now)
-	o.Troubles, o.Checks = newRows(st, now)
-	o.Warnings = slices.DeleteFunc(slices.Clone(o.Warnings), func(w warning) bool { return o.said(w, st) })
+	o.Troubles, o.Services, o.Checks = newRows(st, now)
+	o.Indexers = newIndexers(st.Health)
+	o.Unlooked = st.Health.At.IsZero()
+	o.Warnings = unsaid(o.Warnings, st)
 	return o
 }
 

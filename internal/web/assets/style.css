@@ -373,6 +373,19 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .dates > li > p { line-height: 1.6; }
 .dates h3 a { display: inline-block; min-height: 24px; }
 
+.states-top { margin-bottom: 0.6rem; font-size: 1rem; }
+.states { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.state {
+  display: flex; align-items: center; gap: 0.6rem; min-height: 44px; padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-weight: 500; line-height: 1.3;
+}
+.state > span { min-width: 0; overflow-wrap: anywhere; }
+.state small { display: block; color: var(--text-2); font-size: 0.875rem; font-weight: 400; }
+.state .icon { width: 1.35rem; height: 1.35rem; color: var(--text-2); }
+.state.circle-check .icon { color: var(--ok); }
+.state.triangle-alert { border-color: var(--warn); }
+.state.triangle-alert :is(.icon, small) { color: var(--warn); }
+
 .foot { color: var(--text-2); font-size: 0.9375rem; }
 .foot ul { margin: 0.25rem 0 0.5rem; padding: 0; list-style: none; }
 .foot li { display: flex; gap: 0.5rem; }

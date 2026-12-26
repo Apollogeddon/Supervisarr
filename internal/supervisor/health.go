@@ -74,6 +74,7 @@ type Message struct {
 	Apps   []string
 	Source string
 	Error  bool // rather than a warning
+	Act    bool // a warning that needs the user too
 	Text   string
 }
 
@@ -92,6 +93,7 @@ type Folder struct {
 	Titles    int
 	Since     time.Time
 	Settling  bool // too soon to call it a problem
+	Streams   bool // everything in it comes from the torrent client, and is gone while that is down
 }
 
 // Refused is a finished download that needs a person to import it. ID is 0 unless it's of a title
@@ -111,6 +113,16 @@ type Unknown struct {
 	App    string
 	Checks []string
 	Err    error
+}
+
+// Unchecked reports whether an app didn't answer a single check.
+func (h Health) Unchecked(app string) bool {
+	for _, check := range []string{CheckIndexers, CheckMessages, CheckDisks, CheckFolders, CheckDownloads} {
+		if !slices.Contains(h.Silent(check), app) {
+			return false
+		}
+	}
+	return true
 }
 
 // Searchable reports whether an app may have an indexer that works.
@@ -383,10 +395,17 @@ func (c *checkup) examineFolders(h *Health, a *answers, swaps map[string]store.R
 	}
 	for _, f := range a.folders {
 		if !f.Accessible || a.empty[f.Path] && !a.replacingAll(f.Path, swaps) {
-			h.Folders = append(h.Folders, Folder{App: a.name, Path: f.Path, Missing: !f.Accessible, Titles: a.titlesIn(f.Path)})
+			h.Folders = append(h.Folders, Folder{App: a.name, Path: f.Path, Missing: !f.Accessible, Titles: a.titlesIn(f.Path), Streams: c.cfg.Watchlist.Mode == config.Stream && a.onlyManaged(f.Path)})
 			c.see(CheckFolders, a.name, f.Path)
 		}
 	}
+}
+
+// onlyManaged reports whether every title with files in a root folder is known to be from the watchlist.
+func (a *answers) onlyManaged(root string) bool {
+	return a.titlesIn(root) > 0 && !slices.ContainsFunc(a.titles, func(t arr.Shelved) bool {
+		return t.HasFiles() && t.In(root) && !managed(t.Tags, a.tag)
+	})
 }
 
 // replacingAll reports whether every title in a root folder is having its file replaced right now, which
@@ -503,19 +522,22 @@ func (c *checkup) patience(ctx context.Context, kind string, id int, hash string
 // about it fetching by itself.
 var beside = []string{"UpdateCheck", "ReleaseBranchCheck", "AppDataLocationCheck", "IndexerRssCheck", "IndexerSearchCheck"}
 
+// removes is the check that the torrent client keeps what is finished. A stream is only there while it does.
+const removes = "DownloadClientRemovesCompletedDownloadsCheck"
+
 func (c *checkup) examineMessages(h *Health, a *answers) {
 	if a.messagesErr != nil {
 		h.unknown(a.name, CheckMessages, a.messagesErr)
 		return
 	}
 	for _, m := range a.messages {
-		if m.Type != "warning" && m.Type != "error" || slices.Contains(beside, m.Source) || c.covered(a, m) {
+		if m.Type != "warning" && m.Type != "error" || slices.Contains(beside, m.Source) || covered(a, m) {
 			continue
 		}
 		text := logs.Redact(m.Text)
 		at := slices.IndexFunc(h.Messages, func(o Message) bool { return o.Source == m.Source && o.Text == text })
 		if at < 0 {
-			h.Messages = append(h.Messages, Message{Source: m.Source, Error: m.Type == "error", Text: text})
+			h.Messages = append(h.Messages, Message{Source: m.Source, Error: m.Type == "error", Act: m.Source == removes && c.cfg.Watchlist.Mode == config.Stream, Text: text})
 			at = len(h.Messages) - 1
 		}
 		h.Messages[at].Apps = append(h.Messages[at].Apps, a.name)
@@ -523,15 +545,21 @@ func (c *checkup) examineMessages(h *Health, a *answers) {
 }
 
 // covered reports whether another check says what a message does.
-func (c *checkup) covered(a *answers, m arr.Message) bool {
+func covered(a *answers, m arr.Message) bool {
 	switch m.Source {
 	case "IndexerStatusCheck", "IndexerLongTermStatusCheck":
 		_, ok := m.SwitchedOff(a.indexers)
 		return ok
 	case "RootFolderCheck":
-		return slices.ContainsFunc(a.folders, func(f arr.Folder) bool { return strings.Contains(m.Text, strings.TrimRight(f.Path, "/")) })
-	case "DownloadClientCheck", "DownloadClientStatusCheck":
-		return c.down
+		_, paths, _ := strings.Cut(m.Text, ": ")
+		for path := range strings.SplitSeq(paths, "|") {
+			if !slices.ContainsFunc(a.folders, func(f arr.Folder) bool {
+				return strings.TrimRight(f.Path, "/") == strings.TrimRight(strings.TrimSpace(path), "/")
+			}) {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }
@@ -568,23 +596,54 @@ func (c *checkup) lowAt(d Disk) int64 {
 	if c.cfg.Watchlist.Mode == config.Download {
 		low = max(low, c.cfg.Download.MinFreeSpaceGB*1e9) // when downloads stop
 	}
-	if _, was := c.logged[d.key()]; was {
+	if c.ongoing(CheckDisks, "", d.Folders, nil) != "" {
 		low *= 1.1 // or it would come and go around the limit
 	}
 	return int64(low)
 }
-
-func (d Disk) key() string { return CheckDisks + "\n" + strings.Join(d.Folders, "\n") }
 
 // trouble is a problem as the log has it.
 type trouble struct {
 	check, start, end string
 	about             []any
 	details           []any // only worth saying at the start
+
+	// Of a problem that apps can share: what it is, and the apps or folders that have it.
+	what string
+	who  []string
+}
+
+// ongoing returns the key of a problem in the log that some of the same apps or folders have, as not
+// all of them need to answer each time. It passes over those that are taken.
+func (c *checkup) ongoing(check, what string, who []string, taken map[string]trouble) string {
+	for _, key := range slices.Sorted(maps.Keys(c.logged)) {
+		was := c.logged[key]
+		if _, is := taken[key]; !is && was.check == check && was.what == what && slices.ContainsFunc(was.who, func(one string) bool { return slices.Contains(who, one) }) {
+			return key
+		}
+	}
+	return ""
 }
 
 func (c *checkup) troubles(h Health) map[string]trouble {
 	out := map[string]trouble{}
+	share := func(t trouble) {
+		key := c.ongoing(t.check, t.what, t.who, out)
+		if key == "" {
+			out[t.check+"\n"+t.what+"\n"+strings.Join(t.who, "\n")] = t
+			return
+		}
+		was := c.logged[key]
+		t.about = was.about // so that the end says what the start did
+		if len(h.Silent(t.check)) > 0 {
+			for _, one := range was.who {
+				if !slices.Contains(t.who, one) {
+					t.who = append(slices.Clip(t.who), one)
+				}
+			}
+		}
+		out[key] = t
+	}
 	for _, f := range h.Folders {
 		if f.Settling {
 			continue
@@ -593,30 +652,30 @@ func (c *checkup) troubles(h Health) map[string]trouble {
 		if f.Missing {
 			start = "a library's folder is missing"
 		}
-		out[CheckFolders+"\n"+f.App+"\n"+f.Path] = trouble{CheckFolders, start, "a library's folder is back", []any{"app", f.App, "folder", f.Path}, []any{"titles", f.Titles}}
+		out[CheckFolders+"\n"+f.App+"\n"+f.Path] = trouble{CheckFolders, start, "a library's folder is back", []any{"app", f.App, "folder", f.Path}, []any{"titles", f.Titles}, "", nil}
 	}
 	for _, n := range h.NoIndexer {
-		out["none\n"+n.App] = trouble{CheckIndexers, "no indexer is working, so nothing can be found", "an indexer is working again", []any{"app", n.App}, nil}
+		out["none\n"+n.App] = trouble{CheckIndexers, "no indexer is working, so nothing can be found", "an indexer is working again", []any{"app", n.App}, nil, "", nil}
 	}
 	for _, i := range h.Indexers {
 		if len(i.Off) > 0 {
-			out[CheckIndexers+"\n"+i.key] = trouble{CheckIndexers, "an indexer is switched off after failures", "an indexer is back on", []any{"indexer", i.Name}, []any{"app", strings.Join(i.Off, ", ")}}
+			out[CheckIndexers+"\n"+i.key] = trouble{CheckIndexers, "an indexer is switched off after failures", "an indexer is back on", []any{"indexer", i.Name}, []any{"app", strings.Join(i.Off, ", ")}, "", nil}
 		}
 	}
 	for _, d := range h.Disks {
 		if d.Low {
-			out[d.key()] = trouble{CheckDisks, "a disk is low on space", "a disk has enough space again", []any{"folders", strings.Join(d.Folders, ", ")}, []any{"free_gb", int(float64(d.Free) / 1e9)}}
+			share(trouble{CheckDisks, "a disk is low on space", "a disk has enough space again", []any{"folders", strings.Join(d.Folders, ", ")}, []any{"free_gb", int(float64(d.Free) / 1e9)}, "", d.Folders})
 		}
 	}
 	for _, m := range h.Messages {
 		apps := strings.Join(m.Apps, ", ")
-		out[CheckMessages+"\n"+apps+"\n"+m.Source] = trouble{CheckMessages, "an app reports a problem", "an app no longer reports a problem", []any{"app", apps, "check", m.Source}, []any{"message", m.Text}}
+		share(trouble{CheckMessages, "an app reports a problem", "an app no longer reports a problem", []any{"app", apps, "check", m.Source}, []any{"message", m.Text}, m.Source, m.Apps})
 	}
 	for _, r := range h.Refused {
-		out[CheckDownloads+"\n"+r.App+"\n"+r.key] = trouble{CheckDownloads, "a finished download can't be imported", "a download that couldn't be imported is dealt with", []any{"app", r.App, "download", r.Name}, []any{"reason", strings.Join(r.Reasons, " ")}}
+		out[CheckDownloads+"\n"+r.App+"\n"+r.key] = trouble{CheckDownloads, "a finished download can't be imported", "a download that couldn't be imported is dealt with", []any{"app", r.App, "download", r.Name}, []any{"reason", strings.Join(r.Reasons, " ")}, "", nil}
 	}
 	for _, u := range h.Unknown {
-		out["unknown\n"+u.App] = trouble{"", "could not check how an app is doing", "an app says how it's doing again", []any{"app", u.App}, []any{"missing", strings.Join(u.Checks, ", "), "err", logs.Redact(u.Err.Error())}}
+		out["unknown\n"+u.App] = trouble{"", "could not check how an app is doing", "an app says how it's doing again", []any{"app", u.App}, []any{"missing", strings.Join(u.Checks, ", "), "err", logs.Redact(u.Err.Error())}, "", nil}
 	}
 	return out
 }

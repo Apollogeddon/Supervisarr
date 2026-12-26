@@ -24,7 +24,7 @@ type check struct{ Mark, Text string }
 const (
 	markOK      = "circle-check"
 	markWarn    = "triangle-alert"
-	markUnknown = "info"
+	markUnknown = "info" // also for what is only good to know
 )
 
 // maxReasons is how many of an app's reasons are shown.
@@ -51,13 +51,10 @@ func isOr(n int, one, more string) string {
 }
 
 // newTroubles puts what is wrong in order: what stops things from playing, then what stops new ones
-// from coming. clientDown means that there's no torrent client, which has a row of its own.
+// from coming. clientDown means that there's no torrent client, whose row has what comes with that.
 func newTroubles(st supervisor.Status, clientDown bool) []trouble {
 	h := st.Health
-	var out []trouble
-	if !clientDown {
-		out = folderTroubles(h.Folders)
-	}
+	out := folderTroubles(slices.DeleteFunc(slices.Clone(h.Folders), func(f supervisor.Folder) bool { return f.Settling || clientDown && f.Streams }))
 	out = append(out, noIndexer(h.NoIndexer)...)
 	for _, d := range h.Disks {
 		if !d.Low {
@@ -78,6 +75,24 @@ func newTroubles(st supervisor.Status, clientDown bool) []trouble {
 	return append(out, appErrors(h.Messages, clientDown)...)
 }
 
+// alongside puts what comes with the torrent client being down in its row.
+func (t *trouble) alongside(h supervisor.Health) {
+	var apps []string
+	for _, f := range h.Folders {
+		if f.Streams && !f.Settling {
+			apps = append(apps, f.App)
+		}
+	}
+	if len(apps) > 0 {
+		t.Stops = "What it streams can't be watched, as the folder for " + kept(apps) + " is missing or empty without it. New downloads can't start either. Check that it's running."
+	}
+	for _, m := range h.Messages {
+		if m.Error && slices.Contains(fromClient, m.Source) {
+			t.Details = append(t.Details, and(m.Apps)+isOr(len(m.Apps), " says: ", " say: ")+m.Text)
+		}
+	}
+}
+
 // folderTroubles has a row for the folders that are missing, and one for those that are empty.
 func folderTroubles(folders []supervisor.Folder) []trouble {
 	var out []trouble
@@ -85,7 +100,7 @@ func folderTroubles(folders []supervisor.Folder) []trouble {
 		var apps, paths []string
 		titles := 0
 		for _, f := range folders {
-			if !f.Settling && f.Missing == (state == "missing") {
+			if f.Missing == (state == "missing") {
 				apps, paths, titles = append(apps, f.App), append(paths, f.App+" looks for it in "+f.Path+"."), titles+f.Titles
 			}
 		}
@@ -128,10 +143,19 @@ func noIndexer(in []supervisor.NoIndexer) []trouble {
 // fromClient is the checks of the apps that fail along with the torrent client.
 var fromClient = []string{"DownloadClientCheck", "DownloadClientStatusCheck", "RemotePathMappingCheck"}
 
-// appErrors has a row for each app. Its warnings are only among the checks.
+// appErrors has a row for each app, and one for a client that throws streams away. Other warnings are
+// only among the checks.
 func appErrors(messages []supervisor.Message, clientDown bool) []trouble {
 	var out []trouble
 	for _, m := range messages {
+		if m.Act {
+			out = append(out, trouble{
+				Key: "removes " + m.Text, Says: "Torrent client removes finished downloads",
+				Stops:   "A stream stops working once it's removed. Turn that off in the client, so that supervisarr decides when.",
+				Details: []string{and(m.Apps) + isOr(len(m.Apps), " says: ", " say: ") + m.Text},
+			})
+			continue
+		}
 		if !m.Error || clientDown && slices.Contains(fromClient, m.Source) {
 			continue
 		}
@@ -187,7 +211,7 @@ func reasons(r supervisor.Refused) string {
 // newChecks is a line for everything that is looked at, whether it's fine, wrong or not known.
 func newChecks(h supervisor.Health) []check {
 	if h.At.IsZero() {
-		return []check{{markUnknown, "Indexers, disks and folders: not checked yet"}}
+		return []check{{markUnknown, "Disks and folders: not checked yet"}}
 	}
 	var out []check
 	// say adds a line, unless there's nothing to say. bad is what is wrong.
@@ -207,22 +231,7 @@ func newChecks(h supervisor.Health) []check {
 		}
 	}
 
-	var bad []string
-	for _, i := range h.Indexers {
-		if len(i.Off) > 0 {
-			bad = append(bad, i.Name+" is off in "+and(i.Off))
-		}
-	}
-	fine := ""
-	if n := len(h.Indexers); n > 0 {
-		fine = isOr(n, "working", "all "+number(n)+" working")
-	} else if len(h.NoIndexer) > 0 {
-		bad = []string{"none set up"}
-	}
-	say("Indexers", supervisor.CheckIndexers, fine, bad)
-
-	var room []string
-	bad = nil
+	var bad, room []string
 	for _, d := range h.Disks {
 		text := bytesOf(d.Free) + " free for " + kept(d.Apps)
 		if d.Low {
@@ -253,43 +262,120 @@ func newChecks(h supervisor.Health) []check {
 
 	bad = nil
 	for _, m := range h.Messages {
-		if text := strings.TrimSuffix(m.Text, ".") + " (" + and(m.Apps) + ")"; !m.Error {
+		text := strings.TrimSuffix(m.Text, ".") + " (" + and(m.Apps) + ")"
+		if m.Error { // which has a row with what it says
+			text = "an error in " + and(m.Apps)
+		} else if m.Act {
+			text = "a warning in " + and(m.Apps)
+		}
+		if !slices.Contains(bad, text) {
 			bad = append(bad, text)
-		} else if text = "an error in " + and(m.Apps); !slices.Contains(bad, text) {
-			bad = append(bad, text) // which has a row with what it says
 		}
 	}
 	say("Reported by the apps", supervisor.CheckMessages, "nothing", bad)
 	return out
 }
 
+// newIndexers has every indexer once, by its name, with those that need a look first.
+func newIndexers(h supervisor.Health) []indicator {
+	type merged struct {
+		name      string
+		apps, off []string
+	}
+	var all []merged
+	for _, i := range h.Indexers {
+		at := slices.IndexFunc(all, func(m merged) bool { return strings.EqualFold(m.name, i.Name) })
+		if at < 0 {
+			at = len(all)
+			all = append(all, merged{name: i.Name})
+		}
+		all[at].apps, all[at].off = append(all[at].apps, i.Apps...), append(all[at].off, i.Off...)
+	}
+	silent := h.Silent(supervisor.CheckIndexers)
+	var off, unknown, fine []indicator
+	for _, m := range all {
+		switch {
+		case len(m.off) == 0:
+			fine = append(fine, indicator{markOK, m.name, ""})
+		case len(m.off) == len(m.apps) && len(silent) == 0:
+			off = append(off, indicator{markWarn, m.name, "Off"})
+		default: // the other app has it on, or didn't say
+			off = append(off, indicator{markWarn, m.name, "Off in " + and(m.off)})
+		}
+	}
+	for _, app := range silent {
+		unknown = append(unknown, indicator{markUnknown, app + "'s indexers", "Not checked"})
+	}
+	return slices.Concat(off, unknown, fine)
+}
+
 // sameCause is how an error starts that comes from an app being down.
 var sameCause = map[string]string{"Plex": "read the watchlist: ", "Radarr": "radarr: ", "Sonarr": "sonarr: "}
 
-// said reports whether a row says what a warning at the top does.
-func (o overview) said(w warning, st supervisor.Status) bool {
-	if w.Text == onHold {
-		return slices.ContainsFunc(st.Health.Disks, func(d supervisor.Disk) bool { return d.Low })
+// others returns what is left of an error without the parts about an app that has a row, as a check of
+// the watchlist can fail for several reasons at once.
+func others(err error, st supervisor.Status) string {
+	if all, ok := any(err).(interface{ Unwrap() []error }); ok {
+		var left []string
+		for _, one := range all.Unwrap() {
+			if text := others(one, st); text != "" {
+				left = append(left, text)
+			}
+		}
+		return strings.Join(left, "\n")
 	}
-	return slices.ContainsFunc(st.Connections, func(c supervisor.Connection) bool {
-		return c.Err != nil && sameCause[c.Name] != "" && strings.HasPrefix(w.Detail, sameCause[c.Name])
-	})
+	if slices.ContainsFunc(st.Connections, func(c supervisor.Connection) bool {
+		return c.Err != nil && sameCause[c.Name] != "" && strings.HasPrefix(err.Error(), sameCause[c.Name])
+	}) {
+		return ""
+	}
+	return err.Error()
 }
 
-// newRows is every app and check, and what is wrong with them.
-func newRows(st supervisor.Status, now time.Time) ([]trouble, []check) {
-	checks, broken := newConnections(st.Connections, now)
+// unsaid leaves out of the warnings at the top what a row says.
+func unsaid(in []warning, st supervisor.Status) []warning {
+	var out []warning
+	for _, w := range in {
+		if w.Text == onHold && slices.ContainsFunc(st.Health.Disks, func(d supervisor.Disk) bool { return d.Low }) {
+			continue
+		}
+		if w.err != nil {
+			if w.Detail = others(w.err, st); w.Detail == "" {
+				continue
+			}
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// newRows is what is wrong, how every service is doing, and the other checks.
+func newRows(st supervisor.Status, now time.Time) ([]trouble, []indicator, []check) {
+	services, broken := newServices(st, now)
 	// With a wrong key it does run, and has its folder.
-	clientDown := slices.ContainsFunc(st.Connections, func(c supervisor.Connection) bool {
-		return c.Name == "Torrent client" && c.Err != nil && !errors.Is(c.Err, supervisor.ErrWrongKey)
+	at := slices.IndexFunc(st.Connections, func(c supervisor.Connection) bool {
+		return c.Name == client && c.Err != nil && !errors.Is(c.Err, supervisor.ErrWrongKey)
 	})
-	if clientDown {
-		for i := range broken {
-			// An empty folder comes with it, and matters more.
-			if broken[i].Key == "Torrent client" && slices.ContainsFunc(st.Health.Folders, func(f supervisor.Folder) bool { return !f.Settling }) {
-				broken[i].Stops = "Its folder is gone or empty, so what is in it can't be watched, and new downloads can't start. Check that it's running."
+	for i := range broken {
+		if at >= 0 && broken[i].Key == client {
+			broken[i].alongside(st.Health)
+		}
+	}
+	checks := newChecks(st.Health)
+	var versions []string
+	for _, c := range st.Connections {
+		if c.Err == nil && c.Version != "" {
+			versions = append(versions, c.Name+" "+strings.TrimPrefix(c.Version, "v"))
+		}
+		// Why an app that is there didn't say. One that is down has a row.
+		for _, u := range st.Health.Unknown {
+			if u.App == c.Name && c.Err == nil {
+				checks = append(checks, check{markUnknown, c.Name + ": couldn't check " + and(u.Checks) + ", as " + cause(u.Err)})
 			}
 		}
 	}
-	return append(broken, newTroubles(st, clientDown)...), append(checks, newChecks(st.Health)...)
+	if len(versions) > 0 {
+		checks = append(checks, check{markUnknown, "Versions: " + strings.Join(versions, ", ")})
+	}
+	return append(broken, newTroubles(st, at >= 0)...), services, checks
 }

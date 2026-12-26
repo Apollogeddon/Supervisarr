@@ -10,42 +10,48 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
+// client is what the torrent client is called.
+const client = "Torrent client"
+
 // stops is what each app is for.
 var stops = map[string]string{
 	"Plex":           "New titles on your watchlist aren't picked up until it answers.",
 	"Radarr":         "New films can't start, and your films are missing from this page, until it answers.",
 	"Sonarr":         "New episodes can't start, and your shows are missing from this page, until it answers.",
-	"Torrent client": "New downloads can't start until it answers.",
+	client:           "New downloads can't start until it answers.",
 	"Home Assistant": "It isn't told about titles that are ready.",
 }
 
-// newConnections says how each app is doing, and what the ones that don't work stop.
-func newConnections(in []supervisor.Connection, now time.Time) (all []check, broken []trouble) {
-	for _, c := range in {
+// indicator is how one service or indexer is doing. Says is empty for one that works.
+type indicator struct{ Mark, Name, Says string }
+
+// newServices says how each app is doing, and what the ones that don't work stop.
+func newServices(st supervisor.Status, now time.Time) (all []indicator, broken []trouble) {
+	for _, c := range st.Connections {
+		one := indicator{Mark: markOK, Name: c.Name}
 		if c.Err == nil {
-			v := check{markOK, c.Name + ": connected"}
 			switch {
-			case c.Version != "":
-				v.Text += ", version " + strings.TrimPrefix(c.Version, "v")
-			case c.At.IsZero():
-				v = check{markUnknown, c.Name + ": not used yet"}
+			case c.Version == "" && c.At.IsZero():
+				one.Mark, one.Says = markUnknown, "Not checked"
+			case st.Health.Unchecked(c.Name):
+				one.Mark, one.Says = markUnknown, "Couldn't be checked"
 			}
-			all = append(all, v)
+			all = append(all, one)
 			continue
 		}
 		name := c.Name
-		if name == "Torrent client" {
+		if name == client {
 			name = "The torrent client"
 		}
+		one.Mark, one.Says = markWarn, "Not answering"
 		t := trouble{Key: c.Name, Says: name + " isn't answering", Stops: stops[c.Name], Details: []string{"Problem: " + cause(c.Err) + "."}}
-		v := check{markWarn, c.Name + ": not answering"}
 		if errors.Is(c.Err, supervisor.ErrWrongKey) {
-			v.Text, t.Says, t.Details = c.Name+": wrong API key", name+" turned down its API key", nil
+			one.Says, t.Says, t.Details = "Wrong key", name+" turned down its API key", nil
 			t.Stops = strings.Replace(t.Stops, "until it answers", "until the key in the settings is right", 1)
 		} else if !c.At.IsZero() {
 			t.Details[0] += " It last worked " + ago(now.Sub(c.At)) + "."
 		}
-		all, broken = append(all, v), append(broken, t)
+		all, broken = append(all, one), append(broken, t)
 	}
 	return all, broken
 }

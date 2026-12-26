@@ -83,13 +83,15 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 **Needs a look** is at the top, and only there when something is in the way and you can do something about it. Each problem is one line. Open it for what it stops, what to do, and what the app said:
 
 - **An app doesn't answer,** or turns down its key.
-- **A library's folder is missing or empty** while titles should be in it. It gets ten minutes first, also after your torrent client comes back, as a stream's folder takes a while to fill. While the client is down, only the client is listed, as that's the cause.
+- **A library's folder is missing or empty** while titles should be in it. It gets ten minutes first, also after your torrent client comes back, as a stream's folder takes a while to fill. While the client is down, a folder that only has streams is part of the client's line, as that's the cause. Any other folder keeps its own.
 - **No indexer works.** Titles that wait for one aren't listed as well.
 - **A disk is almost full:** less than a tenth is free, or less than 100 GB on a disk of over 1 TB. If you download, also when downloads stop, at `download.min_free_space_gb`. Folders that don't report a real size, as with streams, are left out.
 - **A finished download wasn't imported.** It's only there once supervisarr and the app had time to deal with it themselves: half an hour, or over six hours for streams and for packs that were imported in part. One that **Swap** is still busy with is never listed.
-- **Radarr or Sonarr reports an error.**
+- **Radarr or Sonarr reports an error,** or, if you stream, that the torrent client removes finished downloads.
 
-**Connections and checks**, at the bottom, has a line for every app and check, also for what needs nothing from you: a few indexers that are switched off while others work, warnings from Radarr and Sonarr, and what couldn't be checked. Messages about updates, RSS and automatic search are left out. **Logs** has when each problem started and ended.
+**Services** and **Indexers** come below what is ready to watch, with a mark for each app you've set up and for each indexer. A tick means that it works. Indexers go by name, so one that both Radarr and Sonarr have is there once: **Off** when it's off everywhere, and **Off in Radarr** when it still works in Sonarr. Those that are off come first. That is no reason for a line under **Needs a look** while others work.
+
+**Other checks**, at the bottom, opens a list of the rest: disks, folders, finished downloads, warnings from Radarr and Sonarr, versions, and what couldn't be checked and why. Messages about updates, RSS and automatic search are left out. **Logs** has when each problem started and ended.
 
 supervisarr looks at both apps as often as it checks your watchlist. It only reads what they know already, and never searches or tests an indexer. None of this affects `/healthz` or the API.
 

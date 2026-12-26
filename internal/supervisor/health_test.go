@@ -309,8 +309,8 @@ func TestTorrentClientBack(t *testing.T) {
 	defer srv.Close()
 	h := newHealth(t, func(c *config.Config) { c.TorrentClient.URL = srv.URL })
 	h.radarr.set("health", []obj{says("DownloadClientCheck", "error", "Unable to communicate with it")})
-	if got, _ := h.after(t, 0); !h.down || len(got.Messages) != 0 {
-		t.Errorf("down %v, and said again: %+v", h.down, got.Messages)
+	if got, _ := h.after(t, 0); !h.down || len(got.Messages) != 1 {
+		t.Errorf("down %v, and what Radarr says is lost: %+v", h.down, got.Messages)
 	}
 	up = true
 	if got, _ := h.after(t, time.Minute); h.down || !h.back.Equal(h.clock) || len(got.Messages) != 1 {
@@ -376,6 +376,9 @@ func TestUnknownHealth(t *testing.T) {
 	if len(got.Unknown) == 0 || slices.ContainsFunc([]string{CheckIndexers, CheckDisks, CheckFolders, CheckDownloads, CheckMessages}, func(check string) bool { return !slices.Equal(got.Silent(check), []string{"Radarr"}) }) {
 		t.Errorf("unknown: %+v", got.Unknown)
 	}
+	if !got.Unchecked("Radarr") || got.Unchecked("Sonarr") {
+		t.Error("which app didn't answer isn't known")
+	}
 	// Sonarr's still show.
 	if len(got.Indexers) != 2 || len(got.Disks) != 1 {
 		t.Errorf("the rest: %+v", got)
@@ -433,5 +436,94 @@ func TestSwapsAreNoTrouble(t *testing.T) {
 	}
 	if got, _ = h.after(t, 31*time.Minute); len(got.Refused) != 2 || got.Folders[0].Settling {
 		t.Errorf("long after the swap: %+v", got)
+	}
+}
+
+// What both apps have is one problem, also while one of them doesn't answer.
+func TestSharedProblemsGoOn(t *testing.T) {
+	h := newHealth(t, nil)
+	clock := []obj{says("SystemTimeCheck", "error", "System time is off")}
+	low := func(path string) []obj {
+		return []obj{{"path": path, "accessible": true, "freeSpace": 20 * gb, "totalSpace": 2000 * gb}}
+	}
+	h.radarr.set("health", clock)
+	h.sonarr.set("health", clock)
+	h.radarr.set("rootfolder", low("/media/films"))
+	h.sonarr.set("rootfolder", low("/media/shows"))
+	about := func(log string) int { return strings.Count(log, "reports a problem") + strings.Count(log, "disk") }
+	if _, log := h.after(t, 0); about(log) != 2 {
+		t.Fatalf("at first: %s", log)
+	}
+	for _, app := range []*stub{h.radarr, h.sonarr} {
+		folders := app.says["rootfolder"]
+		app.set("health", nil)
+		app.set("rootfolder", nil)
+		for range 2 {
+			if _, log := h.after(t, time.Minute); strings.Contains(log, "problem") || strings.Contains(log, "low on space") || strings.Contains(log, "enough space") {
+				t.Errorf("one app is silent: %s", log)
+			}
+		}
+		app.set("health", clock)
+		app.set("rootfolder", folders)
+		if _, log := h.after(t, time.Minute); strings.Contains(log, "problem") || strings.Contains(log, "low on space") || strings.Contains(log, "enough space") {
+			t.Errorf("both answer again: %s", log)
+		}
+	}
+	// It's over in one app, and then in the other.
+	h.sonarr.set("health", []obj{})
+	if _, log := h.after(t, time.Minute); strings.Contains(log, "problem") {
+		t.Errorf("over in Sonarr only: %s", log)
+	}
+	h.radarr.set("health", []obj{})
+	if _, log := h.after(t, time.Minute); strings.Count(log, "no longer reports") != 1 {
+		t.Errorf("over in both: %s", log)
+	}
+}
+
+func TestTellsEveryMissingFolder(t *testing.T) {
+	h := newHealth(t, nil)
+	h.radarr.set("health", []obj{says("RootFolderCheck", "error", "Multiple root folders are missing: /media/films | /elsewhere")})
+	if got, _ := h.after(t, 0); len(got.Messages) != 1 {
+		t.Error("no word of a folder that isn't among the libraries")
+	}
+	h.radarr.set("health", []obj{says("RootFolderCheck", "error", "Missing root folder: /media/films2")})
+	if got, _ := h.after(t, 0); len(got.Messages) != 1 {
+		t.Error("takes one folder for another")
+	}
+}
+
+func TestFoldersOfStreams(t *testing.T) {
+	film := func(id int, tags ...int) obj {
+		return obj{"id": id, "title": "Film", "tmdbId": id, "path": "/media/films/Film", "hasFile": true, "tags": tags}
+	}
+	for name, tt := range map[string]struct {
+		mode   config.Mode
+		movies []obj
+		tags   any
+		want   bool
+	}{
+		"streams":                {config.Stream, []obj{film(1, 7)}, []obj{{"id": 7, "label": "stream"}}, true},
+		"one that is kept":       {config.Stream, []obj{film(1, 7), film(2)}, []obj{{"id": 7, "label": "stream"}}, false},
+		"downloads":              {config.Download, []obj{film(1, 7)}, []obj{{"id": 7, "label": "stream"}}, false},
+		"it isn't known":         {config.Stream, []obj{film(1, 7)}, nil, false},
+		"a folder without films": {config.Stream, []obj{}, []obj{{"id": 7, "label": "stream"}}, false},
+	} {
+		h := newHealth(t, func(c *config.Config) { c.Watchlist.Mode = tt.mode })
+		h.radarr.set("rootfolder", []obj{{"path": "/media/films", "accessible": false}})
+		h.radarr.set("movie", tt.movies)
+		h.radarr.set("tag", tt.tags)
+		if got, _ := h.after(t, 0); len(got.Folders) != 1 || got.Folders[0].Streams != tt.want {
+			t.Errorf("%s: %+v", name, got.Folders)
+		}
+	}
+}
+
+func TestClientThatRemovesDownloads(t *testing.T) {
+	for _, mode := range []config.Mode{config.Stream, config.Download} {
+		h := newHealth(t, func(c *config.Config) { c.Watchlist.Mode = mode })
+		h.radarr.set("health", []obj{says(removes, "warning", "It is set to remove completed downloads")})
+		if got, _ := h.after(t, 0); len(got.Messages) != 1 || got.Messages[0].Act != (mode == config.Stream) {
+			t.Errorf("%s: %+v", mode, got.Messages)
+		}
 	}
 }
