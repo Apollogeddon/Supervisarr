@@ -65,13 +65,16 @@ type ForYou struct {
 	Limits  Limits
 	Streams bool // whether titles are streamed, and not downloaded
 	Rows    []feed.Row
+	Genres  []string          // what it can be filtered by
+	Genre   string            // the one that it's filtered by, or ""
 	NotLive map[feed.Key]bool // the suggestions that watchlist.only leaves out
 	At      time.Time         // zero until there is one
 	Err     error             // why the latest try at a new one failed
 }
 
 type savedFeed struct {
-	Rows []feed.Row
+	Rows   []feed.Row
+	Genres []feed.Genre
 	// Shown is when each title was first suggested, by its kind and ID.
 	Shown map[string]time.Time
 }
@@ -79,8 +82,9 @@ type savedFeed struct {
 // ForYouOn reports whether there is a feed at all.
 func (s *Supervisor) ForYouOn() bool { return s.cfg.ForYou }
 
-// ForYou returns the latest feed, without what was marked since. It reads only the database.
-func (s *Supervisor) ForYou(ctx context.Context) (ForYou, error) {
+// ForYou returns the latest feed, without what was marked since, and with only titles of a genre
+// unless it's "" or not one of the feed's. It reads only the database.
+func (s *Supervisor) ForYou(ctx context.Context, genre string) (ForYou, error) {
 	out := ForYou{DryRun: s.cfg.DryRun, Limits: s.limits(), Streams: s.cfg.Watchlist.Mode == config.Stream}
 	s.mu.Lock()
 	out.Err = s.feedErr
@@ -95,15 +99,17 @@ func (s *Supervisor) ForYou(ctx context.Context) (ForYou, error) {
 		return out, err
 	}
 	out.NotLive = map[feed.Key]bool{}
-	for _, row := range saved.Rows {
-		row.Picks = slices.DeleteFunc(row.Picks, func(p feed.Pick) bool {
-			mark, ok := marked[p.Key]
-			return ok && (!row.Ready || turnedDown(mark))
-		})
-		row.Picks = row.Picks[:min(len(row.Picks), feedShown)]
-		if len(row.Picks) > 0 {
-			out.Rows = append(out.Rows, row)
+	out.Rows = unmarked(saved.Rows, marked)
+	for _, g := range saved.Genres {
+		rows := unmarked(g.Rows, marked)
+		if strings.EqualFold(g.Name, genre) {
+			out.Rows, out.Genre = rows, g.Name
+		} else if len(rows) == 0 {
+			continue
 		}
+		out.Genres = append(out.Genres, g.Name)
+	}
+	for _, row := range out.Rows {
 		for _, p := range row.Picks {
 			if !out.Limits.On || row.Ready {
 				break
@@ -118,6 +124,22 @@ func (s *Supervisor) ForYou(ctx context.Context) (ForYou, error) {
 		}
 	}
 	return out, nil
+}
+
+// unmarked returns the rows as they are shown, without what was marked and what that leaves empty.
+func unmarked(rows []feed.Row, marked map[feed.Key]store.Mark) []feed.Row {
+	var out []feed.Row
+	for _, row := range rows {
+		row.Picks = slices.DeleteFunc(row.Picks, func(p feed.Pick) bool {
+			mark, ok := marked[p.Key]
+			return ok && (!row.Ready || turnedDown(mark))
+		})
+		row.Picks = row.Picks[:min(len(row.Picks), feedShown)]
+		if len(row.Picks) > 0 {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 // knownIDs is plexIDs without asking Plex: making the feed read about every title that is in it.
@@ -140,6 +162,15 @@ func aboutKey(id string) string { return "about " + id }
 
 // turnedDown reports whether a mark says that the user doesn't want a title that they have.
 func turnedDown(m store.Mark) bool { return m == store.Seen || m == store.NotInterested }
+
+// all returns every row, with those for the genres.
+func (f savedFeed) all() []feed.Row {
+	out := slices.Clone(f.Rows)
+	for _, g := range f.Genres {
+		out = append(out, g.Rows...)
+	}
+	return out
+}
 
 func (s *Supervisor) savedFeed(ctx context.Context) (savedFeed, time.Time, error) {
 	var saved savedFeed
@@ -166,7 +197,7 @@ func (s *Supervisor) suggested(ctx context.Context, kind, id string) (feed.Title
 	if err != nil {
 		return feed.Title{}, err
 	}
-	for _, row := range saved.Rows {
+	for _, row := range saved.all() {
 		for _, p := range row.Picks {
 			if p.Key == (feed.Key{Kind: kind, ID: id}) {
 				return p.Title, nil
@@ -304,12 +335,16 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 			in.Shown[feed.Key{Kind: kind, ID: id}] = at
 		}
 	}
-	if out.Rows, err = l.build(ctx, &in); err != nil {
+	if out.Rows, out.Genres, err = l.build(ctx, &in); err != nil {
 		return out, err
+	}
+	for _, row := range out.all() {
+		for i := range row.Picks {
+			row.Picks[i].People = nil // only the ranking needs them
+		}
 	}
 	for _, row := range out.Rows {
 		for i, p := range row.Picks {
-			row.Picks[i].People = nil // only the ranking needs them
 			key := p.Kind + " " + p.ID
 			if _, ok := out.Shown[key]; !ok && i < feedShown {
 				out.Shown[key] = s.now()
@@ -765,7 +800,7 @@ func wait(in *feed.Input, t feed.Title) {
 
 // build makes the rows. For each series in them it looks for the other films, to suggest the first
 // that the user hasn't seen.
-func (l *learner) build(ctx context.Context, in *feed.Input) ([]feed.Row, error) {
+func (l *learner) build(ctx context.Context, in *feed.Input) ([]feed.Row, []feed.Genre, error) {
 	hidden := l.hidden()
 	done := map[string]bool{}
 	var from []feed.Title
@@ -781,17 +816,17 @@ func (l *learner) build(ctx context.Context, in *feed.Input) ([]feed.Row, error)
 			}
 			done[t.Franchise] = true
 			if err := l.sameSeries(ctx, in, t, hidden); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		from = nil
-		for _, row := range feed.Build(*in, feedKept) {
+		for _, row := range (savedFeed{Rows: feed.Build(*in, feedKept), Genres: feed.Genres(*in, feedKept)}).all() {
 			for _, p := range row.Picks {
 				from = append(from, p.Title)
 			}
 		}
 	}
-	return feed.Build(*in, feedKept), nil
+	return feed.Build(*in, feedKept), feed.Genres(*in, feedKept), nil
 }
 
 // sameSeries adds the films of the series that t is in, from those that Plex lists as similar.

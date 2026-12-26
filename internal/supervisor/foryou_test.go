@@ -1,9 +1,11 @@
 package supervisor
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +26,7 @@ type fakeCatalogue struct {
 	similar   map[string][]string
 	watchlist []string
 	shelf     []string
+	genres    map[string]string // of each title that isn't a drama
 	series    map[string]string // the collection of each film that is in one
 	held      []obj
 	history   []obj
@@ -100,7 +103,7 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 			}
 			reply(obj{"Metadata": []obj{with(item(id), obj{
 				"imdbRatingCount": 5000, "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
-				"Genre": []obj{{"tag": "Drama"}}, "Director": []obj{{"tag": "Someone"}}, "Similar": similar,
+				"Genre": []obj{{"tag": cmp.Or(f.genres[id], "Drama")}}, "Director": []obj{{"tag": "Someone"}}, "Similar": similar,
 				"Rating":                []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
 				"Guid":                  []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},
 				"originallyAvailableAt": fmt.Sprintf("2020-01-%02d", 1+len(f.series[id])*(int(id[len(id)-1])-'0')), "Collection": collections,
@@ -138,7 +141,7 @@ func (h *harness) refresh(t *testing.T) {
 
 func (h *harness) suggested(t *testing.T) []string {
 	t.Helper()
-	f, err := h.ForYou(t.Context())
+	f, err := h.ForYou(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +181,7 @@ func TestForYouLeavesOutWhatYouKnow(t *testing.T) {
 	h.refresh(t)
 	equal(t, "suggested later", h.suggested(t), []string{"f5", "f7", "f8", "f9"})
 
-	got, err := h.ForYou(t.Context())
+	got, err := h.ForYou(t.Context(), "")
 	if err != nil || got.Rows[0].Picks[0].Reason != "Because you watched Title f1" || !strings.HasPrefix(got.Rows[0].Picks[0].Poster, smallPosters+"/f") {
 		t.Errorf("got %+v and %v", got.Rows, err)
 	}
@@ -265,7 +268,7 @@ func TestSaysWhichSuggestionsAreLive(t *testing.T) {
 	for entry, want := range map[string]int{"tmdb:2": 4, "title f3": 4, "tvdb:2": 5} {
 		f, h := some(t, only(entry))
 		asked := len(f.asked)
-		got, err := h.ForYou(t.Context())
+		got, err := h.ForYou(t.Context(), "")
 		if err != nil || len(got.NotLive) != want || len(f.asked) != asked {
 			t.Errorf("%s: %v aren't live, asked %v, error %v", entry, got.NotLive, f.asked[asked:], err)
 		}
@@ -274,7 +277,7 @@ func TestSaysWhichSuggestionsAreLive(t *testing.T) {
 		}
 	}
 	_, h := some(t, nil)
-	if got, err := h.ForYou(t.Context()); err != nil || len(got.NotLive) > 0 {
+	if got, err := h.ForYou(t.Context(), ""); err != nil || len(got.NotLive) > 0 {
 		t.Errorf("without watchlist.only: %v, %v", got.NotLive, err)
 	}
 }
@@ -307,12 +310,12 @@ func TestKeepsTheLastGoodFeed(t *testing.T) {
 			if len(h.suggested(t)) != 5 {
 				t.Error("lost the last feed")
 			}
-			if got, _ := h.ForYou(t.Context()); got.Err == nil || !got.At.Equal(testNow) {
+			if got, _ := h.ForYou(t.Context(), ""); got.Err == nil || !got.At.Equal(testNow) {
 				t.Errorf("the page can't say what went wrong: %v, %v", got.Err, got.At)
 			}
 			f.broken = ""
 			h.refresh(t)
-			if got, _ := h.ForYou(t.Context()); got.Err != nil {
+			if got, _ := h.ForYou(t.Context(), ""); got.Err != nil {
 				t.Errorf("still says %v", got.Err)
 			}
 		})
@@ -395,7 +398,7 @@ func TestALongWatchlistDoesNotHideWhatWasWatched(t *testing.T) {
 
 func headings(t *testing.T, h *harness) map[string][]string {
 	t.Helper()
-	f, err := h.ForYou(t.Context())
+	f, err := h.ForYou(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,6 +409,59 @@ func headings(t *testing.T, h *harness) map[string][]string {
 		}
 	}
 	return out
+}
+
+func TestFiltersByGenre(t *testing.T) {
+	f := &fakeCatalogue{
+		held:    []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)})},
+		similar: map[string][]string{"f1": {}},
+		genres:  map[string]string{},
+	}
+	for i := range 60 {
+		id := "f" + strconv.Itoa(100+i)
+		f.similar["f1"] = append(f.similar["f1"], id)
+		if i >= 50 { // so that the page for all genres has room for none
+			f.genres[id] = "Comedy"
+		}
+	}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	asked := len(f.asked)
+	all, err := h.ForYou(t.Context(), "nonsense")
+	if err != nil || all.Genre != "" {
+		t.Fatalf("filters by %q, error %v", all.Genre, err)
+	}
+	equal(t, "genres", all.Genres, []string{"Drama", "Comedy"})
+	comedies := func() []string {
+		t.Helper()
+		got, err := h.ForYou(t.Context(), "comedy")
+		if err != nil || got.Genre != "Comedy" {
+			t.Fatalf("filters by %q, error %v", got.Genre, err)
+		}
+		var ids []string
+		for _, row := range got.Rows {
+			for _, p := range row.Picks {
+				ids = append(ids, p.ID)
+			}
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	want := slices.Sorted(maps.Keys(f.genres))
+	equal(t, "comedies", comedies(), want)
+	if len(f.asked) != asked {
+		t.Errorf("asked Plex for %v", f.asked[asked:])
+	}
+	// Each can be answered, also when only the filter shows it.
+	for i, id := range want {
+		if err := h.Dismiss(t.Context(), kindFilm, id, store.Seen); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "after an answer", comedies(), want[i+1:])
+	}
+	if all, _ = h.ForYou(t.Context(), ""); !slices.Equal(all.Genres, []string{"Drama"}) {
+		t.Errorf("still offers %v", all.Genres)
+	}
 }
 
 func TestReadyToWatch(t *testing.T) {

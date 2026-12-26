@@ -70,7 +70,10 @@
 {{define "foryou"}}{{template "top" "For You"}}
 <h1>For You</h1>
 {{template "notices" .}}
-{{if .Rows}}<ul class="legend">{{if .Addable}}<li>{{.Add}} puts it on your Plex watchlist</li>{{end}}<li>{{icon "eye"}}Seen it</li><li>{{icon "thumbs-down"}}Not interested</li></ul>{{end}}
+{{with .Genres}}<nav class="chips" aria-label="Genre">
+{{range .}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
+{{end}}</nav>
+{{end}}{{if .Rows}}<ul class="legend">{{if .Addable}}<li>{{.Add}} puts it on your Plex watchlist</li>{{end}}<li>{{icon "eye"}}Seen it</li><li>{{icon "thumbs-down"}}Not interested</li></ul>{{end}}
 {{range $i, $row := .Rows}}<section id="row-{{$i}}">
 <header class="section-top"><h2>{{.Heading}}</h2><a class="skip-row" href="#after-row-{{$i}}">Skip this row</a></header>
 <ul class="shelf">
@@ -79,7 +82,7 @@
 <h3 class="poster-name">{{.Name}}</h3>
 <p class="quiet">{{.About}}</p>
 <p class="quiet">{{.Reason}}</p>
-<form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
 {{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add" aria-label="{{$.Add}} {{.Name}}">{{$.Add}}</button>{{end}}
 <button class="btn-icon" name="answer" value="seen" aria-label="Seen it: {{.Name}}" title="Seen it">{{icon "eye"}}</button>
 <button class="btn-icon" name="answer" value="no" aria-label="Not interested in {{.Name}}" title="Not interested">{{icon "thumbs-down"}}</button>

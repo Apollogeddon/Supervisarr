@@ -89,7 +89,15 @@ func (f *fakeSource) KeptTitles(context.Context) ([]supervisor.KeptTitle, error)
 
 func (f *fakeSource) ForYouOn() bool { return f.forYou != nil }
 
-func (f *fakeSource) ForYou(context.Context) (supervisor.ForYou, error) { return *f.forYou, f.err }
+func (f *fakeSource) ForYou(_ context.Context, genre string) (supervisor.ForYou, error) {
+	out := *f.forYou
+	for _, g := range out.Genres {
+		if strings.EqualFold(g, genre) {
+			out.Genre = g
+		}
+	}
+	return out, f.err
+}
 
 func (f *fakeSource) AddSuggested(_ context.Context, kind, id string) error {
 	f.calls = append(f.calls, "add "+kind+" "+id)

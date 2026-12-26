@@ -134,6 +134,8 @@ Set `for_you: true` for a page of suggestions. It needs no key beyond the ones y
 
 A row with too little to show is left out, and a title is in one row at most.
 
+Pick a genre at the top to see only that one. There are up to six, your favourites first, and each has its own picks rather than what is left of the others.
+
 Each title says why it's there, and has three buttons. **Seen it** is the eye, and **Not interested** the thumb.
 
 - **Stream** puts it on your Plex watchlist, and supervisarr fetches it like any other. A title that is ready to watch doesn't have this button. If you download rather than stream, the button says **Add**.

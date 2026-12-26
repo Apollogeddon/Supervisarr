@@ -348,3 +348,43 @@ func TestOrderOfRows(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestGenres(t *testing.T) {
+	liked := watched("x", "Drama", 1)
+	turnedDown := watched("y", "Horror", 1)
+	turnedDown.How, turnedDown.Like = TurnedDown, -1
+	in := input([]Taste{liked, turnedDown, watched("z", "Crime", 9)})
+	in.Library = map[Key]Title{}
+	for genre, n := range map[string]int{"Drama": 40, "Crime": 5, "Horror": 9, "War": 5} {
+		for i := range n {
+			x := title(fmt.Sprintf("%s%d", genre, i), genre)
+			in.Titles[x.Key] = x
+		}
+	}
+	// A crime film that is a war film first counts for both.
+	both := title("both", "War")
+	both.Genres = append(both.Genres, "Crime")
+	in.Titles[both.Key] = both
+	owned := title("owned", "Crime")
+	in.Library[owned.Key] = owned
+
+	got := map[string][]string{}
+	var names []string
+	for _, g := range Genres(in, 10) {
+		names = append(names, g.Name)
+		seen := map[Key]bool{}
+		for _, row := range g.Rows {
+			for _, p := range row.Picks {
+				if seen[p.Key] || !slices.Contains(p.Genres, g.Name) {
+					t.Errorf("%s: %s is there twice, or isn't one", g.Name, p.ID)
+				}
+				seen[p.Key] = true
+				got[g.Name] = append(got[g.Name], p.ID)
+			}
+		}
+	}
+	// Horror was turned down.
+	if !slices.Equal(names, []string{"Drama", "Crime", "War"}) || len(got["Crime"]) != 7 || !slices.Contains(got["Crime"], "both") || !slices.Contains(got["Crime"], "owned") {
+		t.Errorf("got %v, with %v for crime", names, got["Crime"])
+	}
+}

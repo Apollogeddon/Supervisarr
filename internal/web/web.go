@@ -81,7 +81,7 @@ type Source interface {
 	KeepNew(ctx context.Context, kind string, tmdb int) error
 	FoundPoster(ctx context.Context, kind string, tmdb int) ([]byte, error)
 	ForYouOn() bool
-	ForYou(ctx context.Context) (supervisor.ForYou, error)
+	ForYou(ctx context.Context, genre string) (supervisor.ForYou, error)
 	AddSuggested(ctx context.Context, kind, id string) error
 	Dismiss(ctx context.Context, kind, id string, why store.Mark) error
 	SuggestedPoster(ctx context.Context, kind, id string) ([]byte, error)

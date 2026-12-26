@@ -103,6 +103,12 @@ type Row struct {
 	Ready   bool // whether they can be played already
 }
 
+// Genre is the rows with only titles of one genre.
+type Genre struct {
+	Name string
+	Rows []Row
+}
+
 // How much each part of a score counts. Each part is up to 1, and some go under 0.
 const (
 	leadWeight    = 4
@@ -139,6 +145,9 @@ const (
 	// once there are fewYears to tell by.
 	yearsApart = 12
 	fewYears   = 5
+	// The page can be filtered by this many genres, each with enough titles to be worth it.
+	mostGenres   = 6
+	leastInGenre = 6
 	// A hidden gem is rated this well by no more than this many people.
 	gemScore = 7.5
 	gemVotes = 50000
@@ -199,8 +208,41 @@ func one(f func(*ranker) list) func(*ranker) []list {
 
 // Build makes the rows, of at most n titles each. A title is in one row at most. Rows with too
 // little to show are left out.
-func Build(in Input, n int) []Row {
+func Build(in Input, n int) []Row { return newRanker(in).build(n, "") }
+
+// Genres makes the rows again for each genre that has enough titles, the user's favourites first.
+// It picks from every candidate, as the rows for all genres have too few of any one.
+func Genres(in Input, n int) []Genre {
 	r := newRanker(in)
+	names := map[string]bool{}
+	for _, from := range []map[Key]Title{in.Titles, in.Library} {
+		for _, t := range from {
+			for _, g := range t.Genres {
+				names[g] = r.genres[g] >= 0
+			}
+		}
+	}
+	maps.DeleteFunc(names, func(_ string, wanted bool) bool { return !wanted })
+	var out []Genre
+	for _, name := range slices.SortedFunc(maps.Keys(names), func(a, b string) int {
+		return cmp.Or(cmp.Compare(r.genres[b], r.genres[a]), cmp.Compare(a, b))
+	}) {
+		rows, titles := r.build(n, name), 0
+		for _, row := range rows {
+			titles += len(row.Picks)
+		}
+		if titles < leastInGenre {
+			continue
+		}
+		if out = append(out, Genre{name, rows}); len(out) == mostGenres {
+			break
+		}
+	}
+	return out
+}
+
+// build makes the rows, with only titles of a genre unless it's "". Then a row needs just one.
+func (r *ranker) build(n int, genre string) []Row {
 	used := map[Key]bool{}
 	var rows []Row
 	for _, g := range groups {
@@ -208,6 +250,12 @@ func Build(in Input, n int) []Row {
 		for _, l := range g.lists(r) {
 			if made == g.most {
 				break
+			}
+			if genre != "" {
+				l.fewest = 1
+				l.keys = slices.DeleteFunc(l.keys, func(k Key) bool {
+					return !slices.Contains(r.Titles[k].Genres, genre) && !slices.Contains(r.Library[k].Genres, genre)
+				})
 			}
 			most := n
 			if l.leaves {

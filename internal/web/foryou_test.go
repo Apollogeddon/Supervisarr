@@ -136,3 +136,32 @@ func TestReadyTitlesHaveNoStreamButton(t *testing.T) {
 		t.Error("offers to fetch what is there already, or can't hide it")
 	}
 }
+
+func TestForYouGenres(t *testing.T) {
+	feed := suggestions()
+	const chips = `aria-label="Genre"`
+	if _, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you")); strings.Contains(body, chips) {
+		t.Error("has chips and nothing to filter by")
+	}
+	feed.Genres = []string{"Comedy", "Science Fiction"}
+	for path, want := range map[string][]string{
+		"/for-you":               {chips, `<a href="/for-you" aria-current="true">All</a>`, `<a href="/for-you?genre=science&#43;fiction">Science Fiction</a>`},
+		"/for-you?genre=comedy":  {`<a href="/for-you">All</a>`, `<a href="/for-you?genre=comedy" aria-current="true">Comedy</a>`, `name="genre" value="comedy"`},
+		"/for-you?genre=western": {`<a href="/for-you" aria-current="true">All</a>`},
+	} {
+		_, body, _ := send(t, &fakeSource{forYou: feed}, get(path))
+		for _, x := range want {
+			if !strings.Contains(body, x) {
+				t.Errorf("%s: no %s", path, x)
+			}
+		}
+	}
+	res, _, _ := send(t, &fakeSource{forYou: feed}, form("/for-you", url.Values{"kind": {"movie"}, "id": {"abc"}, "answer": {"seen"}, "genre": {"science fiction"}}))
+	if to := res.Header().Get("Location"); to != "/for-you?done=seen&genre=science+fiction" {
+		t.Errorf("an answer goes to %s", to)
+	}
+	feed.Rows = nil
+	if _, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you?genre=comedy")); !strings.Contains(body, "every suggestion in comedy") || !strings.Contains(body, chips) {
+		t.Error("doesn't say that there are none left, or loses the chips")
+	}
+}
