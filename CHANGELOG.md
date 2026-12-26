@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.13.1...v0.14.0) (2026-12-26)
+
+
+### Features
+
+* a clearer web interface, new titles from search, and whole seasons ([#41](https://github.com/Apollogeddon/Supervisarr/issues/41)) ([a2172f9](https://github.com/Apollogeddon/Supervisarr/commit/a2172f9a5426083b8213213ab10add7bc778a4de))
+
 ## [0.13.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.13.0...v0.13.1) (2026-12-26)
 
 
