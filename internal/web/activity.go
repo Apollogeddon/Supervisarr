@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/store"
+	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
 // events is what happened on one day, newest first.
@@ -20,13 +22,18 @@ type events struct {
 
 // event is something supervisarr did, or the same thing that it did to several episodes.
 type event struct {
-	What, At string
-	Key      string // the same each time the page is drawn
-	Why      []why
-	same     same
+	Before, Title, After string // the sentence, with the title apart
+	Path                 string // of the title's page, or "" when there is none
+	At                   string
+	Key                  string // the same each time the page is drawn
+	Why                  []why
+	same                 same
 }
 
 type why struct{ At, Text string }
+
+// What is the whole sentence.
+func (e event) What() string { return e.Before + e.Title + e.After }
 
 // same is what decisions have in common to be one event.
 type same struct {
@@ -40,7 +47,33 @@ func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
 		h.unreadable(w, r, "Activity", err)
 		return
 	}
-	h.render(w, http.StatusOK, "activity", newEvents(decisions, h.now()))
+	days := newEvents(decisions, h.now())
+	if len(days) > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), linkTimeout)
+		defer cancel()
+		link(days, h.source.Pages(ctx))
+	}
+	h.render(w, http.StatusOK, "activity", days)
+}
+
+// link gives the events the paths of their titles. Nothing says which one is meant when two have the
+// same name.
+func link(days []events, pages []supervisor.Page) {
+	type name struct{ kind, title string }
+	paths := map[name]string{}
+	for _, p := range pages {
+		n := name{p.Kind, p.Title}
+		if _, twice := paths[n]; twice {
+			paths[n] = ""
+			continue
+		}
+		paths[n] = titlePath(p.Kind, p.ID)
+	}
+	for _, day := range days {
+		for i, e := range day.List {
+			day.List[i].Path = paths[name{e.same.kind, e.same.title}]
+		}
+	}
 }
 
 // said is what each action did, and what it would do in a dry run. %s is the title.
@@ -102,12 +135,14 @@ func newEvents(decisions []store.Decision, now time.Time) []events {
 			parts[e.Key] = &episodesOf{seasons: map[int]map[int]bool{}}
 		}
 		parts[e.Key].add(part)
-		e.What = newSentence(a, parts[e.Key])
+		e.Before, e.After = around(a, parts[e.Key])
+		e.Title = title
 	}
 	return out
 }
 
-func newSentence(a same, of *episodesOf) string {
+// around is what the sentence says before and after the title.
+func around(a same, of *episodesOf) (before, after string) {
 	form, ok := said[a.action]
 	if !ok {
 		form = [2]string{sentence(a.action) + ": %s", "Would " + a.action + ": %s"}
@@ -116,7 +151,8 @@ func newSentence(a same, of *episodesOf) string {
 	if a.dry {
 		i = 1
 	}
-	return fmt.Sprintf(form[i], of.of(a.title))
+	before, after, _ = strings.Cut(form[i], "%s")
+	return before + of.which(), after
 }
 
 // past names a day that is over.
@@ -209,10 +245,10 @@ func (e *episodesOf) add(p some) {
 	}
 }
 
-// of names the episodes, and then the show.
-func (e *episodesOf) of(title string) string {
+// which names the episodes, for the show to come after.
+func (e *episodesOf) which() string {
 	if e.whole {
-		return title
+		return ""
 	}
 	var parts []string
 	numbers := map[int]bool{}
@@ -240,7 +276,7 @@ func (e *episodesOf) of(title string) string {
 			parts = append(parts, fmt.Sprintf("season %d, %s", n, episodeNumbers(in)))
 		}
 	}
-	return and(parts) + " of " + title
+	return and(parts) + " of "
 }
 
 func episodeNumbers(in map[int]bool) string {

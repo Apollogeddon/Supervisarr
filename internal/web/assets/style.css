@@ -243,7 +243,7 @@ h1 { font-size: 1.6rem; }
 }
 .section-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin-bottom: 0.9rem; }
 .section-top h2 { font-size: 1.25rem; overflow-wrap: anywhere; }
-.section-top a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 24px; font-weight: 500; }
+.section-top a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; margin-block: -10px; font-weight: 500; }
 .quiet { color: var(--text-2); font-size: 0.9375rem; }
 section > ul + p { margin-top: 0.9rem; }
 
@@ -352,6 +352,13 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .chips a[aria-current] { background: var(--accent); color: var(--on-accent); }
 .chips a:not(.kind) + .kind { margin-left: 0.75rem; }
 
+/* beside what it's about on a wider screen */
+.trouble { display: flex; gap: 0.5rem; }
+.trouble .icon { margin-top: 0.2em; color: var(--warn); }
+.trouble a { display: inline-block; text-decoration: underline; }
+#needs { scroll-margin-top: 72px; }
+@media (min-width: 740px) { .trouble { display: none; } }
+
 .need { padding: 0.9rem 1.1rem; border-left: 4px solid var(--warn); }
 .need + .need { margin-top: 0.75rem; }
 .need h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
@@ -403,6 +410,11 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 
 /* ---- For You ---- */
 
+/* past the buttons of a whole row at once, for the keyboard */
+.skip-row:not(:focus) { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.skip-row { padding-inline: 0.5rem; }
+.content > .legend { margin-top: 0.75rem; padding: 0; list-style: none; color: var(--text-2); font-size: 0.9375rem; }
+
 .answers { display: flex; gap: 0.25rem; margin-top: auto; padding-top: 0.75rem; }
 .answers .btn { flex: 1; min-height: 44px; padding-inline: 0.5rem; }
 .btn-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); cursor: pointer; }
@@ -424,7 +436,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .poster-name a:focus-visible::after { outline: 2px solid transparent; box-shadow: var(--focus); }
 
 .back svg { margin-left: -2.5px; } /* its drawing starts inside its box */
-.back a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 24px; font-weight: 500; }
+.back a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; margin-block: -10px; font-weight: 500; }
 .hero { display: grid; grid-template-columns: 190px minmax(0, 1fr); align-items: start; gap: 1.5rem; }
 .hero .poster { margin: 0; }
 .hero h1 { overflow-wrap: anywhere; }
@@ -515,9 +527,9 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .hero-text > .title-actions > * { flex: 1 0 calc(50% - 0.2rem); }
   .hero-text form { display: grid; }
   .btn { min-height: 44px; }
-  /* one line that scrolls, out to the edges of the screen */
-  .chips { flex-wrap: nowrap; margin-inline: -1rem; padding: 4px 1rem; overflow-x: auto; scrollbar-width: none; }
-  .chips a { min-height: 40px; }
+  .chips { gap: 0.4rem; }
+  .chips a { min-height: 40px; padding: 0 0.7rem; }
+  .chips a:not(.kind) + .kind { margin-left: 0; }
   .shelf, .shelf.wraps { grid-auto-flow: column; grid-auto-columns: 148px; grid-template-columns: none; gap: 0.9rem; margin-inline: -1rem; padding-inline: 1rem; overflow-x: auto; scroll-padding: 1rem; }
   .shelf:not(.wraps) { grid-auto-columns: 172px; }
   .dates > li { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.5rem; }
@@ -539,6 +551,18 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 @media (max-width: 359.98px) {
   .hero-text > .title-actions .btn { padding-inline: 0.4rem; }
   .hero-text > .title-actions .btn .icon { display: none; }
+}
+
+/* The system's own colours leave only shape to tell things apart by. */
+@media (forced-colors: active) {
+  .chips a { border: 1px solid; }
+  :is(.season li, .key i) { background: none !important; }
+  :is(.season li, .key i).ready, .chips a[aria-current] { forced-color-adjust: none; border-color: Highlight; background: Highlight !important; color: HighlightText; }
+  .season li.ready button { forced-color-adjust: none; }
+  :is(.season li, .key i).coming { border-bottom-width: 6px; }
+  :is(.season li, .key i).looking { border-width: 3px; border-style: dotted; }
+  :is(.season li, .key i).past { border-color: GrayText; border-top-width: 5px; }
+  :is(.season li, .key i).deleted { forced-color-adjust: none; border-color: CanvasText; background: linear-gradient(to top left, transparent calc(50% - 1px), CanvasText 0 calc(50% + 1px), transparent 0) !important; color: CanvasText; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

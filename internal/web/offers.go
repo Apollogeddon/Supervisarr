@@ -29,6 +29,14 @@ func (p offersPage) Count() string {
 	return plural(len(p.Titles), "title")
 }
 
+// addWord is what the button that puts a title on the watchlist says.
+func addWord(streams bool) string {
+	if streams {
+		return "Stream"
+	}
+	return "Add"
+}
+
 type offer struct {
 	supervisor.Offer
 	Initials, About string
@@ -105,10 +113,7 @@ func (h *handler) offers(w http.ResponseWriter, r *http.Request) {
 		h.log.Error("could not search for something new", "err", err)
 		p.Problem = "Radarr or Sonarr didn't answer, so some titles may be missing. Search again in a moment."
 	}
-	p.Streams, p.Add = found.Streams, "Add"
-	if p.Streams {
-		p.Add = "Stream"
-	}
+	p.Streams, p.Add = found.Streams, addWord(found.Streams)
 	for _, o := range found.Titles {
 		if f.Kind == "" || o.Kind == f.Kind {
 			p.Titles = append(p.Titles, newOffer(o))

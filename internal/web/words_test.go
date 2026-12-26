@@ -147,7 +147,7 @@ func TestEvents(t *testing.T) {
 		"Started getting episodes from season 2 of Fog":           {grab("x, for 2 of its 10 episodes: Fog.S02.A (5 seeders)"), grab("x, for 1 of its 10 episodes: Fog.S02.B (5 seeders)")},
 	} {
 		got := newEvents(in, now)
-		if len(got) != 1 || len(got[0].List) != 1 || got[0].List[0].What != want {
+		if len(got) != 1 || len(got[0].List) != 1 || got[0].List[0].What() != want {
 			t.Errorf("%+v, want %q", got, want)
 			continue
 		}

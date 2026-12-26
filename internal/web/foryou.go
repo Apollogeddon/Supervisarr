@@ -14,6 +14,7 @@ import (
 type forYou struct {
 	notices
 	Rows  []shelf
+	Add   string // what the button that puts one on the watchlist says
 	Empty string // what to say when there are no rows
 }
 
@@ -34,6 +35,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := forYou{
+		Add:     addWord(f.Streams),
 		notices: notices{DryRun: f.DryRun, Notice: answered(r.URL.Query().Get("done"))},
 		Empty:   "Your first suggestions are being made. That takes a few minutes, and this page shows them once they're ready.",
 	}

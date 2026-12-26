@@ -51,6 +51,26 @@ func TestForYouPage(t *testing.T) {
 	}
 }
 
+// The button says the same as the one in a search, and what the icons mean comes before them.
+func TestForYouButtons(t *testing.T) {
+	for streams, word := range map[bool]string{true: "Stream", false: "Add"} {
+		feed := suggestions()
+		feed.Streams = streams
+		_, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you"))
+		for _, want := range []string{`aria-label="` + word + ` Dark"`, ">" + word + "</button>", word + " puts it on your Plex watchlist", `href="#after-row-0"`, `id="after-row-0"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("no %q on the page", want)
+			}
+		}
+		if strings.Index(body, `class="legend"`) > strings.Index(body, `class="shelf"`) {
+			t.Error("explains the icons after the rows")
+		}
+	}
+	if _, body, _ := send(t, &fakeSource{forYou: &supervisor.ForYou{}}, get("/for-you")); strings.Contains(body, `class="legend"`) {
+		t.Error("explains icons that aren't there")
+	}
+}
+
 func TestForYouIsHiddenWhenOff(t *testing.T) {
 	for on, f := range map[bool]*fakeSource{false: {}, true: {forYou: suggestions()}} {
 		_, body, _ := send(t, f, get("/activity"))

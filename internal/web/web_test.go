@@ -31,6 +31,7 @@ type fakeSource struct {
 	found     []supervisor.Found
 	forYou    *supervisor.ForYou // nil when it's off
 	offers    supervisor.Offers
+	pages     []supervisor.Page
 }
 
 func (f *fakeSource) Offer(_ context.Context, term string) (supervisor.Offers, error) {
@@ -72,6 +73,8 @@ func (f *fakeSource) GetAll(_ context.Context, kind string, id, season int) erro
 	f.calls = append(f.calls, fmt.Sprintf("all %s %d %d", kind, id, season))
 	return f.refuse
 }
+
+func (f *fakeSource) Pages(context.Context) []supervisor.Page { return f.pages }
 
 func (f *fakeSource) ForYouOn() bool { return f.forYou != nil }
 
@@ -418,6 +421,30 @@ func TestActivity(t *testing.T) {
 	}
 	if _, body, _ := send(t, &fakeSource{}, get("/activity")); !strings.Contains(body, "Nothing yet") {
 		t.Error("no words for an empty list")
+	}
+}
+
+func TestActivityLinksToTitles(t *testing.T) {
+	now := time.Now()
+	f := &fakeSource{
+		decisions: []store.Decision{
+			{At: now, Action: "grab", Kind: "series", Title: "Fog & Tide S02E03"},
+			{At: now, Action: "undo", Kind: "movie", Title: "Pell"},
+			{At: now, Action: "add movie", Kind: "movie", Title: "Gone"},
+			{At: now, Action: "add movie", Kind: "movie", Title: "Twice"},
+			{At: now, Action: "add movie", Title: "Pell"}, // from before a kind was kept
+		},
+		pages: []supervisor.Page{{Kind: "series", ID: 4, Title: "Fog & Tide"}, {Kind: "movie", ID: 5, Title: "Pell"}, {Kind: "movie", ID: 6, Title: "Twice"}, {Kind: "movie", ID: 7, Title: "Twice"}, {Kind: "series", ID: 8, Title: "Gone"}},
+	}
+	_, body, _ := send(t, f, get("/activity"))
+	for _, want := range []string{
+		`<p>Started getting season 2, episode 3 of <a href="/title/series/4">Fog &amp; Tide</a></p>`,
+		`<p>Took <a href="/title/movie/5">Pell</a> off your watchlist again</p>`,
+		"<p>Added Gone from your watchlist</p>", "<p>Added Twice from your watchlist</p>", "<p>Added Pell from your watchlist</p>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in the page", want)
+		}
 	}
 }
 

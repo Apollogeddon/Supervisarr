@@ -129,3 +129,29 @@ func TestDaysAndSpans(t *testing.T) {
 		}
 	}
 }
+
+func TestSaysAboveTheListThatSomethingIsBroken(t *testing.T) {
+	down := func(name string) supervisor.Connection {
+		return supervisor.Connection{Name: name, Err: errors.New("refused")}
+	}
+	way := []supervisor.TitleStatus{{Kind: "movie", ID: 1, Title: "Film", State: supervisor.Coming}}
+	for name, tc := range map[string]struct {
+		titles []supervisor.TitleStatus
+		apps   []supervisor.Connection
+		want   string
+	}{
+		"one app":            {way, []supervisor.Connection{down("Torrent client")}, "The torrent client isn&#39;t answering."},
+		"several":            {way, []supervisor.Connection{down("Plex"), down("Radarr")}, "Two apps aren&#39;t working."},
+		"none":               {way, []supervisor.Connection{{Name: "Plex"}}, ""},
+		"nothing on its way": {nil, []supervisor.Connection{down("Plex")}, ""},
+	} {
+		_, body, _ := send(t, &fakeSource{status: supervisor.Status{Titles: tc.titles, Connections: tc.apps}}, get("/"))
+		line := strings.Index(body, `class="trouble`)
+		if (line >= 0) != (tc.want != "") {
+			t.Errorf("%s: a line about it: %v", name, line >= 0)
+		}
+		if tc.want != "" && (!strings.Contains(body, tc.want+` <a href="#needs">`) || !strings.Contains(body, `id="needs"`) || line > strings.Index(body, "<h2>On its way</h2>")) {
+			t.Errorf("%s: no %q above the list", name, tc.want)
+		}
+	}
+}

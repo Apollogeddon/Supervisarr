@@ -1,7 +1,7 @@
 // Keeps the page current. It waits while the page is hidden or something on it has the focus, so
-// nothing moves under the reader's hands.
+// nothing moves under the reader's hands. What a reader just opened keeps the focus, and is let through.
 const main = document.getElementById("main");
-const busy = () => document.hidden || main.querySelector("dialog[open]") || main.contains(document.activeElement) || !getSelection().isCollapsed;
+const busy = () => document.hidden || main.querySelector("dialog[open]") || main.contains(document.activeElement) && !document.activeElement.matches("summary") || !getSelection().isCollapsed;
 
 // Shows a page's new content, with each shelf still scrolled to where it was.
 function show(next) {
@@ -13,10 +13,14 @@ function show(next) {
   // What the reader opened stays open.
   const open = new Set([...main.querySelectorAll("details[open]")].map((el) => el.dataset.key));
   for (const el of next.querySelectorAll("details")) el.open = open.has(el.dataset.key);
+  const reading = document.activeElement.closest("main details")?.dataset.key;
   const now = [...main.children], then = [...next.children];
   if (now.length !== then.length) main.replaceChildren(...then);
   // Only what changed, so that posters don't flicker.
   else now.forEach((el, i) => el.outerHTML === then[i].outerHTML || el.replaceWith(then[i]));
+  if (reading && !main.contains(document.activeElement)) {
+    main.querySelector(`details[data-key="${CSS.escape(reading)}"] > summary`)?.focus({ preventScroll: true });
+  }
   for (const shelf of main.querySelectorAll(".shelf")) shelf.scrollLeft = at.get(name(shelf)) ?? 0;
 }
 
@@ -65,9 +69,6 @@ if (location.hash === "#find") document.getElementById("find")?.focus();
 
 setInterval(refresh, 60_000);
 document.addEventListener("visibilitychange", refresh);
-
-// The filter that is on may be off the side of a phone.
-main.querySelector(".chips [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
 
 // Opens what a button asks first. The close button, a click beside it and Escape all put it away.
 main.addEventListener("click", (event) => {

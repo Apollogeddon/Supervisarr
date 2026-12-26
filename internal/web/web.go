@@ -22,6 +22,8 @@ import (
 
 const (
 	loadTimeout = 45 * time.Second
+	// linkTimeout is how long Activity waits to know which titles have a page. It does without.
+	linkTimeout = 3 * time.Second
 	// shownDecisions is how many decisions Activity lists.
 	shownDecisions = 200
 )
@@ -52,6 +54,7 @@ type Source interface {
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
 	Kept(ctx context.Context, kind string, id int) (supervisor.Details, error)
+	Pages(ctx context.Context) []supervisor.Page
 	Offer(ctx context.Context, term string) (supervisor.Offers, error)
 	Stream(ctx context.Context, kind string, tmdb int) error
 	Undo(ctx context.Context, kind string, tmdb int) error

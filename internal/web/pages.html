@@ -58,7 +58,7 @@
 {{define "events"}}{{range .}}<section class="day">
 <h2>{{.Day}}</h2>
 <ol>
-{{range .List}}<li><p>{{.What}}</p>{{if .Why}}<details data-key="{{.Key}}"><summary><time>{{.At}}</time>Details</summary>{{$one := eq (len .Why) 1}}{{range .Why}}<p>{{if not $one}}<time>{{.At}}</time>{{end}}<span>{{.Text}}</span></p>{{end}}</details>{{else}}<p class="quiet">{{.At}}</p>{{end}}</li>
+{{range .List}}<li><p>{{.Before}}{{if .Path}}<a href="{{.Path}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{.After}}</p>{{if .Why}}<details data-key="{{.Key}}"><summary><time>{{.At}}</time>Details</summary>{{$one := eq (len .Why) 1}}{{range .Why}}<p>{{if not $one}}<time>{{.At}}</time>{{end}}<span>{{.Text}}</span></p>{{end}}</details>{{else}}<p class="quiet">{{.At}}</p>{{end}}</li>
 {{end}}</ol>
 </section>
 {{end}}{{end}}
@@ -66,8 +66,9 @@
 {{define "foryou"}}{{template "top" "For You"}}
 <h1>For You</h1>
 {{template "notices" .}}
-{{range .Rows}}<section>
-<header class="section-top"><h2>{{.Heading}}</h2></header>
+{{if .Rows}}<ul class="legend"><li>{{.Add}} puts it on your Plex watchlist</li><li>{{icon "eye"}}Seen it</li><li>{{icon "thumbs-down"}}Not interested</li></ul>{{end}}
+{{range $i, $row := .Rows}}<section id="row-{{$i}}">
+<header class="section-top"><h2>{{.Heading}}</h2><a class="skip-row" href="#after-row-{{$i}}">Skip this row</a></header>
 <ul class="shelf">
 {{range .Picks}}<li>
 <div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/for-you/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
@@ -75,17 +76,17 @@
 <p class="quiet">{{.About}}</p>
 <p class="quiet">{{.Reason}}</p>
 <form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-<button class="btn btn-primary" name="answer" value="add" aria-label="Add {{.Name}} to your watchlist">{{icon "plus"}}Add</button>
+<button class="btn btn-primary" name="answer" value="add" aria-label="{{$.Add}} {{.Name}}">{{$.Add}}</button>
 <button class="btn-icon" name="answer" value="seen" aria-label="Seen it: {{.Name}}" title="Seen it">{{icon "eye"}}</button>
 <button class="btn-icon" name="answer" value="no" aria-label="Not interested in {{.Name}}" title="Not interested">{{icon "thumbs-down"}}</button>
 </form>
 </li>
 {{end}}</ul>
+<span id="after-row-{{$i}}"></span>
 </section>
 {{else}}<div class="empty">{{icon "sparkles"}}<p>{{.Empty}}</p></div>
 {{end}}
 <div class="foot">
-{{if .Rows}}<ul class="legend"><li>{{icon "plus"}}Add puts it on your Plex watchlist</li><li>{{icon "eye"}}Seen it</li><li>{{icon "thumbs-down"}}Not interested</li></ul>{{end}}
 <p>Suggestions come from what you watched, rated and put on your watchlist, and the titles Plex lists as similar.</p>
 {{with .Checked}}<p>{{.}}</p>{{end}}
 </div>
@@ -106,6 +107,7 @@
 {{if .More}}<p><a href="/titles?show=ready">See all {{.More}}</a></p>{{end}}{{else}}<p class="quiet">{{if .Way}}Something is on its way.{{else}}Titles turn up here once they can be watched.{{end}}</p>{{end}}
 </section>
 {{else}}{{template "none"}}{{end}}
+{{if and .Way .Trouble}}<p class="trouble">{{icon "triangle-alert"}}<span>{{.Trouble}} <a href="#needs">See what that stops</a></span></p>{{end}}
 {{if or .Way .Broken .Needs}}<div class="pair">
 {{if .Way}}<section>
 <header class="section-top"><h2>On its way</h2></header>
@@ -118,7 +120,7 @@
 {{if .MoreWay}}<p><a href="/titles?show=coming">See all {{.MoreWay}}</a></p>{{end}}
 {{with .Usual}}<p class="quiet">Titles usually take about {{.}} to arrive.</p>{{end}}
 </section>{{end}}
-{{if or .Broken .Needs}}<section>
+{{if or .Broken .Needs}}<section id="needs">
 <header class="section-top"><h2>Needs a look</h2></header>
 {{range .Broken}}<div class="card need">
 <h3>{{.Says}}</h3><p>{{.Stops}}</p>

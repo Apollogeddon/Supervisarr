@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -109,6 +110,43 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	out.Keeping = s.keeping(keeps, kind, id, files)
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
+}
+
+// Page is a title that Details or Kept has something to say about.
+type Page struct {
+	Kind  string
+	ID    int
+	Title string
+}
+
+// Pages returns every title that Radarr and Sonarr have, or those of the one that answers.
+func (s *Supervisor) Pages(ctx context.Context) []Page {
+	var films, shows []Page
+	var both sync.WaitGroup
+	if s.radarr != nil {
+		both.Go(func() {
+			movies, err := s.radarr.Movies(ctx)
+			if err != nil {
+				s.log.Debug("could not list the films", "err", err)
+			}
+			for _, m := range movies {
+				films = append(films, Page{kindFilm, m.ID, m.Title})
+			}
+		})
+	}
+	if s.sonarr != nil {
+		both.Go(func() {
+			series, err := s.sonarr.Series(ctx)
+			if err != nil {
+				s.log.Debug("could not list the shows", "err", err)
+			}
+			for _, sh := range series {
+				shows = append(shows, Page{kindShow, sh.ID, sh.Title})
+			}
+		})
+	}
+	both.Wait()
+	return append(films, shows...)
 }
 
 // kept is a title that is to be kept, as either app has it.

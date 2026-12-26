@@ -177,3 +177,17 @@ func TestWhatCannotBeKept(t *testing.T) {
 		t.Error("offers to keep it")
 	}
 }
+
+// Activity goes without the links to one app's titles while that is down.
+func TestPages(t *testing.T) {
+	r := &fakeArr{titles: []obj{movie(1, nil)}}
+	s := &fakeArr{titles: []obj{series(2, obj{"tags": []int{}})}}
+	h := newHarness(t, r, s, nil, nil)
+	if got := h.Pages(t.Context()); !slices.Equal(got, []Page{{"movie", 1, "M"}, {"series", 2, "S"}}) {
+		t.Errorf("got %v", got)
+	}
+	r.broken = map[string]bool{"GET movie": true}
+	if got := h.Pages(t.Context()); !slices.Equal(got, []Page{{"series", 2, "S"}}) {
+		t.Errorf("with Radarr down: %v", got)
+	}
+}

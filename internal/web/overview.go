@@ -40,6 +40,7 @@ type overview struct {
 	// Broken is what doesn't work, and what that stops. Connections is every app that supervisarr uses.
 	Broken      []connection
 	Connections []connection
+	Trouble     string // what is in Broken, in a line, for phones, where that is a long way down
 }
 
 // poster is a title that can be watched.
@@ -111,6 +112,13 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 	}
 	o.Soon = newSoon(next, now)
 	o.Connections, o.Broken = newConnections(st.Connections, now)
+	switch len(o.Broken) {
+	case 0:
+	case 1:
+		o.Trouble = o.Broken[0].Says + "."
+	default:
+		o.Trouble = sentence(several(len(o.Broken), "app")) + " aren't working."
+	}
 	return o
 }
 
