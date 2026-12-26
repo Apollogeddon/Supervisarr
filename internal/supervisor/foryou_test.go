@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -23,6 +24,7 @@ type fakeCatalogue struct {
 	similar   map[string][]string
 	watchlist []string
 	shelf     []string
+	series    map[string]string // the collection of each film that is in one
 	held      []obj
 	history   []obj
 	broken    string // the start of the paths that fail
@@ -88,15 +90,20 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 			if id[0] == 's' {
 				scheme = "tvdb://"
 			}
+			collections := []obj{}
+			if in := f.series[id]; in != "" {
+				collections = append(collections, obj{"guid": "collection://" + in})
+			}
 			similar := []obj{}
 			for _, x := range f.similar[id] {
 				similar = append(similar, obj{"guid": "plex://" + kind(x) + "/" + x, "tag": "Title " + x})
 			}
 			reply(obj{"Metadata": []obj{with(item(id), obj{
-				"originallyAvailableAt": "2020-01-01", "imdbRatingCount": 5000, "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
+				"imdbRatingCount": 5000, "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
 				"Genre": []obj{{"tag": "Drama"}}, "Director": []obj{{"tag": "Someone"}}, "Similar": similar,
-				"Rating": []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
-				"Guid":   []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},
+				"Rating":                []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
+				"Guid":                  []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},
+				"originallyAvailableAt": fmt.Sprintf("2020-01-%02d", 1+len(f.series[id])*(int(id[len(id)-1])-'0')), "Collection": collections,
 			})}})
 		}
 	}))
@@ -337,19 +344,118 @@ func TestForYouOff(t *testing.T) {
 }
 
 func TestLike(t *testing.T) {
-	for want, v := range map[string]struct {
+	recent, old := testNow.AddDate(0, 0, -10), testNow.AddDate(0, 0, -90)
+	episodes := func(n int) map[string]bool {
+		out := map[string]bool{}
+		for i := range n {
+			out[strconv.Itoa(i)] = true
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
 		kind string
 		viewing
+		want float64
 	}{
-		"1.5":  {kindFilm, viewing{rating: 9}},
-		"-1":   {kindShow, viewing{rating: 2, all: true}},
-		"1":    {kindFilm, viewing{}},
-		"0.5":  {kindShow, viewing{viewed: 3}},
-		"0.33": {kindShow, viewing{episodes: map[string]bool{"1x1": true, "1x2": true}}},
+		"rated highly":                     {kindFilm, viewing{rating: 9}, 1.5},
+		"rated badly":                      {kindShow, viewing{rating: 2, all: true}, -1},
+		"a film":                           {kindFilm, viewing{played: true, at: old}, 1},
+		"a film, twice":                    {kindFilm, viewing{played: true, at: old, views: 2}, 1.3},
+		"a film, ticked as watched":        {kindFilm, viewing{at: recent}, 0.3},
+		"a film, before the history":       {kindFilm, viewing{at: testNow.AddDate(-3, 0, 0)}, 1},
+		"a show, just started":             {kindShow, viewing{played: true, at: recent, episodes: episodes(3)}, 0.5},
+		"a show, dropped":                  {kindShow, viewing{played: true, at: old, episodes: episodes(3)}, 0},
+		"a short show, all of it":          {kindShow, viewing{played: true, at: old, episodes: episodes(3), all: true}, 1},
+		"a show, for a season":             {kindShow, viewing{played: true, at: old, episodes: episodes(12)}, 1.25},
+		"a show, for years":                {kindShow, viewing{played: true, at: old, episodes: episodes(500)}, 2.2},
+		"a show, all ticked":               {kindShow, viewing{at: recent, viewed: 100, all: true}, 0.3},
+		"a show, played and mostly ticked": {kindShow, viewing{played: true, at: recent, viewed: 100, episodes: episodes(6)}, 1},
 	} {
-		if got := v.like(v.kind); fmt.Sprintf("%.2f", got) != func() string { w, _ := strconv.ParseFloat(want, 64); return fmt.Sprintf("%.2f", w) }() {
-			t.Errorf("got %v, want %s", got, want)
+		if got := tc.like(tc.kind, testNow); math.Abs(got-tc.want) > 0.001 {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+func TestALongWatchlistDoesNotHideWhatWasWatched(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	l := &learner{Supervisor: h.Supervisor, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}}
+	for i := range 100 {
+		key := feed.Key{Kind: kindFilm, ID: strconv.Itoa(i)}
+		l.seen[key] = &viewing{}
+		l.wanted[key] = i
+	}
+	watched := feed.Key{Kind: kindFilm, ID: "watched"}
+	l.seen[watched] = &viewing{watched: true, played: true, at: testNow.AddDate(-1, -11, 0)}
+	tastes := l.tastes()
+	if len(tastes) != maxListed+1 || tastes[0].Key != watched || tastes[0].Weight(testNow) < tastes[1].Weight(testNow) || tastes[maxListed].ID != "29" {
+		t.Errorf("got %d, starting with %+v", len(tastes), tastes[0])
+	}
+}
+
+func headings(t *testing.T, h *harness) map[string][]string {
+	t.Helper()
+	f, err := h.ForYou(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, row := range f.Rows {
+		for _, p := range row.Picks {
+			out[row.Heading] = append(out[row.Heading], p.ID)
+		}
+	}
+	return out
+}
+
+func TestReadyToWatch(t *testing.T) {
+	f := &fakeCatalogue{
+		held:      []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil), film("f3", nil), film("f4", nil), film("f5", nil)},
+		watchlist: []string{"f5", "f9"},
+	}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	const ready = "Ready to watch"
+	equal(t, ready, headings(t, h)[ready], []string{"f5", "f2", "f3", "f4"})
+	if err := h.Dismiss(t.Context(), kindFilm, "f2", store.NotInterested); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "without the one that was turned down", headings(t, h)[ready], []string{"f5", "f3", "f4"})
+	h.refresh(t)
+	equal(t, "and later", headings(t, h)[ready], []string{"f5", "f3", "f4"})
+}
+
+func TestSuggestsTheFirstOfASeriesThatWasNotSeen(t *testing.T) {
+	f := &fakeCatalogue{
+		// Only the second leads to the first.
+		similar: map[string][]string{"f1": {"f13"}, "f13": {"f11", "f12"}},
+		series:  map[string]string{"f11": "one", "f12": "one", "f13": "one"},
+		history: []obj{{"accountID": 1, "type": "movie", "title": "Title f1", "originallyAvailableAt": "2020-01-01", "viewedAt": lastSeen(2)}},
+		shelf:   []string{"f21", "f22", "f23"},
+	}
+	r := &fakeArr{}
+	h := f.harness(t, r, nil, nil)
+	h.refresh(t)
+	equal(t, "suggested", h.suggested(t), []string{"f11", "f21", "f22", "f23"})
+	// The user has the first and hasn't seen it.
+	r.titles = []obj{movie(11, nil)}
+	h.refresh(t)
+	equal(t, "suggested", h.suggested(t), []string{"f21", "f22", "f23"})
+}
+
+func TestRemembersWhenATitleWasFirstSuggested(t *testing.T) {
+	_, h := some(t, nil)
+	first := h.clock
+	h.clock = first.AddDate(0, 0, 20)
+	h.refresh(t)
+	saved, _, err := h.savedFeed(t.Context())
+	if err != nil || len(saved.Shown) != 5 || !saved.Shown["movie f2"].Equal(first) {
+		t.Errorf("got %v, error %v", saved.Shown, err)
+	}
+	h.clock = first.Add(forgotten)
+	h.refresh(t)
+	if saved, _, _ = h.savedFeed(t.Context()); !saved.Shown["movie f2"].Equal(h.clock) {
+		t.Errorf("never forgets: %v", saved.Shown)
 	}
 }
 

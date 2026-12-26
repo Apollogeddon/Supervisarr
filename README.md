@@ -123,18 +123,28 @@ Keys, passwords and magnet links are left out, and so is what follows the `?` in
 
 Set `for_you: true` for a page of suggestions. It needs no key beyond the ones you have. Set `plex.url` as well, so that it learns from your watch history and ratings, and not only your watchlist. The rows are:
 
-- **Top picks for you**
-- **Because you watched …**, for up to three recent favourites
-- **New and popular, for your taste**
-- **Something different**, with well-rated titles outside your usual genres
+- **Shows for you** and **Films for you**, the best picks of each
+- **New and popular**, for what suits your taste
+- **More like …**, for up to three favourites
+- **More from …**, for up to two people who made or were in what you liked
+- **Next in a series**, for the next film of a series you started
+- **Ready to watch**, for what you have and haven't started, with your watchlist first
+- **Hidden gems**, for well-rated titles that few people have seen
+- **A bit different**, for well-rated titles outside your favourite genre
+
+A row with too little to show is left out, and a title is in one row at most.
 
 Each title says why it's there, and has three buttons. **Seen it** is the eye, and **Not interested** the thumb.
 
-- **Stream** puts it on your Plex watchlist, and supervisarr fetches it like any other. If you download rather than stream, the button says **Add**.
+- **Stream** puts it on your Plex watchlist, and supervisarr fetches it like any other. A title that is ready to watch doesn't have this button. If you download rather than stream, the button says **Add**.
 - **Seen it** hides it.
 - **Not interested** hides it for good, and counts against titles like it.
 
-Suggestions start from the titles Plex lists as similar to the ones you liked, and from what is popular on Plex. They are ranked by simple rules: how many titles you liked lead to one, with recent ones counting for more, then the genres and people they share, and TMDB's rating, unless few people voted. No franchise is in a row twice, and one genre can't fill it. What you've seen, have, had, or have on your watchlist is left out, even after you delete it.
+Suggestions start from the titles Plex lists as similar to the ones you liked, and from what is popular on Plex. They are ranked by simple rules: how many titles you liked lead to one, then the genres and people they share, and TMDB's rating, unless few people voted.
+
+- **What counts most** is what you played, more so the more of a show you watched and the more recently. Ratings in Plex say the most. Your watchlist counts for a little, and so does a title you only ticked as watched. A show you left after three episodes or fewer doesn't count.
+- **What is left out** is what you've seen, have, had, or have on your watchlist, even after you delete it. So are titles with low ratings, unless several you liked lead there, and those from years you never watch. Of a series of films it suggests the first you haven't seen.
+- **What changes** is that a title you don't answer for two weeks makes way for others, and one franchise or genre can't fill a row.
 
 The page is made once a day, which takes a few minutes the first time. If Plex, Radarr or Sonarr doesn't answer, the last one stays and it's tried again within an hour. It asks Plex about titles with your Plex token, as the watchlist does. Posters come from Plex and TMDB, without your token. It learns only from the server owner's viewing.
 

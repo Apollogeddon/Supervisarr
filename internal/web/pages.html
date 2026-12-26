@@ -80,7 +80,7 @@
 <p class="quiet">{{.About}}</p>
 <p class="quiet">{{.Reason}}</p>
 <form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-{{if not .NotLive}}<button class="btn btn-primary" name="answer" value="add" aria-label="{{$.Add}} {{.Name}}">{{$.Add}}</button>{{end}}
+{{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add" aria-label="{{$.Add}} {{.Name}}">{{$.Add}}</button>{{end}}
 <button class="btn-icon" name="answer" value="seen" aria-label="Seen it: {{.Name}}" title="Seen it">{{icon "eye"}}</button>
 <button class="btn-icon" name="answer" value="no" aria-label="Not interested in {{.Name}}" title="Not interested">{{icon "thumbs-down"}}</button>
 </form>

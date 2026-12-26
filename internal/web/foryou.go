@@ -29,6 +29,7 @@ type pick struct {
 	feed.Pick
 	Initials, About string
 	NotLive         bool // it can't be added yet
+	Ready           bool // it can be played already
 }
 
 func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
@@ -59,8 +60,8 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 			if p.Year > 0 {
 				about += " from " + strconv.Itoa(p.Year)
 			}
-			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key]})
-			v.Addable = v.Addable || !f.NotLive[p.Key]
+			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Ready: row.Ready})
+			v.Addable = v.Addable || !row.Ready && !f.NotLive[p.Key]
 		}
 		v.Rows = append(v.Rows, s)
 	}
