@@ -61,7 +61,7 @@ func (s *Supervisor) Lab(ctx context.Context, w io.Writer) error {
 		}
 		row := labRow{heading: r.Heading}
 		for _, p := range r.Picks[:min(len(r.Picks), most)] {
-			row.picks = append(row.picks, labPick(p.Kind, p.Name, p.Year, p.Score, p.Reason))
+			row.picks = append(row.picks, labPick(p.Kind, p.Name, p.Year, p.Score, p.Votes, p.Reason))
 		}
 		before = append(before, row)
 	}
@@ -70,7 +70,7 @@ func (s *Supervisor) Lab(ctx context.Context, w io.Writer) error {
 		for _, r := range rows {
 			row := labRow{heading: r.Heading}
 			for _, p := range r.Picks[:min(len(r.Picks), feedShown)] {
-				row.picks = append(row.picks, labPick(p.Kind, p.Name, p.Year, p.Score, p.Reason))
+				row.picks = append(row.picks, labPick(p.Kind, p.Name, p.Year, p.Score, p.Votes, p.Reason))
 			}
 			out = append(out, row)
 		}
@@ -161,12 +161,12 @@ func (p *printer) genres(in feed.Input, filters []feed.Genre) {
 	}
 }
 
-func labPick(kind, name string, year int, score float64, reason string) [2]string {
+func labPick(kind, name string, year int, score float64, votes int, reason string) [2]string {
 	what := "film"
 	if kind == kindShow {
 		what = "show"
 	}
-	return [2]string{fmt.Sprintf("%s (%d, %s, %.1f)", name, year, what, score), reason}
+	return [2]string{fmt.Sprintf("%s (%d, %s, %.1f, %d IMDb votes)", name, year, what, score, votes), reason}
 }
 
 func flat(rows []labRow) []string {
@@ -233,7 +233,7 @@ func (l *learner) withoutFile(ctx context.Context, p *printer) error {
 	}
 	p.line("\n# In a library without a file\n\nThese aren't in Ready to watch.\n")
 	server := plex.New(l.cfg.Plex.URL, l.cfg.Plex.Token)
-	libraries, err := server.Libraries(ctx)
+	libraries, err := retried(ctx, l.Supervisor, func() ([]plex.Library, error) { return server.Libraries(ctx) })
 	if err != nil {
 		return err
 	}
@@ -242,7 +242,7 @@ func (l *learner) withoutFile(ctx context.Context, p *printer) error {
 		if kindOf(lib.Type) == "" {
 			continue
 		}
-		held, err := server.Contents(ctx, lib)
+		held, err := retried(ctx, l.Supervisor, func() ([]plex.Held, error) { return server.Contents(ctx, lib) })
 		if err != nil {
 			return err
 		}
@@ -260,7 +260,7 @@ func (l *learner) withoutFile(ctx context.Context, p *printer) error {
 // hideOne takes out each title that was played and liked, and finds where both rules would have
 // put it among the same candidates.
 func (p *printer) hideOne(old feedold.Input, in feed.Input, titles map[feedold.Key]feedold.Title) {
-	p.line("\n# Hide one\n\nEach title that was played and liked is taken out in turn. The place is where it would come among the candidates of its kind, so lower is better. The place without rarity is by the new rules if every genre said as much. Parts are what similar titles, genres, people and the rating add to a score.\n")
+	p.line("\n# Hide one\n\nEach title that was played and liked is taken out in turn. The place is where it would come among the candidates of its kind, so lower is better. The place without rarity is by the new rules if every genre said as much. Parts are what similar titles, genres, people and the rating add to a score, and by the new rules how widely it is known, less what it loses for its years.\n")
 	p.line("| Title | Old rules | New rules | Without rarity | Of | Left out for | Old parts | New parts |\n| :-- | --: | --: | --: | --: | :-- | :-- | :-- |")
 	leads := map[feedold.Key][]feedold.Lead{}
 	for _, t := range in.Tastes {
@@ -365,7 +365,7 @@ func (l *learner) oldAbout(ctx context.Context, key feed.Key) (feedold.Title, er
 	for _, p := range a.Makers {
 		out.People = append(out.People, feedold.Person{Name: p.Name, Maker: true})
 	}
-	for _, p := range a.Cast[:min(len(a.Cast), maxCast)] {
+	for _, p := range a.Cast[:min(len(a.Cast), 5)] {
 		if !slices.ContainsFunc(out.People, func(x feedold.Person) bool { return x.Name == p.Name }) {
 			out.People = append(out.People, feedold.Person{Name: p.Name})
 		}

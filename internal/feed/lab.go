@@ -25,14 +25,12 @@ func Place(in Input, k Key) Placed {
 		}
 		return place
 	}
-	out := Placed{Place: place(), Parts: fmt.Sprintf("%.1f %.1f %.1f %.1f", leadWeight*r.lead(t), genreWeight*r.genre(t), peopleWeight*r.person(t), reviewWeight*review(t))}
+	out := Placed{Place: place(), Parts: fmt.Sprintf("%.1f %.1f %.1f %.1f %.1f -%.1f", leadWeight*r.lead(t), genreWeight*r.genre(t), peopleWeight*r.person(t), reviewWeight*review(t), knownWeight*known(t), r.tooFar(t))}
 	switch {
 	case !r.out(t):
 		out.Out = "not out yet"
 	case !r.next(t):
 		out.Out = InSeries
-	case !r.fits(t) && !r.near(t):
-		out.Out = "years"
 	case !r.fits(t):
 		out.Out = "rating"
 	}
