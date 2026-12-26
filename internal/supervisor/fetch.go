@@ -213,6 +213,10 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 			wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need, found: packs,
 			part:   s.ahead() > 0 && len(episodes) < p.aired[n],
 			choosy: s.ahead() > 0 && first[n],
+			choose: s.torrents != nil, min: s.cfg.Releases.MinSeeders,
+			// A season that is still airing is hardly ever in a pack, and is searched every week.
+			whole:    len(episodes) > 1 || s.torrents != nil && p.aired[n] > 1 && !p.airing[n],
+			packOnly: s.torrents != nil && p.aired[n] > 1 && !p.airing[n],
 		}
 		if err := s.fetchSeason(ctx, sh, n, episodes, want, deadline); err != nil {
 			return err
@@ -253,7 +257,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 	for _, e := range episodes {
 		want.wanted[e.ID], left[e.ID] = true, true
 	}
-	if len(episodes) > 1 {
+	if want.whole {
 		target := store.Target{Kind: kindShow, ID: sh.ID, Title: sh.Title, Season: n}
 		releases, err := s.search(ctx, func() ([]arr.Release, error) { return s.sonarr.SearchSeason(ctx, sh.ID, n) })
 		// Sonarr searches an airing anime season episode by episode, which can run too long;
@@ -276,6 +280,12 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		key := s.key("episode", e.ID)
 		if !left[e.ID] {
 			if err := s.store.SetSearched(ctx, key, s.now()); err != nil {
+				return err
+			}
+			continue
+		}
+		if want.packOnly {
+			if err := s.waitForPack(ctx, sh.Title, e, len(failed) > 0); err != nil {
 				return err
 			}
 			continue
@@ -309,6 +319,18 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		}
 	}
 	return nil
+}
+
+// waitForPack notes that no pack had an episode of a season that is over.
+func (s *Supervisor) waitForPack(ctx context.Context, title string, e arr.Episode, failed bool) error {
+	why := "no usable pack has it, and single episodes are only taken while a season airs"
+	if failed {
+		why = "the packs with it could not be grabbed"
+	}
+	if err := s.searched(ctx, []arr.Episode{e}, failed); err != nil {
+		return err
+	}
+	return s.act(ctx, "wait", kindShow, episodeName(title, e), why, nil)
 }
 
 // fetchFew gets episodes of a season whose own search left some of them to a pack with spare episodes,
@@ -370,13 +392,20 @@ func (s *Supervisor) searched(ctx context.Context, episodes []arr.Episode, again
 func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season, left map[int]bool, failed map[string]bool, releases []arr.Release) int {
 	grabbed := 0
 	ranked := rank(releases, s.cfg.Releases.MinSeeders)
+	if want.choose {
+		ranked = want.packsFirst(ranked, left)
+	}
 	for len(left) > 0 && len(failed) < maxFailedGrabs {
 		r, ok := want.next(ranked, left, s.cfg.Releases.MinSeeders, failed)
 		if !ok {
 			break
 		}
 		because := ""
-		if s.ahead() > 0 && want.extra(r) {
+		switch {
+		case s.ahead() == 0 || !want.extra(r):
+		case want.packOnly || want.chosen(r):
+			because = "best pack with enough seeders"
+		default:
 			because = "pack, as not every episode has a release of its own with enough seeders"
 		}
 		if s.grab(ctx, &s.sonarr.Client, t, r, because) != nil {
