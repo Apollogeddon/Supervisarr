@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.15.0...v0.15.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* look for an episode's own releases before taking one that Sonarr dislikes ([#45](https://github.com/Apollogeddon/Supervisarr/issues/45)) ([dc71c5d](https://github.com/Apollogeddon/Supervisarr/commit/dc71c5d1577164984e910eb64a983df6c2af81e1))
+
 ## [0.15.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.14.0...v0.15.0) (2026-12-26)
 
 
