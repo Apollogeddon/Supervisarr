@@ -23,11 +23,11 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Uses the ratings you prefer.** Set `plex.ratings` to `tmdb` and every film library in Plex shows and sorts by TMDB's ratings, as shows already do.
 - **Uses the language you prefer.** Set `plex.language`, such as `en-AU`, and the Plex libraries you named in the config show their details in it, including those you had already. Others are left alone, and so are all of them if you don't set it.
 - **Keeps your favourites.** Press **Keep** on a title's page and it moves to your permanent library. Radarr or Sonarr then downloads it for good, the whole show and new episodes included, and goes on to a better release when one turns up. Set `keep_profile` to give these titles a quality profile of their own. A stream isn't copied: you can go on watching it until you delete it in Plex.
-- **Leaves deleting to you.** It never deletes a file you have unless you ask it to swap it, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
+- **Leaves deleting to you.** It never deletes a file you have, except to put the copy you picked with **Swap** in its place, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps Plex from downloading your streams.** In `stream` mode it turns off what makes Plex read whole files in the libraries for watchlist titles: preview thumbnails, and the detection of intros, credits, ads and voices. Three more, for chapter thumbnails, loudness and extensive media analysis, are for the whole server, so they are only turned off if you set `plex.turn_off_analysis`.
 - **Checks the settings that streaming relies on.** In `stream` mode it turns on hard links in Radarr and Sonarr, as they would otherwise import a stream by copying, and so downloading, all of it. It warns when Plex doesn't allow deleting media, and when Plex empties its trash after every scan, which would drop every stream while your client is offline. Set `plex.turn_off_auto_trash` to have that turned off.
 - **Is the only one to pick releases for your watchlist.** It turns off monitoring in Radarr and Sonarr for the titles with its tag, so neither fetches one by itself. Titles you keep, and those without the tag, are left as they are.
-- **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release, unless every download has stopped, as that is more likely your connection. For a stream that won't play, press **Swap**. A release that was swapped isn't picked for that title again.
+- **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release, unless every download has stopped, as that is more likely your connection. For a copy that won't play, or to get a better one, press **Swap** and pick another. The one you have stays until the new one has arrived, passed the same checks and been put in place.
 - **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
 - **Is careful.** It removes nothing when the watchlist comes back empty, incomplete or suspiciously short. Every decision is logged with its reason.
 
@@ -84,7 +84,11 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.
-- **Swap**, on the title's own page, to delete a film or episode that won't play and find another release.
+- **Swap**, on the title's own page, to pick another copy of what you have.
+
+**Swap** searches your indexers and lists the other copies, best first by the same rules as always. The ones your rules turn down come after that with the reason, and you can still pick them. For a show it suggests replacing everything that came from the same download, and other seasons only where the new copy is better than yours. Press **Change** to replace the whole show, one season or one episode instead. It can go from a pack for each season to one pack for all of them, or the other way around, and never gets episodes you don't have.
+
+You can go on watching the old copy until the new one is ready. Old downloads that supervisarr started are removed once nothing uses them, which needs `torrent_client` set. If a download fails, you keep the copy you have and the page says so. You can stop a swap until it's done: what hasn't moved yet stays as it was. If there is no other copy, it can keep looking and swap when one turns up. Tick **Never pick my current copy again** if there is something wrong with the one you have.
 
 Searching there also finds films and shows you don't have, through Radarr and Sonarr. Each has two buttons:
 
