@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -621,5 +622,36 @@ func TestAShowIsNotKnownForItsDirectors(t *testing.T) {
 	}
 	if got := newTitle(feed.Key{Kind: kindFilm}, a).People; !slices.Equal(got, []feed.Person{director, star}) {
 		t.Errorf("a film: %v", got)
+	}
+}
+
+func TestReadsAgainAfterAFailure(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	waits := 0
+	h.sleep = func(context.Context, time.Duration) error { waits++; return nil }
+	for name, tc := range map[string]struct {
+		err   error
+		fails int // before it answers
+		waits int
+		ok    bool
+	}{
+		"once":          {errors.New("timeout"), 1, 1, true},
+		"twice":         {&plex.StatusError{Code: http.StatusBadGateway}, 2, 2, true},
+		"always":        {errors.New("timeout"), 9, 2, false},
+		"too many":      {&plex.StatusError{Code: http.StatusTooManyRequests}, 1, 1, true},
+		"refused":       {&plex.StatusError{Code: http.StatusUnauthorized}, 9, 0, false},
+		"no such title": {plex.ErrUnknown, 9, 0, false},
+		"works at once": {nil, 0, 0, true},
+	} {
+		waits = 0
+		_, err := retried(t.Context(), h.Supervisor, func() (int, error) {
+			if tc.fails--; tc.fails >= 0 {
+				return 0, tc.err
+			}
+			return 1, nil
+		})
+		if (err == nil) != tc.ok || waits != tc.waits {
+			t.Errorf("%s: error %v after %d waits", name, err, waits)
+		}
 	}
 }
