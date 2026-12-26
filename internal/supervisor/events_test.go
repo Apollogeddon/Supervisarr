@@ -150,3 +150,22 @@ func TestWebhookAddresses(t *testing.T) {
 		t.Errorf("test, turned off: %v", err)
 	}
 }
+
+// What a dry run couldn't find says nothing about a title that is live now.
+func TestADryRunLeavesNothingStuck(t *testing.T) {
+	home := &fakeHome{}
+	s := &fakeArr{titles: []obj{series(3, nil)}, episodes: []obj{episode(1, nil)}}
+	h := newHarness(t, nil, s, []string{"s3"}, home.serve(t))
+	h.listen(t)
+	if err := h.store.Record(t.Context(), store.Decision{At: testNow.Add(-time.Hour), DryRun: true, Action: "wait", Kind: kindShow, Title: "S S01E01", Reason: "no usable release among 0 found"}); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := h.Status(t.Context()); err != nil || st.Titles[0].Reason != "" {
+		t.Errorf("%+v, %v", st.Titles, err)
+	}
+	h.pass(t)
+	equal(t, "events", home.got, nil)
+	// Its own search does.
+	h.pass(t)
+	equal(t, "events", home.got, []string{"/api/webhook/abc MEDIA_FAILED S"})
+}

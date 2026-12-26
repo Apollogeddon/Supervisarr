@@ -316,29 +316,34 @@ var episodeSuffix = regexp.MustCompile(` S\d+E\d+$`)
 
 type about struct{ kind, title string }
 
-type reasons map[about]string
+// reasons is why the latest searches came to nothing, and live only those that were for real.
+type reasons struct{ all, live map[about]string }
 
-func (r reasons) of(kind, title string) string {
-	if why, ok := r[about{kind, title}]; ok {
+// of leaves out what a dry run couldn't find for a title that is live: that wasn't searched for yet.
+func (r reasons) of(kind, title string, dry bool) string {
+	from := r.live
+	if dry {
+		from = r.all
+	}
+	if why, ok := from[about{kind, title}]; ok {
 		return why
 	}
-	return r[about{"", title}] // from before decisions had a kind
+	return from[about{"", title}] // from before decisions had a kind
 }
 
 // waitReasons maps a title to why its latest search came to nothing. Decisions are newest first.
 func waitReasons(decisions []store.Decision) reasons {
-	out := reasons{}
+	out := reasons{map[about]string{}, map[about]string{}}
 	for _, d := range decisions {
-		name := about{d.Kind, d.Title}
+		name, why := about{d.Kind, d.Title}, ""
 		if d.Action == "wait" {
-			name.title = episodeSuffix.ReplaceAllString(d.Title, "")
+			name.title, why = episodeSuffix.ReplaceAllString(d.Title, ""), d.Reason
 		}
-		if _, seen := out[name]; seen {
-			continue
+		if _, seen := out.all[name]; !seen {
+			out.all[name] = why
 		}
-		out[name] = ""
-		if d.Action == "wait" {
-			out[name] = d.Reason
+		if _, seen := out.live[name]; !seen && !d.DryRun {
+			out.live[name] = why
 		}
 	}
 	return out
@@ -384,7 +389,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) (
 				t.State = Deleted
 				break
 			}
-			t.Reason = why.of(kindFilm, m.Title)
+			t.Reason = why.of(kindFilm, m.Title, s.dry(ctx))
 			// A movie added before its release has only been waiting since then.
 			if w, ok := waits[key]; ok {
 				t.Since = w.Since
@@ -422,12 +427,13 @@ func (s *Supervisor) showStatuses(ctx context.Context, why reasons, only int) ([
 	}
 	var out []TitleStatus
 	for _, sh := range shows {
-		t, err := s.showStatus(s.forTitle(ctx, kindShow, sh.Details), sh, queued)
+		ctx := s.forTitle(ctx, kindShow, sh.Details)
+		t, err := s.showStatus(ctx, sh, queued)
 		if err != nil {
 			return out, err
 		}
 		if t.CanSearch() {
-			t.Reason = why.of(kindShow, sh.Title)
+			t.Reason = why.of(kindShow, sh.Title, s.dry(ctx))
 		}
 		out = append(out, t)
 	}
