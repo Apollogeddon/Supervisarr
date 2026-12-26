@@ -101,6 +101,24 @@ func (s *Store) LogGrab(ctx context.Context, g Grab) error {
 	return err
 }
 
+// GrabbedReleases returns the names of the releases that were grabbed for a title.
+func (s *Store) GrabbedReleases(ctx context.Context, kind string, id int) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT release FROM grabs WHERE kind = ? AND title_id = ?`, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
 // TitleKey names a title in Radarr or Sonarr.
 type TitleKey struct {
 	Kind string

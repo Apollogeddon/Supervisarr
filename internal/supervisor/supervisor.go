@@ -143,6 +143,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	s.logWaits(ctx, lib)
 	s.announce(ctx, lib)
 	full = lib.forMovies.full || lib.forTV.full
+	if err := s.checkQueued(ctx, lib); err != nil {
+		s.log.Error("could not check the files of what is on its way", "err", err)
+	}
 	if err := s.swapStalled(ctx, lib); err != nil {
 		s.log.Error("could not check for stalled downloads", "err", err)
 	}

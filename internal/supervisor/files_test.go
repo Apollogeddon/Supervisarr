@@ -18,6 +18,9 @@ import (
 // fakeTorrents is a torrent client with one torrent, whose hash is abc.
 type fakeTorrents struct {
 	files []obj
+	more  map[string][]obj // the files of others, by hash
+	mixed bool             // it answers with the same files whatever it's asked for
+	down  bool
 	gone  bool
 	late  int // how many times it doesn't know the files yet
 	calls int // to choose
@@ -31,7 +34,15 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v2/torrents/files", func(w http.ResponseWriter, r *http.Request) {
-		if f.gone || r.FormValue("hash") != "abc" {
+		if f.down {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if files, ok := f.more[r.FormValue("hash")]; ok {
+			_ = json.NewEncoder(w).Encode(files)
+			return
+		}
+		if f.gone || r.FormValue("hash") != "abc" && !f.mixed {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -44,9 +55,13 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 	})
 	mux.HandleFunc("POST /api/v2/torrents/filePrio", func(_ http.ResponseWriter, r *http.Request) {
 		f.calls++
+		files := f.files
+		if more, ok := f.more[r.FormValue("hash")]; ok {
+			files = more
+		}
 		for id := range strings.SplitSeq(r.FormValue("id"), "|") {
 			i, _ := strconv.Atoi(id)
-			f.files[i]["priority"], _ = strconv.Atoi(r.FormValue("priority"))
+			files[i]["priority"], _ = strconv.Atoi(r.FormValue("priority"))
 		}
 	})
 	srv := httptest.NewServer(mux)
@@ -64,7 +79,7 @@ func (f *fakeTorrents) chosen() (out []string) {
 	return out
 }
 
-// oneSeason is a pack with six episodes, a sample and an executable, and what Sonarr makes of the names.
+// oneSeason is a pack with six episodes, a sample and a note, and what Sonarr makes of the names.
 func oneSeason() (*fakeTorrents, map[string]obj) {
 	f, names := &fakeTorrents{}, map[string]obj{}
 	for id := 1; id <= 6; id++ {
@@ -72,7 +87,7 @@ func oneSeason() (*fakeTorrents, map[string]obj) {
 		// It takes the show's name for that.
 		names[fmt.Sprintf("S S01E0%d", id)] = obj{"series": obj{"id": 1}, "episodes": []obj{{"id": id}}, "parsedEpisodeInfo": obj{"quality": obj{"quality": obj{"id": 0}}}}
 	}
-	f.files = append(f.files, file(6, "Pack/Sample/S01E01-sample.mkv", 1), file(7, "Pack/codec.exe", 1), file(8, "Pack/S01E02.srt", 1))
+	f.files = append(f.files, file(6, "Pack/Sample/S01E01-sample.mkv", 1), file(7, "Pack/codec.txt", 1), file(8, "Pack/S01E02.srt", 1))
 	names["s1"] = obj{"parsedEpisodeInfo": obj{"releaseGroup": "GRP", "quality": obj{"quality": obj{"id": 7, "name": "Bluray-1080p"}}}}
 	return f, names
 }

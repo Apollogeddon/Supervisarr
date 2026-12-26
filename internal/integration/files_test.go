@@ -121,8 +121,24 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 			}
 		}
 	})
-	t.Run("a film of a collection", func(t *testing.T) {
+	t.Run("another film when one has a program in it", func(t *testing.T) {
 		seedRadarr(t, r.radarr, filepath.Join(media, "movies"))
+		const name = "Test Movie 2020 1080p WEB-DL x264-POP"
+		r.fakes.setFiles(t, downloads, video, name+"/Test.Movie.2020.1080p.WEB-DL.x264-POP.mkv", name+"/setup.exe")
+		r.fakes.finishTorrent(name, movieWeb, "radarr", downloads)
+		dir := r.pass(t, false, config.Stream, fmt.Sprintf("m%d", keptMovie))
+		r.wantGrabs(t, hash(5), movieWeb)
+		if want := movieWeb + " true"; !slices.Contains(r.fakes.dropped, want) {
+			t.Errorf("dropped %v, want %s", r.fakes.dropped, want)
+		}
+		if got := metrics(t, dir, `SELECT reason FROM decisions WHERE action = 'turn down'`); got[0] != "it has a program in it, setup.exe: "+name {
+			t.Errorf("said %q", got)
+		}
+		if files, _ := filepath.Glob(filepath.Join(media, "movies", "Test Movie", "*")); len(files) > 0 {
+			t.Errorf("Radarr imported %v", files)
+		}
+	})
+	t.Run("a film of a collection", func(t *testing.T) {
 		r.fakes.films = trilogy
 		r.fakes.setFiles(t, downloads, video, trilogy+"/Test.Movie.2020.1080p.BluRay.x265-GRP.mkv", trilogy+"/Other.Movie.2022.1080p.BluRay.x265-GRP.mkv")
 		r.fakes.finishTorrent(trilogy, collection, "radarr", downloads)

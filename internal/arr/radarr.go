@@ -180,6 +180,18 @@ func (r *Radarr) ReleaseNames(ctx context.Context, id int, hash string) ([]strin
 	return releaseNames(history, 0, hash), err
 }
 
+// GrabbedAs returns the hash of the torrent that a release was last grabbed as, or "".
+func (r *Radarr) GrabbedAs(ctx context.Context, id int, release string) (string, error) {
+	history, err := r.history(ctx, id)
+	return grabbedAs(history, release), err
+}
+
+// Imported reports whether a movie's file came from a download.
+func (r *Radarr) Imported(ctx context.Context, id int, hash string) (bool, error) {
+	history, err := r.history(ctx, id)
+	return imported(history, hash), err
+}
+
 // MovieHadFile reports whether a movie has had a file since then.
 func (r *Radarr) MovieHadFile(ctx context.Context, id int, since time.Time) (bool, error) {
 	history, err := r.history(ctx, id)

@@ -330,7 +330,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 func (s *Supervisor) waitForPack(ctx context.Context, title string, e arr.Episode, failed bool) error {
 	why := "no usable pack has it, and single episodes are only taken while a season airs"
 	if failed {
-		why = "the packs with it could not be grabbed"
+		why = "the packs with it could not be grabbed, or had the wrong files"
 	}
 	if err := s.searched(ctx, []arr.Episode{e}, failed); err != nil {
 		return err
@@ -442,19 +442,14 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 		do = func() error { return s.grabFilms(ctx, t, r) }
 	case r.Wanted != nil:
 		why += fmt.Sprintf(", for %d of its %d episodes", len(r.Wanted), len(r.Episodes))
-		do = func() error {
-			if err := s.sonarr.GrabWanted(ctx, r, t.ID); err != nil {
-				return err
-			}
-			s.chooseGrabbed(ctx, t.ID, t.Title, r)
-			return nil
-		}
+		do = func() error { return s.sonarr.GrabWanted(ctx, r, t.ID) }
 	}
 	err := s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders), do)
-	if err == nil {
-		s.logGrab(ctx, t, r)
+	if err != nil || s.cfg.DryRun {
+		return err
 	}
-	return err
+	s.logGrab(ctx, t, r)
+	return s.settle(ctx, t, r)
 }
 
 // tooNew is why a release that the app's delay profile holds back is turned down.
@@ -493,7 +488,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 func (s *Supervisor) nothing(ctx context.Context, kind, name string, found, failed int) error {
 	reason := fmt.Sprintf("no usable release among %d found", found)
 	if failed > 0 {
-		reason = fmt.Sprintf("%d of the %d releases found could not be grabbed", failed, found)
+		reason = fmt.Sprintf("%d of the %d releases found could not be grabbed, or had the wrong files", failed, found)
 	}
 	return s.act(ctx, "wait", kind, name, reason, nil)
 }

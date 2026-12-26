@@ -165,7 +165,12 @@ func (s *Supervisor) swap(ctx context.Context, it item, why string) error {
 	} else {
 		why += " a release that has no name on record"
 	}
-	return s.act(ctx, "swap", it.kind, it.title, why, func() error { return s.discard(ctx, it, names) })
+	return s.act(ctx, "swap", it.kind, it.title, why, func() error {
+		if err := s.discard(ctx, it, names); err != nil {
+			return err
+		}
+		return s.store.ForgetSearches(ctx, it.keys...)
+	})
 }
 
 func (s *Supervisor) releaseNames(ctx context.Context, it item) ([]string, error) {
@@ -215,10 +220,7 @@ func (s *Supervisor) discard(ctx context.Context, it item, names []string) error
 	default:
 		err = s.sonarr.DeleteEpisodeFile(ctx, it.file)
 	}
-	if err != nil {
-		return err
-	}
-	return s.store.ForgetSearches(ctx, it.keys...)
+	return err
 }
 
 // withoutSwapped turns down the releases that were swapped out for a title.
