@@ -221,6 +221,7 @@ func (s *Sonarr) ImportParsed(ctx context.Context, series int, hash, path string
 type Grab struct {
 	Episode int
 	Release string
+	Hash    string // of its torrent
 	At      time.Time
 }
 
@@ -230,7 +231,7 @@ func (s *Sonarr) Grabs(ctx context.Context, series int, since time.Time) ([]Grab
 	var out []Grab
 	for _, h := range history {
 		if h.EventType == "grabbed" && !h.Date.Before(since) {
-			out = append(out, Grab{h.EpisodeID, h.Source, h.Date})
+			out = append(out, Grab{h.EpisodeID, h.Source, h.Hash, h.Date})
 		}
 	}
 	return out, err

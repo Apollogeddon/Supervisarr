@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.13.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.13.0...v0.13.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **supervisor:** take a pack again once its torrent is gone from the client ([#39](https://github.com/Apollogeddon/Supervisarr/issues/39)) ([c5619e0](https://github.com/Apollogeddon/Supervisarr/commit/c5619e0ad1595acf778dd1a62539f9c0753fea41))
+
+## [0.13.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.12.0...v0.13.0) (2026-12-26)
+
+
+### Features
+
+* take packs before single episodes when the files can be chosen ([#37](https://github.com/Apollogeddon/Supervisarr/issues/37)) ([37ccdb2](https://github.com/Apollogeddon/Supervisarr/commit/37ccdb27712636c54a92f1205656e93f86c02ace))
+
 ## [0.12.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.11.3...v0.12.0) (2026-12-25)
 
 

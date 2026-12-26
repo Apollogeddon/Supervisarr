@@ -2,11 +2,13 @@ package supervisor
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/qbit"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -76,8 +78,16 @@ func (s *Supervisor) tried(ctx context.Context, series int) (map[packed]bool, er
 	if err != nil {
 		return nil, err
 	}
-	out := map[packed]bool{}
+	out, removed := map[packed]bool{}, map[string]bool{}
 	for _, g := range grabs {
+		gone, asked := removed[g.Hash]
+		if !asked {
+			gone = s.removed(ctx, g.Hash)
+			removed[g.Hash] = gone
+		}
+		if gone {
+			continue
+		}
 		again, err := s.store.WantedAgain(ctx, s.key("episode", g.Episode))
 		if err != nil {
 			return nil, err
@@ -87,6 +97,16 @@ func (s *Supervisor) tried(ctx context.Context, series int) (map[packed]bool, er
 		}
 	}
 	return out, nil
+}
+
+// removed reports whether the torrent client no longer has a torrent. Whoever removed it before Sonarr
+// imported it left nothing in Sonarr's history, so what it lacked isn't known.
+func (s *Supervisor) removed(ctx context.Context, hash string) bool {
+	if s.torrents == nil || hash == "" {
+		return false
+	}
+	_, err := s.torrents.Files(ctx, hash)
+	return errors.Is(err, qbit.ErrNotFound)
 }
 
 // cover notes that a series pack is on its way with episodes of any season, so that none of them is
