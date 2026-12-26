@@ -162,6 +162,16 @@ func (s season) needsSpare(releases []arr.Release, left map[int]bool, minSeeders
 	})
 }
 
+// disliked reports whether some of the episodes in left have no release with enough seeders but single
+// ones that the app scores below zero, such as a dub. A search for the episode itself may find better.
+func (s season) disliked(releases []arr.Release, left map[int]bool, minSeeders int) bool {
+	bad := func(r arr.Release) bool { return r.Score < 0 && !r.FullSeason && r.Wanted == nil }
+	liked := slices.DeleteFunc(slices.Clone(releases), bad)
+	return !s.covered(liked, left, minSeeders) && slices.ContainsFunc(releases, func(r arr.Release) bool {
+		return r.Approved && bad(r) && s.fits(r, left)
+	})
+}
+
 // covered reports whether releases with enough seeders have every episode in left without a spare pack.
 func (s season) covered(releases []arr.Release, left map[int]bool, minSeeders int) bool {
 	has := map[int]bool{}
