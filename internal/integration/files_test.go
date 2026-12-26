@@ -3,6 +3,7 @@ package integration
 import (
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -139,7 +140,8 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 		}
 		return out
 	}
-	t.Run("a pack in use that lacks the next episode", func(t *testing.T) {
+	inUse := func(t *testing.T) {
+		t.Helper()
 		before := library()
 		if len(before) < 4 {
 			t.Fatalf("too little was imported: %v", before)
@@ -184,6 +186,29 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 		if after := library(); !maps.Equal(before, after) {
 			t.Errorf("the library had %v and has %v", before, after)
 		}
+	}
+	t.Run("a pack in use that lacks the next episode", inUse)
+	t.Run("a pack of a show that was removed and added again", func(t *testing.T) {
+		// Sonarr keeps the files, and forgets where they came from.
+		if code := r.sonarr.call(t, http.MethodDelete, "series/2?deleteFiles=false", nil, nil); code != http.StatusOK {
+			t.Fatalf("removing the show: status %d", code)
+		}
+		waitFor(t, r.sonarr, "the show gone", func() bool {
+			var left []row
+			r.sonarr.call(t, http.MethodGet, "series", nil, &left)
+			return len(left) == 0
+		})
+		seedFinishedShow(t, r.sonarr, filepath.Join(media, "tv"))
+		waitFor(t, r.sonarr, "the files that are there", func() bool {
+			r.sonarr.call(t, http.MethodPost, "command", map[string]any{"name": "RescanSeries", "seriesId": 2}, nil)
+			var files []row
+			r.sonarr.call(t, http.MethodGet, "episodefile?seriesId=2", nil, &files)
+			return len(files) >= 5
+		})
+		if imports, err := arr.NewSonarr(r.sonarr.url, apiKey).ImportsFrom(t.Context(), wholeShow); err != nil || len(imports) > 0 {
+			t.Fatalf("Sonarr still knows of %v, %v", imports, err)
+		}
+		inUse(t)
 	})
 	t.Run("another pack when one has the wrong episodes", func(t *testing.T) {
 		// Sonarr lists the episodes that are there already as well, and the first is one of those.

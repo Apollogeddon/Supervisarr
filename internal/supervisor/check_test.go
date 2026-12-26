@@ -39,8 +39,27 @@ func grabbedEvent(episode int, hash, release string) obj {
 }
 
 // ours notes a release as one that supervisarr grabbed.
+// wasNew has supervisarr remember that the client didn't have a torrent before it was grabbed.
+func (h *harness) wasNew(t *testing.T, hash string) {
+	t.Helper()
+	if err := h.store.SetSearched(t.Context(), "torrent/new/"+strings.ToLower(hash), testNow.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ours has supervisarr remember that it grabbed releases, and that their torrents were new to the client.
 func (h *harness) ours(t *testing.T, kind string, releases ...string) {
 	t.Helper()
+	for _, a := range []*fakeArr{h.radarr, h.sonarr} {
+		if a == nil {
+			continue
+		}
+		for _, e := range a.history {
+			if hash, ok := e["downloadId"].(string); ok {
+				h.wasNew(t, hash)
+			}
+		}
+	}
 	for _, r := range releases {
 		if err := h.store.LogGrab(t.Context(), store.Grab{Target: store.Target{Kind: kind, ID: 1}, At: testNow, Release: r}); err != nil {
 			t.Fatal(err)
@@ -284,6 +303,21 @@ func TestChecksADownloadOnceItsFilesAreKnown(t *testing.T) {
 			}
 		})
 	}
+}
+
+// When it was grabbed but not noted whether the client had it before, it may well be in use.
+func TestLeavesATorrentThatMayNotBeNew(t *testing.T) {
+	torrents, s := lateEpisode("S01E04.mkv", "setup.exe")
+	h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
+	h.ours(t, kindShow, "S.S01E01-A")
+	if err := h.store.ForgetSearches(t.Context(), "torrent/new/abc"); err != nil {
+		t.Fatal(err)
+	}
+	h.pass(t)
+	h.pass(t)
+	equal(t, "turned down", h.turnedDown(t), nil)
+	equal(t, "writes", s.writes, nil)
+	equal(t, "files", torrents.chosen(), []string{"0", "1"})
 }
 
 func TestChecksAfterARestart(t *testing.T) {

@@ -222,7 +222,13 @@ func (s *Supervisor) chooseLate(ctx context.Context, sh arr.Series, d arr.Downlo
 	if len(wanted) == 0 {
 		return nil
 	}
-	return s.act(ctx, "choose", kindShow, sh.Title, "only the episodes you want, from "+d.Name,
+	why := "only the episodes you want, from "
+	if used, err := s.inUse(ctx, d.Hash); err != nil {
+		return err
+	} else if used {
+		why = "the episodes you want and what was on already, from "
+	}
+	return s.act(ctx, "choose", kindShow, sh.Title, why+d.Name,
 		func() error {
 			named, err := s.episodeFiles(ctx, sh.ID, sh.Title, files)
 			if err != nil {

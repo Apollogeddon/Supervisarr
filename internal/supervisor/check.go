@@ -222,11 +222,11 @@ func (s *Supervisor) doubt(ctx context.Context, f fault) error {
 // settle looks at the files of a release that was just grabbed, and chooses those that are wanted.
 // Radarr and Sonarr look at a new download after a few seconds, so this can't wait for the next pass.
 // It returns errTurnedDown when another release is to be grabbed instead.
-func (s *Supervisor) settle(ctx context.Context, t store.Target, r arr.Release) error {
+func (s *Supervisor) settle(ctx context.Context, t store.Target, r arr.Release, had func(hash string) bool) error {
 	if s.torrents == nil || r.Protocol == "usenet" {
 		return nil
 	}
-	err := s.settleFiles(ctx, t, r)
+	err := s.settleFiles(ctx, t, r, had)
 	if err != nil && !errors.Is(err, errTurnedDown) {
 		// The next pass has another go.
 		s.log.Warn("could not check or choose the files of a download yet", "title", t.Title, "err", err)
@@ -235,7 +235,7 @@ func (s *Supervisor) settle(ctx context.Context, t store.Target, r arr.Release) 
 	return err
 }
 
-func (s *Supervisor) settleFiles(ctx context.Context, t store.Target, r arr.Release) error {
+func (s *Supervisor) settleFiles(ctx context.Context, t store.Target, r arr.Release, had func(hash string) bool) error {
 	hash := r.Hash
 	if hash == "" {
 		var err error
@@ -245,6 +245,9 @@ func (s *Supervisor) settleFiles(ctx context.Context, t store.Target, r arr.Rele
 			hash, err = s.sonarr.GrabbedAs(ctx, t.ID, r.Title)
 		}
 		if err != nil || hash == "" {
+			return err
+		}
+		if err := s.noteTorrent(ctx, hash, had(hash)); err != nil {
 			return err
 		}
 	}
@@ -266,7 +269,12 @@ func (s *Supervisor) settleFiles(ctx context.Context, t store.Target, r arr.Rele
 			if err := s.noteLacks(ctx, d); err != nil {
 				return err
 			}
-			if err := s.clearUnused(ctx, d); err != nil {
+			// The next pass clears it if it isn't in the queue yet.
+			_, err := s.waitQueued(ctx, d)
+			if err == nil {
+				err = s.clearUnused(ctx, d)
+			}
+			if err != nil {
 				s.log.Warn("could not have a download in use left alone", "title", t.Title, "err", err)
 			}
 			return errTurnedDown
@@ -311,6 +319,7 @@ type grabbed struct {
 	hash   string
 	name   string
 	wanted map[int]bool // the episodes, if known
+	holds  []int        // the episodes that Sonarr expects from it, if it's in the queue
 	about  arr.Details  // when it isn't known yet whether the title is live
 }
 
@@ -502,7 +511,13 @@ func (s *Supervisor) queuedShows(ctx context.Context, lib *library) ([]grabbed, 
 		for _, d := range queued {
 			if d.Series == sh.ID && !seen[d.Hash] && d.State != "importing" {
 				seen[d.Hash] = true
-				out = append(out, grabbed{kind: kindShow, id: sh.ID, title: sh.Title, hash: d.Hash, about: sh.Details})
+				one := grabbed{kind: kindShow, id: sh.ID, title: sh.Title, hash: d.Hash, about: sh.Details}
+				for id, other := range queued {
+					if other.Hash == d.Hash && other.Series == sh.ID {
+						one.holds = append(one.holds, id)
+					}
+				}
+				out = append(out, one)
 			}
 		}
 	}
@@ -511,6 +526,9 @@ func (s *Supervisor) queuedShows(ctx context.Context, lib *library) ([]grabbed, 
 }
 
 func (s *Supervisor) checkOne(ctx context.Context, d grabbed) error {
+	if err := s.clearLacking(ctx, d); err != nil {
+		return err
+	}
 	if at, err := s.store.LastSearch(ctx, s.checkedKey(ctx, d.hash)); err != nil || !at.IsZero() {
 		return err
 	}

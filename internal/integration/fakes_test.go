@@ -47,6 +47,7 @@ type fakes struct {
 	files      []map[string]any // of the torrent
 	folder     string           // where those are
 	dropped    []string         // the hashes of the torrents deleted from it
+	known      map[string]bool  // the hashes that were ever added, as others aren't there yet
 }
 
 // finishTorrent leaves qBittorrent with one torrent that is done.
@@ -119,7 +120,7 @@ func hash(n int) string { return fmt.Sprintf("%040x", n) }
 
 func startFakes(t *testing.T) *fakes {
 	t.Helper()
-	f := &fakes{categories: map[string]map[string]string{}}
+	f := &fakes{categories: map[string]map[string]string{}, known: map[string]bool{}}
 	mux := http.NewServeMux()
 	write := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
 
@@ -210,12 +211,18 @@ func startFakes(t *testing.T) *fakes {
 	mux.HandleFunc("/api/v2/torrents/info", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		write(w, append([]map[string]any{}, f.torrents...))
+		out := []map[string]any{}
+		for _, x := range f.torrents {
+			if f.known[x["hash"].(string)] {
+				out = append(out, x)
+			}
+		}
+		write(w, out)
 	})
 	mux.HandleFunc("/api/v2/torrents/files", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if len(f.torrents) == 0 || f.torrents[0]["hash"] != strings.ToLower(r.FormValue("hash")) {
+		if hash := strings.ToLower(r.FormValue("hash")); len(f.torrents) == 0 || f.torrents[0]["hash"] != hash || !f.known[hash] {
 			http.NotFound(w, r)
 			return
 		}
@@ -242,6 +249,7 @@ func startFakes(t *testing.T) *fakes {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.torrents = nil
+		delete(f.known, strings.ToLower(r.FormValue("hashes")))
 		f.dropped = append(f.dropped, strings.ToLower(r.FormValue("hashes"))+" "+r.FormValue("deleteFiles"))
 		_, _ = w.Write([]byte("Ok."))
 	})
@@ -266,7 +274,8 @@ func startFakes(t *testing.T) *fakes {
 			t.Errorf("added %q", r.FormValue("urls"))
 			return
 		}
-		f.grabs = append(f.grabs, strings.ToLower(strings.TrimPrefix(magnet.Query().Get("xt"), "urn:btih:")))
+		hash := strings.ToLower(strings.TrimPrefix(magnet.Query().Get("xt"), "urn:btih:"))
+		f.grabs, f.known[hash] = append(f.grabs, hash), true
 		_, _ = w.Write([]byte("Ok."))
 	})
 

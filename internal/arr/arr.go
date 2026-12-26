@@ -461,6 +461,8 @@ func (c *Client) ClearDownload(ctx context.Context, queueID int) error {
 type historyRecord struct {
 	Source    string    `json:"sourceTitle"`
 	Hash      string    `json:"downloadId"`
+	MovieID   int       `json:"movieId"`
+	SeriesID  int       `json:"seriesId"`
 	EpisodeID int       `json:"episodeId"`
 	EventType string    `json:"eventType"`
 	Date      time.Time `json:"date"`
@@ -520,10 +522,10 @@ func imported(history []historyRecord, hash string) bool {
 	})
 }
 
-// Import is a file that an app took from a download. Episode is 0 for a movie.
+// Import is a file that an app took from a download, for a movie or an episode.
 type Import struct {
-	Episode int
-	At      time.Time
+	Movie, Series, Episode int
+	At                     time.Time
 }
 
 // ImportsFrom returns what the app took from a download, for any title.
@@ -540,7 +542,7 @@ func (c *Client) ImportsFrom(ctx context.Context, hash string) ([]Import, error)
 		for _, h := range page.Records {
 			// Not every version has that filter.
 			if h.EventType == "downloadFolderImported" && strings.EqualFold(h.Hash, hash) {
-				out = append(out, Import{h.EpisodeID, h.Date})
+				out = append(out, Import{h.MovieID, h.SeriesID, h.EpisodeID, h.Date})
 			}
 		}
 	}

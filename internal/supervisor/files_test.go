@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +25,42 @@ type fakeTorrents struct {
 	gone  bool
 	late  int // how many times it doesn't know the files yet
 	calls int // to choose
+
+	apps   []*fakeArr // which it gets its torrents from
+	had    []string   // the hashes that it had before any of that
+	noList bool       // it can't say what it has
+}
+
+// fakeClients are the clients by address, for the harness to tie to its apps.
+var fakeClients sync.Map
+
+// offered reports whether a torrent is only at the indexer so far.
+func (f *fakeTorrents) offered(hash string) bool {
+	same := func(o obj, key string) bool { return strings.EqualFold(fmt.Sprint(o[key]), hash) }
+	if slices.Contains(f.had, hash) {
+		return false
+	}
+	out := false
+	for _, a := range f.apps {
+		if slices.ContainsFunc(slices.Concat(a.queue, a.history, a.others), func(o obj) bool { return same(o, "downloadId") }) {
+			return false
+		}
+		releases := slices.Clone(a.season)
+		for _, more := range []map[string][]obj{a.seasons, a.single} {
+			for _, r := range more {
+				releases = append(releases, r...)
+			}
+		}
+		for _, r := range releases {
+			if same(r, "infoHash") {
+				if slices.Contains(a.grabs, fmt.Sprint(r["guid"])) {
+					return false
+				}
+				out = true
+			}
+		}
+	}
+	return out
 }
 
 func file(index int, name string, progress float64) obj {
@@ -33,9 +70,29 @@ func file(index int, name string, progress float64) obj {
 func (f *fakeTorrents) serve(t *testing.T) string {
 	t.Helper()
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v2/torrents/info", func(w http.ResponseWriter, _ *http.Request) {
+		if f.down || f.noList {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		out := []obj{}
+		for _, hash := range f.had {
+			out = append(out, obj{"hash": hash})
+		}
+		for _, a := range f.apps {
+			for _, o := range slices.Concat(a.queue, a.history, a.others) {
+				out = append(out, obj{"hash": strings.ToLower(fmt.Sprint(o["downloadId"]))})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	})
 	mux.HandleFunc("GET /api/v2/torrents/files", func(w http.ResponseWriter, r *http.Request) {
 		if f.down {
 			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if !f.mixed && f.offered(r.FormValue("hash")) {
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		if files, ok := f.more[r.FormValue("hash")]; ok {
@@ -66,6 +123,7 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
+	fakeClients.Store(srv.URL, f)
 	return srv.URL
 }
 
@@ -256,6 +314,7 @@ func TestChoosesLate(t *testing.T) {
 		s.queue = append(s.queue, obj{"id": id, "episodeId": id, "seriesId": 1, "seasonNumber": 1, "downloadId": "ABC", "title": "s1", "size": 100, "sizeleft": 50, "trackedDownloadState": "downloading"})
 	}
 	h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
+	h.wasNew(t, "abc")
 	h.pass(t)
 	h.pass(t)
 	equal(t, "files", torrents.chosen(), []string{"1", "2", "8"})

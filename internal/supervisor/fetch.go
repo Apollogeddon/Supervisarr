@@ -465,9 +465,12 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 		why += fmt.Sprintf(", for %d of its %d episodes", len(r.Wanted), len(r.Episodes))
 		do = func() error { return s.sonarr.GrabWanted(ctx, r, t.ID) }
 	}
-	if !s.dry(ctx) && s.removed(ctx, r.Hash) {
-		if err := s.store.SetSearched(ctx, s.anewKey(ctx, r.Hash), s.now()); err != nil {
-			return err
+	var had func(string) bool
+	if !s.dry(ctx) && s.torrents != nil && r.Protocol != "usenet" {
+		if had = s.before(ctx, r); r.Hash != "" {
+			if err := s.noteTorrent(ctx, r.Hash, had(r.Hash)); err != nil {
+				return err
+			}
 		}
 	}
 	err := s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders), do)
@@ -475,7 +478,7 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 		return err
 	}
 	s.logGrab(ctx, t, r)
-	return s.settle(ctx, t, r)
+	return s.settle(ctx, t, r, had)
 }
 
 // tooNew is why a release that the app's delay profile holds back is turned down.

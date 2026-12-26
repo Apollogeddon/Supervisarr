@@ -72,6 +72,7 @@ func TestGetsAWholeSeasonFromThePackThatIsThere(t *testing.T) {
 		torrents, names := oneSeason()
 		s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(), names: names, queue: queuedPack("downloading", allSix...)}
 		h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Download))
+		h.wasNew(t, "abc")
 		h.pass(t)
 		equal(t, "files before", torrents.chosen(), []string{"0", "1", "2", "8"})
 		h.clock = h.clock.Add(time.Minute)

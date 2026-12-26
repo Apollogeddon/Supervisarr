@@ -213,18 +213,26 @@ func (s *Supervisor) discard(ctx context.Context, it item, names []string) error
 			return err
 		}
 	}
-	var err error
 	switch {
-	case it.download != nil && it.kind == kindFilm:
-		err = s.radarr.DropDownload(ctx, it.download.QueueID)
-	case it.download != nil:
-		err = s.sonarr.DropDownload(ctx, it.download.QueueID)
-	case it.kind == kindFilm:
-		err = s.radarr.DeleteMovieFile(ctx, it.file)
-	default:
-		err = s.sonarr.DeleteEpisodeFile(ctx, it.file)
+	case it.download == nil && it.kind == kindFilm:
+		return s.radarr.DeleteMovieFile(ctx, it.file)
+	case it.download == nil:
+		return s.sonarr.DeleteEpisodeFile(ctx, it.file)
 	}
-	return err
+	var app *arr.Client
+	if it.kind == kindFilm {
+		app = &s.radarr.Client
+	} else {
+		app = &s.sonarr.Client
+	}
+	stays, err := s.mustStay(ctx, it.download.Hash)
+	if err != nil {
+		return err
+	}
+	if stays {
+		return app.ClearDownload(ctx, it.download.QueueID)
+	}
+	return app.DropDownload(ctx, it.download.QueueID)
 }
 
 // withoutSwapped turns down the releases that were swapped out for a title.
