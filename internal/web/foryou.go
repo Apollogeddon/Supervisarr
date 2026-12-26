@@ -36,7 +36,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 	}
 	v := forYou{
 		Add:     addWord(f.Streams),
-		notices: notices{DryRun: f.DryRun, Notice: answered(r.URL.Query().Get("done"))},
+		notices: notices{DryRun: f.DryRun, Trial: trial(f.Limits), Notice: answered(r.URL.Query().Get("done"))},
 		Empty:   "Your first suggestions are being made. That takes a few minutes, and this page shows them once they're ready.",
 	}
 	if !f.At.IsZero() {
@@ -97,6 +97,9 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, supervisor.ErrDryRun):
 		done = "dry"
+	case errors.Is(err, supervisor.ErrNotLive):
+		refuse(http.StatusConflict, notLive)
+		return
 	case errors.Is(err, supervisor.ErrUnknownTitle):
 		refuse(http.StatusNotFound, failure{What: "That title isn't suggested any more", Instead: "There are newer suggestions to pick from."})
 		return

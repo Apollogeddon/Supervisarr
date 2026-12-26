@@ -253,6 +253,22 @@ func TestDryRunAddsNothing(t *testing.T) {
 	}
 }
 
+func TestOnlyLiveSuggestionsAreAdded(t *testing.T) {
+	f, h := some(t, only("tmdb:2"))
+	for id, tmdb := range map[string]int{"f2": 2, "f3": 3} {
+		if err := h.store.SavePlexIDs(t.Context(), id, tmdb, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.AddSuggested(t.Context(), "movie", "f3"); !errors.Is(err, ErrNotLive) {
+		t.Errorf("got %v", err)
+	}
+	if err := h.AddSuggested(t.Context(), "movie", "f2"); err != nil {
+		t.Error(err)
+	}
+	equal(t, "added", f.added, []string{"f2"})
+}
+
 func TestKeepsTheLastGoodFeed(t *testing.T) {
 	for _, path := range []string{"/library/sections/watchlist", "/library/sections", "/status", "/library/metadata"} {
 		t.Run(path, func(t *testing.T) {

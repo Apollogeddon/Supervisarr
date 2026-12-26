@@ -26,7 +26,7 @@ func TestStopsTheAppsFromFetchingByThemselves(t *testing.T) {
 			}
 			h := newHarness(t, radarr, sonarr, on, func(c *config.Config) { c.DryRun = dry })
 			// Its library isn't known, so it isn't moved in this pass.
-			if err := h.store.AddKeep(t.Context(), h.key(kind, 6), store.Keep{Kind: kind, ID: 6, At: testNow}); err != nil {
+			if err := h.store.AddKeep(t.Context(), h.key(t.Context(), kind, 6), store.Keep{Kind: kind, ID: 6, At: testNow}); err != nil {
 				t.Fatal(err)
 			}
 			if !dry {

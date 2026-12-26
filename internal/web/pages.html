@@ -49,6 +49,7 @@
 
 {{define "notices"}}{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span>{{with $.Undo}}<form method="post" action="/new"><input type="hidden" name="do" value="undo"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="filter" value="{{.Filter.Query}}"><button class="btn-link">Undo</button></form>{{end}}</div>{{end}}
 {{if .DryRun}}<div class="alert">{{icon "info"}}<span><strong>This is a dry run.</strong> Nothing in Plex, Radarr or Sonarr is changed until you set <code>dry_run: false</code>.</span></div>{{end}}
+{{with .Trial}}<div class="alert">{{icon "info"}}<span><strong>{{.Text}}</strong> {{.Detail}}</span></div>{{end}}
 {{range .Warnings}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<div><p>{{.Text}}</p>{{if .Detail}}<details data-key="{{.Text}}"><summary>Details</summary><p>{{.Detail}}</p></details>{{end}}</div></div>{{end}}{{end}}
 
 {{define "none"}}<div class="empty">{{icon "tv"}}<p>No titles yet. Add a film or show to your Plex watchlist and it turns up here after the next check, or <a href="/titles#find">find something here</a>.</p></div>{{end}}

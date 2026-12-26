@@ -53,11 +53,11 @@ func TestGetsAWholeSeasonFromThePackThatIsThere(t *testing.T) {
 		}
 		s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(1, 2, 3), names: names, season: []obj{pack("s2", 90, allSix...)}}
 		h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
-		if err := h.store.KeepPack(t.Context(), h.key(kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
+		if err := h.store.KeepPack(t.Context(), h.key(t.Context(), kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
 			t.Fatal(err)
 		}
 		// It was tried lately, which mustn't hold up what the user asks for.
-		if err := h.store.SetSearched(t.Context(), h.key("import", 5), h.clock); err != nil {
+		if err := h.store.SetSearched(t.Context(), h.key(t.Context(), "import", 5), h.clock); err != nil {
 			t.Fatal(err)
 		}
 		h.pass(t)
@@ -177,7 +177,7 @@ func TestGetsDeletedEpisodesOnceWhenAskedForAll(t *testing.T) {
 	}
 
 	// Getting back what was deleted is about where to go on from, not about what was asked for once.
-	if err := h.store.WantAgain(t.Context(), h.key("episode", 1), h.clock); err != nil {
+	if err := h.store.WantAgain(t.Context(), h.key(t.Context(), "episode", 1), h.clock); err != nil {
 		t.Fatal(err)
 	}
 	h.pass(t)
@@ -239,7 +239,7 @@ func TestADryRunOnlySaysWhatItWouldGet(t *testing.T) {
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(1, 2, 3), names: names}
 	change := threeAhead(torrents.serve(t), config.Stream)
 	h := newHarness(t, nil, s, []string{"s1"}, func(c *config.Config) { change(c); c.DryRun = true })
-	if err := h.store.KeepPack(t.Context(), h.key(kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
+	if err := h.store.KeepPack(t.Context(), h.key(t.Context(), kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
 		t.Fatal(err)
 	}
 	h.getAll(t, 0)
@@ -278,7 +278,7 @@ func TestRefusesToGetWhatIsNotThere(t *testing.T) {
 			if err := h.GetAll(t.Context(), tc.kind, tc.id, tc.season); !errors.Is(err, tc.want) {
 				t.Errorf("got %v, want %v", err, tc.want)
 			}
-			asks, err := h.store.Asks(t.Context(), h.key(kindShow, 1))
+			asks, err := h.store.Asks(t.Context(), h.key(t.Context(), kindShow, 1))
 			for _, id := range []int{80, 81, 91, 92, 93, 1} {
 				if _, asked := asks[id]; asked || err != nil {
 					t.Errorf("asked for episode %d, %v", id, err)

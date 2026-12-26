@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 )
 
 // unmonitor stops Radarr and Sonarr from fetching supervisarr's titles by themselves, from their feeds
@@ -14,48 +16,49 @@ func (s *Supervisor) unmonitor(ctx context.Context, lib *library) error {
 	if err != nil {
 		return err
 	}
-	ours := func(kind string, id int, tags []int, tag int) bool {
-		_, kept := keeps[s.key(kind, id)]
+	ours := func(kind string, id int, d arr.Details, tags []int, tag int) bool {
+		_, kept := keeps[s.key(s.forTitle(ctx, kind, d), kind, id)]
 		return managed(tags, tag) && !kept
 	}
 	var films, shows []int // where they are in lib
 	for i, m := range lib.movies {
-		if m.Monitored && ours(kindFilm, m.ID, m.Tags, lib.forMovies.Tag) {
+		if m.Monitored && ours(kindFilm, m.ID, m.Details, m.Tags, lib.forMovies.Tag) {
 			films = append(films, i)
 		}
 	}
 	for i, sh := range lib.series {
-		if sh.Monitored && ours(kindShow, sh.ID, sh.Tags, lib.forTV.Tag) {
+		if sh.Monitored && ours(kindShow, sh.ID, sh.Details, sh.Tags, lib.forTV.Tag) {
 			shows = append(shows, i)
 		}
 	}
 	var errs []error
 	if len(films) > 0 {
 		errs = append(errs, s.unmonitorIn(ctx, "Radarr", kindFilm, films, s.radarr.Unmonitor,
-			func(i int) (int, string) { return lib.movies[i].ID, lib.movies[i].Title }))
+			func(i int) (int, arr.Details) { return lib.movies[i].ID, lib.movies[i].Details }))
 	}
 	if len(shows) > 0 {
 		errs = append(errs, s.unmonitorIn(ctx, "Sonarr", kindShow, shows, s.sonarr.Unmonitor,
-			func(i int) (int, string) { return lib.series[i].ID, lib.series[i].Title }))
+			func(i int) (int, arr.Details) { return lib.series[i].ID, lib.series[i].Details }))
 	}
 	return errors.Join(errs...)
 }
 
 // unmonitorIn does so in one app, with one call for all of its titles.
-func (s *Supervisor) unmonitorIn(ctx context.Context, app, kind string, found []int, do func(context.Context, []int) error, title func(int) (int, string)) error {
+func (s *Supervisor) unmonitorIn(ctx context.Context, app, kind string, found []int, do func(context.Context, []int) error, about func(int) (int, arr.Details)) error {
 	var ids []int
 	for _, i := range found {
-		id, _ := title(i)
-		ids = append(ids, id)
+		if id, d := about(i); !s.dry(s.forTitle(ctx, kind, d)) {
+			ids = append(ids, id)
+		}
 	}
-	if !s.cfg.DryRun {
-		if err := do(ctx, ids); err != nil {
+	if len(ids) > 0 {
+		if err := do(serverWide(ctx), ids); err != nil {
 			return fmt.Errorf("%s: %w", app, err)
 		}
 	}
 	for _, i := range found {
-		_, name := title(i)
-		if err := s.act(ctx, "unmonitor", kind, name, "it was monitored in "+app+", so "+app+" could download for it without supervisarr", nil); err != nil {
+		_, d := about(i)
+		if err := s.act(s.forTitle(ctx, kind, d), "unmonitor", kind, d.Title, "it was monitored in "+app+", so "+app+" could download for it without supervisarr", nil); err != nil {
 			return err
 		}
 	}

@@ -74,7 +74,7 @@ func (s *Supervisor) tried(ctx context.Context, series int) (map[packed]bool, er
 	if err != nil {
 		return nil, err
 	}
-	show, err := s.store.WantedAgain(ctx, s.key(kindShow, series))
+	show, err := s.store.WantedAgain(ctx, s.key(ctx, kindShow, series))
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (s *Supervisor) tried(ctx context.Context, series int) (map[packed]bool, er
 		if gone {
 			continue
 		}
-		again, err := s.store.WantedAgain(ctx, s.key("episode", g.Episode))
+		again, err := s.store.WantedAgain(ctx, s.key(ctx, "episode", g.Episode))
 		if err != nil {
 			return nil, err
 		}
@@ -115,7 +115,7 @@ func (s *Supervisor) cover(ctx context.Context, episodes []int, left, need map[i
 	for _, id := range episodes {
 		delete(left, id)
 		delete(need, id)
-		if err := s.store.SetSearched(ctx, s.key("episode", id), s.now()); err != nil {
+		if err := s.store.SetSearched(ctx, s.key(ctx, "episode", id), s.now()); err != nil {
 			s.log.Error("could not save a search", "episode", id, "err", err)
 		}
 	}
@@ -148,6 +148,7 @@ func (s *Supervisor) clearPacks(ctx context.Context, lib *library) error {
 		if i < 0 || len(seasons[hash]) < 2 && (s.torrents == nil || len(holds[hash]) < 2) {
 			continue
 		}
+		ctx := s.forTitle(ctx, kindShow, lib.series[i].Details)
 		imported, err := s.sonarr.Imported(ctx, d.Series, hash)
 		if err != nil {
 			return err
@@ -162,7 +163,7 @@ func (s *Supervisor) clearPacks(ctx context.Context, lib *library) error {
 			continue
 		}
 		if d.Path != "" {
-			if err := s.store.KeepPack(ctx, s.key(kindShow, d.Series), store.Pack{Hash: hash, Name: d.Name, Path: d.Path}); err != nil {
+			if err := s.store.KeepPack(ctx, s.key(ctx, kindShow, d.Series), store.Pack{Hash: hash, Name: d.Name, Path: d.Path}); err != nil {
 				return err
 			}
 		}
@@ -201,14 +202,14 @@ func (s *Supervisor) stillImporting(ctx context.Context, d arr.Download, holds [
 // fromPacks imports the episodes in need that are in a pack from before, and takes them out of need.
 // The torrent client has the pack already, and Sonarr won't take the same one twice.
 func (s *Supervisor) fromPacks(ctx context.Context, sh arr.Series, episodes []arr.Episode, need map[int]bool) error {
-	packs, err := s.store.Packs(ctx, s.key(kindShow, sh.ID))
+	packs, err := s.store.Packs(ctx, s.key(ctx, kindShow, sh.ID))
 	if err != nil || len(packs) == 0 {
 		return err
 	}
 	// One that didn't import the last time is searched for instead.
 	fresh := map[int]string{}
 	for _, e := range episodes {
-		ok, err := s.due(ctx, s.key("import", e.ID), nil)
+		ok, err := s.due(ctx, s.key(ctx, "import", e.ID), nil)
 		if err != nil {
 			return err
 		}
@@ -216,11 +217,11 @@ func (s *Supervisor) fromPacks(ctx context.Context, sh arr.Series, episodes []ar
 			continue
 		}
 		fresh[e.ID] = episodeName(sh.Title, e)
-		if err := s.store.SetSearched(ctx, s.key("import", e.ID), s.now()); err != nil {
+		if err := s.store.SetSearched(ctx, s.key(ctx, "import", e.ID), s.now()); err != nil {
 			return err
 		}
 	}
-	turnedDown, err := s.store.SwappedOut(ctx, s.key(kindShow, sh.ID))
+	turnedDown, err := s.store.SwappedOut(ctx, s.key(ctx, kindShow, sh.ID))
 	if err != nil {
 		return err
 	}

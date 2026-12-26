@@ -16,24 +16,31 @@ import (
 // fetch finds releases for managed titles that are missing files, newest title first.
 func (s *Supervisor) fetch(ctx context.Context, lib *library) error {
 	deadline := s.now().Add(searchBudget)
+	// Those that are only tried out mustn't take the time of the rest.
+	groups := []bool{s.cfg.DryRun}
+	if s.limits().On {
+		groups = []bool{false, true}
+	}
 	// A problem with one app doesn't hold up the other.
 	var errs []error
-	if s.radarr != nil && !lib.forMovies.full {
-		if err := s.fetchMovies(ctx, lib, deadline); err != nil {
-			errs = append(errs, fmt.Errorf("radarr: %w", err))
+	for _, dry := range groups {
+		if s.radarr != nil && !lib.forMovies.full {
+			if err := s.fetchMovies(ctx, lib, dry, deadline); err != nil {
+				errs = append(errs, fmt.Errorf("radarr: %w", err))
+			}
 		}
-	}
-	if s.sonarr != nil && !lib.forTV.full {
-		if err := s.fetchShows(ctx, lib, deadline); err != nil {
-			errs = append(errs, fmt.Errorf("sonarr: %w", err))
+		if s.sonarr != nil && !lib.forTV.full {
+			if err := s.fetchShows(ctx, lib, dry, deadline); err != nil {
+				errs = append(errs, fmt.Errorf("sonarr: %w", err))
+			}
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline time.Time) (err error) {
+func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, deadline time.Time) (err error) {
 	movies := slices.DeleteFunc(slices.Clone(lib.movies), func(m arr.Movie) bool {
-		return !managed(m.Tags, lib.forMovies.Tag) || m.HasFile || !m.IsAvailable
+		return !managed(m.Tags, lib.forMovies.Tag) || m.HasFile || !m.IsAvailable || s.dry(s.forTitle(ctx, kindFilm, m.Details)) != dry
 	})
 	if len(movies) == 0 {
 		return nil
@@ -50,6 +57,7 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline tim
 		if !s.now().Before(deadline) {
 			return nil
 		}
+		ctx := s.forTitle(ctx, kindFilm, m.Details)
 		if wait, err := s.fromCollection(ctx, m); err != nil || wait {
 			if err != nil {
 				s.log.Error("could not get a film from a collection", "title", m.Title, "err", err)
@@ -67,7 +75,7 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, deadline tim
 }
 
 func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
-	key := s.key("movie", m.ID)
+	key := s.key(ctx, "movie", m.ID)
 	if due, err := s.due(ctx, key, nil); err != nil || !due {
 		return err
 	}
@@ -117,8 +125,10 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 	return s.nothing(ctx, kindFilm, m.Title, len(found), len(ranked))
 }
 
-func (s *Supervisor) fetchShows(ctx context.Context, lib *library, deadline time.Time) (err error) {
-	shows := slices.DeleteFunc(slices.Clone(lib.series), func(sh arr.Series) bool { return !managed(sh.Tags, lib.forTV.Tag) })
+func (s *Supervisor) fetchShows(ctx context.Context, lib *library, dry bool, deadline time.Time) (err error) {
+	shows := slices.DeleteFunc(slices.Clone(lib.series), func(sh arr.Series) bool {
+		return !managed(sh.Tags, lib.forTV.Tag) || s.dry(s.forTitle(ctx, kindShow, sh.Details)) != dry
+	})
 	if len(shows) == 0 {
 		return nil
 	}
@@ -134,7 +144,7 @@ func (s *Supervisor) fetchShows(ctx context.Context, lib *library, deadline time
 		if !s.now().Before(deadline) {
 			return nil
 		}
-		if err := s.fetchShow(ctx, sh, queued, deadline); err != nil {
+		if err := s.fetchShow(s.forTitle(ctx, kindShow, sh.Details), sh, queued, deadline); err != nil {
 			s.log.Error("could not search", "title", sh.Title, "err", err)
 		}
 	}
@@ -150,7 +160,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if err != nil {
 		return err
 	}
-	asked, err := s.store.Asks(ctx, s.key(kindShow, sh.ID))
+	asked, err := s.store.Asks(ctx, s.key(ctx, kindShow, sh.ID))
 	if err != nil {
 		return err
 	}
@@ -186,7 +196,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		if !need[e.ID] {
 			continue
 		}
-		ok, err := s.due(ctx, s.key("episode", e.ID), e.Aired)
+		ok, err := s.due(ctx, s.key(ctx, "episode", e.ID), e.Aired)
 		if err != nil {
 			return err
 		}
@@ -197,7 +207,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 			order = append(order, e.Season)
 		}
 		due[e.Season] = append(due[e.Season], e)
-		last, err := s.store.LastSearch(ctx, s.key("episode", e.ID))
+		last, err := s.store.LastSearch(ctx, s.key(ctx, "episode", e.ID))
 		if err != nil {
 			return err
 		}
@@ -282,7 +292,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		s.logSearch(ctx, target, releases, grabbed, len(failed), searched)
 	}
 	for _, e := range episodes {
-		key := s.key("episode", e.ID)
+		key := s.key(ctx, "episode", e.ID)
 		if !left[e.ID] {
 			if err := s.store.SetSearched(ctx, key, s.now()); err != nil {
 				return err
@@ -380,7 +390,7 @@ func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, episodes []ar
 // searched notes that episodes were searched for, and with again that they should be tried again soon.
 func (s *Supervisor) searched(ctx context.Context, episodes []arr.Episode, again bool) error {
 	for _, e := range episodes {
-		key := s.key("episode", e.ID)
+		key := s.key(ctx, "episode", e.ID)
 		if err := s.store.SetSearched(ctx, key, s.now()); err != nil {
 			return err
 		}
@@ -445,7 +455,7 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 		do = func() error { return s.sonarr.GrabWanted(ctx, r, t.ID) }
 	}
 	err := s.act(ctx, "grab", t.Kind, t.Title, fmt.Sprintf("%s: %s (%d seeders)", why, r.Title, r.Seeders), do)
-	if err != nil || s.cfg.DryRun {
+	if err != nil || s.dry(ctx) {
 		return err
 	}
 	s.logGrab(ctx, t, r)
@@ -494,8 +504,8 @@ func (s *Supervisor) nothing(ctx context.Context, kind, name string, found, fail
 }
 
 // key names a search. A dry run keeps its own, so it doesn't delay the first real search.
-func (s *Supervisor) key(kind string, id int) string {
-	if s.cfg.DryRun {
+func (s *Supervisor) key(ctx context.Context, kind string, id int) string {
+	if s.dry(ctx) {
 		kind = "dry-run/" + kind
 	}
 	return fmt.Sprintf("%s/%d", kind, id)

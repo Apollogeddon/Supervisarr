@@ -38,8 +38,9 @@ type rig struct {
 	radarr, sonarr *app
 	fakes          *fakes
 	libraries      config.Libraries
-	ahead          int  // episodes of a show in stream mode, or 0 for all of them
-	torrents       bool // whether supervisarr chooses the files in the torrent client
+	ahead          int      // episodes of a show in stream mode, or 0 for all of them
+	torrents       bool     // whether supervisarr chooses the files in the torrent client
+	only           []string // the titles to act on, or none for all of them
 }
 
 // pass runs one pass with a new database, and returns the folder it's in.
@@ -57,7 +58,7 @@ func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist .
 	t.Helper()
 	cfg := config.Default()
 	cfg.DryRun = dryRun
-	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag}
+	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag, Only: r.only}
 	cfg.Download.MinFreeSpaceGB, cfg.Stream.Ahead = 0, r.ahead
 	cfg.Libraries, cfg.Plex.URL = r.libraries, r.fakes.url
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
@@ -176,6 +177,16 @@ func TestRealApps(t *testing.T) {
 	})
 	t.Run("a dry run changes nothing", func(t *testing.T) {
 		r.pass(t, true, config.Stream, "m603")
+		r.wantGrabs(t)
+		if n := len(r.radarr.titles(t, "movie")) + len(r.sonarr.titles(t, "series")); n != 3 {
+			t.Errorf("%d titles left, want 3", n)
+		}
+		r.wantMonitored(t, true)
+	})
+	t.Run("nor does it for titles that are not live", func(t *testing.T) {
+		some := r
+		some.only = []string{"no such title"}
+		some.pass(t, false, config.Stream, "m603")
 		r.wantGrabs(t)
 		if n := len(r.radarr.titles(t, "movie")) + len(r.sonarr.titles(t, "series")); n != 3 {
 			t.Errorf("%d titles left, want 3", n)

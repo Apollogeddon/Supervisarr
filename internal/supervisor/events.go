@@ -116,10 +116,11 @@ func (s *Supervisor) findStuck(ctx context.Context, lib *library) error {
 		tvdb[sh.ID] = sh.TVDB
 	}
 	for _, t := range st.Titles {
-		if !t.Stuck(s.now()) {
+		ctx := s.forTitle(ctx, t.Kind, t.About)
+		if s.dry(ctx) || !t.Stuck(s.now()) {
 			continue
 		}
-		e := store.Event{At: s.now(), Key: s.key(t.Kind, t.ID), What: eventStuck, Kind: t.Kind, Title: t.Title, Message: "Not found in two days: " + t.Reason}
+		e := store.Event{At: s.now(), Key: s.key(ctx, t.Kind, t.ID), What: eventStuck, Kind: t.Kind, Title: t.Title, Message: "Not found in two days: " + t.Reason}
 		if t.Kind == kindFilm {
 			e.TMDB = tmdb[t.ID]
 		} else {

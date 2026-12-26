@@ -59,7 +59,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
      ghcr.io/apollogeddon/supervisarr:latest
    ```
 
-4. Read the log. Once you are happy with what it would do, set `dry_run: false` and restart it.
+4. Read the log. Once you are happy with what it would do, set `dry_run: false` and restart it. To try it on a few titles first, list them in `watchlist.only`: it acts on those, and goes on only logging what it would do for the rest.
 
 To send these titles to their own download client, give that client the same tag as `watchlist.tag` in Radarr and Sonarr.
 
@@ -149,7 +149,7 @@ supervisarr answers the parts of [Seerr](https://github.com/seerr-team/seerr)'s 
 Good to know:
 
 - Answers about your titles can be a minute old.
-- A dry run refuses requests.
+- A dry run refuses requests, and so does a title that `watchlist.only` leaves out.
 - A request is always for a whole show, whichever seasons were asked for.
 - A show can only be asked for after a search has found it, as Sonarr can't look one up by its TMDB ID.
 - Shows have no poster in the API, as Seerr's posters come from TMDB and Sonarr's don't.

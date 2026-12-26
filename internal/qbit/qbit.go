@@ -28,6 +28,8 @@ var (
 type Client struct {
 	base, username, password string
 	http                     *http.Client
+	// Allow is asked before anything is changed, if set.
+	Allow func(context.Context) error
 }
 
 // New returns a client for the server at base. Without a username it doesn't log in.
@@ -69,6 +71,11 @@ func (c *Client) Files(ctx context.Context, hash string) ([]File, error) {
 func (c *Client) Want(ctx context.Context, hash string, indexes []int, want bool) error {
 	if len(indexes) == 0 {
 		return nil
+	}
+	if c.Allow != nil {
+		if err := c.Allow(ctx); err != nil {
+			return fmt.Errorf("torrents/filePrio: %w", err)
+		}
 	}
 	ids := make([]string, len(indexes))
 	for i, n := range indexes {

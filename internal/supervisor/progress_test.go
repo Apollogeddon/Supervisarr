@@ -247,7 +247,7 @@ func TestTakesMoreFromAPackThatIsThere(t *testing.T) {
 			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(1, 2), single: singles(50, allSix...), inPack: tc.files}
 			change := follow(&viewer{history: []obj{saw(2, 1)}}, t, 2)
 			h := newHarness(t, nil, s, []string{"s1"}, func(c *config.Config) { change(c); c.DryRun = tc.dryRun })
-			key := h.key("series", 1)
+			key := h.key(t.Context(), "series", 1)
 			if err := h.store.KeepPack(t.Context(), key, store.Pack{Hash: "ABC", Name: "The Pack", Path: "/downloads/pack"}); err != nil {
 				t.Fatal(err)
 			}
