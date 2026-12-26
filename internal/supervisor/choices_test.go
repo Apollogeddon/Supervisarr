@@ -60,7 +60,7 @@ func pick(o copies, scope Scope, from int, releases ...Copy) picker {
 }
 
 // says is a choice in short: its releases, and the episodes that each replaces.
-func says(choices []Choice) (out []string) {
+func listed(choices []Choice) (out []string) {
 	for _, c := range choices {
 		var parts []string
 		for _, p := range c.Parts {
@@ -81,24 +81,24 @@ func TestWidensASwapOnlyToWorseCopies(t *testing.T) {
 	have := ofSeasons("a:web", "a:web", "b:web", "c:disc")
 	all := rel("all", disc, eps(1, 2, 3, 4)...)
 	good, _ := pick(have, "", 101, all).choices()
-	equal(t, "suggested", says(good), []string{"all[101 102 201 202 301 302]"})
+	equal(t, "suggested", listed(good), []string{"all[101 102 201 202 301 302]"})
 	if stays := good[0].Stays; len(stays) != 2 || stays[0].Season != 4 {
 		t.Errorf("stays %+v", stays)
 	}
 	// The one that it's opened from goes whatever its rating is.
 	good, _ = pick(have, "", 401, rel("worse", web, eps(1, 2, 3, 4)...)).choices()
-	equal(t, "from the best", says(good), []string{"worse[401 402]"})
+	equal(t, "from the best", listed(good), []string{"worse[401 402]"})
 	for scope, want := range map[Scope]string{
 		ScopeShow: "all[101 102 201 202 301 302 401 402]", ScopeSeason(4): "all[401 402]", ScopeEpisode(402): "all[402]",
 	} {
 		good, _ = pick(have, scope, 101, all).choices()
-		equal(t, string(scope), says(good), []string{want})
+		equal(t, string(scope), listed(good), []string{want})
 	}
 	// A better score counts when the quality is the same.
 	have.have[6].score, have.have[7].score = 5, 0
 	all.Score = 3
 	good, _ = pick(have, "", 101, all).choices()
-	equal(t, "by score", says(good), []string{"all[101 102 201 202 301 302 402]"})
+	equal(t, "by score", listed(good), []string{"all[101 102 201 202 301 302 402]"})
 }
 
 func TestOffersPacksAndMixes(t *testing.T) {
@@ -128,7 +128,7 @@ func TestOffersPacksAndMixes(t *testing.T) {
 		"one episode from a pack":      {one, ScopeEpisode(201), []Copy{rel("e", disc, 201), rel("s2", disc, eps(2)...)}, []string{"s2[201]", "e[201]"}},
 	} {
 		good, _ := pick(c.have, c.scope, 101, c.releases...).choices()
-		equal(t, name, says(good), c.want)
+		equal(t, name, listed(good), c.want)
 		if name == "a mix with something missing" {
 			if m := good[0].Missing; len(m) != 3 || m[0].ID != 201 || m[2].ID != 302 {
 				t.Errorf("missing %+v", m)

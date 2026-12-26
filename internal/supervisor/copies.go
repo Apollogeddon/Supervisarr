@@ -167,6 +167,10 @@ func (s *Supervisor) ownedShow(ctx context.Context, id int) (copies, error) {
 // inSwap is every download that a swap waits for, by its hash in lower case. The swap sees to those.
 func (s *Supervisor) inSwap(ctx context.Context) (map[string]bool, error) {
 	swaps, err := s.store.Replacing(ctx)
+	return waitedFor(swaps), err
+}
+
+func waitedFor(swaps map[string]store.Replacing) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range swaps {
 		for _, p := range r.Parts {
@@ -175,7 +179,7 @@ func (s *Supervisor) inSwap(ctx context.Context) (map[string]bool, error) {
 			}
 		}
 	}
-	return out, err
+	return out
 }
 
 // moving is the start of replacing a copy.

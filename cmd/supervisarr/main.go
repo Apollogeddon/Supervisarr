@@ -15,6 +15,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/health"
+	"github.com/Apollogeddon/supervisarr/internal/logs"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
@@ -54,10 +55,28 @@ func main() {
 	}
 }
 
+// source is what the pages show.
+type source struct {
+	*supervisor.Supervisor
+	*logs.Log
+}
+
 func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger) (err error) {
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
+	}
+	kept, problem := logs.Open(cfg.DataDir, cfg.Plex.Token, cfg.Radarr.APIKey, cfg.Sonarr.APIKey, cfg.Web.Password, cfg.Web.APIKey, cfg.TorrentClient.Password)
+	defer func() {
+		if err != nil {
+			// The caller prints it, which the page would never show.
+			slog.New(kept.Handler()).Error("stopped", "err", err)
+		}
+		_ = kept.Close()
+	}()
+	log = slog.New(slog.NewMultiHandler(log.Handler(), kept.Handler()))
+	if problem != nil {
+		log.Warn("the log is only kept until supervisarr stops", "err", problem)
 	}
 	st, err := store.Open(ctx, cfg.DataDir)
 	if err != nil {
@@ -85,7 +104,7 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 		mux.Handle("/api/v1/", web.NewAPI(sup, cfg.Web.APIKey, version, log, soon))
 	}
 	if cfg.Web.Password != "" {
-		mux.Handle("/", web.New(sup, cfg.Web.Password, log, soon))
+		mux.Handle("/", web.New(source{sup, kept}, cfg.Web.Password, log, soon))
 	}
 	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
 	failed := make(chan error, 1)
@@ -93,6 +112,7 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	defer func() { _ = srv.Close() }()
 
 	go sup.KeepForYou(ctx)
+	go sup.WatchHealth(ctx)
 
 	tick := time.NewTicker(cfg.Interval)
 	defer tick.Stop()

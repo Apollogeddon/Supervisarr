@@ -214,7 +214,7 @@ func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
 		r := c.Parts[0]
 		out.Name, out.About, out.Release = copyName(r.Release), aboutCopy(r), r.Title
 		if o.Kind != "movie" {
-			out.Name = sentence(holds(r)) + ", " + out.Name
+			out.Name = sentence(inside(r)) + ", " + out.Name
 		}
 		return out
 	}
@@ -309,8 +309,8 @@ func sizeOf(n int64) string {
 	return bytesOf(rounded(n))
 }
 
-// holds is which part of a show a release has.
-func holds(c supervisor.Copy) string {
+// inside is which part of a show a release has.
+func inside(c supervisor.Copy) string {
 	var in []supervisor.Held
 	for _, e := range c.Has {
 		in = append(in, supervisor.Held{ID: e.ID, Season: e.Season, Number: e.Number})

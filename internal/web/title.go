@@ -112,6 +112,12 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 		why.Tab, why.Path, why.Link = "Titles", r.URL.Path, "Try again"
 		h.fail(w, http.StatusBadGateway, why)
 	default:
+		h.hideSecrets(d.History)
+		if d.Swap != nil {
+			for i := range d.Swap.Rows {
+				d.Swap.Rows[i].Why = h.source.Redact(d.Swap.Rows[i].Why) // it can have what the app answered
+			}
+		}
 		h.render(w, http.StatusOK, "title", newTitlePage(d, r.URL.Query().Get("done"), h.now()))
 	}
 }
@@ -198,8 +204,8 @@ func newLead(t supervisor.TitleStatus, now time.Time) (lead string, more []strin
 			more = append(more, sentence(place{u.Season, supervisor.Episode{Number: u.Episode}}.String())+" comes out "+strings.TrimPrefix(comesOut(u, now), "Out ")+".")
 		}
 	}
-	if t.CanSearch() && t.Reason != "" {
-		if part := missing(t); part != "" {
+	if t.CanSearch() && (t.Reason != "" || t.NoIndexer) {
+		if part := missing(t); part != "" && !t.NoIndexer {
 			more = append(more, "Can't find "+part+" yet.")
 		}
 		more = append(more, problem(t)+" "+looksAgain(t, now))

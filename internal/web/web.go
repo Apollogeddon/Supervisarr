@@ -16,16 +16,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/logs"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
 const (
 	loadTimeout = 45 * time.Second
-	// linkTimeout is how long Activity waits to know which titles have a page. It does without.
+	// linkTimeout is how long Logs waits to know which titles have a page. It does without.
 	linkTimeout = 3 * time.Second
-	// shownDecisions is how many decisions Activity lists.
-	shownDecisions = 200
 )
 
 //go:embed pages.html
@@ -60,6 +59,8 @@ func words(text string) []word {
 type Source interface {
 	Status(ctx context.Context) (supervisor.Status, error)
 	Decisions(ctx context.Context, limit int) ([]store.Decision, error)
+	Lines() []logs.Line
+	Redact(text string) string
 	SearchNow(ctx context.Context, kind string, id int) error
 	OfferSwap(ctx context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error)
 	Swap(ctx context.Context, kind string, id int, pick supervisor.Picked) error
@@ -92,6 +93,7 @@ type handler struct {
 	now    func() time.Time
 	guard  *guard
 	pages  *template.Template
+	paths  paths
 }
 
 // New returns the pages' handler, which asks for password. wake is called when a pass should run at
@@ -107,7 +109,8 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /new", h.guard.protect(h.pickOffer))
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
-	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
+	mux.HandleFunc("GET /logs", h.guard.protect(h.logs))
+	mux.HandleFunc("GET /activity", h.guard.protect(movedActivity))
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))
 	mux.HandleFunc("POST /again", h.guard.protect(h.act(whole(source.GetAgain), "again")))
 	mux.HandleFunc("POST /swap", h.guard.protect(h.act(picked(source.Swap), "swap")))
@@ -273,8 +276,15 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 		h.unreadable(w, r, map[string]string{"overview": "Overview", "titles": "Titles"}[page], err)
 		return
 	}
-	h.render(w, http.StatusOK, page, view(st, newNotices(st, r.URL.Query().Get("done"), h.now())))
+	top := newNotices(st, r.URL.Query().Get("done"), h.now())
+	for i := range top.Warnings {
+		top.Warnings[i].Detail = h.source.Redact(top.Warnings[i].Detail)
+	}
+	h.render(w, http.StatusOK, page, view(st, top))
 }
+
+// onHold is why nothing is downloaded.
+const onHold = "Downloads are on hold, as there is too little free space. Delete something you've finished with."
 
 func newNotices(st supervisor.Status, done string, now time.Time) notices {
 	v := notices{DryRun: st.DryRun, Trial: trial(st.Limits), Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
@@ -286,7 +296,7 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 		}
 	}
 	if st.Last.Full {
-		v.Warnings = append(v.Warnings, warning{Text: "Downloads are on hold, as there is too little free space. Delete something you've finished with."})
+		v.Warnings = append(v.Warnings, warning{Text: onHold})
 	}
 	for _, p := range st.Problems {
 		v.Warnings = append(v.Warnings, warning{"Some titles are missing from this page.", p.Error()})
@@ -296,14 +306,14 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 
 // trial says for how many titles supervisarr is live, or nothing when that's all of them.
 func trial(l supervisor.Limits) *warning {
-	const rest = "For the rest it changes nothing, and Activity says what it would do. That's set by `watchlist.only` in the configuration file."
+	const rest = "For the rest it changes nothing, and Logs shows what it would do. That's set by `watchlist.only` in the configuration file."
 	switch {
 	case !l.On:
 		return nil
 	case !l.Known:
 		return &warning{"Only some titles are live.", rest}
 	case l.Titles == 0:
-		return &warning{"No title is live.", "Nothing on your watchlist is in the configuration file's `watchlist.only`, so supervisarr changes nothing and Activity says what it would do."}
+		return &warning{"No title is live.", "Nothing on your watchlist is in the configuration file's `watchlist.only`, so supervisarr changes nothing and Logs shows what it would do."}
 	case l.Titles == 1:
 		return &warning{"Only 1 title is live.", rest}
 	}

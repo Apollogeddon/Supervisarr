@@ -277,3 +277,28 @@ func TestSaysWhatACopyIs(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestLogsHaveSwaps(t *testing.T) {
+	now := time.Now()
+	f := &fakeSource{pages: []supervisor.Page{{Kind: "movie", ID: 5, Title: "Pell"}, {Kind: "series", ID: 4, Title: "Fog & Tide"}}}
+	want := map[string]string{
+		"replace": "Swapped %s for another copy", "not swap": "Kept your copy of %s, as the new one didn&#39;t work", "stop swap": "Stopped swapping %s",
+		"lose": "Lost a copy of %s", "remove old": "Removed an old download of %s", "look for swap": "Started looking for another copy of %s",
+		"wait to swap": "Couldn&#39;t find another copy of %s yet",
+	}
+	for action := range want {
+		f.decisions = append(f.decisions, store.Decision{At: now, Action: action, Kind: "movie", Title: "Pell", Reason: "x"})
+	}
+	f.decisions = append(f.decisions, store.Decision{At: now, Action: "replace", Kind: "series", Title: "Fog & Tide S02E03", Reason: "x"})
+	want["episode"] = "Swapped season 2, episode 3 of %s for another copy"
+	_, body, _ := send(t, f, get("/logs?show=decisions"))
+	for action, text := range want {
+		link := `<a href="/title/movie/5">Pell</a>`
+		if action == "episode" {
+			link = `<a href="/title/series/4">Fog &amp; Tide</a>`
+		}
+		if text = strings.Replace(text, "%s", link, 1); !strings.Contains(body, text) {
+			t.Errorf("%s: no %q", action, text)
+		}
+	}
+}

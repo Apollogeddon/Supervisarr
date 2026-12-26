@@ -10,6 +10,7 @@
 <link rel="manifest" href="/assets/manifest.json">
 <link rel="stylesheet" href="/assets/style.css">
 {{if ne . "Log in"}}<script src="/assets/refresh.js" defer></script>
+{{end}}{{if eq . "Logs"}}<script src="/assets/logs.js" defer></script>
 {{end}}</head>{{end}}
 
 {{define "brand"}}<span class="brand-mark">{{icon "clipboard-check"}}</span> supervisarr{{end}}
@@ -17,7 +18,7 @@
 {{define "nav"}}<li><a class="nav-link" href="/"{{if eq . "Overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}<span>Overview</span></a></li>
 <li><a class="nav-link" href="/titles"{{if eq . "Titles"}} aria-current="page"{{end}}>{{icon "tv"}}<span>Titles</span></a></li>
 {{if forYou}}<li><a class="nav-link" href="/for-you"{{if eq . "For You"}} aria-current="page"{{end}}>{{icon "sparkles"}}<span>For You</span></a></li>
-{{end}}<li><a class="nav-link" href="/activity"{{if eq . "Activity"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Activity</span></a></li>{{end}}
+{{end}}<li><a class="nav-link" href="/logs"{{if eq . "Logs"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Logs</span></a></li>{{end}}
 
 {{define "logout"}}<form method="post" action="/logout"><button class="nav-button">{{icon "log-out"}}<span>Log out</span></button></form>{{end}}
 
@@ -111,7 +112,7 @@
 </section>
 {{else}}{{template "none"}}{{end}}
 {{if and .Way .Trouble}}<p class="trouble">{{icon "triangle-alert"}}<span>{{.Trouble}} <a href="#needs">See what that stops</a></span></p>{{end}}
-{{if or .Way .Broken .Needs}}<div class="pair">
+{{if or .Way .Broken .Troubles .Needs}}<div class="pair">
 {{if .Way}}<section>
 <header class="section-top"><h2>On its way</h2></header>
 <ul class="rows">
@@ -123,11 +124,15 @@
 {{if .MoreWay}}<p><a href="/titles?show=coming">See all {{.MoreWay}}</a></p>{{end}}
 {{with .Usual}}<p class="quiet">Titles usually take about {{.}} to arrive.</p>{{end}}
 </section>{{end}}
-{{if or .Broken .Needs}}<section id="needs">
+{{if or .Broken .Troubles .Needs}}<section id="needs">
 <header class="section-top"><h2>Needs a look</h2></header>
 {{range .Broken}}<div class="card need">
 <h3>{{.Says}}</h3><p>{{.Stops}}</p>
 <details data-key="broken {{.Name}}"><summary>Details</summary><p>{{.Detail}}</p></details>
+</div>
+{{end}}{{range .Troubles}}<div class="card need">
+<h3>{{if .Path}}<a href="{{.Path}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{.Says}}</h3><p>{{.Stops}}</p>
+{{if .Details}}<details data-key="trouble {{.Key}}"><summary>Details</summary>{{if eq (len .Details) 1}}<p>{{index .Details 0}}</p>{{else}}<ul>{{range .Details}}<li>{{.}}</li>{{end}}</ul>{{end}}</details>{{end}}
 </div>
 {{end}}{{range .Needs}}<div class="card need">
 <h3>{{.What}} <a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3><p>{{.Why}}</p>
@@ -142,8 +147,8 @@
 {{range .Soon}}<li><p class="quiet">{{.Day}}</p><div><h3><a href="{{.Path}}">{{.Title}}</a></h3><p class="quiet">{{.Part}}</p></div></li>
 {{end}}</ul>
 </section>{{end}}
-<div class="foot">{{if .Connections}}<details data-key="connections"><summary>{{if .Broken}}Connections{{else}}Everything is connected{{end}}</summary>
-<ul>{{range .Connections}}<li>{{.Name}}: {{.State}}. {{.Detail}}</li>{{end}}{{if not .Way}}{{with .Usual}}<li>Titles usually take about {{.}} to arrive.</li>{{end}}{{end}}</ul></details>{{end}}
+<div class="foot">{{if .Connections}}<details data-key="connections"><summary>{{.Summary}}</summary>
+<ul>{{range .Connections}}<li>{{.Name}}: {{.State}}. {{.Detail}}</li>{{end}}{{range .Checks}}<li>{{.}}</li>{{end}}{{if not .Way}}{{with .Usual}}<li>Titles usually take about {{.}} to arrive.</li>{{end}}{{end}}</ul></details>{{end}}
 {{with .Checked}}<p>{{.}}</p>{{end}}</div>
 {{template "bottom" "Overview"}}{{end}}
 
@@ -321,11 +326,34 @@
 <div class="card empty" id="failed">{{icon "triangle-alert"}}<h1>{{.What}}</h1><p>{{template "words" .Instead}}</p><a class="btn btn-secondary" href="{{.Path}}">{{.Link}}</a></div>
 {{template "bottom" .Tab}}{{end}}
 
-{{define "activity"}}{{template "top" "Activity"}}
-<h1>Activity</h1>
-{{if .}}{{template "events" .}}
-{{else}}<div class="empty">{{icon "scroll-text"}}<p>Nothing yet. What supervisarr does with your watchlist is listed here.</p></div>{{end}}
-{{template "bottom" "Activity"}}{{end}}
+{{define "logs"}}{{template "top" "Logs"}}
+<header class="section-top log-top"><h1 tabindex="-1">Logs</h1><button type="button" class="btn btn-quiet" id="pause" hidden>Pause updates</button></header>
+<form class="find-box" method="get" action="/logs" role="search">{{icon "search"}}<label class="sr-only" for="find">Search the log</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Search the log" autocomplete="off" spellcheck="false" enterkeyhint="search">
+{{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}<span class="sr-only" id="found" role="status"></span></form>
+<nav class="chips" aria-label="Show">
+{{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
+{{end}}</nav>
+<div class="fresh" role="status"></div>
+<div id="log" data-count="{{.Count}}">
+{{with .Problem}}<div class="alert alert-warn">{{icon "triangle-alert"}}<div><p>supervisarr couldn't read its decisions, so they are missing here.</p><details data-key="problem"><summary>Details</summary><p>{{.}}</p></details></div></div>{{end}}
+{{range .Days}}<section>
+<h2>{{.Day}}</h2>
+<ol>
+{{range .List}}<li><time datetime="{{.Stamp}}" title="{{.Full}}">{{.At}}</time><span class="tag {{.Tag.Tone}}">{{.Tag.Text}}</span>
+<div>{{with .Event}}<p>{{.Before}}{{if .Path}}<a href="{{.Path}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{.After}}</p>
+{{range $i, $why := .Why}}{{if eq $i 0}}<p class="quiet reason">{{.Text}}</p>{{end}}{{end}}
+{{if gt (len .Why) 1}}<details data-key="{{.Key}}"><summary>All {{len .Why}} reasons</summary>{{range .Why}}<p><time>{{.At}}</time><span class="reason">{{.Text}}</span></p>{{end}}</details>{{end}}
+{{else}}<p>{{.Text}}</p>
+{{with .Fields}}<dl>{{range .}}<div><dt>{{.Name}}</dt> <dd>{{.Value}}{{if .All}}<details><summary>All of it</summary><p>{{.All}}</p></details>{{end}}</dd></div>{{end}}</dl>{{end}}
+{{with .Often}}<p class="quiet">{{.}}</p>{{end}}{{end}}</div></li>
+{{end}}</ol>
+</section>
+{{else}}<div class="empty">{{icon "scroll-text"}}{{if .Filter.Find}}<p>Nothing {{range .Kinds}}{{if and .On $.Filter.Show}}under {{.Name}} {{end}}{{end}}has every word of “{{.Filter.Find}}”.</p><p><a href="{{.Wider}}">{{if .Filter.Show}}Search the whole log{{else}}Clear the search{{end}}</a></p>{{else}}<p>{{.None}}</p>{{end}}</div>
+{{end}}</div>
+<div class="foot">{{if .More}}<p>These are the newest {{.Count}}. Search to find older ones.</p>{{end}}
+<p>Decisions stay for 90 days, and the rest for as long as there is room.</p>
+<noscript><p>Reload the page for newer entries.</p></noscript></div>
+{{template "bottom" "Logs"}}{{end}}
 
 {{define "login"}}{{template "head" "Log in"}}
 <body>
