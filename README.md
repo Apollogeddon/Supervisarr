@@ -14,11 +14,11 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Works with both kinds of download client.**
   - `download` mode, for a client such as qBittorrent, stops when disk space runs low, and leaves a pack that is mostly episodes you don't need yet, unless it can choose the files.
   - `stream` mode, for a client such as [distribyted](https://github.com/Apollogeddon/distribyted), takes such a pack when single episodes have too few seeders, or first if it can choose the files, as only what you play takes space.
-- **Gets the next episodes, not the whole show.** It has the next 3 ready from the last one you watched in Plex, even if that was before you added the show, and gets more as you watch. On a show's page, **Start from** picks any other episode, or the latest 3. Set `ahead` for another number, or to 0 in `stream` mode for the whole show.
+- **Gets the next episodes, not the whole show.** It has the next 3 ready from the last one you watched in Plex, even if that was before you added the show, and gets more as you watch. On a show's page, **Start from** picks any other episode, or the latest 3. You can also tap an episode there: it asks first, then starts from that one. **Get season** and **Get all** fetch every episode that is out, and any you deleted, without changing where you're up to. They stay with the rest of your watchlist, where **Keep** has a show for good. Set `ahead` for another number, or to 0 in `stream` mode for the whole show.
 - **Takes shows as they are shared.** Single episodes, season packs and packs of several seasons all count, and a pack with enough seeders goes first when you want all of it. When you only want the next few episodes, it still takes a pack first if it can choose the files (see below): the best one that has them all, of one season or several, by quality, then score, then seeders. It then only takes single episodes while a season airs, or in its first two weeks after, when no pack has them. If it can't choose the files, it looks for each episode before settling for a pack. From a pack of several seasons it takes only the episodes you lack, and never one you deleted. When you need more of them, it has Sonarr import them from the pack you already have.
 - **Takes only the files you want.** Give it your torrent client as `torrent_client` and it chooses the files in a pack: the next episodes, or one film of a collection. qBittorrent doesn't download the others, and distribyted leaves them out of its folders. As you watch, it turns on the next file and has Sonarr import that, on into the pack's later seasons, without another search. Radarr and Sonarr still find, fetch and import everything. A collection is only taken when a film has no release of its own with enough seeders.
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
-- **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Add**.
+- **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Stream**.
 - **Uses the ratings you prefer.** Set `plex.ratings` to `tmdb` and every film library in Plex shows and sorts by TMDB's ratings, as shows already do.
 - **Keeps your favourites.** Press **Keep** on a title's page and it moves to your permanent library. Radarr or Sonarr then downloads it for good, the whole show and new episodes included, and goes on to a better release when one turns up. Set `keep_profile` to give these titles a quality profile of their own. A stream isn't copied: you can go on watching it until you delete it in Plex.
 - **Leaves deleting to you.** It never deletes a file you have unless you ask it to swap it, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
@@ -75,15 +75,22 @@ It needs no secrets, and ends with an error if there is a mistake.
 
 Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
-**Overview** shows what is ready to watch, what is on its way, what comes out in the next two weeks, and whether each app it uses is working. It points out titles that haven't been found in two days and why, and how long titles usually take to arrive. The page updates by itself every minute.
+**Overview** opens with what is ready to watch, the latest first, and which episode of a show is next. Then comes what is on its way, with the time left if your download client gives one, and what comes out in the next two weeks. It only mentions problems when there are some: titles that haven't been found in two days, and apps that don't answer. The page updates by itself every minute.
 
-**Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Each title has a page of its own, with the state of every episode, the release that was chosen and what supervisarr did about it. From either you can:
+**Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Each title has a page of its own, which says where you're up to and shows the state of every episode. Open **Details** there for the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.
 - **Swap**, on the title's own page, to delete a film or episode that won't play and find another release.
 
-**Activity** lists what supervisarr did and why.
+Searching there also finds films and shows you don't have, through Radarr and Sonarr. Each has two buttons:
+
+- **Stream** puts it on your Plex watchlist, and the next check adds it. **Undo** takes it off again. If you download rather than stream, the button says **Add**.
+- **Keep** adds it to your permanent library for good, without your watchlist. It first shows how much space the title is likely to need, how much is free and how much would be left. The estimate comes from what you keep already, so it needs at least three kept films, or three complete seasons for a show. The button is there once `libraries.permanent` is set.
+
+**Keep** on the page of a title from your watchlist shows the same figures.
+
+**Activity** lists what supervisarr did, day by day. **Details** says why, with the name of the release. A title links to its page, while Radarr or Sonarr has it.
 
 ### For You
 
@@ -94,9 +101,9 @@ Set `for_you: true` for a page of suggestions. It needs no key beyond the ones y
 - **New and popular, for your taste**
 - **Something different**, with well-rated titles outside your usual genres
 
-Each title says why it's there, and has three buttons:
+Each title says why it's there, and has three buttons. **Seen it** is the eye, and **Not interested** the thumb.
 
-- **Add** puts it on your Plex watchlist, and supervisarr fetches it like any other.
+- **Stream** puts it on your Plex watchlist, and supervisarr fetches it like any other. If you download rather than stream, the button says **Add**.
 - **Seen it** hides it.
 - **Not interested** hides it for good, and counts against titles like it.
 

@@ -1,10 +1,12 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -67,6 +69,84 @@ func (s *Supervisor) keepsIn(kind string, d arr.Details) string {
 		last = l.Name // takes whatever is left
 	}
 	return last
+}
+
+// keeping reports whether nothing of a title that is kept has been downloaded for good yet. Until it's
+// handed over, any files are its streams.
+func (s *Supervisor) keeping(keeps map[string]store.Keep, kind string, id int, files bool) bool {
+	_, pending := keeps[s.key(kind, id)]
+	return pending || !files
+}
+
+// Kept is about a title that Radarr or Sonarr has for good, so that its page has something to say once
+// it isn't supervisarr's any more.
+func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, error) {
+	out := Details{DryRun: s.cfg.DryRun, Kept: true}
+	keeps, err := s.store.Keeps(ctx)
+	if err != nil {
+		return out, err
+	}
+	var files bool
+	switch {
+	case kind == kindFilm && s.radarr != nil:
+		movies, err := s.radarr.Movies(ctx)
+		i := slices.IndexFunc(movies, func(m arr.Movie) bool { return m.ID == id })
+		if err != nil || i < 0 {
+			return out, cmp.Or(err, ErrUnknownTitle)
+		}
+		m := movies[i]
+		files, out.About, out.Runtime, out.Quality = m.HasFile, m.Details, m.Runtime, m.File.Quality.Quality.Name
+	case kind == kindShow && s.sonarr != nil:
+		shows, err := s.sonarr.Series(ctx)
+		i := slices.IndexFunc(shows, func(sh arr.Series) bool { return sh.ID == id })
+		if err != nil || i < 0 {
+			return out, cmp.Or(err, ErrUnknownTitle)
+		}
+		files, out.About = shows[i].Statistics.Files > 0, shows[i].Details
+	default:
+		return out, ErrUnknownTitle
+	}
+	out.Kind, out.ID, out.Title = kind, id, out.About.Title
+	out.Keeping = s.keeping(keeps, kind, id, files)
+	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
+	return out, err
+}
+
+// Page is a title that Details or Kept has something to say about.
+type Page struct {
+	Kind  string
+	ID    int
+	Title string
+}
+
+// Pages returns every title that Radarr and Sonarr have, or those of the one that answers.
+func (s *Supervisor) Pages(ctx context.Context) []Page {
+	var films, shows []Page
+	var both sync.WaitGroup
+	if s.radarr != nil {
+		both.Go(func() {
+			movies, err := s.radarr.Movies(ctx)
+			if err != nil {
+				s.log.Debug("could not list the films", "err", err)
+			}
+			for _, m := range movies {
+				films = append(films, Page{kindFilm, m.ID, m.Title})
+			}
+		})
+	}
+	if s.sonarr != nil {
+		both.Go(func() {
+			series, err := s.sonarr.Series(ctx)
+			if err != nil {
+				s.log.Debug("could not list the shows", "err", err)
+			}
+			for _, sh := range series {
+				shows = append(shows, Page{kindShow, sh.ID, sh.Title})
+			}
+		})
+	}
+	both.Wait()
+	return append(films, shows...)
 }
 
 // kept is a title that is to be kept, as either app has it.
@@ -166,7 +246,7 @@ func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *lib
 // move changes a title's folder and takes it out of supervisarr's hands. files moves its files along.
 // Those of a stream stay, as moving them would download all of them, and the user can go on watching.
 func (s *Supervisor) move(ctx context.Context, k store.Keep, t kept, lib *library, name string, files bool) error {
-	root := s.permanent[name]
+	root := s.folderOf(name)
 	if root == "" {
 		return fmt.Errorf("the folder of %q is not known", name)
 	}

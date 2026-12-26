@@ -108,6 +108,18 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 				t.Errorf("Sonarr opened %s", name)
 			}
 		}
+
+		// The rest of a season from before that is in the same pack, without another search.
+		if err := s.GetAll(t.Context(), "series", 2, 1); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, r.sonarr, "a whole season", func() bool { pass(); return slices.Equal(has(), []int{11, 12, 13, 14, 15}) })
+		r.wantGrabs(t)
+		for name := range opened(t, r.sonarr) {
+			if strings.HasPrefix(name, "S03") || name == "S02E03.mkv" {
+				t.Errorf("Sonarr opened %s", name)
+			}
+		}
 	})
 	t.Run("a film of a collection", func(t *testing.T) {
 		seedRadarr(t, r.radarr, filepath.Join(media, "movies"))

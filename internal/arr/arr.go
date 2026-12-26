@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -228,7 +229,9 @@ type Details struct {
 	Seasons    []struct {
 		Number     int `json:"seasonNumber"`
 		Statistics struct {
-			Episodes int `json:"totalEpisodeCount"`
+			Episodes int   `json:"totalEpisodeCount"`
+			Files    int   `json:"episodeFileCount"`
+			Size     int64 `json:"sizeOnDisk"`
 		} `json:"statistics"`
 	} `json:"seasons"`
 }
@@ -242,6 +245,19 @@ func (d Details) TMDBImage(kind string) string {
 	for _, i := range d.Images {
 		if i.Kind == kind && strings.HasPrefix(i.URL, tmdbImages) {
 			return i.URL[strings.LastIndex(i.URL, "/"):]
+		}
+	}
+	return ""
+}
+
+// Poster returns the address of the title's poster online, in a size for a page when there is one.
+func (d Details) Poster() string {
+	if path := d.TMDBImage("poster"); path != "" {
+		return tmdbImages + "t/p/w342" + path
+	}
+	for _, i := range d.Images {
+		if i.Kind == "poster" {
+			return i.URL
 		}
 	}
 	return ""
@@ -339,6 +355,8 @@ type queueRecord struct {
 type Download struct {
 	Size float64 `json:"size"`
 	Left float64 `json:"sizeleft"`
+	// TimeLeft is the download client's own estimate, or 0 without one.
+	TimeLeft Span `json:"timeleft"`
 	// QueueID is the app's ID for it. The episodes of a season pack each have their own.
 	QueueID int    `json:"id"`
 	Hash    string `json:"downloadId"`
@@ -349,6 +367,24 @@ type Download struct {
 	Health  string `json:"trackedDownloadStatus"`
 	Series  int    `json:"seriesId"`     // of an episode
 	Season  int    `json:"seasonNumber"` // of an episode
+}
+
+// Span is a length of time, which the apps write as 1.02:03:04 with the days first.
+type Span time.Duration
+
+// spans reads a Span; what is after the seconds is part of one.
+var spans = regexp.MustCompile(`^"(?:(\d{1,4})\.)?(\d{1,2}):(\d{1,2}):(\d{1,2})(?:\.\d+)?"$`)
+
+// UnmarshalJSON leaves what it can't read at 0, as an estimate is only nice to have.
+func (s *Span) UnmarshalJSON(b []byte) error {
+	*s = 0
+	if m := spans.FindSubmatch(b); m != nil {
+		for i, unit := range []time.Duration{24 * time.Hour, time.Hour, time.Minute, time.Second} {
+			n, _ := strconv.Atoi(string(m[i+1])) // no days is 0 of them
+			*s += Span(time.Duration(n) * unit)
+		}
+	}
+	return nil
 }
 
 // Finished reports whether the download is done and it's the app's turn, or the app gave up on it.

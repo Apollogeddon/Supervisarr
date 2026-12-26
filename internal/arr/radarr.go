@@ -25,6 +25,7 @@ type Movie struct {
 	HasFile     bool      `json:"hasFile"`
 	IsAvailable bool      `json:"isAvailable"`
 	Profile     int       `json:"qualityProfileId"`
+	Size        int64     `json:"sizeOnDisk"`
 	Collection  struct {
 		Title string `json:"title"` // such as Alien Collection
 	} `json:"collection"`
@@ -39,7 +40,14 @@ type Movie struct {
 type Placement struct {
 	Profile int
 	Root    string
-	Tag     int
+	Tag     int // 0 for none
+}
+
+func (p Placement) tags() []int {
+	if p.Tag == 0 {
+		return []int{}
+	}
+	return []int{p.Tag}
 }
 
 // edit is what either app's editor takes to move a title.
@@ -77,7 +85,7 @@ func (r *Radarr) Find(ctx context.Context, term string) ([]Details, error) {
 func (r *Radarr) AddMovie(ctx context.Context, tmdb int, title string, year int, p Placement) error {
 	return r.do(ctx, callTimeout, http.MethodPost, "movie", nil, map[string]any{
 		"tmdbId": tmdb, "title": title, "year": year,
-		"qualityProfileId": p.Profile, "rootFolderPath": p.Root, "tags": []int{p.Tag},
+		"qualityProfileId": p.Profile, "rootFolderPath": p.Root, "tags": p.tags(),
 		"monitored": false, "addOptions": map[string]any{"searchForMovie": false},
 	}, nil)
 }

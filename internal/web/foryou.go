@@ -14,6 +14,7 @@ import (
 type forYou struct {
 	notices
 	Rows  []shelf
+	Add   string // what the button that puts one on the watchlist says
 	Empty string // what to say when there are no rows
 }
 
@@ -30,10 +31,11 @@ type pick struct {
 func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 	f, err := h.source.ForYou(r.Context())
 	if err != nil {
-		h.unreadable(w, err)
+		h.unreadable(w, r, "For You", err)
 		return
 	}
 	v := forYou{
+		Add:     addWord(f.Streams),
 		notices: notices{DryRun: f.DryRun, Notice: answered(r.URL.Query().Get("done"))},
 		Empty:   "Your first suggestions are being made. That takes a few minutes, and this page shows them once they're ready.",
 	}
@@ -42,7 +44,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 		v.Empty = "Nothing to suggest right now. Watch, rate or add a few titles in Plex, and there will be more to go on tomorrow."
 	}
 	if f.Err != nil {
-		v.Warnings = append(v.Warnings, "The latest try at new suggestions didn't finish, and is tried again within an hour: "+f.Err.Error())
+		v.Warnings = append(v.Warnings, warning{"The latest try at new suggestions didn't finish. It's tried again within an hour.", f.Err.Error()})
 	}
 	for _, row := range f.Rows {
 		s := shelf{Heading: row.Heading}
@@ -52,7 +54,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 				about = "Show"
 			}
 			if p.Year > 0 {
-				about = strconv.Itoa(p.Year) + ", " + about
+				about += " from " + strconv.Itoa(p.Year)
 			}
 			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about})
 		}
@@ -86,8 +88,9 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	do := map[string]func(context.Context, string, string) error{
 		"add": h.source.AddSuggested, "seen": dismiss(store.Seen), "no": dismiss(store.NotInterested),
 	}[done]
+	refuse := func(status int, why failure) { h.fail(w, status, why.at("For You", "/for-you", "For You")) }
 	if do == nil {
-		http.Error(w, "That isn't an answer supervisarr knows. Go back and reload the page.", http.StatusBadRequest)
+		refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 		return
 	}
 	err := do(r.Context(), r.PostFormValue("kind"), r.PostFormValue("id"))
@@ -95,11 +98,11 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, supervisor.ErrDryRun):
 		done = "dry"
 	case errors.Is(err, supervisor.ErrUnknownTitle):
-		http.Error(w, "That title is no longer suggested. Go back and reload the page.", http.StatusNotFound)
+		refuse(http.StatusNotFound, failure{What: "That title isn't suggested any more", Instead: "There are newer suggestions to pick from."})
 		return
 	case err != nil:
 		h.log.Error("could not answer a suggestion", "answer", done, "err", err)
-		http.Error(w, "That didn't work. Go back and try again; the log has the details.", http.StatusBadGateway)
+		refuse(http.StatusBadGateway, failure{What: "That didn't work", Instead: "Try again in a moment. supervisarr's log has the details."})
 		return
 	case done == "add":
 		h.wake()

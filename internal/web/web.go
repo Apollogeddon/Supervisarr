@@ -22,6 +22,8 @@ import (
 
 const (
 	loadTimeout = 45 * time.Second
+	// linkTimeout is how long Activity waits to know which titles have a page. It does without.
+	linkTimeout = 3 * time.Second
 	// shownDecisions is how many decisions Activity lists.
 	shownDecisions = 200
 )
@@ -47,9 +49,17 @@ type Source interface {
 	Swap(ctx context.Context, kind string, id, episode int) error
 	Keep(ctx context.Context, kind string, id int) error
 	StartFrom(ctx context.Context, kind string, id, episode int) error
+	GetAll(ctx context.Context, kind string, id, season int) error
 	GetAgain(ctx context.Context, kind string, id int) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
+	Kept(ctx context.Context, kind string, id int) (supervisor.Details, error)
+	Pages(ctx context.Context) []supervisor.Page
+	Offer(ctx context.Context, term string) (supervisor.Offers, error)
+	Stream(ctx context.Context, kind string, tmdb int) error
+	Undo(ctx context.Context, kind string, tmdb int) error
+	KeepNew(ctx context.Context, kind string, tmdb int) error
+	FoundPoster(ctx context.Context, kind string, tmdb int) ([]byte, error)
 	ForYouOn() bool
 	ForYou(ctx context.Context) (supervisor.ForYou, error)
 	AddSuggested(ctx context.Context, kind, id string) error
@@ -74,6 +84,9 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
 	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
+	mux.HandleFunc("GET /new", h.guard.protect(h.offers))
+	mux.HandleFunc("GET /new/poster/{kind}/{id}", h.guard.protect(h.foundPoster))
+	mux.HandleFunc("POST /new", h.guard.protect(h.pickOffer))
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
 	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
@@ -82,6 +95,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /swap", h.guard.protect(h.act(source.Swap, "swap")))
 	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(source.StartFrom, "start")))
+	mux.HandleFunc("POST /all", h.guard.protect(h.act(source.GetAll, "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
 		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
@@ -128,6 +142,7 @@ func (h *handler) render(w http.ResponseWriter, status int, name string, data an
 	var b bytes.Buffer
 	if err := h.pages.ExecuteTemplate(&b, name, data); err != nil {
 		h.log.Error("could not draw a page", "page", name, "err", err)
+		// Plainly, as another page may not work either.
 		http.Error(w, "supervisarr couldn't draw this page. The log has the details.", http.StatusInternalServerError)
 		return
 	}
@@ -136,8 +151,9 @@ func (h *handler) render(w http.ResponseWriter, status int, name string, data an
 	_, _ = b.WriteTo(w)
 }
 
-// action does something to a title, or to one episode of it when episode isn't 0.
-type action func(ctx context.Context, kind string, id, episode int) error
+// action does something to a title, or to one part of it when that isn't 0: the season for "all", and
+// an episode for the rest.
+type action func(ctx context.Context, kind string, id, part int) error
 
 // whole is an action that is only for a whole title.
 func whole(do func(context.Context, string, int) error) action {
@@ -148,29 +164,38 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
 		id, err := strconv.Atoi(r.PostFormValue("id"))
+		tab, path, from := cameFrom(r, id)
+		refuse := func(status int, why failure) { h.fail(w, status, why.at(tab, path, from)) }
 		if err != nil {
-			http.Error(w, "That title has no valid ID. Go back and reload the page.", http.StatusBadRequest)
+			h.fail(w, http.StatusBadRequest, failure{tab, "supervisarr didn't understand that button", oldPage, "/titles", "See all titles"})
 			return
 		}
-		episode, err := strconv.Atoi(cmp.Or(r.PostFormValue("episode"), "0"))
+		of := "episode"
+		if name == "all" {
+			of = "season"
+		}
+		part, err := strconv.Atoi(cmp.Or(r.PostFormValue(of), "0"))
 		if err != nil {
-			http.Error(w, "That episode has no valid ID. Go back and reload the page.", http.StatusBadRequest)
+			refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 			return
 		}
-		err = do(r.Context(), r.PostFormValue("kind"), id, episode)
+		err = do(r.Context(), r.PostFormValue("kind"), id, part)
 		switch {
 		case errors.Is(err, supervisor.ErrUnknownTitle):
-			http.Error(w, "That title is no longer here. Go back and reload the page.", http.StatusNotFound)
+			h.fail(w, http.StatusNotFound, gone(tab))
 			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
-			http.Error(w, "There is no file or download to swap any more. Go back and reload the page.", http.StatusConflict)
+			refuse(http.StatusConflict, failure{What: "There is nothing to swap any more", Instead: "Its file or download has gone since you opened the page."})
+			return
+		case errors.Is(err, supervisor.ErrNothingToGet):
+			refuse(http.StatusConflict, failure{What: "There is nothing more to get", Instead: "Every episode that is out is here or on its way already."})
 			return
 		case errors.Is(err, supervisor.ErrNowhereToKeep):
-			http.Error(w, "There is no permanent library to keep it in. Add one to libraries.permanent in the settings.", http.StatusConflict)
+			refuse(http.StatusConflict, nowhereToKeep)
 			return
 		case err != nil:
 			h.log.Error("could not do what the page asked", "action", name, "err", err)
-			http.Error(w, "Radarr or Sonarr didn't answer. Go back and try again; the log has the details.", http.StatusBadGateway)
+			refuse(http.StatusBadGateway, noAnswer(appOf(r.PostFormValue("kind"))))
 			return
 		}
 		h.wake()
@@ -188,23 +213,21 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 
 type row struct {
 	supervisor.TitleStatus
-	Summary    string
-	Pill, Tone string
-	Detail     string
-	Again      string // the label of the button that gets deleted files again
-}
-
-type event struct {
-	What, Why, When string
+	Where, Tone string
+	Again       string // the label of the button that gets deleted files again
 }
 
 // notices is what the top of a page says about supervisarr itself.
 type notices struct {
 	Notice   string
+	Undo     *undo // takes back what Notice says was done
 	DryRun   bool
-	Warnings []string
+	Warnings []warning
 	Checked  string
 }
+
+// warning is something the user may need to do something about. Detail is what the computer says.
+type warning struct{ Text, Detail string }
 
 // withStatus draws a page from where every title is up to.
 func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string, view func(supervisor.Status, notices) any) {
@@ -212,28 +235,10 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 	defer cancel()
 	st, err := h.source.Status(ctx)
 	if err != nil {
-		h.unreadable(w, err)
+		h.unreadable(w, r, map[string]string{"overview": "Overview", "titles": "Titles"}[page], err)
 		return
 	}
 	h.render(w, http.StatusOK, page, view(st, newNotices(st, r.URL.Query().Get("done"), h.now())))
-}
-
-func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
-	decisions, err := h.source.Decisions(r.Context(), shownDecisions)
-	if err != nil {
-		h.unreadable(w, err)
-		return
-	}
-	var events []event
-	for _, d := range decisions {
-		events = append(events, newEvent(d, h.now()))
-	}
-	h.render(w, http.StatusOK, "activity", events)
-}
-
-func (h *handler) unreadable(w http.ResponseWriter, err error) {
-	h.log.Error("could not load a page", "err", err)
-	http.Error(w, "supervisarr couldn't read its database. The log has the details.", http.StatusInternalServerError)
 }
 
 func newNotices(st supervisor.Status, done string, now time.Time) notices {
@@ -242,14 +247,14 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 		v.Checked = "Watchlist checked " + ago(now.Sub(st.Last.At)) + "."
 		if st.Last.Err != nil {
 			v.Checked = ""
-			v.Warnings = append(v.Warnings, "The last check, "+ago(now.Sub(st.Last.At))+", didn't finish: "+st.Last.Err.Error())
+			v.Warnings = append(v.Warnings, warning{"The last check, " + ago(now.Sub(st.Last.At)) + ", didn't finish. It's tried again by itself.", st.Last.Err.Error()})
 		}
 	}
 	if st.Last.Full {
-		v.Warnings = append(v.Warnings, "Downloads are on hold, as there is too little free space. Delete something you've finished with.")
+		v.Warnings = append(v.Warnings, warning{Text: "Downloads are on hold, as there is too little free space. Delete something you've finished with."})
 	}
 	for _, p := range st.Problems {
-		v.Warnings = append(v.Warnings, "Some titles are missing from this page: "+p.Error())
+		v.Warnings = append(v.Warnings, warning{"Some titles are missing from this page.", p.Error()})
 	}
 	return v
 }
@@ -260,9 +265,11 @@ func doneNotice(done string) string {
 	case "search":
 		return "Searching now. This page changes once something is found, which can take a few minutes."
 	case "swap":
-		return "Swapping it. This page changes once another release is found, which can take a few minutes."
+		return "Swapping it. This page changes once another copy is found, which can take a few minutes."
 	case "start":
 		return "Starting from there. Episodes are looked for in the next check, which can take a few minutes."
+	case "all":
+		return "Getting them all. Episodes are looked for in the next check, which can take a few minutes."
 	case "keep":
 		return "Keeping it. It moves in the next check, and then downloads for good."
 	case "again":
@@ -271,45 +278,15 @@ func doneNotice(done string) string {
 	return ""
 }
 
-// episodesAre comes before how many episodes are in each state.
-const episodesAre = "Episodes: "
-
-func newRow(t supervisor.TitleStatus, now time.Time) row {
-	r := row{TitleStatus: t}
-	var parts []string
-	for _, c := range []struct {
-		state supervisor.State
-		words string
-	}{
-		{supervisor.Ready, "ready"},
-		{supervisor.Coming, "on the way"},
-		{supervisor.Looking, "to find"},
-		{supervisor.Later, "for later"},
-		{supervisor.Deleted, "deleted"},
-		{supervisor.Past, "before where you are"},
-	} {
-		if n := t.Count(c.state); n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, c.words))
-		}
-	}
-	if len(parts) > 0 {
-		// So that a line can end with a dot, but not start with one.
-		r.Summary = episodesAre + strings.Join(parts, "\u00a0· ")
+func newRow(t supervisor.TitleStatus, only supervisor.State, now time.Time) row {
+	r := row{TitleStatus: t, Where: where(t, only, now), Tone: tone(t)}
+	if t.Keeping {
+		r.Where, r.Tone = keepingPill.Text, keepingPill.Tone
 	}
 	if t.CanGetAgain() {
 		r.Again = "Get again"
 		if len(t.Seasons) > 0 {
 			r.Again = "Get deleted episodes again"
-		}
-	}
-	if t.CanSearch() {
-		r.Pill, r.Tone, r.Detail = "Next in line", "tone-wait", "It's searched for in the next check."
-		if wait := t.Next.Sub(now); wait > 0 {
-			r.Pill, r.Detail = "Waiting", "Searches again in "+span(wait)+"."
-		}
-		if t.Reason != "" {
-			r.Pill, r.Tone = "Nothing found", "tone-warn"
-			r.Detail = lastSearch(t) + " " + r.Detail
 		}
 	}
 	return r
@@ -322,41 +299,6 @@ func lastSearch(t supervisor.TitleStatus) string {
 		s += " Most common problem: " + strings.TrimSuffix(t.TurnedDown, ".") + "."
 	}
 	return s
-}
-
-// newEvent puts a decision in the user's words.
-func newEvent(d store.Decision, now time.Time) event {
-	verbs := map[string][2]string{
-		"add movie":           {"Added", "Would add"},
-		"add show":            {"Added", "Would add"},
-		"request":             {"Put on your watchlist:", "Would put on your watchlist:"},
-		"remove movie":        {"Removed", "Would remove"},
-		"remove show":         {"Removed", "Would remove"},
-		"grab":                {"Fetched", "Would fetch"},
-		"wait":                {"Found nothing for", "Found nothing for"},
-		"import":              {"Got from a pack you have:", "Would get from a pack you have:"},
-		"download":            {"Getting from a pack you have:", "Would get from a pack you have:"},
-		"choose":              {"Chose episodes of", "Would choose episodes of"},
-		"give up on":          {"Gave up on a collection for", "Would give up on a collection for"},
-		"clear":               {"Tidied up after", "Would tidy up after"},
-		"keep":                {"Kept for good:", "Would keep for good:"},
-		"swap":                {"Swapped", "Would swap"},
-		"stop fetching":       {"Stopped fetching", "Would stop fetching"},
-		"use hard links":      {"Turned on hard links in", "Would turn on hard links in"},
-		"keep offline titles": {"Stopped Plex emptying the trash on", "Would stop Plex emptying the trash on"},
-		"stop scans":          {"Stopped Plex reading whole files for", "Would stop Plex reading whole files for"},
-		"use ratings":         {"Changed whose ratings Plex uses in", "Would change whose ratings Plex uses in"},
-		"create library":      {"Created the library", "Would create the library"},
-	}
-	verb, ok := verbs[d.Action]
-	if !ok {
-		verb = [2]string{d.Action + ":", "Would " + d.Action + ":"}
-	}
-	i := 0
-	if d.DryRun {
-		i = 1
-	}
-	return event{What: verb[i] + " " + d.Title, Why: d.Reason, When: ago(now.Sub(d.At))}
 }
 
 func ago(d time.Duration) string {

@@ -161,8 +161,12 @@ func TestStatusDetails(t *testing.T) {
 	}
 	h := newHarness(t, r, s, []string{"m1", "m2", "m3", "m4", "s1"}, nil)
 	h.pass(t)
-	s.queue = []obj{{"episodeId": 1, "size": 10, "sizeleft": 5}}
+	s.queue = []obj{{"episodeId": 1, "size": 10, "sizeleft": 5, "timeleft": "00:05:00"}}
+	r.titles[0]["movieFile"].(obj)["dateAdded"] = "2026-05-30T00:00:00Z"
 	_, got := statuses(t, h)
+	if m := got["Ready"]; !m.Arrived.Equal(time.Date(2026, 5, 30, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("arrived %s", m.Arrived)
+	}
 	if m := got["Ready"]; m.Quality != "Bluray-1080p" || m.Runtime != 95 {
 		t.Errorf("ready: %+v", m)
 	}
@@ -177,8 +181,13 @@ func TestStatusDetails(t *testing.T) {
 	}
 	show := got["S"]
 	if show.Upcoming == nil || show.Upcoming.Season != 1 || show.Upcoming.Episode != 3 || show.Grab == nil || show.Grab.Release != "one" || show.Grab.Seeders != 50 ||
-		show.Download != (arr.Download{Size: 10, Left: 5}) || !show.Since.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) {
+		show.Download != (arr.Download{Size: 10, Left: 5, TimeLeft: arr.Span(5 * time.Minute)}) || !show.Since.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("show: %+v", show)
+	}
+	// One of them could take far longer than the other.
+	s.queue = append(s.queue, obj{"episodeId": 2, "size": 10, "sizeleft": 5})
+	if _, got = statuses(t, h); got["S"].Download.TimeLeft != 0 {
+		t.Errorf("an estimate of %s for only some of it", time.Duration(got["S"].Download.TimeLeft))
 	}
 }
 

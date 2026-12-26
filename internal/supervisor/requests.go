@@ -18,7 +18,7 @@ var (
 	ErrNotOnPlex = errors.New("Plex doesn't know the title") //nolint:staticcheck,revive // Plex is a name
 )
 
-// maxRemembered is ample for the shows that anyone looks for before they pick one.
+// maxRemembered is ample for the titles that anyone looks for before they pick one.
 const maxRemembered = 1000
 
 // Found is a title that a search turned up.
@@ -41,6 +41,7 @@ func (s *Supervisor) Find(ctx context.Context, term string) ([]Found, error) {
 		wg.Go(func() { shows, showErr = s.findShows(ctx, term) })
 	}
 	wg.Wait()
+	s.remember(films, shows)
 	// Taking turns, as either could be what was meant.
 	var out []Found
 	for i := range max(len(films), len(shows)) {
@@ -88,19 +89,26 @@ func (s *Supervisor) findShows(ctx context.Context, term string) ([]Found, error
 		have[sh.TVDB] = sh.Statistics.Files > 0
 	}
 	var out []Found
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.shows) > maxRemembered {
-		clear(s.shows)
-	}
 	for _, d := range found {
 		if d.TMDB == 0 {
 			continue // nobody could ask for it
 		}
-		s.shows[d.TMDB] = d
 		out = append(out, Found{kindShow, d, have[d.TVDB]})
 	}
 	return out, nil
+}
+
+func (s *Supervisor) remember(lists ...[]Found) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.found) > maxRemembered {
+		clear(s.found)
+	}
+	for _, list := range lists {
+		for _, f := range list {
+			s.found[titleKey{f.Kind, f.TMDB}] = f.Details
+		}
+	}
 }
 
 // LookUp returns a title by its TMDB ID. Sonarr can't look a show up by that, so a show must be in
@@ -131,7 +139,7 @@ func (s *Supervisor) LookUp(ctx context.Context, kind string, tmdb int) (Found, 
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if d, ok := s.shows[tmdb]; ok {
+		if d, ok := s.found[titleKey{kindShow, tmdb}]; ok {
 			return Found{Kind: kindShow, Details: d}, nil
 		}
 	}
@@ -141,6 +149,10 @@ func (s *Supervisor) LookUp(ctx context.Context, kind string, tmdb int) (Found, 
 // Request puts a title on the Plex watchlist, for the next pass to add. A title that is there but
 // was deleted is fetched again instead.
 func (s *Supervisor) Request(ctx context.Context, kind string, tmdb int) (Found, error) {
+	return s.request(ctx, kind, tmdb, "asked for through the API")
+}
+
+func (s *Supervisor) request(ctx context.Context, kind string, tmdb int, why string) (Found, error) {
 	if s.cfg.DryRun {
 		return Found{}, ErrDryRun
 	}
@@ -166,7 +178,7 @@ func (s *Supervisor) Request(ctx context.Context, kind string, tmdb int) (Found,
 	if err != nil {
 		return f, err
 	}
-	return f, s.act(ctx, "request", kind, f.Title, "asked for through the API", func() error { return s.plex.AddToWatchlist(ctx, key) })
+	return f, s.act(ctx, "request", kind, f.Title, why, func() error { return s.plex.AddToWatchlist(ctx, key) })
 }
 
 // idOf returns the ID that Radarr or Sonarr has a title by, or 0 when it isn't there.

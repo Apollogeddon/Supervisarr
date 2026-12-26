@@ -19,12 +19,12 @@ func TestOverview(t *testing.T) {
 	const ready, coming, looking = supervisor.Ready, supervisor.Coming, supervisor.Looking
 	f := &fakeSource{status: supervisor.Status{Usual: 90 * time.Minute, Titles: []supervisor.TitleStatus{
 		{
-			Kind: "series", ID: 1, Title: "The Half Show", State: coming, Download: arr.Download{Size: 200, Left: 50},
+			Kind: "series", ID: 1, Title: "The Half Show", State: coming, CanStart: true, Download: arr.Download{Size: 200, Left: 50},
 			Seasons:  []supervisor.Season{{Number: 1, Episodes: episodes(supervisor.Deleted, ready, coming, supervisor.Unaired)}},
 			Grab:     &store.Grab{At: now.Add(-5 * time.Minute), Quality: "Bluray-1080p", Seeders: 40},
 			Upcoming: &supervisor.Upcoming{At: now.Add(9 * 24 * time.Hour), Season: 2, Episode: 1},
 		},
-		{Kind: "movie", ID: 2, Title: "Film", State: ready, Runtime: 112, Quality: "WEBDL-1080p"},
+		{Kind: "movie", ID: 2, Title: "Film", State: ready, Runtime: 112, Quality: "WEBDL-1080p", Arrived: now.Add(-time.Hour)},
 		{Kind: "movie", ID: 3, Title: "Stuck", State: looking, Reason: "nothing usable", TurnedDown: "Too big", Since: now.Add(-73 * time.Hour)},
 		{Kind: "movie", ID: 4, Title: "New", State: looking, Reason: "nothing usable", Since: now.Add(-time.Hour)},
 		{Kind: "movie", ID: 5, Title: "Unknown size", State: coming},
@@ -32,30 +32,33 @@ func TestOverview(t *testing.T) {
 	}}}
 	_, body, _ := send(t, f, get("/"))
 	for _, want := range []string{
-		`>2</p><p class="status-note">1 show, 1 film`, "Sent 5 minutes ago", "Longest wait is 3 days", "1 h 30 min",
-		"Not found in 3 days", "Last search: nothing usable. Most common problem: Too big.",
-		">HS<", `src="/poster/series/1"`, "1 of 2 episodes ready", "Film, 1 h 52 min", "WEBDL-1080p",
-		"1 episode, 75%", "Bluray-1080p · 40 seeders", "Season 2, episode 1",
+		"about 2 hours to arrive", "Can&#39;t find <a href=\"/title/movie/3\">Stuck</a>", "No good copy has turned up yet. It looks again in the next few minutes.",
+		">HS<", `src="/poster/series/1"`, "Season 1, episode 2 is ready", "Film, 1 h 52 min",
+		"One more episode, 75% downloaded", "Season 2, episode 1",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}
 	}
-	if strings.Contains(body, "Far off") || strings.Count(body, `action="/search"`) != 1 || strings.Count(body, "%</span>") != 1 {
+	// The film arrived later than the show was added.
+	if first := strings.Index(body, `src="/poster/movie/2"`); first < 0 || first > strings.Index(body, `src="/poster/series/1"`) {
+		t.Error("what just arrived isn't first")
+	}
+	if strings.Contains(body, "Far off") || strings.Count(body, `action="/search"`) != 1 || strings.Count(body, `<progress`) != 1 {
 		t.Error("shows something it should leave out")
+	}
+	for _, jargon := range []string{"seeder", "WEBDL", "nothing usable", "Too big"} {
+		if strings.Contains(body, jargon) {
+			t.Errorf("%q on the overview", jargon)
+		}
 	}
 }
 
 func TestQuietOverview(t *testing.T) {
 	f := &fakeSource{status: supervisor.Status{Titles: []supervisor.TitleStatus{{Title: "Soon", State: supervisor.Unaired}}}}
 	_, body, _ := send(t, f, get("/"))
-	for _, want := range []string{"Nothing yet", "Nothing right now", "All found or still new", "Nothing timed yet"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("no %q in the page", want)
-		}
-	}
-	if strings.Contains(body, "<h2>") {
-		t.Error("an empty card")
+	if !strings.Contains(body, "Nothing is ready yet") || strings.Count(body, "<h2>") != 1 {
+		t.Error("no words for nothing ready, or an empty section")
 	}
 	if _, body, _ := send(t, &fakeSource{}, get("/")); !strings.Contains(body, "No titles yet") {
 		t.Error("no words for an empty watchlist")
@@ -67,9 +70,15 @@ func TestOverviewShowsTheNewestThatFit(t *testing.T) {
 	for range shownReady + 3 {
 		f.status.Titles = append(f.status.Titles, supervisor.TitleStatus{Kind: "movie", Title: "Film", State: supervisor.Ready})
 	}
+	for range shownStuck + 2 {
+		f.status.Titles = append(f.status.Titles, supervisor.TitleStatus{Kind: "movie", Title: "Stuck", State: supervisor.Looking, Reason: "x"})
+	}
 	_, body, _ := send(t, f, get("/"))
-	if n := strings.Count(body, "<img"); n != shownReady || !strings.Contains(body, "Newest 12 of 15 titles") {
+	if n := strings.Count(body, "<img"); n != shownReady || !strings.Contains(body, "See all 15") {
 		t.Errorf("%d posters", n)
+	}
+	if n := strings.Count(body, `action="/search"`); n != shownStuck || !strings.Contains(body, "2 more can't be found") {
+		t.Errorf("%d stuck titles", n)
 	}
 }
 
@@ -117,6 +126,32 @@ func TestDaysAndSpans(t *testing.T) {
 	for title, want := range map[string]string{"The Quiet Coast": "QC", "x": "X", "": "", "¡Olé!": "", "2 Fast": "2F"} {
 		if got := initials(title); got != want {
 			t.Errorf("%q: %q, not %q", title, got, want)
+		}
+	}
+}
+
+func TestSaysAboveTheListThatSomethingIsBroken(t *testing.T) {
+	down := func(name string) supervisor.Connection {
+		return supervisor.Connection{Name: name, Err: errors.New("refused")}
+	}
+	way := []supervisor.TitleStatus{{Kind: "movie", ID: 1, Title: "Film", State: supervisor.Coming}}
+	for name, tc := range map[string]struct {
+		titles []supervisor.TitleStatus
+		apps   []supervisor.Connection
+		want   string
+	}{
+		"one app":            {way, []supervisor.Connection{down("Torrent client")}, "The torrent client isn&#39;t answering."},
+		"several":            {way, []supervisor.Connection{down("Plex"), down("Radarr")}, "Two apps aren&#39;t working."},
+		"none":               {way, []supervisor.Connection{{Name: "Plex"}}, ""},
+		"nothing on its way": {nil, []supervisor.Connection{down("Plex")}, ""},
+	} {
+		_, body, _ := send(t, &fakeSource{status: supervisor.Status{Titles: tc.titles, Connections: tc.apps}}, get("/"))
+		line := strings.Index(body, `class="trouble`)
+		if (line >= 0) != (tc.want != "") {
+			t.Errorf("%s: a line about it: %v", name, line >= 0)
+		}
+		if tc.want != "" && (!strings.Contains(body, tc.want+` <a href="#needs">`) || !strings.Contains(body, `id="needs"`) || line > strings.Index(body, "<h2>On its way</h2>")) {
+			t.Errorf("%s: no %q above the list", name, tc.want)
 		}
 	}
 }

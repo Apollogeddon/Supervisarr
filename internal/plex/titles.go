@@ -161,10 +161,10 @@ func (c *Client) OnShelf(ctx context.Context, s Shelf, most int) ([]Item, error)
 // maxPoster is more than any poster needs.
 const maxPoster = 10 << 20
 
-// posterHosts serve the posters that Plex names.
-var posterHosts = map[string]bool{"image.tmdb.org": true, "metadata-static.plex.tv": true}
+// posterHosts serve the posters that Plex, Radarr and Sonarr name.
+var posterHosts = map[string]bool{"image.tmdb.org": true, "metadata-static.plex.tv": true, "artworks.thetvdb.com": true}
 
-// Poster returns the image at an address that Plex gave. It sends no token.
+// Poster returns the image at an address that one of them gave. It sends no token.
 func (c *Client) Poster(ctx context.Context, address string) ([]byte, error) {
 	at, err := url.Parse(address)
 	if err != nil || at.Scheme != "https" || !posterHosts[at.Host] {

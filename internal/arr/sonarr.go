@@ -85,7 +85,7 @@ func (s *Sonarr) AddSeries(ctx context.Context, tvdb int, p Placement) error {
 		series[k] = v
 	}
 	for k, v := range map[string]any{
-		"qualityProfileId": p.Profile, "rootFolderPath": p.Root, "tags": []int{p.Tag},
+		"qualityProfileId": p.Profile, "rootFolderPath": p.Root, "tags": p.tags(),
 		"monitored": false, "seasonFolder": true,
 		"addOptions": map[string]any{"searchForMissingEpisodes": false, "monitor": "all"},
 	} {

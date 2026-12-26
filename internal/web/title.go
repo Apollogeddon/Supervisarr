@@ -26,13 +26,21 @@ type titlePage struct {
 	Facts    []fact
 	Seasons  []season
 	Key      []episodeState // the states that its episodes are in
+	Lead     string         // where the user is up to, or where a film is
+	More     []string       // what else there is to say, a sentence each
 	Percent  int
 	Known    bool
 	Streams  bool // there is a stream to go on watching
-	Events   []event
-	Swaps    []pickable // of a show
-	Starts   []pickable // the episodes of a show that are out, newest first
-	Latest   int        // the ID of the first of its latest few, or 0
+	// StreamMode is whether titles are streamed, and not downloaded.
+	StreamMode bool
+	Events     []events
+	Swaps      []pickable // of a show
+	Starts     []pickable // the episodes of a show that are out, newest first
+	Latest     int        // the ID of the first of its latest few, or 0
+	Rest       string     // the episodes that getting the whole show adds, or "" when there are none
+	Keep       *pill      // when the user keeps it
+	KeepSays   string
+	Space      *space // what keeping it takes, or nil when that isn't known
 }
 
 // latestFew is how many episodes the latest few are.
@@ -49,12 +57,20 @@ type fact struct{ Name, Value string }
 type season struct {
 	Number   int
 	Episodes []episode
+	Rest     string // the episodes that getting all of it adds, or ""
 }
 
 type episode struct {
 	Number int
 	State  supervisor.State
 	About  string
+	Start  *start // when it can be started from
+}
+
+// start is the episode that the dialog asks about.
+type start struct {
+	ID   int
+	Name string
 }
 
 type episodeState struct {
@@ -76,18 +92,23 @@ var episodeStates = []episodeState{
 func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.NotFound(w, r)
+		h.fail(w, http.StatusNotFound, gone("Titles"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
 	defer cancel()
 	d, err := h.source.Details(ctx, r.PathValue("kind"), id)
+	if errors.Is(err, supervisor.ErrUnknownTitle) {
+		d, err = h.source.Kept(ctx, r.PathValue("kind"), id)
+	}
 	switch {
 	case errors.Is(err, supervisor.ErrUnknownTitle):
-		h.render(w, http.StatusNotFound, "gone", nil)
+		h.fail(w, http.StatusNotFound, gone("Titles"))
 	case err != nil:
 		h.log.Error("could not load a title", "path", r.URL.Path, "err", err)
-		http.Error(w, "supervisarr couldn't read this title from Radarr or Sonarr. Reload to try again; the log has the details.", http.StatusBadGateway)
+		why := noAnswer(appOf(r.PathValue("kind")))
+		why.Tab, why.Path, why.Link = "Titles", r.URL.Path, "Try again"
+		h.fail(w, http.StatusBadGateway, why)
 	default:
 		h.render(w, http.StatusOK, "title", newTitlePage(d, r.URL.Query().Get("done"), h.now()))
 	}
@@ -95,30 +116,39 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 
 func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	p := titlePage{
-		row: newRow(d.TitleStatus, now), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
+		row: newRow(d.TitleStatus, "", now), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
 		Initials: initials(d.Title), Facts: newFacts(d, now),
 	}
-	p.Streams = d.Streams && d.Has(supervisor.Ready)
+	p.StreamMode, p.Streams = d.Streams, d.Streams && d.Has(supervisor.Ready)
+	p.Keep, p.KeepSays = newKeep(d)
+	p.Space = newSpace(d.Room)
 	p.Percent, p.Known = percent(d.Download)
-	if p.Summary == "" {
-		p.Summary = map[supervisor.State]string{
-			supervisor.Ready: "Ready to watch.", supervisor.Coming: "On its way.", supervisor.Looking: "Still looking for it.",
-			supervisor.Unaired: "Not out yet.", supervisor.Deleted: "You deleted it, so it isn't fetched again unless you ask.",
-		}[d.State]
+	if !d.Kept {
+		p.Lead, p.More = newLead(d.TitleStatus, now)
 	}
+	total := 0
 	for _, s := range d.Seasons {
 		out := season{Number: s.Number}
+		if n := rest(s); n > 0 && d.CanStart && !d.Keeping {
+			total += n
+			out.Rest = several(n, "episode")
+		}
 		for _, e := range s.Episodes {
-			out.Episodes = append(out.Episodes, newEpisode(e, now))
+			square := newEpisode(e, now)
 			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
 			if e.State == supervisor.Ready || e.State == supervisor.Coming {
 				p.Swaps = append(p.Swaps, this)
 			}
 			if d.CanStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
+				square.Start = &start{e.ID, fmt.Sprintf("season %d, episode %d", s.Number, e.Number)}
 			}
+			out.Episodes = append(out.Episodes, square)
 		}
 		p.Seasons = append(p.Seasons, out)
+	}
+	if total > 0 {
+		p.Rest = several(total, "episode")
 	}
 	slices.Reverse(p.Starts)
 	if len(p.Starts) > latestFew {
@@ -129,10 +159,93 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 			p.Key = append(p.Key, s)
 		}
 	}
-	for _, e := range d.History {
-		p.Events = append(p.Events, newEvent(e, now))
-	}
+	p.Events = newEvents(d.History, now)
 	return p
+}
+
+// rest is how many episodes of a season are out, but neither here nor being fetched.
+func rest(s supervisor.Season) int {
+	n := 0
+	for _, e := range s.Episodes {
+		if slices.Contains([]supervisor.State{supervisor.Later, supervisor.Past, supervisor.Deleted}, e.State) {
+			n++
+		}
+	}
+	return n
+}
+
+// newLead says where a title is up to, with what matters most first.
+func newLead(t supervisor.TitleStatus, now time.Time) (lead string, more []string) {
+	if len(t.Seasons) == 0 {
+		lead = where(t, "", now) + "."
+		if t.Runtime > 0 {
+			more = append(more, "Film, "+short(time.Duration(t.Runtime)*time.Minute))
+		}
+		if t.State == supervisor.Deleted {
+			more = append(more, "It isn't fetched again unless you ask.")
+		}
+	} else {
+		lead = upTo(t, now)
+		if n := t.Count(supervisor.Coming); n > 0 && !strings.Contains(lead, "way") {
+			more = append(more, onItsWay(t)+".")
+		}
+		if u := t.Upcoming; u != nil && u.Episode > 0 && !strings.Contains(lead, "comes") {
+			more = append(more, sentence(place{u.Season, supervisor.Episode{Number: u.Episode}}.String())+" comes out "+strings.TrimPrefix(comesOut(u, now), "Out ")+".")
+		}
+	}
+	if t.CanSearch() && t.Reason != "" {
+		if part := missing(t); part != "" {
+			more = append(more, "Can't find "+part+" yet.")
+		}
+		more = append(more, problem(t)+" "+looksAgain(t, now))
+	}
+	return lead, more
+}
+
+// upTo says which episode of a show is next, and whether it can be watched.
+func upTo(t supervisor.TitleStatus, now time.Time) string {
+	next, ready := upNext(t)
+	switch {
+	case next == nil && t.Count(supervisor.Deleted) > 0 && t.Watched == nil:
+		return "You deleted what there was. It isn't fetched again unless you ask."
+	case next == nil:
+		return "You're up to date."
+	case ready != nil && (next != ready || t.Watched == nil):
+		return toWatch(t) + "."
+	case ready != nil:
+		return toWatch(t) + ", and it's ready."
+	}
+	name := sentence(next.String())
+	switch next.State {
+	case supervisor.Coming:
+		if how := progress(t.Download, ""); how != "" {
+			return name + " is next. It's on its way, " + how + "."
+		}
+		return name + " is next. It's on its way."
+	case supervisor.Looking:
+		return name + " is next, but isn't here yet."
+	case supervisor.Unaired:
+		if t.Watched != nil && next.Aired != nil {
+			return "You're up to date. The next one comes out " + strings.TrimPrefix(comesOut(&supervisor.Upcoming{At: *next.Aired}, now), "Out ") + "."
+		}
+		return comesOut(t.Upcoming, now) + "."
+	}
+	return name + " is next. It's fetched closer to when you need it."
+}
+
+// newKeep says how keeping a title is going, or nothing when the user doesn't keep it.
+func newKeep(d supervisor.Details) (*pill, string) {
+	switch {
+	case d.Kept && !d.Keeping:
+		return &keptPill, appOf(d.Kind) + " looks after it from here."
+	case d.Kept && d.Kind == "movie":
+		return &keepingPill, "Radarr downloads it for good as soon as it finds it."
+	case d.Kept:
+		return &keepingPill, "Sonarr downloads its episodes for good as it finds them."
+	case d.Keeping:
+		return &keepingPill, "It's downloaded for good, starting in the next check."
+	}
+	return nil, ""
 }
 
 func newEpisode(e supervisor.Episode, now time.Time) episode {
@@ -152,12 +265,36 @@ func newEpisode(e supervisor.Episode, now time.Time) episode {
 	return episode{Number: e.Number, State: e.State, About: strings.Join(parts, ", ")}
 }
 
+// counts says how many episodes are in each state.
+func counts(t supervisor.TitleStatus) string {
+	var parts []string
+	for _, c := range []struct {
+		state supervisor.State
+		words string
+	}{
+		{supervisor.Ready, "ready"},
+		{supervisor.Coming, "on the way"},
+		{supervisor.Looking, "to find"},
+		{supervisor.Later, "for later"},
+		{supervisor.Deleted, "deleted"},
+		{supervisor.Past, "before where you are"},
+	} {
+		if n := t.Count(c.state); n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, c.words))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
 func newFacts(d supervisor.Details, now time.Time) []fact {
 	var out []fact
 	add := func(name, value string) {
 		if value != "" {
 			out = append(out, fact{name, value})
 		}
+	}
+	if words := counts(d.TitleStatus); words != "" {
+		add("Episodes", words)
 	}
 	if d.Runtime > 0 {
 		add("Length", short(time.Duration(d.Runtime)*time.Minute))
@@ -170,7 +307,14 @@ func newFacts(d supervisor.Details, now time.Time) []fact {
 		quality = d.Grab.Quality
 	}
 	add("Quality", quality)
+	if d.CanSearch() {
+		add("Looking for", span(now.Sub(d.Since)))
+		if d.Reason != "" {
+			add("Last search", sentence(strings.TrimPrefix(lastSearch(d.TitleStatus), "Last search: ")))
+		}
+	}
 	if d.Grab != nil {
+		add("Chosen", ago(now.Sub(d.Grab.At)))
 		add("Seeders when chosen", strconv.Itoa(d.Grab.Seeders))
 	}
 	if d.Took > 0 {

@@ -3,6 +3,8 @@ package supervisor
 import (
 	"cmp"
 	"context"
+	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -122,6 +124,61 @@ func (s *Supervisor) StartFrom(ctx context.Context, kind string, id, episode int
 		}
 	}
 	return s.store.SetPlace(ctx, s.key(kindShow, id), from)
+}
+
+// ErrNothingToGet means that there is no more of a show or season to ask for.
+var ErrNothingToGet = errors.New("nothing to get")
+
+// GetAll has every episode of a season that is out fetched, or of the whole show when season is 0, on
+// top of the next few. Where the user is up to stays the same.
+func (s *Supervisor) GetAll(ctx context.Context, kind string, id, season int) error {
+	if kind != kindShow {
+		return ErrUnknownTitle
+	}
+	if err := s.SearchNow(ctx, kind, id); err != nil {
+		return err
+	}
+	episodes, err := s.sonarr.Episodes(ctx, id)
+	if err != nil {
+		return err
+	}
+	episodes = slices.DeleteFunc(episodes, func(e arr.Episode) bool {
+		return e.Season == 0 || season != 0 && e.Season != season || e.HasFile || e.Aired == nil || e.Aired.After(s.now())
+	})
+	if len(episodes) == 0 || s.ahead() == 0 {
+		return ErrNothingToGet
+	}
+	for _, e := range episodes {
+		if err := s.store.Ask(ctx, s.key(kind, id), e.ID, s.now()); err != nil {
+			return err
+		}
+		if err := s.store.WantAgain(ctx, s.key("episode", e.ID), s.now()); err != nil {
+			return err
+		}
+		// A pack from before may have it, whatever was tried lately.
+		if err := s.store.ForgetSearches(ctx, s.key("import", e.ID), s.key("arriving", e.ID)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// askedFor returns the episodes that the user asked for and when. One that has had a file since is
+// done, so that deleting it is the end of it.
+func (s *Supervisor) askedFor(ctx context.Context, series int) (map[int]time.Time, error) {
+	asks, err := s.store.Asks(ctx, s.key(kindShow, series))
+	if err != nil || len(asks) == 0 {
+		return nil, err
+	}
+	last, err := s.sonarr.EpisodesThatHadFiles(ctx, series, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(asks, func(episode int, at time.Time) bool {
+		had, ok := last[episode]
+		return ok && !had.Before(at)
+	})
+	return asks, nil
 }
 
 // startAt goes back to an episode that the user asked for, if they are past it.

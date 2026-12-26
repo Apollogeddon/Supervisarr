@@ -192,6 +192,9 @@ func (s *Supervisor) chooseQueued(ctx context.Context, lib *library) error {
 		if at, err := s.store.LastSearch(ctx, s.chosenKey(hash)); err != nil {
 			return err
 		} else if !at.IsZero() {
+			if err := s.chooseMore(ctx, lib.series[i], d, holds[hash], at); err != nil {
+				s.log.Warn("could not choose more files of a pack", "title", lib.series[i].Title, "err", err)
+			}
 			continue
 		}
 		if err := s.chooseLate(ctx, lib.series[i], d, holds[hash]); err != nil {
@@ -214,12 +217,16 @@ func (s *Supervisor) chooseLate(ctx context.Context, sh arr.Series, d arr.Downlo
 	if err != nil {
 		return err
 	}
+	asked, err := s.askedFor(ctx, sh.ID)
+	if err != nil {
+		return err
+	}
 	from, err := s.upTo(ctx, sh.ID)
 	if err != nil {
 		return err
 	}
 	wanted := map[int]bool{}
-	for _, e := range s.plan(episodes, had, from).missing {
+	for _, e := range s.plan(episodes, had, asked, from).missing {
 		if slices.Contains(holds, e.ID) {
 			wanted[e.ID] = true
 		}
@@ -227,8 +234,48 @@ func (s *Supervisor) chooseLate(ctx context.Context, sh arr.Series, d arr.Downlo
 	if len(wanted) == 0 {
 		return nil
 	}
-	return s.act(ctx, "choose", kindShow, sh.Title, "only the episodes you're up to, from "+d.Name,
+	return s.act(ctx, "choose", kindShow, sh.Title, "only the episodes you want, from "+d.Name,
 		func() error { return s.chooseEpisodes(ctx, sh.ID, sh.Title, d.Hash, files, wanted) })
+}
+
+// chooseMore adds the episodes that the user asked for after the files of a pack on its way were
+// chosen. The files that were chosen stay.
+func (s *Supervisor) chooseMore(ctx context.Context, sh arr.Series, d arr.Download, holds []int, chosen time.Time) error {
+	asked, err := s.askedFor(ctx, sh.ID)
+	if err != nil {
+		return err
+	}
+	wanted := map[int]bool{}
+	for _, id := range holds {
+		if at, ok := asked[id]; ok && !at.Before(chosen) {
+			wanted[id] = true
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	files, err := s.torrents.Files(ctx, d.Hash)
+	if err != nil {
+		return err
+	}
+	named, err := s.episodeFiles(ctx, sh.ID, sh.Title, files)
+	if err != nil {
+		return err
+	}
+	var on []int
+	for _, f := range named {
+		if f.Priority == 0 && f.hasAny(wanted) {
+			on = append(on, f.Index)
+		}
+	}
+	if len(on) > 0 {
+		err = s.act(ctx, "choose", kindShow, sh.Title, "more episodes you want, from "+d.Name,
+			func() error { return s.torrents.Want(ctx, d.Hash, on, true) })
+	}
+	if err != nil {
+		return err
+	}
+	return s.store.SetSearched(ctx, s.chosenKey(d.Hash), s.now())
 }
 
 // fromTorrent takes the episodes in fresh out of a pack that the torrent client has, and out of need.

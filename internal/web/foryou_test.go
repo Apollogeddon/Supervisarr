@@ -30,7 +30,7 @@ func TestForYouPage(t *testing.T) {
 	}{
 		"rows": {
 			suggestions(),
-			[]string{"Top picks for you", "Heat &lt;1&gt;", "1995, Film", "From Michael Mann", ">Show<", "/for-you/poster/movie/abc", "Updated 3 hours ago", `value="add"`, `value="seen"`, `value="no"`},
+			[]string{"Top picks for you", "Heat &lt;1&gt;", "Film from 1995", "From Michael Mann", ">Show<", "/for-you/poster/movie/abc", "Updated 3 hours ago", `value="add"`, `value="seen"`, `value="no"`},
 			"This is a dry run",
 		},
 		"the first is being made":   {&supervisor.ForYou{}, []string{"first suggestions are being made"}, "Updated"},
@@ -48,6 +48,26 @@ func TestForYouPage(t *testing.T) {
 				t.Errorf("status %d, or the page says %q", res.Code, tc.not)
 			}
 		})
+	}
+}
+
+// The button says the same as the one in a search, and what the icons mean comes before them.
+func TestForYouButtons(t *testing.T) {
+	for streams, word := range map[bool]string{true: "Stream", false: "Add"} {
+		feed := suggestions()
+		feed.Streams = streams
+		_, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you"))
+		for _, want := range []string{`aria-label="` + word + ` Dark"`, ">" + word + "</button>", word + " puts it on your Plex watchlist", `href="#after-row-0"`, `id="after-row-0"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("no %q on the page", want)
+			}
+		}
+		if strings.Index(body, `class="legend"`) > strings.Index(body, `class="shelf"`) {
+			t.Error("explains the icons after the rows")
+		}
+	}
+	if _, body, _ := send(t, &fakeSource{forYou: &supervisor.ForYou{}}, get("/for-you")); strings.Contains(body, `class="legend"`) {
+		t.Error("explains icons that aren't there")
 	}
 }
 

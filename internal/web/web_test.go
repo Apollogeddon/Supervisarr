@@ -24,11 +24,39 @@ type fakeSource struct {
 	err       error
 	refuse    error // of a request
 	poster    []byte
+	kept      *supervisor.Details // what isn't supervisarr's any more
 	details   supervisor.Details
 	calls     []string
 	hook      store.Webhook
 	found     []supervisor.Found
 	forYou    *supervisor.ForYou // nil when it's off
+	offers    supervisor.Offers
+	pages     []supervisor.Page
+}
+
+func (f *fakeSource) Offer(_ context.Context, term string) (supervisor.Offers, error) {
+	f.calls = append(f.calls, "offer "+term)
+	return f.offers, f.err
+}
+
+func (f *fakeSource) Stream(_ context.Context, kind string, tmdb int) error {
+	f.calls = append(f.calls, fmt.Sprintf("stream %s %d", kind, tmdb))
+	return f.refuse
+}
+
+func (f *fakeSource) Undo(_ context.Context, kind string, tmdb int) error {
+	f.calls = append(f.calls, fmt.Sprintf("undo %s %d", kind, tmdb))
+	return f.refuse
+}
+
+func (f *fakeSource) KeepNew(_ context.Context, kind string, tmdb int) error {
+	f.calls = append(f.calls, fmt.Sprintf("keep new %s %d", kind, tmdb))
+	return f.refuse
+}
+
+func (f *fakeSource) FoundPoster(_ context.Context, kind string, tmdb int) ([]byte, error) {
+	f.calls = append(f.calls, fmt.Sprintf("found poster %s %d", kind, tmdb))
+	return f.poster, f.err
 }
 
 func (f *fakeSource) Keep(_ context.Context, kind string, id int) error {
@@ -40,6 +68,13 @@ func (f *fakeSource) StartFrom(_ context.Context, kind string, id, episode int) 
 	f.calls = append(f.calls, fmt.Sprintf("start %s %d %d", kind, id, episode))
 	return f.refuse
 }
+
+func (f *fakeSource) GetAll(_ context.Context, kind string, id, season int) error {
+	f.calls = append(f.calls, fmt.Sprintf("all %s %d %d", kind, id, season))
+	return f.refuse
+}
+
+func (f *fakeSource) Pages(context.Context) []supervisor.Page { return f.pages }
 
 func (f *fakeSource) ForYouOn() bool { return f.forYou != nil }
 
@@ -108,6 +143,13 @@ func (f *fakeSource) Poster(_ context.Context, kind string, id int) ([]byte, err
 func (f *fakeSource) Details(_ context.Context, kind string, id int) (supervisor.Details, error) {
 	f.calls = append(f.calls, fmt.Sprintf("details %s %d", kind, id))
 	return f.details, f.err
+}
+
+func (f *fakeSource) Kept(_ context.Context, kind string, id int) (supervisor.Details, error) {
+	if f.kept == nil {
+		return supervisor.Details{}, supervisor.ErrUnknownTitle
+	}
+	return *f.kept, nil
 }
 
 func episodes(states ...supervisor.State) []supervisor.Episode {
@@ -282,6 +324,44 @@ func TestRefusedButtons(t *testing.T) {
 	}
 }
 
+// Each button that can't do what it says ends on a page like the others, which leads back.
+func TestFailedButtons(t *testing.T) {
+	title := func(path, from string) *http.Request {
+		return form(path, url.Values{"kind": {"series"}, "id": {"4"}, "from": {from}, "filter": {"find=harbour"}})
+	}
+	pick := func(do string) *http.Request {
+		return form("/new", url.Values{"do": {do}, "kind": {"movie"}, "id": {"7"}, "filter": {"find=harbour"}})
+	}
+	down := errors.New("private")
+	for name, tt := range map[string]struct {
+		r      *http.Request
+		refuse error
+		status int
+		said   string
+		link   string
+	}{
+		"app down, from a title": {title("/keep", "title"), down, http.StatusBadGateway, "Sonarr didn&#39;t answer", "/title/series/4"},
+		"app down, from titles":  {title("/keep", "titles"), down, http.StatusBadGateway, "Sonarr didn&#39;t answer", "/titles?find=harbour"},
+		"title gone":             {title("/keep", "title"), supervisor.ErrUnknownTitle, http.StatusNotFound, "isn&#39;t here any more", "/titles"},
+		"nowhere to keep it":     {title("/keep", "title"), supervisor.ErrNowhereToKeep, http.StatusConflict, "no permanent library", "/title/series/4"},
+		"bad request":            {post("/search", "movie", "x"), nil, http.StatusBadRequest, "didn&#39;t understand", "/titles"},
+		"found, app down":        {pick("keep"), down, http.StatusBadGateway, "Radarr didn&#39;t answer", "/titles?find=harbour"},
+		"found, Plex down":       {pick("stream"), down, http.StatusBadGateway, "Plex or Radarr didn&#39;t answer", "/titles?find=harbour"},
+		"found, not on Plex":     {pick("stream"), supervisor.ErrNotOnPlex, http.StatusConflict, "Plex doesn&#39;t know this title", "/titles?find=harbour"},
+		"found, unknown button":  {pick("eat"), nil, http.StatusBadRequest, "didn&#39;t understand", "/titles?find=harbour"},
+	} {
+		res, body, _ := send(t, &fakeSource{refuse: tt.refuse}, tt.r)
+		if res.Code != tt.status || !strings.Contains(res.Header().Get("Content-Type"), "text/html") || strings.Contains(body, "private") {
+			t.Errorf("%s: status %d, %s", name, res.Code, res.Header())
+		}
+		for _, want := range []string{`<nav class="tabs"`, tt.said, `href="` + tt.link + `">`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: no %q in the page", name, want)
+			}
+		}
+	}
+}
+
 func TestPage(t *testing.T) {
 	now := time.Now()
 	f := &fakeSource{status: supervisor.Status{
@@ -301,10 +381,9 @@ func TestPage(t *testing.T) {
 		t.Errorf("status %d, headers %v", res.Code, res.Header())
 	}
 	for _, want := range []string{
-		"dry run", "3 minutes ago, didn&#39;t finish: plex is down", "too little free space", "sonarr: gone", "Getting it again",
-		"&lt;script&gt;", "Last search: no usable release among 3 found. Searches again in 5 hours.",
-		"1 ready\u00a0· 1 for later\u00a0· 1 deleted", "Get deleted episodes again", "</svg>Get again<",
-		"Nothing found", `href="/titles?show=looking"`, "<svg",
+		"dry run", "3 minutes ago, didn&#39;t finish", "plex is down", "too little free space", "sonarr: gone", "Getting it again",
+		"&lt;script&gt;", "Can&#39;t find it yet", "One episode ready", "</svg>Get again<", "You deleted it",
+		`href="/titles?show=looking"`, "<svg",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -335,13 +414,37 @@ func TestActivity(t *testing.T) {
 		{At: now.Add(-50 * time.Hour), Action: "add movie", Title: "Old", Reason: "why"},
 	}}
 	_, body, _ := send(t, f, get("/activity"))
-	for _, want := range []string{"Added Old", "why", "2 days ago", "Would fetch New", "other: Odd"} {
+	for _, want := range []string{"Added Old from your watchlist", "<span>why</span>", "Today", past(now.Add(-50*time.Hour), now), "Would get New", "Other: Odd"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}
 	}
 	if _, body, _ := send(t, &fakeSource{}, get("/activity")); !strings.Contains(body, "Nothing yet") {
 		t.Error("no words for an empty list")
+	}
+}
+
+func TestActivityLinksToTitles(t *testing.T) {
+	now := time.Now()
+	f := &fakeSource{
+		decisions: []store.Decision{
+			{At: now, Action: "grab", Kind: "series", Title: "Fog & Tide S02E03"},
+			{At: now, Action: "undo", Kind: "movie", Title: "Pell"},
+			{At: now, Action: "add movie", Kind: "movie", Title: "Gone"},
+			{At: now, Action: "add movie", Kind: "movie", Title: "Twice"},
+			{At: now, Action: "add movie", Title: "Pell"}, // from before a kind was kept
+		},
+		pages: []supervisor.Page{{Kind: "series", ID: 4, Title: "Fog & Tide"}, {Kind: "movie", ID: 5, Title: "Pell"}, {Kind: "movie", ID: 6, Title: "Twice"}, {Kind: "movie", ID: 7, Title: "Twice"}, {Kind: "series", ID: 8, Title: "Gone"}},
+	}
+	_, body, _ := send(t, f, get("/activity"))
+	for _, want := range []string{
+		`<p>Started getting season 2, episode 3 of <a href="/title/series/4">Fog &amp; Tide</a></p>`,
+		`<p>Took <a href="/title/movie/5">Pell</a> off your watchlist again</p>`,
+		"<p>Added Gone from your watchlist</p>", "<p>Added Twice from your watchlist</p>", "<p>Added Pell from your watchlist</p>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in the page", want)
+		}
 	}
 }
 

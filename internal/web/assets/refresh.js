@@ -1,24 +1,34 @@
 // Keeps the page current. It waits while the page is hidden or something on it has the focus, so
-// nothing moves under the reader's hands.
+// nothing moves under the reader's hands. What a reader just opened keeps the focus, and is let through.
 const main = document.getElementById("main");
-const busy = () => document.hidden || main.querySelector("dialog[open]") || main.contains(document.activeElement) || !getSelection().isCollapsed;
+const busy = () => document.hidden || main.querySelector("dialog[open]") || main.contains(document.activeElement) && !document.activeElement.matches("summary") || !getSelection().isCollapsed;
 
 // Shows a page's new content, with each shelf still scrolled to where it was.
 function show(next) {
   const name = (shelf) => shelf.closest("section").querySelector("h2").textContent;
   const at = new Map([...main.querySelectorAll(".shelf")].map((shelf) => [name(shelf), shelf.scrollLeft]));
+  // What was found online stays, as looking again takes a while and asks Radarr and Sonarr to.
+  const found = main.querySelector("#new[data-from]"), again = next.querySelector("#new");
+  if (found && found.dataset.from === again?.dataset.from) again.replaceWith(found.cloneNode(true));
+  // What the reader opened stays open.
+  const open = new Set([...main.querySelectorAll("details[open]")].map((el) => el.dataset.key));
+  for (const el of next.querySelectorAll("details")) el.open = open.has(el.dataset.key);
+  const reading = document.activeElement.closest("main details")?.dataset.key;
   const now = [...main.children], then = [...next.children];
   if (now.length !== then.length) main.replaceChildren(...then);
   // Only what changed, so that posters don't flicker.
   else now.forEach((el, i) => el.outerHTML === then[i].outerHTML || el.replaceWith(then[i]));
+  if (reading && !main.contains(document.activeElement)) {
+    main.querySelector(`details[data-key="${CSS.escape(reading)}"] > summary`)?.focus({ preventScroll: true });
+  }
   for (const shelf of main.querySelectorAll(".shelf")) shelf.scrollLeft = at.get(name(shelf)) ?? 0;
 }
 
 async function refresh() {
-  if (busy()) return;
+  if (busy() || location.pathname === "/new") return; // which would search again
   try {
     const page = new URL(location.href);
-    page.searchParams.delete("done"); // what a button said has been read by now
+    for (const said of ["done", "new", "on"]) page.searchParams.delete(said); // it has been read by now
     const res = await fetch(page);
     if (res.redirected) return location.reload(); // logged out
     if (!res.ok) return;
@@ -30,13 +40,49 @@ async function refresh() {
   }
 }
 
+// Loads what a search finds beyond the user's own titles, which takes longer than the page.
+async function findNew() {
+  const from = main.querySelector("#new[data-from]")?.dataset.from;
+  if (!from) return;
+  // Looked up each time, as a refresh may put a copy in its place meanwhile.
+  const part = (name) => main.querySelector(`#new ${name}`);
+  part(".none").textContent = "Looking…";
+  try {
+    const res = await fetch(from);
+    if (res.redirected) return location.reload(); // logged out
+    const next = new DOMParser().parseFromString(await res.text(), "text/html").getElementById("new");
+    if (!next) throw new Error(res.statusText);
+    const [header, ...found] = next.children;
+    part(".none").replaceWith(...found);
+    // The count is announced only if the element was there before.
+    part("[role=status]").textContent = header.querySelector(".quiet").textContent;
+    main.querySelector("#new").dataset.found = "";
+  } catch {
+    part(".none").textContent = "supervisarr didn't answer. Reload the page to try again.";
+    part(".none").setAttribute("role", "alert");
+  }
+}
+findNew();
+
+// A link that leads to the search box is there to type in it.
+if (location.hash === "#find") document.getElementById("find")?.focus();
+
 setInterval(refresh, 60_000);
 document.addEventListener("visibilitychange", refresh);
 
 // Opens what a button asks first. The close button, a click beside it and Escape all put it away.
 main.addEventListener("click", (event) => {
   const opener = event.target.closest("[data-opens]");
-  if (opener) return document.getElementById(opener.dataset.opens).showModal();
+  if (opener) {
+    const dialog = document.getElementById(opener.dataset.opens);
+    // Every episode shares one dialog, and so does every season.
+    const { name, episode, season, adds } = opener.dataset;
+    if (name) dialog.querySelector(".asks").textContent = name;
+    if (episode) dialog.querySelector("[name=episode]").value = episode;
+    if (season) dialog.querySelector("[name=season]").value = season;
+    if (adds) dialog.querySelector(".adds").textContent = adds;
+    return dialog.showModal();
+  }
   if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();
 });
 
@@ -63,8 +109,8 @@ main.addEventListener("submit", async (event) => {
   try {
     const res = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form, button)) });
     const text = await res.text();
-    if (!res.ok) return say(text);
-    const next = new DOMParser().parseFromString(text, "text/html").getElementById("main");
+    const page = new DOMParser().parseFromString(text, "text/html"), next = page.getElementById("main");
+    if (!res.ok) return say([...page.querySelectorAll("#failed :is(h1, p)")].map((el) => el.textContent.replace(/\.?$/, ".")).join(" ") || text);
     if (!next) return location.reload(); // logged out
     const notice = next.querySelector(".alert-ok");
     say(notice.textContent);

@@ -13,7 +13,7 @@ import (
 
 func TestTitlesFilter(t *testing.T) {
 	st := supervisor.Status{Titles: []supervisor.TitleStatus{
-		{Kind: "series", ID: 1, Title: "Harbour Lights", State: supervisor.Coming, Download: arr.Download{Size: 100, Left: 38}, Seasons: []supervisor.Season{
+		{Kind: "series", ID: 1, Title: "Harbour Lights", State: supervisor.Coming, CanStart: true, Reason: "nothing usable", Download: arr.Download{Size: 100, Left: 38}, Seasons: []supervisor.Season{
 			{Number: 1, Episodes: episodes(supervisor.Ready, supervisor.Coming, supervisor.Looking, supervisor.Deleted, supervisor.Unaired)},
 		}},
 		{Kind: "movie", ID: 2, Title: "The Lighthouse", State: supervisor.Ready, Quality: "Bluray-1080p"},
@@ -51,8 +51,8 @@ func TestTitlesFilter(t *testing.T) {
 	f := &fakeSource{status: st}
 	_, body, _ := send(t, f, get("/titles?kind=series&find=light"))
 	for _, want := range []string{
-		">Ready</span>", ">On its way, 62%</span>", ">Next in line</span>", `src="/poster/series/1"`, `value="light"`,
-		`name="filter" value="find=light&amp;kind=series"`, `href="/titles?find=light&amp;kind=series&amp;show=ready"`, "1 title<",
+		"Season 1, episode 1 is ready. Can&#39;t find season 1, episode 3 yet", `src="/poster/series/1"`, `value="light"`,
+		`name="filter" value="find=light&amp;kind=series"`, `href="/titles?find=light&amp;kind=series&amp;show=ready"`, ">Yours</h2>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)

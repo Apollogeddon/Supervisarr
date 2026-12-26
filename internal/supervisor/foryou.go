@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
@@ -44,10 +45,11 @@ var (
 
 // ForYou is the feed of suggestions.
 type ForYou struct {
-	DryRun bool
-	Rows   []feed.Row
-	At     time.Time // zero until there is one
-	Err    error     // why the latest try at a new one failed
+	DryRun  bool
+	Streams bool // whether titles are streamed, and not downloaded
+	Rows    []feed.Row
+	At      time.Time // zero until there is one
+	Err     error     // why the latest try at a new one failed
 }
 
 type savedFeed struct{ Rows []feed.Row }
@@ -57,7 +59,7 @@ func (s *Supervisor) ForYouOn() bool { return s.cfg.ForYou }
 
 // ForYou returns the latest feed, without what was marked since. It reads only the database.
 func (s *Supervisor) ForYou(ctx context.Context) (ForYou, error) {
-	out := ForYou{DryRun: s.cfg.DryRun}
+	out := ForYou{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream}
 	s.mu.Lock()
 	out.Err = s.feedErr
 	s.mu.Unlock()

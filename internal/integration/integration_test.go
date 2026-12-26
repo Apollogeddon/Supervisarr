@@ -438,5 +438,18 @@ func TestRealApps(t *testing.T) {
 				t.Errorf("added to %s, want the drama library", x.Path)
 			}
 		}
+		// One picked from a search and kept is added without ever being on the watchlist.
+		r.libraries.Permanent = []config.Library{{Name: "Kept Shows", Type: config.Shows}, {Name: "Kept Movies", Type: config.Movies}}
+		s, _ = r.supervisor(t, false, config.Download, "m604", "m550", "s121361")
+		if err := s.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(s.KeepNew(t.Context(), "movie", 551), s.Pass(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		movies = r.radarr.titles(t, "movie")
+		if i := slices.IndexFunc(movies, func(x titleInfo) bool { return x.TMDB == 551 }); i < 0 || !strings.Contains(movies[i].Path, "/kept-movies/") || len(movies[i].Tags) > 0 || !movies[i].Monitored {
+			t.Errorf("kept from a search: %+v", movies)
+		}
 	})
 }
