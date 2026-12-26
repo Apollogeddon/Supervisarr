@@ -113,11 +113,11 @@ func TestPageOfAKeptTitle(t *testing.T) {
 		}
 		return body
 	}
-	if body := page(); !strings.Contains(body, ">Keeping<") || strings.Contains(body, "In your library") {
+	if body := page(); !strings.Contains(body, ">Keeping<") || strings.Contains(body, "In Plex") {
 		t.Error("it isn't being kept before anything was downloaded")
 	}
 	kept.Keeping = false
-	if body := page(); !strings.Contains(body, ">In your library<") || strings.Contains(body, ">Keeping<") {
+	if body := page(); !strings.Contains(body, ">In Plex<") || strings.Contains(body, ">Keeping<") {
 		t.Error("it isn't in the library once something was downloaded")
 	}
 

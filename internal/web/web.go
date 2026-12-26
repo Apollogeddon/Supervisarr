@@ -73,6 +73,7 @@ type Source interface {
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
 	Kept(ctx context.Context, kind string, id int) (supervisor.Details, error)
+	KeptTitles(ctx context.Context) ([]supervisor.KeptTitle, error)
 	Pages(ctx context.Context) []supervisor.Page
 	Offer(ctx context.Context, term string) (supervisor.Offers, error)
 	Stream(ctx context.Context, kind string, tmdb int) error
@@ -289,6 +290,8 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 // onHold is why nothing is downloaded.
 const onHold = "Downloads are on hold, as there is too little free space. Delete something you've finished with."
 
+const someMissing = "Some titles are missing from this page."
+
 func newNotices(st supervisor.Status, done string, now time.Time) notices {
 	v := notices{DryRun: st.DryRun, Trial: trial(st.Limits), Checked: "The first check of your watchlist is still running.", Notice: doneNotice(done)}
 	if !st.Last.At.IsZero() {
@@ -302,7 +305,7 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 		v.Warnings = append(v.Warnings, warning{Text: onHold})
 	}
 	for _, p := range st.Problems {
-		v.Warnings = append(v.Warnings, warning{"Some titles are missing from this page.", p.Error(), p})
+		v.Warnings = append(v.Warnings, warning{someMissing, p.Error(), p})
 	}
 	return v
 }

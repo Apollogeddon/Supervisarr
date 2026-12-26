@@ -83,6 +83,8 @@ type Supervisor struct {
 	found map[titleKey]arr.Details
 	asked map[titleKey]time.Time
 	hunts map[titleKey]*hunt
+	// watchlist is what is on it, by the IDs that TMDB and TVDB have the titles under.
+	watchlist map[titleKey]bool
 	// feedErr is why the latest try at a new feed failed.
 	feedErr error
 	// named holds which titles the names in watchlist.only turned out to be, and live how many are on the watchlist.
@@ -138,6 +140,7 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	s.checkSettings(serverWide(ctx))
 	titles := s.resolve(ctx, items)
 	s.log.Info("read the watchlist", "titles", len(titles))
+	s.noteWatchlist(titles)
 	lib, err := s.library(ctx)
 	if err != nil {
 		return false, err

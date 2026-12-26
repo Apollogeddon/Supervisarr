@@ -36,6 +36,8 @@ type fakeSource struct {
 	forYou    *supervisor.ForYou // nil when it's off
 	offers    supervisor.Offers
 	pages     []supervisor.Page
+	keptOnes  []supervisor.KeptTitle
+	keptErr   error
 	lines     []logs.Line
 }
 
@@ -80,6 +82,10 @@ func (f *fakeSource) GetAll(_ context.Context, kind string, id, season int) erro
 }
 
 func (f *fakeSource) Pages(context.Context) []supervisor.Page { return f.pages }
+
+func (f *fakeSource) KeptTitles(context.Context) ([]supervisor.KeptTitle, error) {
+	return f.keptOnes, f.keptErr
+}
 
 func (f *fakeSource) ForYouOn() bool { return f.forYou != nil }
 
