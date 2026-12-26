@@ -72,10 +72,12 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 		ask("Sonarr", s.sonarr.Version)
 	}
 	if s.torrents != nil {
-		ask("Torrent client", func(ctx context.Context) (string, error) {
+		ask("Client", func(ctx context.Context) (string, error) {
 			version, err := s.torrents.Version(ctx)
 			if errors.Is(err, qbit.ErrLogin) {
 				err = ErrWrongKey
+			} else if errors.Is(err, qbit.ErrNotFound) {
+				err = errors.New("there is no client at its address")
 			}
 			return version, err
 		})

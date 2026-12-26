@@ -41,7 +41,7 @@ func (m *mover) arrive(ctx context.Context, p *store.Part) error {
 		if p.Missing.IsZero() {
 			p.Missing = m.now()
 		} else if m.now().Sub(p.Missing) > missingFor {
-			p.Why = "its download is gone from your download client"
+			p.Why = "its download is gone from your client"
 		}
 		return nil
 	}

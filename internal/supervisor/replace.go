@@ -383,7 +383,7 @@ func (m *mover) get(ctx context.Context, p *store.Part) error {
 	case err != nil:
 		p.Grabbed, p.Tried = time.Time{}, m.now()
 		if p.Tries++; p.Tries >= grabTries {
-			p.Why = "it could not be sent to your download client"
+			p.Why = "it could not be sent to your client"
 		}
 	default:
 		p.Hash = p.Release.Hash
@@ -438,7 +438,7 @@ func (m *mover) confirm(p *store.Part, o copies) error {
 	}
 	p.Grabbed, p.Tried = time.Time{}, m.now()
 	if p.Tries++; p.Tries >= grabTries {
-		p.Why = "it could not be sent to your download client"
+		p.Why = "it could not be sent to your client"
 	}
 	return nil
 }

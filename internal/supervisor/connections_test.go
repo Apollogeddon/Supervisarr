@@ -23,7 +23,7 @@ func TestConnections(t *testing.T) {
 		return out
 	}
 	got := look()
-	if len(got) != 5 || !errors.Is(got["Torrent client"].Err, ErrWrongKey) || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
+	if len(got) != 5 || !errors.Is(got["Client"].Err, ErrWrongKey) || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
 		t.Errorf("apps: %+v", got)
 	}
 	if p := got["Plex"]; !p.At.IsZero() || p.Err != nil {
@@ -44,5 +44,12 @@ func TestConnections(t *testing.T) {
 	h = newHarness(t, &fakeArr{}, nil, nil, func(c *config.Config) { c.Radarr.URL = refuses.URL })
 	if got := look(); len(got) != 2 || !errors.Is(got["Radarr"].Err, ErrWrongKey) {
 		t.Errorf("with a wrong key: %+v", got)
+	}
+
+	elsewhere := httptest.NewServer(http.NotFoundHandler())
+	defer elsewhere.Close()
+	h = newHarness(t, nil, nil, nil, func(c *config.Config) { c.TorrentClient.URL = elsewhere.URL })
+	if got := look()["Client"]; got.Err == nil || got.Err.Error() != "there is no client at its address" {
+		t.Errorf("at a wrong address: %+v", got)
 	}
 }

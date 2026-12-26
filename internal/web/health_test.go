@@ -21,7 +21,7 @@ func says(troubles []trouble) string {
 func TestTroubles(t *testing.T) {
 	now := time.Now()
 	radarr, sonarr, both := []string{"Radarr"}, []string{"Sonarr"}, []string{"Radarr", "Sonarr"}
-	down := []supervisor.Connection{{Name: "Torrent client", Err: errors.New("refused")}}
+	down := []supervisor.Connection{{Name: "Client", Err: errors.New("refused")}}
 	missing := supervisor.Folder{App: "Radarr", Path: "/films", Missing: true, Titles: 3}
 	empty := supervisor.Folder{App: "Sonarr", Path: "/shows", Titles: 1}
 	streams := supervisor.Folder{App: "Sonarr", Path: "/streams", Titles: 1, Streams: true}
@@ -47,8 +47,8 @@ No indexer set up in Radarr. Nothing new can be found for your films. Add an ind
 			Disks:     []supervisor.Disk{{Apps: both, Folders: []string{"/films", "/shows"}, Free: 4e10, Total: 1e12, Low: true}},
 			Messages:  []supervisor.Message{{Apps: radarr, Error: true, Text: "It broke"}, {Apps: radarr, Error: true, Text: "Again"}, {Apps: both, Error: true, Text: "Both"}},
 			Refused:   []supervisor.Refused{{App: "Radarr", Kind: "movie", ID: 4, Title: "A Film", Name: "a.film", Reasons: []string{"Sample."}}},
-		}}, `Films folder is missing. What was in it can't be watched. Check that the disk is connected and the torrent client is running. Radarr looks for it in /films.
-Shows folder is empty. What was in it can't be watched. Check that the disk is connected and the torrent client is running. Sonarr looks for it in /shows.
+		}}, `Films folder is missing. What was in it can't be watched. Check that the disk is connected and the client is running. Radarr looks for it in /films.
+Shows folder is empty. What was in it can't be watched. Check that the disk is connected and the client is running. Sonarr looks for it in /shows.
 No indexer works in Radarr and Sonarr. Nothing new can be found for your films and shows. They're tried again by themselves, so look into it if this lasts.
 Films and shows disk almost full, 40 GB left. New titles may not fit. Delete something you've finished with. It has /films and /shows.
 A Film wasn't imported. It can't be watched yet. Import or remove it under Activity in Radarr. Radarr says: Sample.
@@ -57,16 +57,16 @@ Radarr and Sonarr report an error. This can stop new titles from arriving. See S
 		"one cause": {supervisor.Status{Connections: down, Health: supervisor.Health{
 			Folders:  []supervisor.Folder{streams, {App: "Radarr", Path: "/new", Missing: true, Streams: true, Settling: true}},
 			Messages: []supervisor.Message{{Apps: radarr, Error: true, Source: "RemotePathMappingCheck", Text: "It isn't there"}},
-		}}, "The torrent client isn't answering. What it streams can't be watched, as the folder for shows is missing or empty without it. New downloads can't start either. Check that it's running. Problem: refused. Radarr says: It isn't there"},
-		"another cause": {supervisor.Status{Connections: down, Health: supervisor.Health{Folders: []supervisor.Folder{streams, missing}}}, `The torrent client isn't answering. What it streams can't be watched, as the folder for shows is missing or empty without it. New downloads can't start either. Check that it's running. Problem: refused.
-Films folder is missing. What was in it can't be watched. Check that the disk is connected and the torrent client is running. Radarr looks for it in /films.`},
+		}}, "The client isn't answering. What it streams can't be watched, as the folder for shows is missing or empty without it. New downloads can't start either. Check that it's running. Problem: refused. Radarr says: It isn't there"},
+		"another cause": {supervisor.Status{Connections: down, Health: supervisor.Health{Folders: []supervisor.Folder{streams, missing}}}, `The client isn't answering. What it streams can't be watched, as the folder for shows is missing or empty without it. New downloads can't start either. Check that it's running. Problem: refused.
+Films folder is missing. What was in it can't be watched. Check that the disk is connected and the client is running. Radarr looks for it in /films.`},
 		"streams that go missing": {supervisor.Status{Health: supervisor.Health{Messages: []supervisor.Message{
 			{Apps: both, Act: true, Text: "It is set to remove them"}, {Apps: both, Text: "It creaks"},
-		}}}, "Torrent client removes finished downloads. A stream stops working once it's removed. Turn that off in the client, so that supervisarr decides when. Radarr and Sonarr say: It is set to remove them"},
-		"two causes": {supervisor.Status{Connections: []supervisor.Connection{{Name: "Torrent client", Err: supervisor.ErrWrongKey}}, Health: supervisor.Health{
+		}}}, "Client removes finished downloads. A stream stops working once it's removed. Turn that off there, so that supervisarr decides when. Radarr and Sonarr say: It is set to remove them"},
+		"two causes": {supervisor.Status{Connections: []supervisor.Connection{{Name: "Client", Err: supervisor.ErrWrongKey}}, Health: supervisor.Health{
 			Folders: []supervisor.Folder{{App: "Radarr", Path: "/new", Missing: true}, {App: "Radarr", Path: "/kept", Missing: true}},
-		}}, `The torrent client turned down its API key. New downloads can't start until the key in the settings is right.
-Films folders are missing. Nothing new can go in them. Check that the disk is connected and the torrent client is running. Radarr looks for it in /new. Radarr looks for it in /kept.`},
+		}}, `The client turned down its API key. New downloads can't start until the key in the settings is right.
+Films folders are missing. Nothing new can go in them. Check that the disk is connected and the client is running. Radarr looks for it in /new. Radarr looks for it in /kept.`},
 		"several downloads": {supervisor.Status{Health: supervisor.Health{
 			Refused: []supervisor.Refused{{App: "Radarr", Name: "a.film"}, {App: "Sonarr", Name: "b.show", Reasons: []string{"1.", "2.", "3.", "4.", "5."}}},
 		}}, "Two downloads weren't imported. They can't be watched yet. Import or remove them under Activity in Radarr and Sonarr. a.film: no reason given. b.show: 1. 2. 3. And two other reasons."},

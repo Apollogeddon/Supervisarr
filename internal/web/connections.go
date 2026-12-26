@@ -11,7 +11,7 @@ import (
 )
 
 // client is what the torrent client is called.
-const client = "Torrent client"
+const client = "Client"
 
 // stops is what each app is for.
 var stops = map[string]string{
@@ -41,7 +41,7 @@ func newServices(st supervisor.Status, now time.Time) (all []indicator, broken [
 		}
 		name := c.Name
 		if name == client {
-			name = "The torrent client"
+			name = "The client"
 		}
 		one.Mark, one.Says = markWarn, "Not answering"
 		t := trouble{Key: c.Name, Says: name + " isn't answering", Stops: stops[c.Name], Details: []string{"Problem: " + cause(c.Err) + "."}}
