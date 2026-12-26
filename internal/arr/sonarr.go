@@ -25,13 +25,16 @@ func NewSonarr(base, key string) *Sonarr { return &Sonarr{newClient(base, key)} 
 // Series is a show in Sonarr.
 type Series struct {
 	Details
-	ID         int       `json:"id"`
-	Tags       []int     `json:"tags"`
-	Added      time.Time `json:"added"`
-	Monitored  bool      `json:"monitored"`
-	Profile    int       `json:"qualityProfileId"`
+	ID        int       `json:"id"`
+	Tags      []int     `json:"tags"`
+	Added     time.Time `json:"added"`
+	Monitored bool      `json:"monitored"`
+	Profile   int       `json:"qualityProfileId"`
+	// NextAiring is of the next episode that Sonarr is to fetch, or nil.
+	NextAiring *time.Time `json:"nextAiring"`
 	Statistics struct {
-		Files int `json:"episodeFileCount"`
+		Files  int `json:"episodeFileCount"`
+		Wanted int `json:"episodeCount"` // those with a file, and those that are out and monitored
 	} `json:"statistics"`
 }
 

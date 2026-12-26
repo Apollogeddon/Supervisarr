@@ -527,3 +527,18 @@ func TestClientThatRemovesDownloads(t *testing.T) {
 		}
 	}
 }
+
+func TestLooksAgainSoonAfterNoAnswer(t *testing.T) {
+	h := newHealth(t, nil)
+	if wait := h.untilNextLook(h.look(t.Context())); wait != h.cfg.Interval {
+		t.Errorf("when all is well it waits %v", wait)
+	}
+	h.sonarr.set("health", nil)
+	if wait := h.untilNextLook(h.look(t.Context())); wait != lookAgain {
+		t.Errorf("without an answer it waits %v", wait)
+	}
+	h.cfg.Interval = time.Second
+	if wait := h.untilNextLook(h.look(t.Context())); wait != time.Second {
+		t.Errorf("with a shorter interval it waits %v", wait)
+	}
+}

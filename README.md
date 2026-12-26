@@ -93,9 +93,9 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
 **Other checks**, at the bottom, opens a list of the rest: disks, folders, finished downloads, warnings from Radarr and Sonarr, versions, and what couldn't be checked and why. Messages about updates, RSS and automatic search are left out. **Logs** has when each problem started and ended.
 
-supervisarr looks at both apps as often as it checks your watchlist. It only reads what they know already, and never searches or tests an indexer. None of this affects `/healthz` or the API.
+supervisarr looks at both apps as often as it checks your watchlist, and again after a minute when one doesn't answer. It only reads what they know already, and never searches or tests an indexer. None of this affects `/healthz` or the API.
 
-**Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Each title has a page of its own, which says where you're up to and shows the state of every episode. Open **Details** there for the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
+**Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. **Kept** has the titles you keep and those on your watchlist that Radarr or Sonarr already had, with one line each on where they're up to. supervisarr only shows those: it changes nothing about them, and neither the overview nor the API counts them. A show with some episodes ready and more on the way counts as both. Each title has a page of its own, which says where you're up to and shows the state of every episode. Open **Details** there for the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.

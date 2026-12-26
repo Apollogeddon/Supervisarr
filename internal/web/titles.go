@@ -1,13 +1,18 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
+
+// keptOnly is the filter for titles that the user keeps, or that Radarr or Sonarr looks after anyway.
+const keptOnly supervisor.State = "kept"
 
 // filter picks titles from the list. Empty fields leave it whole.
 type filter struct {
@@ -47,11 +52,17 @@ func (f filter) Path() string {
 }
 
 // named reports whether a title is of the right kind and has the right name, whatever its state.
-func (f filter) named(t supervisor.TitleStatus) bool {
-	return (f.Kind == "" || t.Kind == f.Kind) && strings.Contains(strings.ToLower(t.Title), strings.ToLower(f.Find))
+func (f filter) named(kind, title string) bool {
+	return (f.Kind == "" || kind == f.Kind) && strings.Contains(strings.ToLower(title), strings.ToLower(f.Find))
 }
 
-func (f filter) shows(t supervisor.TitleStatus) bool { return f.Show == "" || t.Has(f.Show) }
+func (f filter) shows(t supervisor.TitleStatus) bool {
+	return f.Show == "" || t.Has(f.Show) || f.Show == keptOnly && t.Keeping
+}
+
+// showsKept is about the titles that aren't supervisarr's. What they're up to is their app's to say, so
+// they're in none of the other states.
+func (f filter) showsKept() bool { return f.Show == "" || f.Show == keptOnly }
 
 // choice is a link that changes the filter.
 type choice struct {
@@ -65,7 +76,7 @@ type pill struct{ Text, Tone string }
 // A title that the user keeps is one of these, and only the second once something was downloaded.
 var (
 	keepingPill = pill{"Keeping", "tone-wait"}
-	keptPill    = pill{"In your library", "tone-ok"}
+	keptPill    = pill{"In Plex", "tone-ok"}
 )
 
 type listed struct {
@@ -105,25 +116,42 @@ func (p titlesPage) Count() string { return plural(len(p.List), "title") }
 
 func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 	f := readFilter(r.URL.RawQuery)
+	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
+	defer cancel()
+	type answer struct {
+		titles []supervisor.KeptTitle
+		err    error
+	}
+	asked := make(chan answer, 1)
+	go func() {
+		titles, err := h.source.KeptTitles(ctx)
+		asked <- answer{titles, err}
+	}()
 	h.withStatus(w, r, "titles", func(st supervisor.Status, top notices) any {
+		kept := <-asked
+		// An app that is down has said so already.
+		if kept.err != nil && len(st.Problems) == 0 {
+			top.Warnings = append(top.Warnings, warning{someMissing, h.source.Redact(kept.err.Error()), kept.err})
+		}
 		if done := r.URL.Query().Get("new"); done != "" {
 			top.Notice, top.Undo = offerNotice(done, r.URL.Query().Get("on"), f)
 		}
-		return newTitlesPage(st, top, f, h.now())
+		return newTitlesPage(st, kept.titles, top, f, h.now())
 	})
 }
 
-func newTitlesPage(st supervisor.Status, top notices, f filter, now time.Time) titlesPage {
-	p := titlesPage{notices: top, Filter: f, Any: len(st.Titles) > 0, Heading: "All titles"}
+func newTitlesPage(st supervisor.Status, kept []supervisor.KeptTitle, top notices, f filter, now time.Time) titlesPage {
+	p := titlesPage{notices: top, Filter: f, Any: len(st.Titles)+len(kept) > 0, Heading: "All titles"}
 	if f.Find != "" {
 		p.Heading = "Yours"
 	}
 	var named []supervisor.TitleStatus
 	for _, t := range st.Titles {
-		if f.named(t) {
+		if f.named(t.Kind, t.Title) {
 			named = append(named, t)
 		}
 	}
+	kept = slices.DeleteFunc(slices.Clone(kept), func(t supervisor.KeptTitle) bool { return !f.named(t.Kind, t.Title) })
 	for _, s := range []struct {
 		state supervisor.State
 		name  string
@@ -134,6 +162,7 @@ func newTitlesPage(st supervisor.Status, top notices, f filter, now time.Time) t
 		{supervisor.Looking, "Still looking"},
 		{supervisor.Unaired, "Not out yet"},
 		{supervisor.Deleted, "Deleted"},
+		{keptOnly, "Kept"},
 	} {
 		to := filter{s.state, f.Kind, f.Find}
 		c := choice{Name: s.name, Path: to.Path(), On: s.state == f.Show}
@@ -141,6 +170,9 @@ func newTitlesPage(st supervisor.Status, top notices, f filter, now time.Time) t
 			if to.shows(t) {
 				c.Titles++
 			}
+		}
+		if to.showsKept() {
+			c.Titles += len(kept)
 		}
 		if c.On && s.state != "" {
 			p.Heading = s.name
@@ -159,7 +191,21 @@ func newTitlesPage(st supervisor.Status, top notices, f filter, now time.Time) t
 			p.List = append(p.List, newListed(t, f.Show, now))
 		}
 	}
+	if f.showsKept() {
+		for _, t := range kept {
+			p.List = append(p.List, newKeptListed(t, now))
+		}
+		slices.SortStableFunc(p.List, func(a, b listed) int { return b.Added.Compare(a.Added) })
+	}
 	return p
+}
+
+// newKeptListed has no buttons, as the title is its app's.
+func newKeptListed(t supervisor.KeptTitle, now time.Time) listed {
+	text, tone := whereKept(t, now)
+	return listed{Initials: initials(t.Title), row: row{
+		TitleStatus: supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added}, Where: text, Tone: tone,
+	}}
 }
 
 func newListed(t supervisor.TitleStatus, only supervisor.State, now time.Time) listed {

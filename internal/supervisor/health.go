@@ -25,6 +25,8 @@ const (
 	// settling is how long a folder may be gone or empty. After a restart, a torrent client takes a
 	// while to have its folder back with everything in it.
 	settling = 10 * time.Minute
+	// lookAgain is how soon an app that didn't answer is asked again.
+	lookAgain = time.Minute
 	// A disk is low when less than one part in lowPart is free, or less than lowMost if that's
 	// smaller: a tenth of a big disk is still room for many seasons.
 	lowPart = 10
@@ -144,16 +146,20 @@ func (h Health) Silent(check string) []string {
 // WatchHealth keeps looking at how things are until ctx is done.
 func (s *Supervisor) WatchHealth(ctx context.Context) {
 	c := s.newCheckup()
-	tick := time.NewTicker(s.cfg.Interval)
-	defer tick.Stop()
 	for {
-		c.look(ctx)
-		select {
-		case <-ctx.Done():
+		if s.sleep(ctx, s.untilNextLook(c.look(ctx))) != nil {
 			return
-		case <-tick.C:
 		}
 	}
+}
+
+// untilNextLook is shorter after a look that didn't get every answer, as an app that is only starting
+// would otherwise look broken until the next one.
+func (s *Supervisor) untilNextLook(h Health) time.Duration {
+	if len(h.Unknown) > 0 {
+		return min(lookAgain, s.cfg.Interval)
+	}
+	return s.cfg.Interval
 }
 
 // checkup is what is remembered between looks.
@@ -246,7 +252,7 @@ func (a *answers) titlesIn(root string) int {
 	return n
 }
 
-func (c *checkup) look(ctx context.Context) {
+func (c *checkup) look(ctx context.Context) Health {
 	var from []source
 	if c.radarr != nil {
 		from = append(from, source{"Radarr", kindFilm, &c.radarr.Client, c.radarr.Shelved})
@@ -262,13 +268,14 @@ func (c *checkup) look(ctx context.Context) {
 	wg.Go(func() { c.meetClient(ctx) })
 	wg.Wait()
 	if ctx.Err() != nil {
-		return
+		return Health{}
 	}
 	h := c.examine(ctx, said)
 	c.report(h)
 	c.mu.Lock()
 	c.health = h
 	c.mu.Unlock()
+	return h
 }
 
 // meetClient notes when the torrent client is back.

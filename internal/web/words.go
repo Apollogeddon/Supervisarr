@@ -244,6 +244,34 @@ func where(t supervisor.TitleStatus, only supervisor.State, now time.Time) strin
 	return comesOut(t.Upcoming, now)
 }
 
+// whereKept is the one line about a title that its app looks after, and its colour.
+func whereKept(t supervisor.KeptTitle, now time.Time) (text, colour string) {
+	show := t.Kind == "series"
+	switch {
+	case t.Keeping:
+		return keepingPill.Text, keepingPill.Tone
+	case t.State == supervisor.Coming:
+		return "On its way", "tone-wait"
+	case t.State == supervisor.Looking && t.Idle:
+		return appOf(t.Kind) + " isn't looking for it", "tone-warn"
+	case t.State == supervisor.Looking:
+		return appOf(t.Kind) + " is looking for it", "tone-wait"
+	case show && t.Next != nil:
+		text = "Next episode " + strings.TrimPrefix(strings.TrimPrefix(comesOut(&supervisor.Upcoming{At: *t.Next}, now), "Out "), "on ")
+		if t.State == supervisor.Ready {
+			return text, "tone-ok"
+		}
+		return text, "tone-wait"
+	case t.State == supervisor.Ready && t.Missing > 0:
+		return keptPill.Text + ", without " + several(t.Missing, "episode"), "tone-ok"
+	case t.State == supervisor.Ready:
+		return keptPill.Text, keptPill.Tone
+	case t.Next != nil:
+		return comesOut(&supervisor.Upcoming{At: *t.Next}, now), "tone-wait"
+	}
+	return comesOut(nil, now), "tone-wait"
+}
+
 func lookingFor(t supervisor.TitleStatus, now time.Time) string {
 	what := or(missing(t), "it")
 	if t.NoIndexer {
