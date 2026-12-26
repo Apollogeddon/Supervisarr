@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -85,6 +86,9 @@ func (s *Supervisor) isLive(kind string, id int, name string) bool {
 		if key, ok := idIn(entry); ok {
 			return id != 0 && key == titleKey{kind, id}
 		}
+		if s.unsure[entry] {
+			return false
+		}
 		// Radarr and Sonarr may call it something else than Plex, or have another by that name.
 		if found := s.named[entry]; len(found) > 0 {
 			return found[titleKey{kind, id}]
@@ -94,14 +98,15 @@ func (s *Supervisor) isLive(kind string, id int, name string) bool {
 }
 
 // findLive looks up which titles on the watchlist are the ones in watchlist.only. One that leaves
-// the watchlist later is still the same title.
-func (s *Supervisor) findLive(titles []title) {
+// the watchlist later is still the same title. A name that could be more than one makes none of them live,
+// as the wrong one would be acted on.
+func (s *Supervisor) findLive(titles []title, lib *library) {
 	if s.cfg.DryRun || len(s.cfg.Watchlist.Only) == 0 {
 		return
 	}
 	live := map[titleKey]bool{}
 	for _, entry := range s.cfg.Watchlist.Only {
-		found := false
+		found, unknown := false, false
 		want, byID := idIn(entry)
 		for _, t := range titles {
 			key := titleKey{kindFilm, t.id}
@@ -113,15 +118,34 @@ func (s *Supervisor) findLive(titles []title) {
 			}
 			found = true
 			if t.id == 0 {
+				unknown = true
 				continue
 			}
-			live[key] = true
+			if byID {
+				live[key] = true
+				continue
+			}
 			s.mu.Lock()
 			if s.named[entry] == nil {
 				s.named[entry] = map[titleKey]bool{}
 			}
 			s.named[entry][key] = true
 			s.mu.Unlock()
+		}
+		if !byID {
+			s.mu.Lock()
+			named := slices.Collect(maps.Keys(s.named[entry]))
+			unsure := unknown || len(named) > 1 || len(named) == 0 && lib.called(entry) > 1
+			s.unsure[entry] = unsure
+			s.mu.Unlock()
+			switch {
+			case unknown:
+				s.warnOnce("Plex has no ID for "+strconv.Quote(entry)+" yet, which is in watchlist.only, so it isn't live: use tmdb:ID or tvdb:ID instead", "entry", entry)
+			case unsure:
+				s.warnOnce(strconv.Quote(entry)+" in watchlist.only could be more than one title, so it makes none live: use tmdb:ID or tvdb:ID instead", "entry", entry)
+			case found:
+				live[named[0]] = true
+			}
 		}
 		if !found {
 			s.warnOnce("nothing on the watchlist is called "+strconv.Quote(entry)+", which is in watchlist.only", "entry", entry)
@@ -130,6 +154,22 @@ func (s *Supervisor) findLive(titles []title) {
 	s.mu.Lock()
 	s.live, s.liveKnown = len(live), true
 	s.mu.Unlock()
+}
+
+// called is how many of the titles that supervisarr manages have a name.
+func (l *library) called(name string) int {
+	n := 0
+	for _, m := range l.movies {
+		if managed(m.Tags, l.forMovies.Tag) && sameName(m.Title, name) {
+			n++
+		}
+	}
+	for _, sh := range l.series {
+		if managed(sh.Tags, l.forTV.Tag) && sameName(sh.Title, name) {
+			n++
+		}
+	}
+	return n
 }
 
 // Limits says how much of the watchlist supervisarr is live for.

@@ -105,7 +105,7 @@ watchlist:
   tag: supervisarr
   # Go live on a few titles first: with dry_run off, supervisarr only acts on these, and logs what it
   # would do for the rest. Use the name that Plex shows, or tmdb:ID for a movie and tvdb:ID for a show
-  # if two titles share a name. Put one with a colon in quotes. Settings that every stream needs, such as hard links, are still
+  # if two titles share a name, as such a name makes neither live. Put one with a colon in quotes. Settings that every stream needs, such as hard links, are still
   # changed. Leave it out, or empty, for every title.
   # only:
   #   - Harbour Lights

@@ -74,13 +74,14 @@ type Supervisor struct {
 	feedErr error
 	// named holds which titles the names in watchlist.only turned out to be, and live how many are on the watchlist.
 	named     map[string]map[titleKey]bool
+	unsure    map[string]bool // the names that could be more than one title
 	live      int
 	liveKnown bool
 }
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 		s.radarr.Allow = s.mayWrite
@@ -122,12 +123,11 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	s.checkSettings(serverWide(ctx))
 	titles := s.resolve(ctx, items)
 	s.log.Info("read the watchlist", "titles", len(titles))
-	s.findLive(titles)
-
 	lib, err := s.library(ctx)
 	if err != nil {
 		return false, err
 	}
+	s.findLive(titles, lib)
 	// First, so that one that has left the watchlist isn't removed instead.
 	if err := s.keep(ctx, lib); err != nil {
 		s.log.Error("could not check for titles to keep", "err", err)

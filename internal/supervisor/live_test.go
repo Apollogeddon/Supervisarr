@@ -219,6 +219,53 @@ func TestANameIsTheTitleOnTheWatchlist(t *testing.T) {
 	equal(t, "writes once it leaves", r.writes, []string{"DELETE movie/1"})
 }
 
+// A name that could be more than one title makes none of them live, and an ID always means one.
+func TestAnAmbiguousNameIsNotLive(t *testing.T) {
+	for name, tc := range map[string]struct {
+		watchlist []string
+		only      []string
+		live      []string
+	}{
+		"in the library":               {[]string{"m9"}, []string{"fog"}, nil},
+		"with an ID":                   {[]string{"m9"}, []string{"fog", "tvdb:1"}, []string{"series"}},
+		"when Plex has no ID for it":   {[]string{"m0"}, []string{"m0"}, nil},
+		"only one is called that":      {[]string{"m9"}, []string{"mist"}, []string{"movie"}},
+		"one that is on the watchlist": {[]string{"m1"}, []string{"m1"}, []string{"movie"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			film, show := movie(1, obj{"title": "Fog"}), series(1, obj{"title": "Fog"})
+			if tc.only[0] == "m0" || tc.only[0] == "m1" {
+				film["title"], show["title"] = tc.only[0], tc.only[0]
+			}
+			if tc.only[0] == "mist" {
+				film["title"] = "Mist"
+			}
+			r, s := &fakeArr{titles: []obj{film}}, &fakeArr{titles: []obj{show}}
+			// Both have left the watchlist, unless they're on it.
+			h := newHarness(t, r, s, tc.watchlist, only(tc.only...))
+			h.pass(t)
+			var live []string
+			for kind, title := range map[string]string{kindFilm: film["title"].(string), kindShow: show["title"].(string)} {
+				if h.isLive(kind, 1, title) {
+					live = append(live, kind)
+				}
+			}
+			slices.Sort(live)
+			equal(t, "live", live, tc.live)
+			if len(r.writes) > 0 != (slices.Contains(tc.live, "movie") && tc.watchlist[0] == "m9") || len(s.writes) > 0 != slices.Contains(tc.live, "series") {
+				t.Errorf("wrote %v and %v", r.writes, s.writes)
+			}
+			warned := false
+			for told := range h.told {
+				warned = warned || strings.Contains(told, `"`+tc.only[0]+`"`) && strings.Contains(told, "tmdb:")
+			}
+			if want := tc.only[0] == "fog" || tc.only[0] == "m0"; warned != want {
+				t.Errorf("warned: %v, told %v", warned, h.told)
+			}
+		})
+	}
+}
+
 func TestCountsTheLiveTitles(t *testing.T) {
 	h := newHarness(t, &fakeArr{}, &fakeArr{}, []string{"m1", "s2", "s3"}, only("M1", "tvdb:3", "tmdb:3", "nothing"))
 	if got := h.limits(); got != (Limits{On: true}) {
