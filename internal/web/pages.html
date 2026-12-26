@@ -233,13 +233,13 @@
 <label for="start">Episode</label><select id="start" name="episode">{{range .Starts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
 <button class="btn btn-secondary">Start from this episode</button></form>
 </div></dialog>{{end}}
-{{if .Rest}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="get-show">{{icon "download"}}Get whole show</button>
+{{if .Rest}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="get-show">{{icon "download"}}Get all</button>
 <dialog class="modal" id="get-show" aria-labelledby="get-show-title"><div class="modal-body">
-<header><h2 id="get-show-title">Get the whole show?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<header><h2 id="get-show-title">Get all episodes?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <p>This gets {{.Rest}} now, not only the next few. Any you deleted are fetched again.</p>
 {{template "for-now" .}}
 <form method="post" action="/all"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-<button class="btn btn-primary">Get whole show</button></form>
+<button class="btn btn-primary">Get all</button></form>
 </div></dialog>{{end}}
 {{if and .KeepsIn (not .Keep)}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep">{{icon "heart"}}Keep</button>
 <dialog class="modal" id="keep" aria-labelledby="keep-title"><div class="modal-body">
