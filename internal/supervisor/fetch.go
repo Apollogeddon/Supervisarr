@@ -301,7 +301,8 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			return err
 		}
 		// A search for each episode is too much for a whole season that was asked for.
-		if len(episodes) <= s.ahead() && want.needsSpare(releases, left, s.cfg.Releases.MinSeeders) {
+		few := len(episodes) <= s.ahead()
+		if few && (want.needsSpare(releases, left, s.cfg.Releases.MinSeeders) || want.disliked(releases, left, s.cfg.Releases.MinSeeders)) {
 			return s.fetchFew(ctx, target, episodes, want, left, releases)
 		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
@@ -365,7 +366,7 @@ func (s *Supervisor) waitForPack(ctx context.Context, title string, e arr.Episod
 }
 
 // fetchFew gets episodes of a season whose own search left some of them to a pack with spare episodes,
-// which is often all Sonarr finds that way. It searches for each episode before
+// or to a release that Sonarr scores below zero, which is often all it finds that way. It searches for each episode before
 // choosing, and takes the pack only when one of them has no release with enough seeders.
 // It finishes even when the pass is out of time, as stopping would mean doing the same searches again.
 func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, episodes []arr.Episode, want season, left map[int]bool, releases []arr.Release) error {
@@ -385,6 +386,10 @@ func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, episodes []ar
 			}
 		}
 	}
+	// Each search came in the app's order, but not all of them together.
+	slices.SortStableFunc(releases, func(a, b arr.Release) int {
+		return cmp.Or(cmp.Compare(b.Weight, a.Weight), cmp.Compare(b.Score, a.Score))
+	})
 	releases, err := s.usable(ctx, t.ID, want.need, releases)
 	if err != nil {
 		return err
