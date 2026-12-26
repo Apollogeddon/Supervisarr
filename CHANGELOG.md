@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.15.1...v0.16.0) (2026-12-26)
+
+
+### Features
+
+* choose the copy in swap, add health indicators and a logs page ([#47](https://github.com/Apollogeddon/Supervisarr/issues/47)) ([ea0c30d](https://github.com/Apollogeddon/Supervisarr/commit/ea0c30d000235eb8d1fc6da36759336665a917ff))
+
 ## [0.15.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.15.0...v0.15.1) (2026-12-26)
 
 
