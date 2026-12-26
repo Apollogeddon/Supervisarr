@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
-	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 func importedEvent(episode int, hash string) obj {
