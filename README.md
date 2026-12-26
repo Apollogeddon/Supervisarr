@@ -83,6 +83,13 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 - **Get again**, to bring back what you deleted.
 - **Swap**, on the title's own page, to delete a film or episode that won't play and find another release.
 
+Searching there also finds films and shows you don't have, through Radarr and Sonarr. Each has two buttons:
+
+- **Stream** puts it on your Plex watchlist, and the next check adds it. **Undo** takes it off again. If you download rather than stream, the button says **Add**.
+- **Keep** adds it to your permanent library for good, without your watchlist. It first shows how much space the title is likely to need, how much is free and how much would be left. The estimate comes from what you keep already, so it needs at least three kept films, or three complete seasons for a show. The button is there once `libraries.permanent` is set.
+
+**Keep** on the page of a title from your watchlist shows the same figures.
+
 **Activity** lists what supervisarr did and why.
 
 ### For You

@@ -454,6 +454,8 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
 .hero-text > .title-actions { justify-content: flex-start; }
 .hero-text > .meter { margin-top: 0.3rem; max-width: 24rem; }
 .modal { width: min(30rem, 100% - 2rem); max-width: none; max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overscroll-behavior: contain; }
+/* Nothing opens a dialog without scripts. */
+@media (scripting: none) { [data-opens] { display: none; } }
 .modal::backdrop { background: var(--backdrop); }
 /* A finger can't scroll the page behind. With a mouse it can, as hiding the scrollbar would shift the page. */
 @media (pointer: coarse) { html:has(.modal[open]) { overflow: hidden; } }
@@ -463,6 +465,8 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
 .modal-close { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin: -0.5rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); cursor: pointer; }
 .modal-close:hover { background: var(--surface-2); color: var(--text); }
 .modal form { display: grid; gap: 0.6rem; }
+.modal form .space { margin-block: 0.4rem; }
+.modal .facts { display: flex; gap: 0.75rem 1.25rem; }
 .modal .meter { height: 8px; margin: 0 0 0.8rem; }
 .modal .meter.short { background: var(--warn-soft); }
 .modal .meter.short::-webkit-progress-value { background: var(--warn); }
@@ -526,9 +530,12 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
   .filters .status-item:nth-child(3n + 1) { border-left: 0; }
   .filters .status-item:nth-child(n + 4) { border-top: 1px solid var(--border); }
   .choice { flex: 1 0 100%; }
-  .with-poster { grid-template-columns: 52px minmax(0, 1fr); }
+  .with-poster { grid-template-columns: 52px minmax(0, 1fr); column-gap: 1rem; }
   .with-poster .title-actions { grid-column: 2; }
   .with-poster .btn { white-space: normal; text-align: left; }
+  /* two fit beside a poster on the narrowest phone */
+  .with-poster .title-actions { gap: 0.4rem; }
+  .with-poster .title-actions .btn { padding-inline: 0.5rem; }
   .links { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; }
   .links > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 0.75rem 1rem; }
   .links > li + li { border-top: 1px solid var(--border); }

@@ -39,7 +39,7 @@ func TestOffer(t *testing.T) {
 		t.Errorf("film: %+v", film)
 	}
 
-	shelves, err := h.readShelves(t.Context())
+	shelves, err := h.readShelves(t.Context(), kindFilm, kindShow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +48,13 @@ func TestOffer(t *testing.T) {
 	if room := shelves.room("movie", d, "/films"); room.Needs != 9*gb {
 		t.Errorf("a film half as long again needs %d", room.Needs)
 	}
+
+	// Keeping a film has nothing to do with Sonarr, so that may be down.
+	h.sonarr.broken = map[string]bool{"GET series": true}
+	if room := h.roomFor(t.Context(), TitleStatus{Kind: "movie", KeepsIn: "Films", About: d}); room.Needs != 9*gb || room.Free == nil || *room.Free != free {
+		t.Errorf("with Sonarr down, a film takes %+v", room)
+	}
+	h.sonarr.broken = nil
 
 	// One app down still leaves the other's.
 	h.radarr.broken = map[string]bool{"GET movie/lookup": true}

@@ -24,7 +24,7 @@ func TestOffers(t *testing.T) {
 	}}}
 	_, body, _ := send(t, f, get("/new?find=harbour"))
 	for _, want := range []string{
-		"Safe &lt;Harbour&gt;", "Film from 2023, 108 minutes", "About 70 GB", "110 GB", "40 GB", `src="/new/poster/movie/1"`,
+		"Safe &lt;Harbour&gt;", "Film from 2023, 108 minutes", "<dd>70 GB<", "110 GB", "40 GB", `src="/new/poster/movie/1"`,
 		"Keep in Films", ">In your library</span>", ">Added</span>", "3 titles<", `value="find=harbour"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -41,7 +41,7 @@ func TestOffers(t *testing.T) {
 		t.Error("a search for nothing")
 	}
 	f = &fakeSource{err: errors.New("down")}
-	if res, body, _ := send(t, f, get("/new?find=x")); res.Code != http.StatusOK || !strings.Contains(body, "some titles may be missing") {
+	if res, body, _ := send(t, f, get("/new?find=x")); res.Code != http.StatusOK || !strings.Contains(body, "some titles may be missing") || strings.Contains(body, "0 titles") {
 		t.Errorf("with the apps down: status %d", res.Code)
 	}
 }
@@ -103,16 +103,18 @@ func TestPickOffer(t *testing.T) {
 }
 
 func TestSpace(t *testing.T) {
-	free := int64(50e9)
+	free, uneven := int64(50e9), int64(117.6e9)
 	for _, c := range []struct {
 		needs int64
 		free  *int64
 		want  space
 	}{
-		{4.24e9, &free, space{Needs: "About 4.2 GB", Free: "50 GB", Left: "46 GB", Percent: 8}},
-		{1234e9, &free, space{Needs: "About 1.2 TB", Free: "50 GB", Left: "0 GB", Percent: 100, Short: true}},
+		{4.24e9, &free, space{Needs: "4.2 GB", Free: "50 GB", Left: "45.8 GB", Percent: 8}},
+		{1234e9, &free, space{Needs: "1.2 TB", Free: "50 GB", Left: "0 GB", Percent: 100, Short: true}},
+		// 118 - 72 = 46, though 117.6 - 72.4 is nearer 45.
+		{72.4e9, &uneven, space{Needs: "72 GB", Free: "118 GB", Left: "46 GB", Percent: 61}},
 		{0, &free, space{Free: "50 GB"}},
-		{126e9, nil, space{Needs: "About 130 GB"}},
+		{126e9, nil, space{Needs: "126 GB"}},
 	} {
 		if got := newSpace(supervisor.Room{Needs: c.needs, Free: c.free}); got == nil || *got != c.want {
 			t.Errorf("%d: %+v", c.needs, got)
@@ -120,5 +122,22 @@ func TestSpace(t *testing.T) {
 	}
 	if newSpace(supervisor.Room{}) != nil {
 		t.Error("something said about nothing known")
+	}
+}
+
+func TestKeepingSaysWhatItTakes(t *testing.T) {
+	free := int64(110e9)
+	f := &fakeSource{details: supervisor.Details{
+		TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 4, Title: "Film", State: supervisor.Ready, KeepsIn: "Films"},
+		Room:        supervisor.Room{Needs: 120e9, Free: &free},
+	}}
+	_, body, _ := send(t, f, get("/title/movie/4"))
+	for _, want := range []string{"<dd>120 GB<", "<dd>110 GB<", "There may not be enough room"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in the page", want)
+		}
+	}
+	if strings.Contains(body, "Left after") {
+		t.Error("something left when it doesn't fit")
 	}
 }

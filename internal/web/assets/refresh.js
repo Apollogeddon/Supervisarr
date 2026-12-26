@@ -8,7 +8,7 @@ function show(next) {
   const name = (shelf) => shelf.closest("section").querySelector("h2").textContent;
   const at = new Map([...main.querySelectorAll(".shelf")].map((shelf) => [name(shelf), shelf.scrollLeft]));
   // What was found online stays, as looking again takes a while and asks Radarr and Sonarr to.
-  const found = main.querySelector("#new[data-found]"), again = next.querySelector("#new");
+  const found = main.querySelector("#new[data-from]"), again = next.querySelector("#new");
   if (found && found.dataset.from === again?.dataset.from) again.replaceWith(found.cloneNode(true));
   const now = [...main.children], then = [...next.children];
   if (now.length !== then.length) main.replaceChildren(...then);
@@ -18,7 +18,7 @@ function show(next) {
 }
 
 async function refresh() {
-  if (busy()) return;
+  if (busy() || location.pathname === "/new") return; // which would search again
   try {
     const page = new URL(location.href);
     for (const said of ["done", "new", "on"]) page.searchParams.delete(said); // it has been read by now
@@ -35,21 +35,24 @@ async function refresh() {
 
 // Loads what a search finds beyond the user's own titles, which takes longer than the page.
 async function findNew() {
-  const section = main.querySelector("#new[data-from]");
-  if (!section) return;
-  const text = section.querySelector(".none");
-  text.textContent = "Looking…";
-  text.setAttribute("role", "status");
+  const from = main.querySelector("#new[data-from]")?.dataset.from;
+  if (!from) return;
+  // Looked up each time, as a refresh may put a copy in its place meanwhile.
+  const part = (name) => main.querySelector(`#new ${name}`);
+  part(".none").textContent = "Looking…";
   try {
-    const res = await fetch(section.dataset.from);
+    const res = await fetch(from);
     if (res.redirected) return location.reload(); // logged out
     const next = new DOMParser().parseFromString(await res.text(), "text/html").getElementById("new");
     if (!next) throw new Error(res.statusText);
-    next.dataset.from = section.dataset.from;
-    next.dataset.found = "";
-    section.replaceWith(next);
+    const [header, ...found] = next.children;
+    part(".none").replaceWith(...found);
+    // The count is announced only if the element was there before.
+    part(".card-meta").textContent = header.querySelector(".card-meta").textContent;
+    main.querySelector("#new").dataset.found = "";
   } catch {
-    text.textContent = "supervisarr didn't answer. Reload the page to try again.";
+    part(".none").textContent = "supervisarr didn't answer. Reload the page to try again.";
+    part(".none").setAttribute("role", "alert");
   }
 }
 findNew();

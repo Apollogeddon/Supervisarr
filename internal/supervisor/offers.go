@@ -56,7 +56,7 @@ func (s *Supervisor) Offer(ctx context.Context, term string) (Offers, error) {
 	if len(found) == 0 {
 		return out, err
 	}
-	kept, keptErr := s.readShelves(ctx)
+	kept, keptErr := s.readShelves(ctx, kindFilm, kindShow)
 	err = errors.Join(err, keptErr)
 	for _, f := range found {
 		if f.TMDB == 0 {
@@ -191,7 +191,7 @@ type shelved struct {
 	folders map[string][]arr.RootFolder
 }
 
-func (s *Supervisor) readShelves(ctx context.Context) (shelved, error) {
+func (s *Supervisor) readShelves(ctx context.Context, kinds ...string) (shelved, error) {
 	out := shelved{tag: map[string]int{}, folders: map[string][]arr.RootFolder{}}
 	var errs []error
 	read := func(kind string, c *arr.Client, titles func() error) {
@@ -200,10 +200,10 @@ func (s *Supervisor) readShelves(ctx context.Context) (shelved, error) {
 		out.tag[kind], out.folders[kind] = tag, folders
 		errs = append(errs, tagErr, err, titles())
 	}
-	if s.radarr != nil {
+	if s.radarr != nil && slices.Contains(kinds, kindFilm) {
 		read(kindFilm, &s.radarr.Client, func() (err error) { out.movies, err = s.radarr.Movies(ctx); return err })
 	}
-	if s.sonarr != nil {
+	if s.sonarr != nil && slices.Contains(kinds, kindShow) {
 		read(kindShow, &s.sonarr.Client, func() (err error) { out.series, err = s.sonarr.Series(ctx); return err })
 	}
 	return out, errors.Join(errs...)
@@ -263,7 +263,7 @@ func (h shelved) room(kind string, d arr.Details, folder string) Room {
 
 // roomFor is what keeping one of supervisarr's titles takes.
 func (s *Supervisor) roomFor(ctx context.Context, t TitleStatus) Room {
-	h, err := s.readShelves(ctx)
+	h, err := s.readShelves(ctx, t.Kind)
 	if err != nil {
 		s.log.Warn("could not work out what keeping a title takes", "title", t.Title, "err", err)
 		return Room{}

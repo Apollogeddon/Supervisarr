@@ -176,14 +176,15 @@
 {{end}}</ul>{{else}}<p class="none">No titles match. <a href="/titles">Show all titles</a></p>{{end}}
 </section>
 {{else if not .New}}{{template "none"}}{{end}}
-{{with .New}}<section class="card" id="new" data-from="{{.}}"><header class="card-header"><h2>Add something new</h2></header><p class="none"><a href="{{.}}">Search beyond your titles</a></p></section>{{end}}
+{{with .New}}<section class="card" id="new" data-from="{{.}}"><header class="card-header"><h2>Add something new</h2><span class="card-meta" role="status"></span></header><p class="none"><a href="{{.}}">Search beyond your titles</a></p></section>{{end}}
 {{template "bottom" "Titles"}}{{end}}
 
 {{define "new"}}{{template "top" "Titles"}}
+<p class="back"><a href="{{.Filter.Path}}">{{icon "arrow-left"}}Your titles</a></p>
 <div class="dash-top"><h1>Add something new</h1></div>
 <section class="card" id="new">
 <header class="card-header"><h2>Add something new</h2><span class="card-meta">{{.Count}}</span></header>
-{{with .Problem}}<p class="none">{{.}}</p>{{end}}
+{{with .Problem}}<p class="none" role="alert">{{.}}</p>{{end}}
 {{if .Titles}}<ul class="list">
 {{range $i, $t := .Titles}}<li class="title with-poster">
 <div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/new/poster/{{.Kind}}/{{.TMDB}}" alt="" loading="lazy"></div>
@@ -241,7 +242,7 @@
 <dialog class="modal" id="keep" aria-labelledby="keep-title"><div class="modal-body">
 <header><h2 id="keep-title">Keep {{.Title}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <form method="post" action="/keep"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-<p>{{if .Seasons}}Moves this show to {{.KeepsIn}}. Sonarr then downloads every episode for good in the best quality it finds, and new ones as they air. A long show takes a lot of disk space.{{else}}Moves this film to {{.KeepsIn}}. Radarr then downloads it for good in the best quality it finds.{{end}}</p>
+<p>{{if .Seasons}}Moves this show to {{.KeepsIn}}. Sonarr then downloads every episode for good in the best quality it finds, and new ones as they air.{{if not (and .Space .Space.Needs)}} A long show takes a lot of disk space.{{end}}{{else}}Moves this film to {{.KeepsIn}}. Radarr then downloads it for good in the best quality it finds.{{end}}</p>
 {{if .Streams}}<p>You can go on watching the stream until you delete it in Plex.</p>{{end}}
 {{template "space" .Space}}
 <button class="btn btn-primary">Keep in {{.KeepsIn}}</button></form></div></dialog>{{end}}

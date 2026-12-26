@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -21,8 +20,13 @@ type offersPage struct {
 	Problem string
 }
 
-// Count is how many titles were found, in words.
-func (p offersPage) Count() string { return plural(len(p.Titles), "title") }
+// Count is how many titles were found, in words, or "" when that isn't known.
+func (p offersPage) Count() string {
+	if p.Problem != "" && len(p.Titles) == 0 {
+		return ""
+	}
+	return plural(len(p.Titles), "title")
+}
 
 type offer struct {
 	supervisor.Offer
@@ -43,37 +47,44 @@ func newSpace(r supervisor.Room) *space {
 		return nil
 	}
 	var s space
-	if r.Needs > 0 {
-		s.Needs = "About " + bytesOf(r.Needs)
+	// Rounded first, so that the figures on the page add up.
+	needs := rounded(r.Needs)
+	if needs > 0 {
+		s.Needs = bytesOf(needs)
 	}
 	if r.Free != nil {
-		s.Free = bytesOf(*r.Free)
-		if r.Needs > 0 {
+		free := rounded(*r.Free)
+		s.Free = bytesOf(free)
+		if needs > 0 {
 			s.Short = r.Needs >= *r.Free
-			s.Left = bytesOf(max(*r.Free-r.Needs, 0))
+			s.Left = bytesOf(max(free-needs, 0))
 			s.Percent = 100
 			if !s.Short {
-				s.Percent = int(r.Needs * 100 / *r.Free)
+				s.Percent = int(needs * 100 / free)
 			}
 		}
 	}
 	return &s
 }
 
-// bytesOf is a size to two digits, as anything finer would look like more than an estimate.
+// rounded is a size as a page shows it: anything finer looks like more than an estimate.
+func rounded(n int64) int64 {
+	step := int64(1e8)
+	switch {
+	case n >= 1e12:
+		step = 1e11
+	case n >= 1e10:
+		step = 1e9
+	}
+	return (n + step/2) / step * step
+}
+
 func bytesOf(n int64) string {
 	size, unit := float64(n)/1e9, "GB"
 	if size >= 1000 {
 		size, unit = size/1000, "TB"
 	}
-	if size < 10 {
-		return strings.TrimSuffix(fmt.Sprintf("%.1f", size), ".0") + " " + unit
-	}
-	step := 1.0
-	if size >= 100 {
-		step = 10
-	}
-	return fmt.Sprintf("%.0f %s", math.Round(size/step)*step, unit)
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", size), ".0") + " " + unit
 }
 
 // offers draws what a search for something new turned up. The Titles page loads it after itself, as
@@ -140,7 +151,7 @@ func (h *handler) foundPoster(w http.ResponseWriter, r *http.Request) {
 
 // pickOffer does what a button on a title that was found says.
 func (h *handler) pickOffer(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<13) // the filter holds what was typed
 	done, kind := r.PostFormValue("do"), r.PostFormValue("kind")
 	do := map[string]func(context.Context, string, int) error{
 		"stream": h.source.Stream, "keep": h.source.KeepNew, "undo": h.source.Undo,

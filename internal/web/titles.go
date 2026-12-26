@@ -39,8 +39,8 @@ func (f filter) query() url.Values {
 // Query is the filter as the query of the page's address.
 func (f filter) Query() string { return f.query().Encode() }
 
-// path is the page with only the titles that the filter picks.
-func (f filter) path() string {
+// Path is the page with only the titles that the filter picks.
+func (f filter) Path() string {
 	if q := f.Query(); q != "" {
 		return "/titles?" + q
 	}
@@ -123,7 +123,7 @@ func newTitlesPage(st supervisor.Status, top notices, f filter, now time.Time) t
 		{supervisor.Deleted, "Deleted"},
 	} {
 		to := filter{s.state, f.Kind, f.Find}
-		c := choice{Name: s.name, Path: to.path(), On: s.state == f.Show}
+		c := choice{Name: s.name, Path: to.Path(), On: s.state == f.Show}
 		for _, t := range named {
 			if to.shows(t) {
 				c.Titles++
@@ -135,7 +135,7 @@ func newTitlesPage(st supervisor.Status, top notices, f filter, now time.Time) t
 		p.States = append(p.States, c)
 	}
 	for _, k := range []struct{ kind, name string }{{"", "All"}, {"movie", "Films"}, {"series", "Shows"}} {
-		p.Kinds = append(p.Kinds, choice{Name: k.name, Path: filter{f.Show, k.kind, f.Find}.path(), On: k.kind == f.Kind})
+		p.Kinds = append(p.Kinds, choice{Name: k.name, Path: filter{f.Show, k.kind, f.Find}.Path(), On: k.kind == f.Kind})
 	}
 	for _, t := range named {
 		if f.shows(t) {
