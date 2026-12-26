@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.15.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.14.0...v0.15.0) (2026-12-26)
+
+
+### Features
+
+* check downloads before they are imported, and go live on a few titles first ([#43](https://github.com/Apollogeddon/Supervisarr/issues/43)) ([c6cfa25](https://github.com/Apollogeddon/Supervisarr/commit/c6cfa252212a86166fddf5976b3e549968386fe2))
+* set plex.language on the libraries that are there already ([c6cfa25](https://github.com/Apollogeddon/Supervisarr/commit/c6cfa252212a86166fddf5976b3e549968386fe2))
+* stop Radarr and Sonarr from fetching watchlist titles by themselves ([c6cfa25](https://github.com/Apollogeddon/Supervisarr/commit/c6cfa252212a86166fddf5976b3e549968386fe2))
+* **web:** a new palette, and a logo that is the same in dark mode ([c6cfa25](https://github.com/Apollogeddon/Supervisarr/commit/c6cfa252212a86166fddf5976b3e549968386fe2))
+
+
+### Bug Fixes
+
+* never drop a torrent that the client had before the grab ([c6cfa25](https://github.com/Apollogeddon/Supervisarr/commit/c6cfa252212a86166fddf5976b3e549968386fe2))
+
 ## [0.14.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.13.1...v0.14.0) (2026-12-26)
 
 
