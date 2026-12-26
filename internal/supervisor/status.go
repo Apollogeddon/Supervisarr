@@ -84,6 +84,7 @@ type TitleStatus struct {
 	Watched  *store.Place
 	CanStart bool   // whether the user can pick which episode to start from
 	KeepsIn  string // the permanent library it would go in, or ""
+	Keeping  bool   // the user asked to keep it, and nothing has been downloaded for good yet
 	Added    time.Time
 	About    arr.Details
 }
@@ -192,6 +193,7 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 type Details struct {
 	TitleStatus
 	DryRun  bool
+	Kept    bool             // Radarr or Sonarr has it for good, and supervisarr leaves it alone
 	Streams bool             // whether files are streams, which stay behind when the title is kept
 	Room    Room             // what keeping it takes
 	Took    time.Duration    // until it could first be watched, or 0 if that wasn't recorded
@@ -241,8 +243,12 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	return out, err
 }
 
-// addRecords fills in what only the metrics know.
+// addRecords fills in what only the database knows.
 func (s *Supervisor) addRecords(ctx context.Context, st *Status) error {
+	keeps, err := s.store.Keeps(ctx)
+	if err != nil {
+		return err
+	}
 	grabs, err := s.store.LatestGrabs(ctx)
 	if err != nil {
 		return err
@@ -253,6 +259,7 @@ func (s *Supervisor) addRecords(ctx context.Context, st *Status) error {
 	}
 	for i := range st.Titles {
 		t := &st.Titles[i]
+		_, t.Keeping = keeps[s.key(t.Kind, t.ID)]
 		key := store.TitleKey{Kind: t.Kind, ID: t.ID}
 		if g, ok := grabs[key]; ok {
 			t.Grab = &g

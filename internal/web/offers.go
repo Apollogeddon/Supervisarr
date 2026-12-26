@@ -31,6 +31,7 @@ func (p offersPage) Count() string {
 type offer struct {
 	supervisor.Offer
 	Initials, About string
+	Pill            *pill
 	Seasons         int
 	Space           *space
 }
@@ -136,6 +137,14 @@ func newOffer(o supervisor.Offer) offer {
 		parts = append(parts, plural(o.Runtime, "minute"))
 	}
 	out.About = strings.Join(parts, ", ")
+	switch {
+	case o.Keeping:
+		out.Pill = &keepingPill
+	case o.There:
+		out.Pill = &keptPill
+	case o.Asked:
+		out.Pill = &pill{"Added", "tone-wait"}
+	}
 	return out
 }
 
@@ -156,9 +165,11 @@ func (h *handler) pickOffer(w http.ResponseWriter, r *http.Request) {
 	do := map[string]func(context.Context, string, int) error{
 		"stream": h.source.Stream, "keep": h.source.KeepNew, "undo": h.source.Undo,
 	}[done]
+	f := readFilter(r.PostFormValue("filter"))
+	refuse := func(status int, why failure) { h.fail(w, status, why.at("Titles", f.Path(), "your search")) }
 	id, err := strconv.Atoi(r.PostFormValue("id"))
 	if do == nil || err != nil {
-		http.Error(w, "That isn't something supervisarr can do. Go back and reload the page.", http.StatusBadRequest)
+		refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 		return
 	}
 	err = do(r.Context(), kind, id)
@@ -168,22 +179,26 @@ func (h *handler) pickOffer(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, supervisor.ErrHaveIt):
 		done = "there"
 	case errors.Is(err, supervisor.ErrUnknownTitle):
-		http.Error(w, "That search is too old. Go back and search again.", http.StatusNotFound)
+		refuse(http.StatusNotFound, failure{What: "That search is too old", Instead: "Search again, and then pick the title."})
 		return
 	case errors.Is(err, supervisor.ErrNotOnPlex):
-		http.Error(w, "Plex doesn't know this title, so it can't go on your watchlist. You can still keep it for good.", http.StatusConflict)
+		refuse(http.StatusConflict, failure{What: "Plex doesn't know this title", Instead: "It can't go on your watchlist, but you can still keep it for good."})
 		return
 	case errors.Is(err, supervisor.ErrNowhereToKeep):
-		http.Error(w, "There is no permanent library to keep it in yet. Check libraries.permanent in the settings, or try again after the first check.", http.StatusConflict)
+		refuse(http.StatusConflict, nowhereToKeep)
 		return
 	case err != nil:
 		h.log.Error("could not do what the page asked", "action", done, "err", err)
-		http.Error(w, "Plex, Radarr or Sonarr didn't answer. Go back and try again; the log has the details.", http.StatusBadGateway)
+		app := "Plex or " + appOf(kind)
+		if done == "keep" {
+			app = appOf(kind)
+		}
+		refuse(http.StatusBadGateway, noAnswer(app))
 		return
 	default:
 		h.wake()
 	}
-	query := readFilter(r.PostFormValue("filter")).query()
+	query := f.query()
 	query.Set("new", done)
 	if done == "stream" {
 		query.Set("on", kind+" "+strconv.Itoa(id))

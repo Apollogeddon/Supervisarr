@@ -35,7 +35,7 @@ func TestOffer(t *testing.T) {
 	if show.There || show.Asked || show.KeepsIn != "Series" || show.Room.Needs != 0 {
 		t.Errorf("two whole seasons are too few to judge by: %+v", show)
 	}
-	if !film.There || film.KeepsIn != "Films" || film.Room.Free == nil || *film.Room.Free != free {
+	if !film.There || film.ID != 2 || film.Keeping || film.KeepsIn != "Films" || film.Room.Free == nil || *film.Room.Free != free {
 		t.Errorf("film: %+v", film)
 	}
 
@@ -115,6 +115,25 @@ func TestKeepNew(t *testing.T) {
 	if tags, ok := b["tags"].([]any); !ok || len(tags) != 0 || b["rootFolderPath"] != "/films" || b["qualityProfileId"] != 1.0 || b["monitored"] != false {
 		t.Errorf("sent %v", b)
 	}
+	keeping := func() bool {
+		t.Helper()
+		got, err := h.Offer(t.Context(), "x")
+		i := slices.IndexFunc(got.Titles, func(o Offer) bool { return o.TMDB == 2 })
+		if err != nil || i < 0 {
+			t.Fatal(got, err)
+		}
+		page, err := h.Kept(t.Context(), "movie", got.Titles[i].ID)
+		if err != nil || !page.Kept {
+			t.Fatal(page, err)
+		}
+		if !got.Titles[i].There || got.Titles[i].Keeping != page.Keeping {
+			t.Errorf("the search says %+v and the page %v", got.Titles[i], page.Keeping)
+		}
+		return page.Keeping
+	}
+	if !keeping() {
+		t.Error("in the library before anything was downloaded")
+	}
 	if err := h.KeepNew(t.Context(), "movie", 2); !errors.Is(err, ErrHaveIt) {
 		t.Errorf("a second time: %v", err)
 	}
@@ -125,6 +144,16 @@ func TestKeepNew(t *testing.T) {
 	}
 	if keeps, err := h.store.Keeps(t.Context()); err != nil || len(keeps) != 0 {
 		t.Errorf("still to keep: %v, error %v", keeps, err)
+	}
+	if !keeping() {
+		t.Error("in the library when it was only handed over")
+	}
+	r.titles = []obj{movie(2, obj{"tags": []int{}, "hasFile": true})}
+	if keeping() {
+		t.Error("still keeping it once it was downloaded")
+	}
+	if _, err := h.Kept(t.Context(), "movie", 9); !errors.Is(err, ErrUnknownTitle) {
+		t.Errorf("a film that isn't there: %v", err)
 	}
 }
 

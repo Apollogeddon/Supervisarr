@@ -30,7 +30,7 @@ type pick struct {
 func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 	f, err := h.source.ForYou(r.Context())
 	if err != nil {
-		h.unreadable(w, err)
+		h.unreadable(w, r, "For You", err)
 		return
 	}
 	v := forYou{
@@ -86,8 +86,9 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	do := map[string]func(context.Context, string, string) error{
 		"add": h.source.AddSuggested, "seen": dismiss(store.Seen), "no": dismiss(store.NotInterested),
 	}[done]
+	refuse := func(status int, why failure) { h.fail(w, status, why.at("For You", "/for-you", "For You")) }
 	if do == nil {
-		http.Error(w, "That isn't an answer supervisarr knows. Go back and reload the page.", http.StatusBadRequest)
+		refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 		return
 	}
 	err := do(r.Context(), r.PostFormValue("kind"), r.PostFormValue("id"))
@@ -95,11 +96,11 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, supervisor.ErrDryRun):
 		done = "dry"
 	case errors.Is(err, supervisor.ErrUnknownTitle):
-		http.Error(w, "That title is no longer suggested. Go back and reload the page.", http.StatusNotFound)
+		refuse(http.StatusNotFound, failure{What: "That title isn't suggested any more", Instead: "There are newer suggestions to pick from."})
 		return
 	case err != nil:
 		h.log.Error("could not answer a suggestion", "answer", done, "err", err)
-		http.Error(w, "That didn't work. Go back and try again; the log has the details.", http.StatusBadGateway)
+		refuse(http.StatusBadGateway, failure{What: "That didn't work", Instead: "Try again in a moment. supervisarr's log has the details."})
 		return
 	case done == "add":
 		h.wake()

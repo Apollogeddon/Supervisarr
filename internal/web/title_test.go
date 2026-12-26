@@ -58,7 +58,7 @@ func TestDialogs(t *testing.T) {
 		Seasons: []supervisor.Season{{Number: 1, Episodes: []supervisor.Episode{{ID: 11, Number: 1, State: supervisor.Ready}}}},
 	}}}
 	_, body, _ := send(t, f, get("/title/series/4"))
-	for _, id := range []string{"start-from", "keep", "swap"} {
+	for _, id := range []string{"start-from", "start-here", "keep", "swap"} {
 		for _, want := range []string{`data-opens="` + id + `"`, `id="` + id + `" aria-labelledby="` + id + `-title"`, `<h2 id="` + id + `-title">`} {
 			if strings.Count(body, want) != 1 {
 				t.Errorf("not exactly one %q in the page", want)
@@ -93,6 +93,32 @@ func TestTitlePageThatCannotBeShown(t *testing.T) {
 		if res.Code != tt.want || strings.Contains(body, "private") {
 			t.Errorf("%s: status %d, %q", path, res.Code, body)
 		}
+	}
+}
+
+func TestPageOfAKeptTitle(t *testing.T) {
+	kept := supervisor.Details{Kept: true, TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", Keeping: true}}
+	f := &fakeSource{err: supervisor.ErrUnknownTitle, kept: &kept}
+	page := func() string {
+		t.Helper()
+		res, body, _ := send(t, f, get("/title/movie/2"))
+		if res.Code != http.StatusOK || strings.Contains(body, `class="title-actions"`) {
+			t.Errorf("status %d, or buttons for a title that isn't supervisarr's", res.Code)
+		}
+		return body
+	}
+	if body := page(); !strings.Contains(body, ">Keeping<") || strings.Contains(body, "In your library") {
+		t.Error("it isn't being kept before anything was downloaded")
+	}
+	kept.Keeping = false
+	if body := page(); !strings.Contains(body, ">In your library<") || strings.Contains(body, ">Keeping<") {
+		t.Error("it isn't in the library once something was downloaded")
+	}
+
+	// From the button until the next check, it is still one of supervisarr's.
+	f = &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, KeepsIn: "Films", Keeping: true}}}
+	if _, body, _ := send(t, f, get("/title/movie/2")); !strings.Contains(body, ">Keeping<") || strings.Contains(body, `data-opens="keep"`) {
+		t.Error("asks to keep it a second time")
 	}
 }
 
@@ -138,6 +164,7 @@ func TestStartFrom(t *testing.T) {
 	}}}
 	_, body, _ := send(t, f, get("/title/series/4"))
 	for _, want := range []string{
+		`data-opens="start-here" data-episode="22" data-name="season 2, episode 2" aria-label="Season 2, Episode 2, For later">2</button>`,
 		`name="episode" value="21"><button class="btn btn-primary">Latest 3 episodes`, `<option value="23">Season 2, episode 3</option><option value="22">`,
 		"Last watched", "Season 1, episode 2", "Before where you&#39;re up to", "2 before where you are",
 	} {
@@ -145,7 +172,7 @@ func TestStartFrom(t *testing.T) {
 			t.Errorf("no %q in the page", want)
 		}
 	}
-	if strings.Contains(body, `<option value="29"`) {
+	if strings.Contains(body, `<option value="29"`) || strings.Contains(body, `data-episode="29"`) {
 		t.Error("offers to start from an episode that isn't out")
 	}
 	f.calls = nil
@@ -154,7 +181,7 @@ func TestStartFrom(t *testing.T) {
 		t.Errorf("status %d, calls %v", res.Code, f.calls)
 	}
 	f.details.CanStart = false
-	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, "Start from") {
+	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, "Start from") || strings.Contains(body, "data-episode") {
 		t.Error("offers a start when whole shows are fetched")
 	}
 }

@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -67,6 +68,47 @@ func (s *Supervisor) keepsIn(kind string, d arr.Details) string {
 		last = l.Name // takes whatever is left
 	}
 	return last
+}
+
+// keeping reports whether nothing of a title that is kept has been downloaded for good yet. Until it's
+// handed over, any files are its streams.
+func (s *Supervisor) keeping(keeps map[string]store.Keep, kind string, id int, files bool) bool {
+	_, pending := keeps[s.key(kind, id)]
+	return pending || !files
+}
+
+// Kept is about a title that Radarr or Sonarr has for good, so that its page has something to say once
+// it isn't supervisarr's any more.
+func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, error) {
+	out := Details{DryRun: s.cfg.DryRun, Kept: true}
+	keeps, err := s.store.Keeps(ctx)
+	if err != nil {
+		return out, err
+	}
+	var files bool
+	switch {
+	case kind == kindFilm && s.radarr != nil:
+		movies, err := s.radarr.Movies(ctx)
+		i := slices.IndexFunc(movies, func(m arr.Movie) bool { return m.ID == id })
+		if err != nil || i < 0 {
+			return out, cmp.Or(err, ErrUnknownTitle)
+		}
+		m := movies[i]
+		files, out.About, out.Runtime, out.Quality = m.HasFile, m.Details, m.Runtime, m.File.Quality.Quality.Name
+	case kind == kindShow && s.sonarr != nil:
+		shows, err := s.sonarr.Series(ctx)
+		i := slices.IndexFunc(shows, func(sh arr.Series) bool { return sh.ID == id })
+		if err != nil || i < 0 {
+			return out, cmp.Or(err, ErrUnknownTitle)
+		}
+		files, out.About = shows[i].Statistics.Files > 0, shows[i].Details
+	default:
+		return out, ErrUnknownTitle
+	}
+	out.Kind, out.ID, out.Title = kind, id, out.About.Title
+	out.Keeping = s.keeping(keeps, kind, id, files)
+	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
+	return out, err
 }
 
 // kept is a title that is to be kept, as either app has it.

@@ -50,6 +50,7 @@ type Source interface {
 	GetAgain(ctx context.Context, kind string, id int) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
+	Kept(ctx context.Context, kind string, id int) (supervisor.Details, error)
 	Offer(ctx context.Context, term string) (supervisor.Offers, error)
 	Stream(ctx context.Context, kind string, tmdb int) error
 	Undo(ctx context.Context, kind string, tmdb int) error
@@ -136,6 +137,7 @@ func (h *handler) render(w http.ResponseWriter, status int, name string, data an
 	var b bytes.Buffer
 	if err := h.pages.ExecuteTemplate(&b, name, data); err != nil {
 		h.log.Error("could not draw a page", "page", name, "err", err)
+		// Plainly, as another page may not work either.
 		http.Error(w, "supervisarr couldn't draw this page. The log has the details.", http.StatusInternalServerError)
 		return
 	}
@@ -156,29 +158,31 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
 		id, err := strconv.Atoi(r.PostFormValue("id"))
+		tab, path, from := cameFrom(r, id)
+		refuse := func(status int, why failure) { h.fail(w, status, why.at(tab, path, from)) }
 		if err != nil {
-			http.Error(w, "That title has no valid ID. Go back and reload the page.", http.StatusBadRequest)
+			h.fail(w, http.StatusBadRequest, failure{tab, "supervisarr didn't understand that button", oldPage, "/titles", "See all titles"})
 			return
 		}
 		episode, err := strconv.Atoi(cmp.Or(r.PostFormValue("episode"), "0"))
 		if err != nil {
-			http.Error(w, "That episode has no valid ID. Go back and reload the page.", http.StatusBadRequest)
+			refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 			return
 		}
 		err = do(r.Context(), r.PostFormValue("kind"), id, episode)
 		switch {
 		case errors.Is(err, supervisor.ErrUnknownTitle):
-			http.Error(w, "That title is no longer here. Go back and reload the page.", http.StatusNotFound)
+			h.fail(w, http.StatusNotFound, gone(tab))
 			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
-			http.Error(w, "There is no file or download to swap any more. Go back and reload the page.", http.StatusConflict)
+			refuse(http.StatusConflict, failure{What: "There is nothing to swap any more", Instead: "Its file or download has gone since you opened the page."})
 			return
 		case errors.Is(err, supervisor.ErrNowhereToKeep):
-			http.Error(w, "There is no permanent library to keep it in. Add one to libraries.permanent in the settings.", http.StatusConflict)
+			refuse(http.StatusConflict, nowhereToKeep)
 			return
 		case err != nil:
 			h.log.Error("could not do what the page asked", "action", name, "err", err)
-			http.Error(w, "Radarr or Sonarr didn't answer. Go back and try again; the log has the details.", http.StatusBadGateway)
+			refuse(http.StatusBadGateway, noAnswer(appOf(r.PostFormValue("kind"))))
 			return
 		}
 		h.wake()
@@ -221,7 +225,7 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 	defer cancel()
 	st, err := h.source.Status(ctx)
 	if err != nil {
-		h.unreadable(w, err)
+		h.unreadable(w, r, map[string]string{"overview": "Overview", "titles": "Titles"}[page], err)
 		return
 	}
 	h.render(w, http.StatusOK, page, view(st, newNotices(st, r.URL.Query().Get("done"), h.now())))
@@ -230,7 +234,7 @@ func (h *handler) withStatus(w http.ResponseWriter, r *http.Request, page string
 func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
 	decisions, err := h.source.Decisions(r.Context(), shownDecisions)
 	if err != nil {
-		h.unreadable(w, err)
+		h.unreadable(w, r, "Activity", err)
 		return
 	}
 	var events []event
@@ -238,11 +242,6 @@ func (h *handler) activity(w http.ResponseWriter, r *http.Request) {
 		events = append(events, newEvent(d, h.now()))
 	}
 	h.render(w, http.StatusOK, "activity", events)
-}
-
-func (h *handler) unreadable(w http.ResponseWriter, err error) {
-	h.log.Error("could not load a page", "err", err)
-	http.Error(w, "supervisarr couldn't read its database. The log has the details.", http.StatusInternalServerError)
 }
 
 func newNotices(st supervisor.Status, done string, now time.Time) notices {

@@ -36,7 +36,9 @@ type Room struct {
 // Offer is a title that isn't supervisarr's yet.
 type Offer struct {
 	Found
+	ID      int    // in Radarr or Sonarr when it is There
 	There   bool   // Radarr or Sonarr has it, but it isn't one of supervisarr's
+	Keeping bool   // it is There, but nothing of it has been downloaded for good yet
 	Asked   bool   // it was picked, and the next pass adds it
 	KeepsIn string // the permanent library it would go in, or ""
 	Room    Room
@@ -57,19 +59,21 @@ func (s *Supervisor) Offer(ctx context.Context, term string) (Offers, error) {
 		return out, err
 	}
 	kept, keptErr := s.readShelves(ctx, kindFilm, kindShow)
-	err = errors.Join(err, keptErr)
+	keeps, keepsErr := s.store.Keeps(ctx)
+	err = errors.Join(err, keptErr, keepsErr)
 	for _, f := range found {
 		if f.TMDB == 0 {
 			continue // nothing to ask for it by
 		}
-		there, ours := kept.has(f)
+		id, files, ours := kept.find(f)
 		if ours {
 			continue
 		}
-		o := Offer{Found: f, There: there, KeepsIn: s.keepsIn(f.Kind, f.Details)}
+		o := Offer{Found: f, ID: id, There: id != 0, KeepsIn: s.keepsIn(f.Kind, f.Details)}
+		o.Keeping = o.There && s.keeping(keeps, f.Kind, id, files)
 		o.Room = kept.room(f.Kind, f.Details, s.folderOf(o.KeepsIn))
 		s.mu.Lock()
-		o.Asked = s.now().Sub(s.asked[titleKey{f.Kind, f.TMDB}]) < askedFor && !there
+		o.Asked = s.now().Sub(s.asked[titleKey{f.Kind, f.TMDB}]) < askedFor && !o.There
 		s.mu.Unlock()
 		if out.Titles = append(out.Titles, o); len(out.Titles) == maxOffers {
 			break
@@ -209,14 +213,23 @@ func (s *Supervisor) readShelves(ctx context.Context, kinds ...string) (shelved,
 	return out, errors.Join(errs...)
 }
 
-// has reports whether Radarr or Sonarr has a title, and whether it is supervisarr's.
-func (h shelved) has(f Found) (there, ours bool) {
+// find returns the ID that Radarr or Sonarr has for a title, or 0, whether it has files, and whether
+// it is supervisarr's.
+func (h shelved) find(f Found) (id int, files, ours bool) {
 	if f.Kind == kindFilm {
-		i := slices.IndexFunc(h.movies, func(m arr.Movie) bool { return m.TMDB == f.TMDB })
-		return i >= 0, i >= 0 && managed(h.movies[i].Tags, h.tag[kindFilm])
+		for _, m := range h.movies {
+			if m.TMDB == f.TMDB {
+				return m.ID, m.HasFile, managed(m.Tags, h.tag[kindFilm])
+			}
+		}
+		return 0, false, false
 	}
-	i := slices.IndexFunc(h.series, func(sh arr.Series) bool { return sh.TVDB == f.TVDB })
-	return i >= 0, i >= 0 && managed(h.series[i].Tags, h.tag[kindShow])
+	for _, sh := range h.series {
+		if sh.TVDB == f.TVDB {
+			return sh.ID, sh.Statistics.Files > 0, managed(sh.Tags, h.tag[kindShow])
+		}
+	}
+	return 0, false, false
 }
 
 // room returns what a title is likely to need: for a film, as much for each minute as the kept ones

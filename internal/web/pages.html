@@ -173,7 +173,7 @@
 {{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 </div>{{end}}
 </li>
-{{end}}</ul>{{else}}<p class="none">No titles match. <a href="/titles">Show all titles</a></p>{{end}}
+{{end}}</ul>{{else}}<p class="none">No titles match. <a href="{{.Wider}}">Show all titles</a></p>{{end}}
 </section>
 {{else if not .New}}{{template "none"}}{{end}}
 {{with .New}}<section class="card" id="new" data-from="{{.}}"><header class="card-header"><h2>Add something new</h2><span class="card-meta" role="status"></span></header><p class="none"><a href="{{.}}">Search beyond your titles</a></p></section>{{end}}
@@ -189,8 +189,8 @@
 {{range $i, $t := .Titles}}<li class="title with-poster">
 <div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/new/poster/{{.Kind}}/{{.TMDB}}" alt="" loading="lazy"></div>
 <div>
-<h3 class="title-name">{{.Title}}</h3>
-<p class="health">{{if .There}}<span class="pill tone-ok">In your library</span>{{else if .Asked}}<span class="pill tone-wait">Added</span>{{end}}<span class="health-text">{{.About}}</span></p>
+<h3 class="title-name">{{if .ID}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
+<p class="health">{{with .Pill}}<span class="pill {{.Tone}}">{{.Text}}</span>{{end}}<span class="health-text">{{.About}}</span></p>
 </div>
 {{if not (or .There .Asked)}}<div class="title-actions">
 <form method="post" action="/new"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.TMDB}}"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><button class="btn btn-primary" name="do" value="stream" aria-label="{{$.Add}} {{.Title}}">{{if $.Streams}}{{icon "play"}}{{else}}{{icon "plus"}}{{end}}{{$.Add}}</button></form>
@@ -222,7 +222,8 @@
 {{template "poster" .}}
 <div class="hero-text">
 <h1>{{.Title}}</h1>
-<p class="verdict">{{.Summary}}</p>
+{{with .Summary}}<p class="verdict">{{.}}</p>{{end}}
+{{with .Keep}}<p class="health"><span class="pill {{.Tone}}">{{.Text}}</span><span class="health-text">{{$.KeepSays}}</span></p>{{end}}
 {{if .Known}}<p class="title-meta">{{.Percent}}% downloaded</p><progress class="meter" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
 {{if .Detail}}<p class="health"><span class="pill {{.Tone}}">{{.Pill}}</span><span class="health-text">{{.Detail}}</span></p>{{end}}
 {{with .Facts}}<dl class="facts">{{range .}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>{{end}}
@@ -238,7 +239,7 @@
 <label for="start">Episode</label><select id="start" name="episode">{{range .Starts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
 <button class="btn btn-secondary">Start from this episode</button></form>
 </div></dialog>{{end}}
-{{if .KeepsIn}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep">{{icon "heart"}}Keep</button>
+{{if and .KeepsIn (not .Keep)}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep">{{icon "heart"}}Keep</button>
 <dialog class="modal" id="keep" aria-labelledby="keep-title"><div class="modal-body">
 <header><h2 id="keep-title">Keep {{.Title}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <form method="post" action="/keep"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
@@ -257,11 +258,17 @@
 </div>
 </section>
 {{if .Seasons}}<section class="card">
-<header class="card-header"><h2>{{icon "tv"}}Episodes</h2></header>
+<header class="card-header"><h2>{{icon "tv"}}Episodes</h2>{{if .Starts}}<span class="card-meta needs-script">Pick one to start from it</span>{{end}}</header>
 <div class="episodes">
-{{range .Seasons}}<div class="season"><h3>Season {{.Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}"><span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span></li>{{end}}</ol></div>
+{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Start}}<button type="button" aria-haspopup="dialog" data-opens="start-here" data-episode="{{.Start.ID}}" data-name="{{.Start.Name}}" aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol></div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
+{{if .Starts}}<dialog class="modal" id="start-here" aria-labelledby="start-here-title"><div class="modal-body">
+<header><h2 id="start-here-title">Start from <span class="asks">this episode</span>?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p>supervisarr gets this episode and the next few, then more as you watch. Any of them you deleted are fetched again.</p>
+<form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
+<button class="btn btn-primary">{{icon "play"}}Start from here</button></form>
+</div></dialog>{{end}}
 </section>{{end}}
 <section class="card">
 <header class="card-header"><h2>{{icon "scroll-text"}}What happened</h2>{{if .Events}}<span class="card-meta">Newest first</span>{{end}}</header>
@@ -269,9 +276,9 @@
 </section>
 {{template "bottom" "Titles"}}{{end}}
 
-{{define "gone"}}{{template "top" "Titles"}}
-<div class="card empty"><h1 class="sr-only">Title not found</h1>{{icon "tv"}}<p>This title isn't here any more. It may have left your watchlist. <a href="/titles">See all titles</a></p></div>
-{{template "bottom" "Titles"}}{{end}}
+{{define "failed"}}{{template "top" .Tab}}
+<div class="card empty" id="failed">{{icon "triangle-alert"}}<h1>{{.What}}</h1><p>{{.Instead}}</p><a class="btn btn-secondary" href="{{.Path}}">{{.Link}}</a></div>
+{{template "bottom" .Tab}}{{end}}
 
 {{define "activity"}}{{template "top" "Activity"}}
 <div class="dash-top"><h1>Activity</h1><p class="verdict">What supervisarr did and why, newest first.</p></div>

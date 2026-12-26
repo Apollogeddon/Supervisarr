@@ -19,13 +19,14 @@ func TestOffers(t *testing.T) {
 	}
 	f := &fakeSource{offers: supervisor.Offers{Streams: true, Titles: []supervisor.Offer{
 		{Found: supervisor.Found{Kind: "movie", Details: details(1, "Safe <Harbour>")}, KeepsIn: "Films", Room: supervisor.Room{Needs: 70e9, Free: &free}},
-		{Found: supervisor.Found{Kind: "movie", Details: details(2, "Kept")}, There: true},
+		{Found: supervisor.Found{Kind: "movie", Details: details(2, "Kept")}, ID: 22, There: true},
+		{Found: supervisor.Found{Kind: "movie", Details: details(4, "Just kept")}, ID: 24, There: true, Keeping: true},
 		{Found: supervisor.Found{Kind: "series", Details: details(3, "Picked")}, Asked: true},
 	}}}
 	_, body, _ := send(t, f, get("/new?find=harbour"))
 	for _, want := range []string{
 		"Safe &lt;Harbour&gt;", "Film from 2023, 108 minutes", "<dd>70 GB<", "110 GB", "40 GB", `src="/new/poster/movie/1"`,
-		"Keep in Films", ">In your library</span>", ">Added</span>", "3 titles<", `value="find=harbour"`,
+		"Keep in Films", `<a href="/title/movie/22">Kept</a>`, ">In your library</span>", ">Keeping</span>", ">Added</span>", "4 titles<", `value="find=harbour"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -47,7 +48,7 @@ func TestOffers(t *testing.T) {
 }
 
 func TestSearchLeadsToNewTitles(t *testing.T) {
-	for query, want := range map[string]bool{"?find=x": true, "?find=x&kind=movie": true, "": false, "?find=x&show=ready": false} {
+	for query, want := range map[string]bool{"?find=x": true, "?find=x&kind=movie": true, "": false, "?find=x&show=ready": true, "?show=ready": false} {
 		// There is nothing on the watchlist, which is when it's needed most.
 		_, body, _ := send(t, &fakeSource{}, get("/titles"+query))
 		if strings.Contains(body, `data-from="/new?find=x`) != want || !strings.Contains(body, `type="search"`) {

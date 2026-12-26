@@ -34,6 +34,7 @@
   --danger-soft: #fde4e2;
   /* states that need nothing from you: paused, connecting */
   --idle: #595959;
+  --gone: #d2d2d0; /* an episode that is behind you */
   --idle-soft: #e7e7e7;
   --info: #2f5fd0;
   --info-soft: #e2eafb;
@@ -77,6 +78,7 @@
     --danger-hover: #ffa29d;
     --danger-soft: rgba(255, 122, 115, 0.14);
     --idle: #bababa;
+    --gone: #484848;
     --idle-soft: rgba(186, 186, 186, 0.12);
     --info: #93b4ff;
     --info-soft: rgba(147, 180, 255, 0.14);
@@ -250,7 +252,8 @@ button, input, select { font: inherit; color: inherit; }
   display: flex; flex-direction: column; align-items: center; gap: 0.6rem;
   padding: 3rem 1.5rem; text-align: center; color: var(--text-2);
 }
-.empty .icon { width: 2.25rem; height: 2.25rem; color: var(--text-3); }
+.empty h1 { font-size: 1.25rem; }
+.empty > .icon { width: 2.25rem; height: 2.25rem; color: var(--text-3); }
 
 /* ---- Status ---- */
 
@@ -454,8 +457,12 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
 .hero-text > .title-actions { justify-content: flex-start; }
 .hero-text > .meter { margin-top: 0.3rem; max-width: 24rem; }
 .modal { width: min(30rem, 100% - 2rem); max-width: none; max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overscroll-behavior: contain; }
-/* Nothing opens a dialog without scripts. */
-@media (scripting: none) { [data-opens] { display: none; } }
+/* Nothing opens a dialog without scripts, so the one to start from an episode is part of the page. */
+@media (scripting: none) {
+  .btn[data-opens], .modal-close, .needs-script { display: none; }
+  .season button { pointer-events: none; }
+  #start-from { display: block; position: static; margin: 0; box-shadow: none; }
+}
 .modal::backdrop { background: var(--backdrop); }
 /* A finger can't scroll the page behind. With a mouse it can, as hiding the scrollbar would shift the page. */
 @media (pointer: coarse) { html:has(.modal[open]) { overflow: hidden; } }
@@ -485,18 +492,23 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
 .season h3 { font-size: 1em; font-weight: 600; line-height: 36px; }
 .season ol { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .season li {
-  position: relative; display: grid; place-items: center; min-width: 36px; height: 36px; padding: 0 4px;
+  position: relative; display: grid; place-items: center; min-width: 36px; height: 36px;
   border: 1px solid; border-radius: var(--radius-sm); font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums;
 }
+.season li > span:first-child { padding: 0 4px; }
+.season button { width: 100%; height: 100%; padding: 0 4px; border: 0; border-radius: 7px; background: none; font-weight: inherit; cursor: pointer; }
+.season li:has(button:hover) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.season button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .key { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 0.8125rem; }
 .key li { display: inline-flex; align-items: center; gap: 0.45rem; }
-.key i { width: 12px; height: 12px; border: 1px solid; border-radius: 3px; }
+.key i { width: 14px; height: 14px; border: 1px solid; border-radius: 3px; }
 :is(.season li, .key i).ready { border-color: transparent; background: color-mix(in srgb, var(--data) 82%, #000); color: var(--surface); }
 :is(.season li, .key i).coming { border-color: var(--data); background: var(--data-soft); color: var(--text); }
 :is(.season li, .key i).looking { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
-:is(.season li, .key i).later { border-color: var(--border-strong); background: none; color: var(--text-2); }
-:is(.season li, .key i):is(.deleted, .past) { border-color: var(--surface-2); background: var(--surface-2); color: var(--text-3); }
-:is(.season li, .key i).unaired { border-color: var(--border-strong); border-style: dashed; background: none; color: var(--text-3); }
+:is(.season li, .key i).later { border-color: var(--text-3); background: none; color: var(--text-2); }
+:is(.season li, .key i):is(.deleted, .past) { border-color: var(--text-3); background-color: var(--gone); color: var(--text); }
+:is(.season li, .key i).deleted { background-image: linear-gradient(to top left, transparent calc(50% - 0.8px), var(--text-3) 0 calc(50% + 0.8px), transparent 0); }
+:is(.season li, .key i).unaired { border-color: var(--text-3); border-style: dashed; background: none; color: var(--text-3); }
 .none { padding: 1.1rem 1.25rem; color: var(--text-2); }
 
 /* ---- Activity ---- */
@@ -553,6 +565,7 @@ a.status-item:hover { background: var(--surface-2); text-decoration: none; }
   .hero h1 { font-size: 1.35rem; }
   .season { grid-template-columns: minmax(0, 1fr); }
   .season h3 { line-height: 1.4; }
+  .season li { min-width: 44px; height: 44px; }
   .event { grid-template-columns: minmax(0, 1fr); padding: 0.75rem 1rem; }
 }
 

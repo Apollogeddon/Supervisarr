@@ -24,6 +24,7 @@ type fakeSource struct {
 	err       error
 	refuse    error // of a request
 	poster    []byte
+	kept      *supervisor.Details // what isn't supervisarr's any more
 	details   supervisor.Details
 	calls     []string
 	hook      store.Webhook
@@ -134,6 +135,13 @@ func (f *fakeSource) Poster(_ context.Context, kind string, id int) ([]byte, err
 func (f *fakeSource) Details(_ context.Context, kind string, id int) (supervisor.Details, error) {
 	f.calls = append(f.calls, fmt.Sprintf("details %s %d", kind, id))
 	return f.details, f.err
+}
+
+func (f *fakeSource) Kept(_ context.Context, kind string, id int) (supervisor.Details, error) {
+	if f.kept == nil {
+		return supervisor.Details{}, supervisor.ErrUnknownTitle
+	}
+	return *f.kept, nil
 }
 
 func episodes(states ...supervisor.State) []supervisor.Episode {
@@ -304,6 +312,44 @@ func TestRefusedButtons(t *testing.T) {
 		res, body, woken := send(t, &fakeSource{err: tt.err}, tt.r)
 		if res.Code != tt.want || woken != 0 || strings.Contains(body, "private") {
 			t.Errorf("%s: status %d, woken %d, body %q", name, res.Code, woken, body)
+		}
+	}
+}
+
+// Each button that can't do what it says ends on a page like the others, which leads back.
+func TestFailedButtons(t *testing.T) {
+	title := func(path, from string) *http.Request {
+		return form(path, url.Values{"kind": {"series"}, "id": {"4"}, "from": {from}, "filter": {"find=harbour"}})
+	}
+	pick := func(do string) *http.Request {
+		return form("/new", url.Values{"do": {do}, "kind": {"movie"}, "id": {"7"}, "filter": {"find=harbour"}})
+	}
+	down := errors.New("private")
+	for name, tt := range map[string]struct {
+		r      *http.Request
+		refuse error
+		status int
+		said   string
+		link   string
+	}{
+		"app down, from a title": {title("/keep", "title"), down, http.StatusBadGateway, "Sonarr didn&#39;t answer", "/title/series/4"},
+		"app down, from titles":  {title("/keep", "titles"), down, http.StatusBadGateway, "Sonarr didn&#39;t answer", "/titles?find=harbour"},
+		"title gone":             {title("/keep", "title"), supervisor.ErrUnknownTitle, http.StatusNotFound, "isn&#39;t here any more", "/titles"},
+		"nowhere to keep it":     {title("/keep", "title"), supervisor.ErrNowhereToKeep, http.StatusConflict, "no permanent library", "/title/series/4"},
+		"bad request":            {post("/search", "movie", "x"), nil, http.StatusBadRequest, "didn&#39;t understand", "/titles"},
+		"found, app down":        {pick("keep"), down, http.StatusBadGateway, "Radarr didn&#39;t answer", "/titles?find=harbour"},
+		"found, Plex down":       {pick("stream"), down, http.StatusBadGateway, "Plex or Radarr didn&#39;t answer", "/titles?find=harbour"},
+		"found, not on Plex":     {pick("stream"), supervisor.ErrNotOnPlex, http.StatusConflict, "Plex doesn&#39;t know this title", "/titles?find=harbour"},
+		"found, unknown button":  {pick("eat"), nil, http.StatusBadRequest, "didn&#39;t understand", "/titles?find=harbour"},
+	} {
+		res, body, _ := send(t, &fakeSource{refuse: tt.refuse}, tt.r)
+		if res.Code != tt.status || !strings.Contains(res.Header().Get("Content-Type"), "text/html") || strings.Contains(body, "private") {
+			t.Errorf("%s: status %d, %s", name, res.Code, res.Header())
+		}
+		for _, want := range []string{`<nav class="tabs"`, tt.said, `href="` + tt.link + `">`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: no %q in the page", name, want)
+			}
 		}
 	}
 }

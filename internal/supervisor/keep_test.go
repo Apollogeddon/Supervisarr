@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -56,6 +57,16 @@ func TestKeep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	keeping := func(of func(context.Context, string, int) (Details, error)) {
+		t.Helper()
+		for _, kind := range []string{"movie", "series"} {
+			// What it has are its streams, and not what is to be kept.
+			if d, err := of(t.Context(), kind, 1); err != nil || !d.Keeping {
+				t.Errorf("%s: keeping it is %v, error %v", kind, d.Keeping, err)
+			}
+		}
+	}
+	keeping(h.Details)
 	h.pass(t)
 	b := r.sent(t, "rootFolderPath", "/cartoons")
 	if b["moveFiles"] != false || b["applyTags"] != "remove" || b["qualityProfileId"] != 1.0 {
@@ -81,6 +92,7 @@ func TestKeep(t *testing.T) {
 	// Its app still has the streams, so a search now would only be for something better.
 	r.titles = []obj{movie(1, obj{"hasFile": true, "tags": []int{}})}
 	s.titles = []obj{series(1, obj{"tags": []int{}})}
+	keeping(h.Kept)
 	h.pass(t)
 	s.sent(t, "name", "SeriesSearch")
 	if searched() {

@@ -63,7 +63,15 @@ document.addEventListener("visibilitychange", refresh);
 // Opens what a button asks first. The close button, a click beside it and Escape all put it away.
 main.addEventListener("click", (event) => {
   const opener = event.target.closest("[data-opens]");
-  if (opener) return document.getElementById(opener.dataset.opens).showModal();
+  if (opener) {
+    const dialog = document.getElementById(opener.dataset.opens);
+    // Every episode shares one dialog.
+    if (opener.dataset.episode) {
+      dialog.querySelector(".asks").textContent = opener.dataset.name;
+      dialog.querySelector("[name=episode]").value = opener.dataset.episode;
+    }
+    return dialog.showModal();
+  }
   if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();
 });
 
@@ -90,8 +98,8 @@ main.addEventListener("submit", async (event) => {
   try {
     const res = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form, button)) });
     const text = await res.text();
-    if (!res.ok) return say(text);
-    const next = new DOMParser().parseFromString(text, "text/html").getElementById("main");
+    const page = new DOMParser().parseFromString(text, "text/html"), next = page.getElementById("main");
+    if (!res.ok) return say([...page.querySelectorAll("#failed :is(h1, p)")].map((el) => el.textContent.replace(/\.?$/, ".")).join(" ") || text);
     if (!next) return location.reload(); // logged out
     const notice = next.querySelector(".alert-ok");
     say(notice.textContent);

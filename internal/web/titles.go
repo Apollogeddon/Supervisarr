@@ -63,6 +63,12 @@ type choice struct {
 
 type pill struct{ Text, Tone string }
 
+// A title that the user keeps is one of these, and only the second once something was downloaded.
+var (
+	keepingPill = pill{"Keeping", "tone-wait"}
+	keptPill    = pill{"In your library", "tone-ok"}
+)
+
 type listed struct {
 	row
 	Initials string
@@ -81,10 +87,19 @@ type titlesPage struct {
 
 // New is where what was typed is looked for among titles that aren't here, or "" when it isn't.
 func (p titlesPage) New() string {
-	if p.Filter.Find == "" || p.Filter.Show != "" {
+	if p.Filter.Find == "" {
 		return ""
 	}
 	return "/new?" + p.Filter.Query()
+}
+
+// Wider is the page with titles in every state, but still with the name that was typed when a state
+// is all that keeps them out.
+func (p titlesPage) Wider() string {
+	if p.Filter.Show == "" {
+		return "/titles"
+	}
+	return filter{Kind: p.Filter.Kind, Find: p.Filter.Find}.Path()
 }
 
 // Count is how many titles are listed, in words.
@@ -156,6 +171,9 @@ func newListed(t supervisor.TitleStatus, now time.Time) listed {
 		if t.Quality != "" {
 			l.About += ", " + t.Quality
 		}
+	}
+	if t.Keeping {
+		l.Pills = append(l.Pills, keepingPill)
 	}
 	way := "On its way"
 	if done, known := percent(t.Download); known {

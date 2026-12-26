@@ -33,7 +33,9 @@ type titlePage struct {
 	Swaps    []pickable // of a show
 	Starts   []pickable // the episodes of a show that are out, newest first
 	Latest   int        // the ID of the first of its latest few, or 0
-	Space    *space     // what keeping it takes, or nil when that isn't known
+	Keep     *pill      // when the user keeps it
+	KeepSays string
+	Space    *space // what keeping it takes, or nil when that isn't known
 }
 
 // latestFew is how many episodes the latest few are.
@@ -56,6 +58,13 @@ type episode struct {
 	Number int
 	State  supervisor.State
 	About  string
+	Start  *start // when it can be started from
+}
+
+// start is the episode that the dialog asks about.
+type start struct {
+	ID   int
+	Name string
 }
 
 type episodeState struct {
@@ -77,18 +86,23 @@ var episodeStates = []episodeState{
 func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.NotFound(w, r)
+		h.fail(w, http.StatusNotFound, gone("Titles"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
 	defer cancel()
 	d, err := h.source.Details(ctx, r.PathValue("kind"), id)
+	if errors.Is(err, supervisor.ErrUnknownTitle) {
+		d, err = h.source.Kept(ctx, r.PathValue("kind"), id)
+	}
 	switch {
 	case errors.Is(err, supervisor.ErrUnknownTitle):
-		h.render(w, http.StatusNotFound, "gone", nil)
+		h.fail(w, http.StatusNotFound, gone("Titles"))
 	case err != nil:
 		h.log.Error("could not load a title", "path", r.URL.Path, "err", err)
-		http.Error(w, "supervisarr couldn't read this title from Radarr or Sonarr. Reload to try again; the log has the details.", http.StatusBadGateway)
+		why := noAnswer(appOf(r.PathValue("kind")))
+		why.Tab, why.Path, why.Link = "Titles", r.URL.Path, "Try again"
+		h.fail(w, http.StatusBadGateway, why)
 	default:
 		h.render(w, http.StatusOK, "title", newTitlePage(d, r.URL.Query().Get("done"), h.now()))
 	}
@@ -100,6 +114,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		Initials: initials(d.Title), Facts: newFacts(d, now),
 	}
 	p.Streams = d.Streams && d.Has(supervisor.Ready)
+	p.Keep, p.KeepSays = newKeep(d)
 	p.Space = newSpace(d.Room)
 	p.Percent, p.Known = percent(d.Download)
 	if p.Summary == "" {
@@ -111,14 +126,16 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	for _, s := range d.Seasons {
 		out := season{Number: s.Number}
 		for _, e := range s.Episodes {
-			out.Episodes = append(out.Episodes, newEpisode(e, now))
+			square := newEpisode(e, now)
 			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
 			if e.State == supervisor.Ready || e.State == supervisor.Coming {
 				p.Swaps = append(p.Swaps, this)
 			}
 			if d.CanStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
+				square.Start = &start{e.ID, fmt.Sprintf("season %d, episode %d", s.Number, e.Number)}
 			}
+			out.Episodes = append(out.Episodes, square)
 		}
 		p.Seasons = append(p.Seasons, out)
 	}
@@ -135,6 +152,21 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		p.Events = append(p.Events, newEvent(e, now))
 	}
 	return p
+}
+
+// newKeep says how keeping a title is going, or nothing when the user doesn't keep it.
+func newKeep(d supervisor.Details) (*pill, string) {
+	switch {
+	case d.Kept && !d.Keeping:
+		return &keptPill, appOf(d.Kind) + " looks after it from here."
+	case d.Kept && d.Kind == "movie":
+		return &keepingPill, "Radarr downloads it for good as soon as it finds it."
+	case d.Kept:
+		return &keepingPill, "Sonarr downloads its episodes for good as it finds them."
+	case d.Keeping:
+		return &keepingPill, "It's downloaded for good, starting in the next check."
+	}
+	return nil, ""
 }
 
 func newEpisode(e supervisor.Episode, now time.Time) episode {
