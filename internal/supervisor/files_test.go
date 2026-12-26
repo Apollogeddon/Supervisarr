@@ -334,3 +334,36 @@ func TestWaitsAsLongAsTheDelayProfile(t *testing.T) {
 		})
 	}
 }
+
+// A pack that was grabbed lately without bringing an episode is left for a while, but not when it was
+// removed from the torrent client before Sonarr could import it.
+func TestTakesAPackAgainOnceItsTorrentIsGone(t *testing.T) {
+	for name, tt := range map[string]struct {
+		gone, down bool
+		want       []string
+	}{
+		"still there":    {},
+		"removed":        {gone: true, want: []string{"s1"}},
+		"doesn't answer": {down: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			torrents, names := oneSeason()
+			torrents.gone = tt.gone
+			address := torrents.serve(t)
+			if tt.down {
+				address = "http://127.0.0.1:1"
+			}
+			s := &fakeArr{
+				titles: []obj{series(1, nil)}, episodes: sixEpisodes(), names: names,
+				season: []obj{with(pack("s1", 50, allSix...), obj{"infoHash": "ABC"})},
+			}
+			for _, id := range allSix {
+				s.history = append(s.history, obj{"episodeId": id, "eventType": "grabbed", "sourceTitle": "s1", "downloadId": "ABC", "date": testNow.Add(-24 * time.Hour)})
+			}
+			h := newHarness(t, nil, s, []string{"s1"}, threeAhead(address, config.Stream))
+			h.sleep = noSleep
+			h.pass(t)
+			equal(t, "grabs", s.grabs, tt.want)
+		})
+	}
+}
