@@ -206,6 +206,8 @@
 {{if .Short}}<p class="short">There may not be enough room. Free some space first.</p>{{end}}
 </div>{{end}}{{end}}
 
+{{define "for-now"}}<p>{{if .StreamMode}}They're streams, so only what you play takes space.{{else}}All of them are downloaded, which can take a lot of disk space.{{end}}{{if and .KeepsIn (not .Keep)}} To have the show for good, in the best quality, use Keep.{{end}}</p>{{end}}
+
 {{define "title"}}{{template "head" .Title}}{{template "frame" "Titles"}}
 <p class="back"><a href="/titles">{{icon "arrow-left"}}All titles</a></p>
 {{template "notices" .}}
@@ -217,7 +219,7 @@
 {{with .Keep}}<p class="status {{.Tone}}">{{.Text}}</p><p class="quiet">{{$.KeepSays}}</p>{{end}}
 {{range .More}}<p class="quiet">{{.}}</p>{{end}}
 {{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
-{{if or .CanSearch .Again .CanSwap .Starts .KeepsIn}}<div class="title-actions">
+{{if or .CanSearch .Again .CanSwap .Starts .Rest .KeepsIn}}<div class="title-actions">
 {{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary">{{icon "search"}}Search now</button></form>{{end}}
 {{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 {{if .Starts}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="start-from">{{icon "play"}}Start from</button>
@@ -228,6 +230,14 @@
 <form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
 <label for="start">Episode</label><select id="start" name="episode">{{range .Starts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
 <button class="btn btn-secondary">Start from this episode</button></form>
+</div></dialog>{{end}}
+{{if .Rest}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="get-show">{{icon "download"}}Get whole show</button>
+<dialog class="modal" id="get-show" aria-labelledby="get-show-title"><div class="modal-body">
+<header><h2 id="get-show-title">Get the whole show?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p>This gets {{.Rest}} now, not only the next few. Any you deleted are fetched again.</p>
+{{template "for-now" .}}
+<form method="post" action="/all"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<button class="btn btn-primary">Get whole show</button></form>
 </div></dialog>{{end}}
 {{if and .KeepsIn (not .Keep)}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep">{{icon "heart"}}Keep</button>
 <dialog class="modal" id="keep" aria-labelledby="keep-title"><div class="modal-body">
@@ -249,8 +259,8 @@
 </section>
 {{if .Seasons}}<section>
 <header class="section-top"><h2>Episodes</h2>{{if .Starts}}<span class="quiet needs-script">Pick one to start from it</span>{{end}}</header>
-<div class="episodes">
-{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Start}}<button type="button" aria-haspopup="dialog" data-opens="start-here" data-episode="{{.Start.ID}}" data-name="{{.Start.Name}}" aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol></div>
+<div class="episodes{{if .Rest}} more-to-get{{end}}">
+{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get season</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Start}}<button type="button" aria-haspopup="dialog" data-opens="start-here" data-episode="{{.Start.ID}}" data-name="{{.Start.Name}}" aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol></div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
 {{if .Starts}}<dialog class="modal" id="start-here" aria-labelledby="start-here-title"><div class="modal-body">
@@ -258,6 +268,13 @@
 <p>supervisarr gets this episode and the next few, then more as you watch. Any of them you deleted are fetched again.</p>
 <form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
 <button class="btn btn-primary">{{icon "play"}}Start from here</button></form>
+</div></dialog>{{end}}
+{{if .Rest}}<dialog class="modal" id="get-season" aria-labelledby="get-season-title"><div class="modal-body">
+<header><h2 id="get-season-title">Get all of <span class="asks">this season</span>?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p>This gets <span class="adds">every episode</span> now, not only the next few. Any you deleted are fetched again.</p>
+{{template "for-now" .}}
+<form method="post" action="/all"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="season">
+<button class="btn btn-primary">Get season</button></form>
 </div></dialog>{{end}}
 </section>{{end}}
 {{with .Facts}}<details class="more" data-key="facts"><summary>Details</summary>

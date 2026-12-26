@@ -55,15 +55,19 @@ func TestShowPage(t *testing.T) {
 func TestDialogs(t *testing.T) {
 	f := &fakeSource{details: supervisor.Details{Streams: true, TitleStatus: supervisor.TitleStatus{
 		Kind: "series", ID: 4, Title: "A & B", State: supervisor.Ready, CanStart: true, KeepsIn: "Shows",
-		Seasons: []supervisor.Season{{Number: 1, Episodes: []supervisor.Episode{{ID: 11, Number: 1, State: supervisor.Ready}}}},
+		Seasons: []supervisor.Season{{Number: 1, Episodes: []supervisor.Episode{{ID: 11, Number: 1, State: supervisor.Ready}, {ID: 12, Number: 2, State: supervisor.Later}}}},
 	}}}
 	_, body, _ := send(t, f, get("/title/series/4"))
-	for _, id := range []string{"start-from", "start-here", "keep", "swap"} {
+	for _, id := range []string{"start-from", "get-show", "keep", "swap", "get-season"} {
 		for _, want := range []string{`data-opens="` + id + `"`, `id="` + id + `" aria-labelledby="` + id + `-title"`, `<h2 id="` + id + `-title">`} {
 			if strings.Count(body, want) != 1 {
 				t.Errorf("not exactly one %q in the page", want)
 			}
 		}
+	}
+	// One for every episode, which share a dialog.
+	if strings.Count(body, `data-opens="start-here"`) != 2 || strings.Count(body, `id="start-here"`) != 1 {
+		t.Error("not one dialog for both episodes")
 	}
 }
 
@@ -183,6 +187,86 @@ func TestStartFrom(t *testing.T) {
 	f.details.CanStart = false
 	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, "Start from") || strings.Contains(body, "data-episode") {
 		t.Error("offers a start when whole shows are fetched")
+	}
+}
+
+func TestGetAll(t *testing.T) {
+	season := func(n int, states ...supervisor.State) supervisor.Season {
+		return supervisor.Season{Number: n, Episodes: episodes(states...)}
+	}
+	f := &fakeSource{details: supervisor.Details{Streams: true, TitleStatus: supervisor.TitleStatus{
+		Kind: "series", ID: 4, Title: "S", State: supervisor.Ready, CanStart: true, KeepsIn: "Shows",
+		Seasons: []supervisor.Season{
+			season(1, supervisor.Past, supervisor.Deleted, supervisor.Ready),
+			season(2, supervisor.Ready, supervisor.Coming, supervisor.Looking),
+			season(3, supervisor.Later, supervisor.Unaired),
+			season(4, supervisor.Unaired),
+		},
+	}}}
+	page := func() string {
+		t.Helper()
+		_, body, _ := send(t, f, get("/title/series/4"))
+		return body
+	}
+	body := page()
+	for want, there := range map[string]bool{
+		`data-season="1" data-name="season 1" data-adds="two episodes" aria-label="Get all of season 1"`: true,
+		`data-season="3" data-name="season 3" data-adds="one episode" aria-label="Get all of season 3"`:  true,
+		// All that is out of these is here, or being fetched.
+		`data-season="2"`: false, `data-season="4"`: false,
+		"This gets three episodes now": true, "only what you play takes space": true, "All of them are downloaded": false, "in the best quality, use Keep": true,
+	} {
+		if strings.Contains(body, want) != there {
+			t.Errorf("%q in the page: %v", want, !there)
+		}
+	}
+	f.details.Streams = false
+	if body := page(); !strings.Contains(body, "All of them are downloaded") || strings.Contains(body, "only what you play") {
+		t.Error("doesn't say that all of it is downloaded")
+	}
+
+	for name, change := range map[string]func(*supervisor.Details){
+		"whole shows are fetched": func(d *supervisor.Details) { d.CanStart = false },
+		"it's being kept":         func(d *supervisor.Details) { d.Keeping = true },
+		"nothing is left to get":  func(d *supervisor.Details) { d.Seasons = d.Seasons[1:2] },
+	} {
+		kept := f.details
+		change(&f.details)
+		if body := page(); strings.Contains(body, "get-season") || strings.Contains(body, "get-show") {
+			t.Errorf("offers more when %s", name)
+		}
+		f.details = kept
+	}
+
+	for query, want := range map[string]struct {
+		code int
+		call string
+	}{
+		"season=2":           {http.StatusSeeOther, "all series 4 2"},
+		"":                   {http.StatusSeeOther, "all series 4 0"},
+		"season=x":           {http.StatusBadRequest, ""},
+		"season=1.5":         {http.StatusBadRequest, ""},
+		"season=2&episode=9": {http.StatusSeeOther, "all series 4 2"},
+	} {
+		f.calls = nil
+		values, _ := url.ParseQuery("kind=series&id=4&from=title&" + query)
+		res, _, woken := send(t, f, form("/all", values))
+		if res.Code != want.code || strings.Join(f.calls, ",") != want.call || (woken == 1) != (want.call != "") {
+			t.Errorf("%q: status %d, calls %v, woken %d", query, res.Code, f.calls, woken)
+		}
+		if at := res.Header().Get("Location"); want.call != "" && at != "/title/series/4?done=all" {
+			t.Errorf("%q: went to %s", query, at)
+		}
+	}
+	if _, body, _ := send(t, f, get("/title/series/4?done=all")); !strings.Contains(body, "Getting them all.") {
+		t.Error("doesn't say what it's doing")
+	}
+	for err, code := range map[error]int{supervisor.ErrNothingToGet: http.StatusConflict, supervisor.ErrUnknownTitle: http.StatusNotFound, errors.New("private"): http.StatusBadGateway} {
+		f.refuse = err
+		res, body, woken := send(t, f, form("/all", url.Values{"kind": {"series"}, "id": {"4"}, "from": {"title"}}))
+		if res.Code != code || woken != 0 || strings.Contains(body, "private") {
+			t.Errorf("%v: status %d, woken %d", err, res.Code, woken)
+		}
 	}
 }
 

@@ -227,6 +227,8 @@ h1 { font-size: 1.6rem; }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-secondary { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
 .btn-secondary:hover:not(:disabled) { background: var(--surface-2); }
+.btn-quiet { min-height: 36px; padding: 0 0.6rem; background: none; color: var(--accent-text); font-size: 0.9375rem; }
+.btn-quiet:hover { background: var(--accent-soft); }
 .btn-danger { background: none; border-color: var(--danger); color: var(--danger); }
 .btn-danger:hover:not(:disabled) { background: var(--danger-soft); }
 
@@ -432,11 +434,11 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .hero-text > .title-actions { margin-top: 1.25rem; }
 .hero-text > .meter { margin-top: 0.75rem; max-width: 24rem; }
 .modal { width: min(30rem, 100% - 2rem); max-width: none; max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overscroll-behavior: contain; }
-/* Nothing opens a dialog without scripts, so the one to start from an episode is part of the page. */
+/* Nothing opens a dialog without scripts, so these two are part of the page. */
 @media (scripting: none) {
-  .btn[data-opens], .modal-close, .needs-script { display: none; }
+  .btn[data-opens], .modal .modal-close, .needs-script { display: none; }
   .season button { pointer-events: none; }
-  #start-from { display: block; position: static; margin: 0; box-shadow: none; }
+  :is(#start-from, #get-show) { display: block; position: static; margin: 0; box-shadow: none; }
 }
 .modal::backdrop { background: var(--backdrop); }
 /* A finger can't scroll the page behind. With a mouse it can, as hiding the scrollbar would shift the page. */
@@ -475,7 +477,9 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   border: 1px solid; border-radius: var(--radius-sm); font-size: 0.9375rem; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .season li > span:first-child { padding: 0 4px; }
-.season button { width: 100%; height: 100%; padding: 0 4px; border: 0; border-radius: 7px; background: none; font-weight: inherit; cursor: pointer; }
+.more-to-get .season { grid-template-columns: 5.5rem 8rem minmax(0, 1fr); }
+.season ol { grid-column: -2; }
+.season li button { width: 100%; height: 100%; padding: 0 4px; border: 0; border-radius: 7px; background: none; font-weight: inherit; cursor: pointer; }
 .season li:has(button:hover) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .key { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 0.9375rem; }
 .key li { display: inline-flex; align-items: center; gap: 0.45rem; }
@@ -507,8 +511,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .content > * + * { margin-top: 1.75rem; }
   .hero-text > .title-actions { gap: 0.4rem; }
   .hero-text > .title-actions .btn { padding-inline: 0.6rem; }
-  /* as wide as the page */
-  .hero-text > .title-actions > * { flex: 1 0 auto; }
+  /* two to a line, as wide as the page */
+  .hero-text > .title-actions > * { flex: 1 0 calc(50% - 0.2rem); }
   .hero-text form { display: grid; }
   .btn { min-height: 44px; }
   /* one line that scrolls, out to the edges of the screen */
@@ -523,9 +527,18 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .hero { display: flow-root; }
   .hero .poster { float: left; width: 110px; margin: 0 1rem 1rem 0; }
   .hero-text > .title-actions, .hero-text > .meter { clear: left; }
-  .season { grid-template-columns: minmax(0, 1fr); }
+  .season, .more-to-get .season { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .season ol { grid-column: 1 / -1; }
   .season h3 { line-height: 1.4; }
+  .more-to-get h3 { line-height: 44px; }
+  .season > .btn { margin-right: -0.6rem; } /* its words end where the page does */
   .season li { min-width: 44px; height: 44px; }
+}
+
+/* only the words fit two to a line */
+@media (max-width: 359.98px) {
+  .hero-text > .title-actions .btn { padding-inline: 0.4rem; }
+  .hero-text > .title-actions .btn .icon { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

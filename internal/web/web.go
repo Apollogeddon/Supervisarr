@@ -47,6 +47,7 @@ type Source interface {
 	Swap(ctx context.Context, kind string, id, episode int) error
 	Keep(ctx context.Context, kind string, id int) error
 	StartFrom(ctx context.Context, kind string, id, episode int) error
+	GetAll(ctx context.Context, kind string, id, season int) error
 	GetAgain(ctx context.Context, kind string, id int) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
@@ -91,6 +92,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /swap", h.guard.protect(h.act(source.Swap, "swap")))
 	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(source.StartFrom, "start")))
+	mux.HandleFunc("POST /all", h.guard.protect(h.act(source.GetAll, "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
 		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
@@ -146,8 +148,9 @@ func (h *handler) render(w http.ResponseWriter, status int, name string, data an
 	_, _ = b.WriteTo(w)
 }
 
-// action does something to a title, or to one episode of it when episode isn't 0.
-type action func(ctx context.Context, kind string, id, episode int) error
+// action does something to a title, or to one part of it when that isn't 0: the season for "all", and
+// an episode for the rest.
+type action func(ctx context.Context, kind string, id, part int) error
 
 // whole is an action that is only for a whole title.
 func whole(do func(context.Context, string, int) error) action {
@@ -164,18 +167,25 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			h.fail(w, http.StatusBadRequest, failure{tab, "supervisarr didn't understand that button", oldPage, "/titles", "See all titles"})
 			return
 		}
-		episode, err := strconv.Atoi(cmp.Or(r.PostFormValue("episode"), "0"))
+		of := "episode"
+		if name == "all" {
+			of = "season"
+		}
+		part, err := strconv.Atoi(cmp.Or(r.PostFormValue(of), "0"))
 		if err != nil {
 			refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 			return
 		}
-		err = do(r.Context(), r.PostFormValue("kind"), id, episode)
+		err = do(r.Context(), r.PostFormValue("kind"), id, part)
 		switch {
 		case errors.Is(err, supervisor.ErrUnknownTitle):
 			h.fail(w, http.StatusNotFound, gone(tab))
 			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
 			refuse(http.StatusConflict, failure{What: "There is nothing to swap any more", Instead: "Its file or download has gone since you opened the page."})
+			return
+		case errors.Is(err, supervisor.ErrNothingToGet):
+			refuse(http.StatusConflict, failure{What: "There is nothing more to get", Instead: "Every episode that is out is here or on its way already."})
 			return
 		case errors.Is(err, supervisor.ErrNowhereToKeep):
 			refuse(http.StatusConflict, nowhereToKeep)
@@ -255,6 +265,8 @@ func doneNotice(done string) string {
 		return "Swapping it. This page changes once another copy is found, which can take a few minutes."
 	case "start":
 		return "Starting from there. Episodes are looked for in the next check, which can take a few minutes."
+	case "all":
+		return "Getting them all. Episodes are looked for in the next check, which can take a few minutes."
 	case "keep":
 		return "Keeping it. It moves in the next check, and then downloads for good."
 	case "again":

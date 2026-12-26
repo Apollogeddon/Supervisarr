@@ -46,6 +46,10 @@ func TestWhereAShowIsUpTo(t *testing.T) {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Ready, Seasons: letters("rr")},
 			"Season 1, episode 1 is ready", "Season 1, episode 1 is ready.",
 		},
+		"an earlier season is there too": {
+			supervisor.TitleStatus{CanStart: true, State: supervisor.Ready, From: store.Place{Season: 2, Episode: 1}, Seasons: letters("rr", "rw")},
+			"Season 2, episode 1 is ready", "Season 2, episode 1 is ready.",
+		},
 		"how far isn't followed": {
 			supervisor.TitleStatus{State: supervisor.Ready, Seasons: letters("rrr")},
 			"Three episodes ready", "Three episodes ready.",

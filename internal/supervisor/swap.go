@@ -37,6 +37,7 @@ type item struct {
 	file     int
 	download *arr.Download
 	at       arr.Episode // of a show
+	asked    []int       // the episodes in keys that the user asked for, wherever they're up to
 }
 
 // Swap gives up on the release that a movie or episode has, deleting its file or download, and
@@ -46,7 +47,7 @@ func (s *Supervisor) Swap(ctx context.Context, kind string, id, episode int) err
 	if err != nil {
 		return err
 	}
-	if it.kind == kindShow && s.ahead() > 0 {
+	if it.kind == kindShow && s.ahead() > 0 && !slices.Contains(it.asked, episode) {
 		// Or one that was watched would be deleted and not looked for.
 		if err := s.startAt(ctx, id, it.at, s.now()); err != nil {
 			return err
@@ -118,6 +119,10 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 	if err != nil {
 		return item{}, err
 	}
+	asks, err := s.store.Asks(ctx, s.key(kindShow, id))
+	if err != nil {
+		return item{}, err
+	}
 	// Everything that goes along with it must be found again too, but not what the user deleted,
 	// which a series pack can have in it.
 	for _, other := range episodes {
@@ -127,6 +132,9 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 		if other.ID == e.ID || it.download == nil && other.HasFile && other.FileID == e.FileID ||
 			it.download != nil && queued.Has(other.ID) && queued[other.ID].Hash == it.download.Hash {
 			it.keys = append(it.keys, s.key("episode", other.ID))
+			if _, ok := asks[other.ID]; ok {
+				it.asked = append(it.asked, other.ID)
+			}
 		}
 	}
 	return it, nil
@@ -188,6 +196,11 @@ func (s *Supervisor) discard(ctx context.Context, it item, names []string) error
 	}
 	for _, key := range it.keys {
 		if err := s.store.WantAgain(ctx, key, s.now().Add(afterSwap)); err != nil {
+			return err
+		}
+	}
+	for _, episode := range it.asked {
+		if err := s.store.Ask(ctx, s.key(kindShow, it.id), episode, s.now().Add(afterSwap)); err != nil {
 			return err
 		}
 	}

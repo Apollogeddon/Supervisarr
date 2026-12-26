@@ -74,11 +74,12 @@ main.addEventListener("click", (event) => {
   const opener = event.target.closest("[data-opens]");
   if (opener) {
     const dialog = document.getElementById(opener.dataset.opens);
-    // Every episode shares one dialog.
-    if (opener.dataset.episode) {
-      dialog.querySelector(".asks").textContent = opener.dataset.name;
-      dialog.querySelector("[name=episode]").value = opener.dataset.episode;
-    }
+    // Every episode shares one dialog, and so does every season.
+    const { name, episode, season, adds } = opener.dataset;
+    if (name) dialog.querySelector(".asks").textContent = name;
+    if (episode) dialog.querySelector("[name=episode]").value = episode;
+    if (season) dialog.querySelector("[name=season]").value = season;
+    if (adds) dialog.querySelector(".adds").textContent = adds;
     return dialog.showModal();
   }
   if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();

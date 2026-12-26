@@ -1,7 +1,6 @@
 package supervisor
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -84,9 +83,10 @@ type TitleStatus struct {
 	Arrived time.Time
 	// Watched is the latest episode that the user watched, or nil.
 	Watched  *store.Place
-	CanStart bool   // whether the user can pick which episode to start from
-	KeepsIn  string // the permanent library it would go in, or ""
-	Keeping  bool   // the user asked to keep it, and nothing has been downloaded for good yet
+	From     store.Place // where the user is up to, watched or picked
+	CanStart bool        // whether the user can pick which episode to start from
+	KeepsIn  string      // the permanent library it would go in, or ""
+	Keeping  bool        // the user asked to keep it, and nothing has been downloaded for good yet
 	Added    time.Time
 	About    arr.Details
 }
@@ -441,8 +441,12 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 	if err != nil {
 		return t, err
 	}
-	p := s.plan(episodes, had, from)
-	t.CanStart = s.ahead() > 0
+	asked, err := s.askedFor(ctx, sh.ID)
+	if err != nil {
+		return t, err
+	}
+	p := s.plan(episodes, had, asked, from)
+	t.CanStart, t.From = s.ahead() > 0, from
 	if from.Seen {
 		t.Watched = &from
 	}
@@ -454,8 +458,13 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 		if queued.Has(e.ID) {
 			continue
 		}
-		if oldest.IsZero() || e.Aired.Before(oldest) {
-			oldest = *e.Aired
+		since := *e.Aired
+		// Nobody was looking for an old episode until it was asked for.
+		if at := asked[e.ID]; p.extra[e.ID] && at.After(since) {
+			since = at
+		}
+		if oldest.IsZero() || since.Before(oldest) {
+			oldest = since
 		}
 		next, err := s.next(ctx, s.key("episode", e.ID), e.Aired)
 		if err != nil {
@@ -468,9 +477,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 	if oldest.After(t.Since) {
 		t.Since = oldest
 	}
-	slices.SortFunc(episodes, func(a, b arr.Episode) int {
-		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.Number, b.Number))
-	})
+	slices.SortFunc(episodes, inOrder)
 	for _, e := range episodes {
 		if e.Season == 0 {
 			continue

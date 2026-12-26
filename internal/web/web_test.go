@@ -68,6 +68,11 @@ func (f *fakeSource) StartFrom(_ context.Context, kind string, id, episode int) 
 	return f.refuse
 }
 
+func (f *fakeSource) GetAll(_ context.Context, kind string, id, season int) error {
+	f.calls = append(f.calls, fmt.Sprintf("all %s %d %d", kind, id, season))
+	return f.refuse
+}
+
 func (f *fakeSource) ForYouOn() bool { return f.forYou != nil }
 
 func (f *fakeSource) ForYou(context.Context) (supervisor.ForYou, error) { return *f.forYou, f.err }

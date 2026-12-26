@@ -153,7 +153,11 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if err != nil {
 		return err
 	}
-	missing := s.plan(episodes, nil, from).missing
+	asked, err := s.store.Asks(ctx, s.key(kindShow, sh.ID))
+	if err != nil {
+		return err
+	}
+	missing := s.plan(episodes, nil, asked, from).missing
 	s.logProgress(sh.Title, from, missing)
 	// The history only matters when something is missing, which for most shows nothing is.
 	if len(missing) == 0 {
@@ -163,7 +167,10 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if err != nil {
 		return err
 	}
-	p := s.plan(episodes, had, from)
+	if asked, err = s.askedFor(ctx, sh.ID); err != nil {
+		return err
+	}
+	p := s.plan(episodes, had, asked, from)
 
 	// By season, in the order they're watched.
 	var order []int
@@ -248,8 +255,8 @@ func (s *Supervisor) logProgress(title string, from store.Place, missing []arr.E
 	}
 }
 
-func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool, from store.Place) plan {
-	return planEpisodes(episodes, had, from, s.ahead(), s.now())
+func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool, asked map[int]time.Time, from store.Place) plan {
+	return planEpisodes(episodes, had, asked, from, s.ahead(), s.now())
 }
 
 func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, episodes []arr.Episode, want season, deadline time.Time) error {
@@ -270,7 +277,8 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		if releases, err = s.usable(ctx, sh.ID, want.need, want.withPacks(releases)); err != nil {
 			return err
 		}
-		if s.ahead() > 0 && want.needsSpare(releases, left, s.cfg.Releases.MinSeeders) {
+		// A search for each episode is too much for a whole season that was asked for.
+		if len(episodes) <= s.ahead() && want.needsSpare(releases, left, s.cfg.Releases.MinSeeders) {
 			return s.fetchFew(ctx, target, episodes, want, left, releases)
 		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)

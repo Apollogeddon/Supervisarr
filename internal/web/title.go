@@ -31,13 +31,16 @@ type titlePage struct {
 	Percent  int
 	Known    bool
 	Streams  bool // there is a stream to go on watching
-	Events   []events
-	Swaps    []pickable // of a show
-	Starts   []pickable // the episodes of a show that are out, newest first
-	Latest   int        // the ID of the first of its latest few, or 0
-	Keep     *pill      // when the user keeps it
-	KeepSays string
-	Space    *space // what keeping it takes, or nil when that isn't known
+	// StreamMode is whether titles are streamed, and not downloaded.
+	StreamMode bool
+	Events     []events
+	Swaps      []pickable // of a show
+	Starts     []pickable // the episodes of a show that are out, newest first
+	Latest     int        // the ID of the first of its latest few, or 0
+	Rest       string     // the episodes that getting the whole show adds, or "" when there are none
+	Keep       *pill      // when the user keeps it
+	KeepSays   string
+	Space      *space // what keeping it takes, or nil when that isn't known
 }
 
 // latestFew is how many episodes the latest few are.
@@ -54,6 +57,7 @@ type fact struct{ Name, Value string }
 type season struct {
 	Number   int
 	Episodes []episode
+	Rest     string // the episodes that getting all of it adds, or ""
 }
 
 type episode struct {
@@ -115,15 +119,20 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		row: newRow(d.TitleStatus, "", now), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
 		Initials: initials(d.Title), Facts: newFacts(d, now),
 	}
-	p.Streams = d.Streams && d.Has(supervisor.Ready)
+	p.StreamMode, p.Streams = d.Streams, d.Streams && d.Has(supervisor.Ready)
 	p.Keep, p.KeepSays = newKeep(d)
 	p.Space = newSpace(d.Room)
 	p.Percent, p.Known = percent(d.Download)
 	if !d.Kept {
 		p.Lead, p.More = newLead(d.TitleStatus, now)
 	}
+	total := 0
 	for _, s := range d.Seasons {
 		out := season{Number: s.Number}
+		if n := rest(s); n > 0 && d.CanStart && !d.Keeping {
+			total += n
+			out.Rest = several(n, "episode")
+		}
 		for _, e := range s.Episodes {
 			square := newEpisode(e, now)
 			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
@@ -138,6 +147,9 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 		p.Seasons = append(p.Seasons, out)
 	}
+	if total > 0 {
+		p.Rest = several(total, "episode")
+	}
 	slices.Reverse(p.Starts)
 	if len(p.Starts) > latestFew {
 		p.Latest = p.Starts[latestFew-1].ID
@@ -149,6 +161,17 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	}
 	p.Events = newEvents(d.History, now)
 	return p
+}
+
+// rest is how many episodes of a season are out, but neither here nor being fetched.
+func rest(s supervisor.Season) int {
+	n := 0
+	for _, e := range s.Episodes {
+		if slices.Contains([]supervisor.State{supervisor.Later, supervisor.Past, supervisor.Deleted}, e.State) {
+			n++
+		}
+	}
+	return n
 }
 
 // newLead says where a title is up to, with what matters most first.

@@ -57,7 +57,8 @@ func (p place) String() string { return fmt.Sprintf("season %d, episode %d", p.s
 func upNext(t supervisor.TitleStatus) (next, ready *place) {
 	for _, s := range t.Seasons {
 		for _, e := range s.Episodes {
-			if e.State == supervisor.Past || e.State == supervisor.Deleted || t.Watched != nil && t.Watched.Past(s.Number, e.Number) {
+			past := t.Watched != nil && t.Watched.Past(s.Number, e.Number) || t.CanStart && t.From.Past(s.Number, e.Number)
+			if past || e.State == supervisor.Past || e.State == supervisor.Deleted {
 				continue
 			}
 			p := &place{s.Number, e}
