@@ -29,6 +29,32 @@ type fakeSource struct {
 	hook      store.Webhook
 	found     []supervisor.Found
 	forYou    *supervisor.ForYou // nil when it's off
+	offers    supervisor.Offers
+}
+
+func (f *fakeSource) Offer(_ context.Context, term string) (supervisor.Offers, error) {
+	f.calls = append(f.calls, "offer "+term)
+	return f.offers, f.err
+}
+
+func (f *fakeSource) Stream(_ context.Context, kind string, tmdb int) error {
+	f.calls = append(f.calls, fmt.Sprintf("stream %s %d", kind, tmdb))
+	return f.refuse
+}
+
+func (f *fakeSource) Undo(_ context.Context, kind string, tmdb int) error {
+	f.calls = append(f.calls, fmt.Sprintf("undo %s %d", kind, tmdb))
+	return f.refuse
+}
+
+func (f *fakeSource) KeepNew(_ context.Context, kind string, tmdb int) error {
+	f.calls = append(f.calls, fmt.Sprintf("keep new %s %d", kind, tmdb))
+	return f.refuse
+}
+
+func (f *fakeSource) FoundPoster(_ context.Context, kind string, tmdb int) ([]byte, error) {
+	f.calls = append(f.calls, fmt.Sprintf("found poster %s %d", kind, tmdb))
+	return f.poster, f.err
 }
 
 func (f *fakeSource) Keep(_ context.Context, kind string, id int) error {

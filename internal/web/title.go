@@ -33,6 +33,7 @@ type titlePage struct {
 	Swaps    []pickable // of a show
 	Starts   []pickable // the episodes of a show that are out, newest first
 	Latest   int        // the ID of the first of its latest few, or 0
+	Space    *space     // what keeping it takes, or nil when that isn't known
 }
 
 // latestFew is how many episodes the latest few are.
@@ -99,6 +100,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		Initials: initials(d.Title), Facts: newFacts(d, now),
 	}
 	p.Streams = d.Streams && d.Has(supervisor.Ready)
+	p.Space = newSpace(d.Room)
 	p.Percent, p.Known = percent(d.Download)
 	if p.Summary == "" {
 		p.Summary = map[supervisor.State]string{

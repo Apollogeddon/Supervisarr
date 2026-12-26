@@ -79,16 +79,32 @@ type titlesPage struct {
 	List          []listed
 }
 
+// New is where what was typed is looked for among titles that aren't here, or "" when it isn't.
+func (p titlesPage) New() string {
+	if p.Filter.Find == "" || p.Filter.Show != "" {
+		return ""
+	}
+	return "/new?" + p.Filter.Query()
+}
+
 // Count is how many titles are listed, in words.
 func (p titlesPage) Count() string { return plural(len(p.List), "title") }
 
 func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 	f := readFilter(r.URL.RawQuery)
-	h.withStatus(w, r, "titles", func(st supervisor.Status, top notices) any { return newTitlesPage(st, top, f, h.now()) })
+	h.withStatus(w, r, "titles", func(st supervisor.Status, top notices) any {
+		if done := r.URL.Query().Get("new"); done != "" {
+			top.Notice, top.Undo = offerNotice(done, r.URL.Query().Get("on"), f)
+		}
+		return newTitlesPage(st, top, f, h.now())
+	})
 }
 
 func newTitlesPage(st supervisor.Status, top notices, f filter, now time.Time) titlesPage {
 	p := titlesPage{notices: top, Filter: f, Any: len(st.Titles) > 0, Heading: "All titles"}
+	if f.Find != "" {
+		p.Heading = "Yours"
+	}
 	var named []supervisor.TitleStatus
 	for _, t := range st.Titles {
 		if f.named(t) {

@@ -47,7 +47,7 @@
 </html>
 {{end}}
 
-{{define "notices"}}{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span></div>{{end}}
+{{define "notices"}}{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span>{{with $.Undo}}<form method="post" action="/new"><input type="hidden" name="do" value="undo"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="filter" value="{{.Filter.Query}}"><button class="btn-link">Undo</button></form>{{end}}</div>{{end}}
 {{if .DryRun}}<div class="alert">{{icon "info"}}<span><strong>This is a dry run.</strong> Nothing in Plex, Radarr or Sonarr is changed until you set <code>dry_run: false</code>.</span></div>{{end}}
 {{range .Warnings}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.}}</span></div>{{end}}{{end}}
 
@@ -149,16 +149,15 @@
 {{define "titles"}}{{template "top" "Titles"}}
 <div class="dash-top"><h1>Titles</h1>{{with .Checked}}<p class="verdict">{{.}}</p>{{end}}</div>
 {{template "notices" .}}
-{{if .Any}}
-<nav class="status-line filters" aria-label="Show">
+{{if .Any}}<nav class="status-line filters" aria-label="Show">
 {{range .States}}<a class="status-item" href="{{.Path}}"{{if .On}} aria-current="true"{{end}}><span class="status-label">{{.Name}}</span><span class="status-value">{{.Titles}}</span></a>
 {{end}}</nav>
-<div class="find">
-<form class="find-box" method="get" action="/titles" role="search">{{icon "search"}}<label class="sr-only" for="find">Find a title</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Find a title" enterkeyhint="search">
+{{end}}<div class="find">
+<form class="find-box" method="get" action="/titles" role="search">{{icon "search"}}<label class="sr-only" for="find">Find a title</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Find a title, or something new" enterkeyhint="search">
 {{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}{{with .Filter.Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}</form>
 <nav class="choice" aria-label="Kind">{{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>
 </div>
-<section class="card">
+{{if .Any}}<section class="card">
 <header class="card-header"><h2>{{.Heading}}</h2><span class="card-meta">{{.Count}}</span></header>
 {{if .List}}<ul class="list">
 {{range .List}}<li class="title with-poster">
@@ -176,8 +175,44 @@
 </li>
 {{end}}</ul>{{else}}<p class="none">No titles match. <a href="/titles">Show all titles</a></p>{{end}}
 </section>
-{{else}}{{template "none"}}{{end}}
+{{else if not .New}}{{template "none"}}{{end}}
+{{with .New}}<section class="card" id="new" data-from="{{.}}"><header class="card-header"><h2>Add something new</h2></header><p class="none"><a href="{{.}}">Search beyond your titles</a></p></section>{{end}}
 {{template "bottom" "Titles"}}{{end}}
+
+{{define "new"}}{{template "top" "Titles"}}
+<div class="dash-top"><h1>Add something new</h1></div>
+<section class="card" id="new">
+<header class="card-header"><h2>Add something new</h2><span class="card-meta">{{.Count}}</span></header>
+{{with .Problem}}<p class="none">{{.}}</p>{{end}}
+{{if .Titles}}<ul class="list">
+{{range $i, $t := .Titles}}<li class="title with-poster">
+<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/new/poster/{{.Kind}}/{{.TMDB}}" alt="" loading="lazy"></div>
+<div>
+<h3 class="title-name">{{.Title}}</h3>
+<p class="health">{{if .There}}<span class="pill tone-ok">In your library</span>{{else if .Asked}}<span class="pill tone-wait">Added</span>{{end}}<span class="health-text">{{.About}}</span></p>
+</div>
+{{if not (or .There .Asked)}}<div class="title-actions">
+<form method="post" action="/new"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.TMDB}}"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><button class="btn btn-primary" name="do" value="stream" aria-label="{{$.Add}} {{.Title}}">{{if $.Streams}}{{icon "play"}}{{else}}{{icon "plus"}}{{end}}{{$.Add}}</button></form>
+{{if .KeepsIn}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep-{{$i}}" aria-label="Keep {{.Title}}">{{icon "heart"}}Keep</button>
+<dialog class="modal" id="keep-{{$i}}" aria-labelledby="keep-title-{{$i}}"><div class="modal-body">
+<header><h2 id="keep-title-{{$i}}">Keep {{.Title}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p>{{if eq .Kind "movie"}}Radarr downloads it to {{.KeepsIn}} for good, in the best quality it finds.{{else}}Sonarr downloads every episode to {{.KeepsIn}} for good, in the best quality it finds, and new ones as they air.{{end}}</p>
+{{template "space" .Space}}
+<form method="post" action="/new"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.TMDB}}"><input type="hidden" name="filter" value="{{$.Filter.Query}}">
+<button class="btn btn-primary" name="do" value="keep">{{icon "heart"}}{{if gt .Seasons 1}}Keep all {{.Seasons}} seasons{{else}}Keep in {{.KeepsIn}}{{end}}</button>
+<button class="btn btn-secondary" name="do" value="stream">{{if $.Streams}}{{icon "play"}}Stream it instead{{else}}{{icon "plus"}}Just add it instead{{end}}</button></form>
+</div></dialog>{{end}}
+</div>{{end}}
+</li>
+{{end}}</ul>{{else if not .Problem}}<p class="none">Nothing new by that name. Check the spelling, or try a shorter part of it.</p>{{end}}
+</section>
+{{template "bottom" "Titles"}}{{end}}
+
+{{define "space"}}{{with .}}<div class="space">
+{{if and .Free .Needs}}<progress class="meter{{if .Short}} short{{end}}" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
+<dl class="facts">{{with .Needs}}<div><dt>Likely needs</dt><dd>{{.}}</dd></div>{{end}}{{with .Free}}<div><dt>Free now</dt><dd>{{.}}</dd></div>{{end}}{{if and .Left (not .Short)}}<div><dt>Left after</dt><dd>{{.Left}}</dd></div>{{end}}</dl>
+{{if .Short}}<p class="short">There may not be enough room. Free some space first.</p>{{end}}
+</div>{{end}}{{end}}
 
 {{define "title"}}{{template "head" .Title}}{{template "frame" "Titles"}}
 <p class="back"><a href="/titles">{{icon "arrow-left"}}All titles</a></p>
@@ -208,6 +243,7 @@
 <form method="post" action="/keep"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
 <p>{{if .Seasons}}Moves this show to {{.KeepsIn}}. Sonarr then downloads every episode for good in the best quality it finds, and new ones as they air. A long show takes a lot of disk space.{{else}}Moves this film to {{.KeepsIn}}. Radarr then downloads it for good in the best quality it finds.{{end}}</p>
 {{if .Streams}}<p>You can go on watching the stream until you delete it in Plex.</p>{{end}}
+{{template "space" .Space}}
 <button class="btn btn-primary">Keep in {{.KeepsIn}}</button></form></div></dialog>{{end}}
 {{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap">{{icon "repeat-2"}}Swap</button>
 <dialog class="modal" id="swap" aria-labelledby="swap-title"><div class="modal-body">

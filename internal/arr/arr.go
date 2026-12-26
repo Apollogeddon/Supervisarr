@@ -228,7 +228,9 @@ type Details struct {
 	Seasons    []struct {
 		Number     int `json:"seasonNumber"`
 		Statistics struct {
-			Episodes int `json:"totalEpisodeCount"`
+			Episodes int   `json:"totalEpisodeCount"`
+			Files    int   `json:"episodeFileCount"`
+			Size     int64 `json:"sizeOnDisk"`
 		} `json:"statistics"`
 	} `json:"seasons"`
 }
@@ -242,6 +244,19 @@ func (d Details) TMDBImage(kind string) string {
 	for _, i := range d.Images {
 		if i.Kind == kind && strings.HasPrefix(i.URL, tmdbImages) {
 			return i.URL[strings.LastIndex(i.URL, "/"):]
+		}
+	}
+	return ""
+}
+
+// Poster returns the address of the title's poster online, in a size for a page when there is one.
+func (d Details) Poster() string {
+	if path := d.TMDBImage("poster"); path != "" {
+		return tmdbImages + "t/p/w342" + path
+	}
+	for _, i := range d.Images {
+		if i.Kind == "poster" {
+			return i.URL
 		}
 	}
 	return ""

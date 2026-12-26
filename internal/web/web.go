@@ -50,6 +50,11 @@ type Source interface {
 	GetAgain(ctx context.Context, kind string, id int) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
+	Offer(ctx context.Context, term string) (supervisor.Offers, error)
+	Stream(ctx context.Context, kind string, tmdb int) error
+	Undo(ctx context.Context, kind string, tmdb int) error
+	KeepNew(ctx context.Context, kind string, tmdb int) error
+	FoundPoster(ctx context.Context, kind string, tmdb int) ([]byte, error)
 	ForYouOn() bool
 	ForYou(ctx context.Context) (supervisor.ForYou, error)
 	AddSuggested(ctx context.Context, kind, id string) error
@@ -74,6 +79,9 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
 	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
+	mux.HandleFunc("GET /new", h.guard.protect(h.offers))
+	mux.HandleFunc("GET /new/poster/{kind}/{id}", h.guard.protect(h.foundPoster))
+	mux.HandleFunc("POST /new", h.guard.protect(h.pickOffer))
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
 	mux.HandleFunc("GET /activity", h.guard.protect(h.activity))
@@ -201,6 +209,7 @@ type event struct {
 // notices is what the top of a page says about supervisarr itself.
 type notices struct {
 	Notice   string
+	Undo     *undo // takes back what Notice says was done
 	DryRun   bool
 	Warnings []string
 	Checked  string
@@ -329,6 +338,7 @@ func newEvent(d store.Decision, now time.Time) event {
 	verbs := map[string][2]string{
 		"add movie":           {"Added", "Would add"},
 		"add show":            {"Added", "Would add"},
+		"undo":                {"Took off your watchlist:", "Would take off your watchlist:"},
 		"request":             {"Put on your watchlist:", "Would put on your watchlist:"},
 		"remove movie":        {"Removed", "Would remove"},
 		"remove show":         {"Removed", "Would remove"},

@@ -166,7 +166,7 @@ func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *lib
 // move changes a title's folder and takes it out of supervisarr's hands. files moves its files along.
 // Those of a stream stay, as moving them would download all of them, and the user can go on watching.
 func (s *Supervisor) move(ctx context.Context, k store.Keep, t kept, lib *library, name string, files bool) error {
-	root := s.permanent[name]
+	root := s.folderOf(name)
 	if root == "" {
 		return fmt.Errorf("the folder of %q is not known", name)
 	}

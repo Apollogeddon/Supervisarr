@@ -7,6 +7,9 @@ const busy = () => document.hidden || main.querySelector("dialog[open]") || main
 function show(next) {
   const name = (shelf) => shelf.closest("section").querySelector("h2").textContent;
   const at = new Map([...main.querySelectorAll(".shelf")].map((shelf) => [name(shelf), shelf.scrollLeft]));
+  // What was found online stays, as looking again takes a while and asks Radarr and Sonarr to.
+  const found = main.querySelector("#new[data-found]"), again = next.querySelector("#new");
+  if (found && found.dataset.from === again?.dataset.from) again.replaceWith(found.cloneNode(true));
   const now = [...main.children], then = [...next.children];
   if (now.length !== then.length) main.replaceChildren(...then);
   // Only what changed, so that posters don't flicker.
@@ -18,7 +21,7 @@ async function refresh() {
   if (busy()) return;
   try {
     const page = new URL(location.href);
-    page.searchParams.delete("done"); // what a button said has been read by now
+    for (const said of ["done", "new", "on"]) page.searchParams.delete(said); // it has been read by now
     const res = await fetch(page);
     if (res.redirected) return location.reload(); // logged out
     if (!res.ok) return;
@@ -29,6 +32,27 @@ async function refresh() {
     // supervisarr is restarting; the next try finds it.
   }
 }
+
+// Loads what a search finds beyond the user's own titles, which takes longer than the page.
+async function findNew() {
+  const section = main.querySelector("#new[data-from]");
+  if (!section) return;
+  const text = section.querySelector(".none");
+  text.textContent = "Looking…";
+  text.setAttribute("role", "status");
+  try {
+    const res = await fetch(section.dataset.from);
+    if (res.redirected) return location.reload(); // logged out
+    const next = new DOMParser().parseFromString(await res.text(), "text/html").getElementById("new");
+    if (!next) throw new Error(res.statusText);
+    next.dataset.from = section.dataset.from;
+    next.dataset.found = "";
+    section.replaceWith(next);
+  } catch {
+    text.textContent = "supervisarr didn't answer. Reload the page to try again.";
+  }
+}
+findNew();
 
 setInterval(refresh, 60_000);
 document.addEventListener("visibilitychange", refresh);

@@ -96,7 +96,10 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 			return err
 		}
 	}
-	s.shelves, s.permanent = shelves, permanent
+	s.shelves = shelves
+	s.mu.Lock()
+	s.permanent = permanent
+	s.mu.Unlock()
 	return nil
 }
 

@@ -180,6 +180,15 @@ func (c *Client) AddToWatchlist(ctx context.Context, ratingKey string) error {
 	return res.Body.Close()
 }
 
+// RemoveFromWatchlist takes a title off the watchlist.
+func (c *Client) RemoveFromWatchlist(ctx context.Context, ratingKey string) error {
+	res, err := c.do(ctx, http.MethodPut, "/actions/removeFromWatchlist", url.Values{"ratingKey": {ratingKey}})
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
+}
+
 // Library is a library on a Plex server.
 type Library struct {
 	Key      string `json:"key"`

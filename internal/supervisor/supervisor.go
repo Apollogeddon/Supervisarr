@@ -51,8 +51,6 @@ type Supervisor struct {
 	known     map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
-	// permanent is the root folder of each permanent library, by name.
-	permanent map[string]string
 	// views is every episode that was watched until viewsUntil. Only a pass uses them.
 	views      []plex.Watched
 	viewsUntil time.Time
@@ -67,15 +65,18 @@ type Supervisor struct {
 	last LastPass
 	// The latest contact with the apps that only a pass talks to.
 	plexHeard, homeHeard contact
-	// shows holds the shows that searches turned up, by TMDB ID.
-	shows map[int]arr.Details
+	// permanent is the root folder of each permanent library, by name.
+	permanent map[string]string
+	// found holds the titles that searches turned up, and asked those that were picked from them.
+	found map[titleKey]arr.Details
+	asked map[titleKey]time.Time
 	// feedErr is why the latest try at a new feed failed.
 	feedErr error
 }
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, shows: map[int]arr.Details{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 	}

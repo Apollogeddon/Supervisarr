@@ -193,6 +193,7 @@ type Details struct {
 	TitleStatus
 	DryRun  bool
 	Streams bool             // whether files are streams, which stay behind when the title is kept
+	Room    Room             // what keeping it takes
 	Took    time.Duration    // until it could first be watched, or 0 if that wasn't recorded
 	History []store.Decision // newest first
 }
@@ -232,6 +233,9 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	}
 	if w := waits[s.key(kind, id)]; !w.Ready.IsZero() {
 		out.Took = w.Ready.Sub(w.Since)
+	}
+	if out.KeepsIn != "" {
+		out.Room = s.roomFor(ctx, out.TitleStatus)
 	}
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err

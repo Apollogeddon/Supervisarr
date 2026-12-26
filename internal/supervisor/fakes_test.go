@@ -37,6 +37,7 @@ type fakeArr struct {
 	copies   bool     // hard links are off
 	slow     bool     // season searches never answer
 	unknown  bool     // Sonarr's lookup finds nothing
+	adds     bool     // a title that is added is there from then on, with ID 7
 	genres   []string // of every title that is looked up
 	lookups  int
 	onSearch func()
@@ -193,6 +194,10 @@ func (f *fakeArr) serve(t *testing.T) string {
 			_, id, _ := strings.Cut(path, "/")
 			f.titles = slices.DeleteFunc(slices.Clone(f.titles), func(o obj) bool { return fmt.Sprint(o["id"]) == id })
 		}
+		if f.adds && r.Method == http.MethodPost && (path == "movie" || path == "series") {
+			body["id"] = 7
+			f.titles = append(slices.Clone(f.titles), body)
+		}
 		f.writes = append(f.writes, r.Method+" "+path)
 		f.bodies = append(f.bodies, body)
 		_, _ = w.Write([]byte(`{"id": 7}`))
@@ -237,6 +242,10 @@ func servePlex(t *testing.T, keys ...string) string {
 		}
 		if r.Method == http.MethodPut && r.URL.Path == "/actions/addToWatchlist" {
 			keys = append(keys, r.URL.Query().Get("ratingKey"))
+			return
+		}
+		if r.Method == http.MethodPut && r.URL.Path == "/actions/removeFromWatchlist" {
+			keys = slices.DeleteFunc(keys, func(k string) bool { return k == r.URL.Query().Get("ratingKey") })
 			return
 		}
 		start, _ := strconv.Atoi(r.URL.Query().Get("X-Plex-Container-Start"))
