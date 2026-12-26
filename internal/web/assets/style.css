@@ -307,11 +307,12 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .login-card .btn { width: 100%; margin-top: 1.5rem; }
 .login-card .alert { margin-bottom: 1rem; }
 
+/* the logo is the favicon's, so its colours are fixed and don't follow the theme */
 .brand-mark {
   display: inline-grid; place-items: center; flex: none;
   width: 30px; height: 30px; border-radius: 9px;
-  background: linear-gradient(135deg, var(--accent), var(--data));
-  color: var(--on-accent);
+  background: linear-gradient(135deg, #8f1d6e, #1a74b0);
+  color: #fff;
 }
 .brand-mark .icon { width: 18px; height: 18px; }
 .login-card .brand-mark { width: 38px; height: 38px; border-radius: 11px; }
