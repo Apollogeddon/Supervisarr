@@ -8,8 +8,8 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 )
 
-// rank returns the approved releases, best first: those with enough seeders in the app's own order
-// (quality, then score), then the rest by seeders. The apps only use seeders to break ties.
+// rank returns the approved releases, best first: those with enough seeders by quality, then score, then
+// in the app's own order, and the rest by seeders. The apps put any repack first, and only use seeders to break ties.
 func rank(releases []arr.Release, minSeeders int) []arr.Release {
 	var seeded, weak []arr.Release
 	for _, r := range releases {
@@ -21,6 +21,7 @@ func rank(releases []arr.Release, minSeeders int) []arr.Release {
 			weak = append(weak, r)
 		}
 	}
+	slices.SortStableFunc(seeded, func(a, b arr.Release) int { return arr.Rank(b, a) })
 	slices.SortStableFunc(weak, func(a, b arr.Release) int { return cmp.Compare(b.Seeders, a.Seeders) })
 	return append(seeded, weak...)
 }
@@ -127,10 +128,13 @@ func (s season) packsFirst(ranked []arr.Release, left map[int]bool) []arr.Releas
 		}
 		return 0
 	}
-	slices.SortStableFunc(packs, func(a, b arr.Release) int {
-		return cmp.Or(cmp.Compare(all(b), all(a)), cmp.Compare(b.Weight, a.Weight), cmp.Compare(b.Score, a.Score), cmp.Compare(b.Seeders, a.Seeders))
-	})
+	slices.SortStableFunc(packs, func(a, b arr.Release) int { return cmp.Or(cmp.Compare(all(b), all(a)), betterFirst(a, b)) })
 	return append(packs, others...)
+}
+
+// betterFirst sorts releases by quality, then score, then seeders.
+func betterFirst(a, b arr.Release) int {
+	return cmp.Or(arr.Rank(b, a), cmp.Compare(b.Seeders, a.Seeders))
 }
 
 // gets returns the episodes that a release would bring.

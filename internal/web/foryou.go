@@ -47,7 +47,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 		v.Empty = "Nothing to suggest right now. Watch, rate or add a few titles in Plex, and there will be more to go on tomorrow."
 	}
 	if f.Err != nil {
-		v.Warnings = append(v.Warnings, warning{"The latest try at new suggestions didn't finish. It's tried again within an hour.", f.Err.Error()})
+		v.Warnings = append(v.Warnings, warning{"The latest try at new suggestions didn't finish. It's tried again within an hour.", f.Err.Error(), f.Err})
 	}
 	for _, row := range f.Rows {
 		s := shelf{Heading: row.Heading}

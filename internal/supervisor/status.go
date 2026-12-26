@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -88,8 +90,10 @@ type TitleStatus struct {
 	KeepsIn  string      // the permanent library it would go in, or ""
 	Keeping  bool        // the user asked to keep it, and nothing has been downloaded for good yet
 	NotLive  bool        // whether it is one that watchlist.only leaves out
-	Added    time.Time
-	About    arr.Details
+	// NoIndexer means that it's being looked for while no indexer of its app works.
+	NoIndexer bool
+	Added     time.Time
+	About     arr.Details
 }
 
 // Upcoming is the next movie release or episode. Season and Episode are 0 for a movie.
@@ -158,6 +162,7 @@ type Status struct {
 	Problems []error       // apps that could not be read
 	// Connections is how each app that supervisarr uses is doing.
 	Connections []Connection
+	Health      Health
 	// Usual is the median time that recent titles took to arrive, or 0 without any.
 	Usual time.Duration
 }
@@ -165,7 +170,7 @@ type Status struct {
 // Status reads where every managed title is up to. It's safe to call during a pass.
 func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	s.mu.Lock()
-	out := Status{DryRun: s.cfg.DryRun, Last: s.last}
+	out := Status{DryRun: s.cfg.DryRun, Last: s.last, Health: s.health}
 	s.mu.Unlock()
 	out.Limits = s.limits()
 	connections := make(chan []Connection, 1)
@@ -203,6 +208,7 @@ type Details struct {
 	Room    Room             // what keeping it takes
 	Took    time.Duration    // until it could first be watched, or 0 if that wasn't recorded
 	History []store.Decision // newest first
+	Swap    *SwapState       // nil without a swap
 }
 
 // Details reads where one title is up to and what was done about it.
@@ -245,6 +251,9 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	if out.KeepsIn != "" {
 		out.Room = s.roomFor(ctx, out.TitleStatus)
 	}
+	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
+		return out, err
+	}
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
 }
@@ -267,8 +276,12 @@ func (s *Supervisor) addRecords(ctx context.Context, st *Status) error {
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	health := s.health
+	s.mu.Unlock()
 	for i := range st.Titles {
 		t := &st.Titles[i]
+		t.NoIndexer = t.CanSearch() && !health.Searchable(map[string]string{kindFilm: "Radarr", kindShow: "Sonarr"}[t.Kind])
 		ctx := s.forTitle(ctx, t.Kind, t.About)
 		t.NotLive = s.leftOut(ctx)
 		_, t.Keeping = keeps[s.key(ctx, t.Kind, t.ID)]
@@ -457,6 +470,19 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 	asked, err := s.askedFor(ctx, sh.ID)
 	if err != nil {
 		return t, err
+	}
+	// Sonarr lists every episode that the name of a pack claims, and a swap only takes some.
+	swapping, err := s.inSwap(ctx)
+	if err != nil {
+		return t, err
+	}
+	if len(swapping) > 0 {
+		mine, err := s.swappingNow(ctx, kindShow, sh.ID)
+		if err != nil {
+			return t, err
+		}
+		queued = maps.Clone(queued)
+		maps.DeleteFunc(queued, func(id int, d arr.Download) bool { return swapping[strings.ToLower(d.Hash)] && !mine[id] })
 	}
 	p := s.plan(episodes, had, asked, from)
 	t.CanStart, t.From = s.ahead() > 0, from

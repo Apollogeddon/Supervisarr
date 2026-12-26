@@ -354,7 +354,7 @@ func TestLooksFurtherThanADislikedRelease(t *testing.T) {
 // What a search for one episode finds comes after what the season's found, so the order isn't the app's.
 func TestTakesTheBestOfSeveralSearches(t *testing.T) {
 	scored := func(guid string, weight, score int) obj {
-		return with(release(guid, 90, 1), obj{"qualityWeight": weight, "customFormatScore": score})
+		return with(release(guid, 90, 1), obj{"qualityWeight": 100 * weight, "customFormatScore": score})
 	}
 	s := &fakeArr{
 		titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil), episode(2, nil), episode(3, nil)},

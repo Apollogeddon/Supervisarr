@@ -285,6 +285,14 @@ func TestCountsTheLiveTitles(t *testing.T) {
 	}
 }
 
+// notSearched is how far a swap gets without a search.
+func notSearched(err error) error {
+	if errors.Is(err, ErrNotSearched) {
+		return nil
+	}
+	return err
+}
+
 func TestButtonsOnlyWorkForLiveTitles(t *testing.T) {
 	setup := func() (*harness, *fakeArr, *fakeArr) {
 		file := obj{"hasFile": true, "movieFile": obj{"id": 5}}
@@ -300,8 +308,10 @@ func TestButtonsOnlyWorkForLiveTitles(t *testing.T) {
 		"search":      func(h *harness, id int) error { return h.SearchNow(t.Context(), kindFilm, id) },
 		"again":       func(h *harness, id int) error { return h.GetAgain(t.Context(), kindShow, id) },
 		"keep":        func(h *harness, id int) error { return h.Keep(t.Context(), kindFilm, id) },
-		"swap a film": func(h *harness, id int) error { return h.Swap(t.Context(), kindFilm, id, 0) },
-		"swap a show": func(h *harness, id int) error { return h.Swap(t.Context(), kindShow, id, 1) },
+		"offer":       func(h *harness, id int) error { _, err := h.OfferSwap(t.Context(), kindFilm, id, "", 0); return err },
+		"swap a film": func(h *harness, id int) error { return notSearched(h.Swap(t.Context(), kindFilm, id, Picked{})) },
+		"swap a show": func(h *harness, id int) error { return notSearched(h.Swap(t.Context(), kindShow, id, Picked{})) },
+		"look":        func(h *harness, id int) error { return h.KeepLooking(t.Context(), kindFilm, id, Picked{}) },
 		"start":       func(h *harness, id int) error { return h.StartFrom(t.Context(), kindShow, id, 2) },
 		"all":         func(h *harness, id int) error { return h.GetAll(t.Context(), kindShow, id, 0) },
 	} {

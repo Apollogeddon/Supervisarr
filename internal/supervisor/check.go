@@ -335,14 +335,8 @@ func (s *Supervisor) queuedAs(ctx context.Context, d grabbed) (q arr.Download, o
 	if d.kind == kindFilm {
 		return s.radarr.Downloading(ctx, d.hash)
 	}
-	queued, err := s.sonarr.QueuedEpisodes(ctx)
-	first := 0
-	for id, q := range queued {
-		if strings.EqualFold(q.Hash, d.hash) && q.Series == d.id && (!ok || id < first) {
-			first, ok = id, true
-		}
-	}
-	return queued[first], ok, err
+	q, episodes, err := s.sonarr.Downloading(ctx, d.hash)
+	return q, len(episodes) > 0 && q.Series == d.id, err
 }
 
 // waitQueued waits for an app to have a new download in its queue, which is where it can drop it.
@@ -376,6 +370,9 @@ func (s *Supervisor) turnDown(ctx context.Context, d grabbed, f fault, search bo
 	if err := s.act(ctx, "turn down", it.kind, it.title, fmt.Sprintf("%s: %s", f.why, d.name), func() error { return s.discard(ctx, it, names) }); err != nil || s.dry(ctx) {
 		return false, err
 	}
+	if err := s.noteFake(ctx, d); err != nil {
+		return true, err
+	}
 	if err := s.doubt(ctx, f); err != nil || !search {
 		return true, err
 	}
@@ -393,6 +390,15 @@ func (s *Supervisor) turnDown(ctx context.Context, d grabbed, f fault, search bo
 		return true, err
 	}
 	return true, s.store.SetSearched(ctx, key, s.now())
+}
+
+// fakeKey is where the releases are kept whose files turned out to be wrong.
+func (s *Supervisor) fakeKey(ctx context.Context, kind string, id int) string {
+	return s.key(ctx, "fake/"+kind, id)
+}
+
+func (s *Supervisor) noteFake(ctx context.Context, d grabbed) error {
+	return s.store.SwapOut(ctx, s.fakeKey(ctx, d.kind, d.id), d.name, s.now())
 }
 
 // queuedItem is a download that is to be dropped, with everything that must be found again for it. Its
@@ -449,7 +455,14 @@ func (s *Supervisor) checkQueued(ctx context.Context, lib *library) error {
 	if err != nil {
 		return err
 	}
+	swapping, err := s.inSwap(ctx)
+	if err != nil {
+		return err
+	}
 	for _, d := range append(films, shows...) {
+		if swapping[strings.ToLower(d.hash)] {
+			continue
+		}
 		err := s.checkOne(s.forTitle(ctx, d.kind, d.about), d)
 		if errors.Is(err, errNoAnswer) {
 			return err // nor would it for the rest

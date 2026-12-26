@@ -27,37 +27,16 @@ const notAgain = "It was swapped for another release"
 // ErrNothingToSwap means that a title has neither a file nor a download.
 var ErrNothingToSwap = errors.New("nothing to swap")
 
-// item is a movie or an episode, with its file or download.
+// item is a movie or an episode, with its download.
 type item struct {
 	kind     string
 	id       int
 	episode  int      // its ID, or 0 for a movie
 	title    string   // with the episode, if it's one
 	keys     []string // what it's searched for under
-	file     int
 	download *arr.Download
 	at       arr.Episode // of a show
 	asked    []int       // the episodes in keys that the user asked for, wherever they're up to
-}
-
-// Swap gives up on the release that a movie or episode has, deleting its file or download, and
-// makes it due for another. episode is an episode's ID, or 0 for a movie.
-func (s *Supervisor) Swap(ctx context.Context, kind string, id, episode int) error {
-	ctx, err := s.pressed(ctx, kind, id)
-	if err != nil {
-		return err
-	}
-	it, err := s.item(ctx, kind, id, episode)
-	if err != nil {
-		return err
-	}
-	if it.kind == kindShow && s.ahead() > 0 && !slices.Contains(it.asked, episode) {
-		// Or one that was watched would be deleted and not looked for.
-		if err := s.startAt(ctx, id, it.at, s.now()); err != nil {
-			return err
-		}
-	}
-	return s.swap(ctx, it, "you turned down")
 }
 
 func (s *Supervisor) item(ctx context.Context, kind string, id, episode int) (item, error) {
@@ -84,10 +63,7 @@ func (s *Supervisor) movieItem(ctx context.Context, id int) (item, error) {
 		return item{}, err
 	}
 	it := item{kind: kindFilm, id: id, title: movies[i].Title, keys: []string{s.key(ctx, kindFilm, id)}}
-	if movies[i].HasFile {
-		it.file = movies[i].File.ID
-	}
-	return it.with(queued, id)
+	return it.with(queued, id, movies[i].HasFile)
 }
 
 func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, error) {
@@ -113,10 +89,7 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 	}
 	e := episodes[j]
 	it := item{kind: kindShow, id: id, episode: e.ID, title: episodeName(shows[i].Title, e), at: e}
-	if e.HasFile {
-		it.file = e.FileID
-	}
-	if it, err = it.with(queued, e.ID); err != nil {
+	if it, err = it.with(queued, e.ID, e.HasFile); err != nil {
 		return it, err
 	}
 	had, err := s.had(ctx, id)
@@ -133,8 +106,7 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 		if other.ID != e.ID && !other.HasFile && had[other.ID] {
 			continue
 		}
-		if other.ID == e.ID || it.download == nil && other.HasFile && other.FileID == e.FileID ||
-			it.download != nil && queued.Has(other.ID) && queued[other.ID].Hash == it.download.Hash {
+		if other.ID == e.ID || queued.Has(other.ID) && queued[other.ID].Hash == it.download.Hash {
 			it.keys = append(it.keys, s.key(ctx, "episode", other.ID))
 			if _, ok := asks[other.ID]; ok {
 				it.asked = append(it.asked, other.ID)
@@ -144,14 +116,14 @@ func (s *Supervisor) episodeItem(ctx context.Context, id, episode int) (item, er
 	return it, nil
 }
 
-// with adds the item's download, which is what gets swapped when there's a file as well.
-func (it item) with(queued arr.Queue, id int) (item, error) {
+// with adds the item's download.
+func (it item) with(queued arr.Queue, id int, file bool) (item, error) {
 	// A pack that is still in the queue after its import has the files of other episodes too.
-	if d, ok := queued[id]; ok && (it.file == 0 || !d.Finished()) {
-		it.download, it.file = &d, 0
-	} else if it.file == 0 {
+	d, ok := queued[id]
+	if !ok || file && d.Finished() {
 		return it, ErrNothingToSwap
 	}
+	it.download = &d
 	return it, nil
 }
 
@@ -195,8 +167,8 @@ func (s *Supervisor) releaseNames(ctx context.Context, it item) ([]string, error
 	return names, err
 }
 
-// discard deletes a release. The notes come first: if a later step fails, a file is still there,
-// and nothing that is gone is taken for deleted by the user.
+// discard drops a download. The notes come first, so that if a later step fails nothing that is gone is
+// taken for deleted by the user.
 func (s *Supervisor) discard(ctx context.Context, it item, names []string) error {
 	for _, name := range names {
 		if err := s.store.SwapOut(ctx, s.key(ctx, it.kind, it.id), name, s.now()); err != nil {
@@ -213,26 +185,7 @@ func (s *Supervisor) discard(ctx context.Context, it item, names []string) error
 			return err
 		}
 	}
-	switch {
-	case it.download == nil && it.kind == kindFilm:
-		return s.radarr.DeleteMovieFile(ctx, it.file)
-	case it.download == nil:
-		return s.sonarr.DeleteEpisodeFile(ctx, it.file)
-	}
-	var app *arr.Client
-	if it.kind == kindFilm {
-		app = &s.radarr.Client
-	} else {
-		app = &s.sonarr.Client
-	}
-	stays, err := s.mustStay(ctx, it.download.Hash)
-	if err != nil {
-		return err
-	}
-	if stays {
-		return app.ClearDownload(ctx, it.download.QueueID)
-	}
-	return app.DropDownload(ctx, it.download.QueueID)
+	return s.drop(ctx, it.kind, it.id, *it.download)
 }
 
 // withoutSwapped turns down the releases that were swapped out for a title.
@@ -320,11 +273,24 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 		s.log.Warn("not swapping: every download has stalled, which looks like the download client's connection", "downloads", stalled)
 	}
 	period := strings.TrimSuffix(strings.TrimSuffix(after.String(), "0s"), "0m")
+	swapping, err := s.inSwap(ctx)
+	if err != nil {
+		return err
+	}
 	for _, d := range downloads {
 		if !d.stalled || d.id == 0 || offline && !d.refused {
 			continue
 		}
 		ctx := s.forTitle(ctx, d.kind, d.about)
+		if swapping[strings.ToLower(d.hash)] {
+			// The app can't import one that it thinks less of than the old copy.
+			if !d.refused {
+				if err := s.failSwap(ctx, d.kind, d.id, d.hash, "it made no progress for "+period); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		why := "no progress for " + period + " with"
 		if d.refused {
 			why = "could not be imported for " + period + ":"

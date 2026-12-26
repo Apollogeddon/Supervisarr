@@ -199,7 +199,7 @@ func TestTakesTheNextReleaseWhenOneHasTheWrongFiles(t *testing.T) {
 		torrents, names := oneSeason()
 		torrents.more = map[string][]obj{"bad": holding("Other/S01E05.mkv", "Other/S01E06.mkv")}
 		s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(), names: names, season: []obj{
-			hashed(with(pack("bad", 90, allSix...), obj{"qualityWeight": 9}), "BAD"), hashed(pack("s1", 50, allSix...), "ABC"),
+			hashed(with(pack("bad", 90, allSix...), obj{"qualityWeight": 900}), "BAD"), hashed(pack("s1", 50, allSix...), "ABC"),
 		}}
 		s.onGrab = func(string) {
 			s.queue = []obj{onItsWay(1, 1, "bad", "bad"), onItsWay(2, 2, "bad", "bad"), onItsWay(3, 3, "bad", "bad")}

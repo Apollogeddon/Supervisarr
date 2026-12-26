@@ -27,6 +27,19 @@ func (s *Store) HasPack(ctx context.Context, hash string) (bool, error) {
 	return has, err
 }
 
+// PackElsewhere reports whether something was taken from a pack for another title than key's.
+func (s *Store) PackElsewhere(ctx context.Context, hash, key string) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM packs WHERE hash = ? COLLATE NOCASE AND path != '' AND key != ?)`, hash, key).Scan(&has)
+	return has, err
+}
+
+// ForgetPack forgets a pack that is gone.
+func (s *Store) ForgetPack(ctx context.Context, hash string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM packs WHERE hash = ? COLLATE NOCASE`, hash)
+	return err
+}
+
 // Packs returns the packs of a show, newest first.
 func (s *Store) Packs(ctx context.Context, key string) ([]Pack, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT hash, name, path FROM packs WHERE key = ? ORDER BY rowid DESC`, key)

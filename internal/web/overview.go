@@ -32,15 +32,17 @@ type overview struct {
 	Ready   []poster
 	More    int // how many are ready, when that is more than fit
 	Needs   []need
-	Stuck   int // how many more need a look
+	Stuck   int // how many more can't be found
 	Way     []arrival
 	MoreWay int    // how many are on their way, when that is more than fit
 	Usual   string // how long titles take to arrive, or "" when nobody knows
 	Soon    []soon
-	// Broken is what doesn't work, and what that stops. Connections is every app that supervisarr uses.
-	Broken      []connection
-	Connections []connection
-	Trouble     string // what is in Broken, in a line, for phones, where that is a long way down
+	// Troubles is what is wrong and needs the user, and Checks how everything but the services and
+	// the indexers is doing.
+	Troubles           []trouble
+	Services, Indexers []indicator
+	Checks             []check
+	Unlooked           bool // nothing was checked yet
 }
 
 // poster is a title that can be watched.
@@ -68,7 +70,31 @@ type soon struct {
 }
 
 func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
-	h.withStatus(w, r, "overview", func(st supervisor.Status, top notices) any { return newOverview(st, top, h.now()) })
+	h.withStatus(w, r, "overview", func(st supervisor.Status, top notices) any {
+		o := newOverview(st, top, h.now())
+		o.redact(h.source.Redact)
+		return o
+	})
+}
+
+// redact hides the secrets in what other apps said.
+func (o *overview) redact(hide func(string) string) {
+	for i := range o.Checks {
+		o.Checks[i].Text = hide(o.Checks[i].Text)
+	}
+	for i := range o.Indexers {
+		o.Indexers[i].Name = hide(o.Indexers[i].Name)
+	}
+	for i := range o.Warnings {
+		o.Warnings[i].Detail = hide(o.Warnings[i].Detail)
+	}
+	for i := range o.Troubles {
+		t := &o.Troubles[i]
+		t.Says, t.Stops, t.Title = hide(t.Says), hide(t.Stops), hide(t.Title)
+		for j := range t.Details {
+			t.Details[j] = hide(t.Details[j])
+		}
+	}
 }
 
 func newOverview(st supervisor.Status, top notices, now time.Time) overview {
@@ -81,7 +107,7 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 		if t.Has(supervisor.Coming) {
 			o.Way = append(o.Way, newArrival(t))
 		}
-		if t.Stuck(now) {
+		if t.Stuck(now) && !t.NoIndexer { // or one cause would be there once for every title
 			stuck = append(stuck, t)
 		}
 		if t.Upcoming != nil && t.Upcoming.At.Sub(now) <= comingUp {
@@ -111,14 +137,10 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 		o.Usual = span(st.Usual)
 	}
 	o.Soon = newSoon(next, now)
-	o.Connections, o.Broken = newConnections(st.Connections, now)
-	switch len(o.Broken) {
-	case 0:
-	case 1:
-		o.Trouble = o.Broken[0].Says + "."
-	default:
-		o.Trouble = sentence(several(len(o.Broken), "app")) + " aren't working."
-	}
+	o.Troubles, o.Services, o.Checks = newRows(st, now)
+	o.Indexers = newIndexers(st.Health)
+	o.Unlooked = st.Health.At.IsZero()
+	o.Warnings = unsaid(o.Warnings, st)
 	return o
 }
 

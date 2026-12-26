@@ -78,7 +78,18 @@ func (p Parsed) file(path, hash string) map[string]any {
 // hard link when those are on. The app may log an error after the import when it doesn't track the
 // download any more; the ID is still worth sending, as it says which release the file is from.
 func (c *Client) importFile(ctx context.Context, file map[string]any) error {
-	return c.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "ManualImport", "importMode": "copy", "files": []any{file}}, nil)
+	_, err := c.startImport(ctx, file)
+	return err
+}
+
+// startImport is importFile, and returns the ID of the command that does it. The app replaces the file
+// that is there, whatever it thinks of either, once it has opened the new one.
+func (c *Client) startImport(ctx context.Context, file map[string]any) (int, error) {
+	var started struct {
+		ID int `json:"id"`
+	}
+	err := c.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "ManualImport", "importMode": "copy", "files": []any{file}}, &started)
+	return started.ID, err
 }
 
 // Allowed returns the IDs of the qualities that a profile takes.

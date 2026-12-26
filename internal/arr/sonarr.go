@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -27,6 +29,7 @@ type Series struct {
 	Tags       []int     `json:"tags"`
 	Added      time.Time `json:"added"`
 	Monitored  bool      `json:"monitored"`
+	Profile    int       `json:"qualityProfileId"`
 	Statistics struct {
 		Files int `json:"episodeFileCount"`
 	} `json:"statistics"`
@@ -169,48 +172,24 @@ func (s *Sonarr) GrabWanted(ctx context.Context, r Release, series int) error {
 	}, nil)
 }
 
-// PackFile is a video in a download, and the episodes that Sonarr finds in it.
-type PackFile struct {
-	Path     string
-	Episodes []int
-	details  map[string]json.RawMessage
-}
-
 // FilesIn returns the videos of a show in a download's folder.
 func (s *Sonarr) FilesIn(ctx context.Context, series int, folder string) ([]PackFile, error) {
-	var files []map[string]json.RawMessage
-	// Not with the show's ID, or Sonarr looks in the show's own folder instead. It reads the start of
-	// every file, which can take a stream a while.
-	err := s.do(ctx, s.SearchTimeout, http.MethodGet, "manualimport",
-		url.Values{"folder": {folder}, "filterExistingFiles": {"false"}}, nil, &files)
-	var out []PackFile
-	for _, f := range files {
-		var episodes []struct {
-			ID     int `json:"id"`
-			Series int `json:"seriesId"`
-		}
-		p := PackFile{details: f}
-		if json.Unmarshal(f["path"], &p.Path) != nil || json.Unmarshal(f["episodes"], &episodes) != nil {
-			continue
-		}
-		for _, e := range episodes {
+	files, err := s.filesIn(ctx, folder)
+	for i, f := range files {
+		files[i].Episodes = nil
+		for _, e := range f.found {
 			if e.Series == series {
-				p.Episodes = append(p.Episodes, e.ID)
+				files[i].Episodes = append(files[i].Episodes, e.ID)
 			}
 		}
-		out = append(out, p)
 	}
-	return out, err
+	return files, err
 }
 
 // ImportFile has Sonarr import one file of a download, and leave the download as it is.
 func (s *Sonarr) ImportFile(ctx context.Context, series int, hash string, f PackFile) error {
-	file := map[string]any{"path": f.Path, "seriesId": series, "episodeIds": f.Episodes, "downloadId": hash}
-	for _, k := range []string{"quality", "languages", "releaseGroup", "indexerFlags", "releaseType"} {
-		if v, ok := f.details[k]; ok {
-			file[k] = v
-		}
-	}
+	file := f.file(hash)
+	file["seriesId"], file["episodeIds"] = series, f.Episodes
 	return s.importFile(ctx, file)
 }
 
@@ -264,9 +243,21 @@ func (s *Sonarr) QueuedEpisodes(ctx context.Context) (Queue, error) {
 	return out, err
 }
 
-// DeleteEpisodeFile deletes a file, which can hold more than one episode.
-func (s *Sonarr) DeleteEpisodeFile(ctx context.Context, file int) error {
-	return s.do(ctx, callTimeout, http.MethodDelete, "episodefile/"+strconv.Itoa(file), nil, nil, nil)
+// Downloading returns the download with that hash, and the episodes that Sonarr lists for it. An episode can
+// have two downloads, of which QueuedEpisodes only has one.
+func (s *Sonarr) Downloading(ctx context.Context, hash string) (Download, []int, error) {
+	records, err := s.queue(ctx)
+	var d Download
+	var episodes []int
+	for _, q := range records {
+		if strings.EqualFold(q.Hash, hash) {
+			if len(episodes) == 0 || q.EpisodeID < slices.Min(episodes) {
+				d = q.Download
+			}
+			episodes = append(episodes, q.EpisodeID)
+		}
+	}
+	return d, episodes, err
 }
 
 func (s *Sonarr) history(ctx context.Context, series int) ([]historyRecord, error) {

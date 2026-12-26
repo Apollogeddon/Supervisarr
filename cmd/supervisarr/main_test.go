@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/logs"
 )
 
 // setup serves an empty Plex watchlist and an empty Radarr, and returns a config for them and the
@@ -134,6 +136,12 @@ func TestOnce(t *testing.T) {
 	if strings.Contains(out.String()+err.Error(), "secret") {
 		t.Errorf("a secret was logged: %s %v", out.String(), err)
 	}
+	// What stopped it is what someone looks for once it runs again.
+	kept, problem := logs.Open(filepath.Dir(config))
+	if lines := kept.Lines(); problem != nil || len(lines) < 3 || lines[0].Text != "stopped" || lines[len(lines)-1].Text != "read the watchlist" && lines[len(lines)-1].Text != "started" {
+		t.Errorf("kept %+v, error %v", lines, problem)
+	}
+	_ = kept.Close()
 }
 
 func TestStartupProblemsAreErrors(t *testing.T) {

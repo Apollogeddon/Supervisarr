@@ -130,28 +130,28 @@ func TestDaysAndSpans(t *testing.T) {
 	}
 }
 
-func TestSaysAboveTheListThatSomethingIsBroken(t *testing.T) {
-	down := func(name string) supervisor.Connection {
-		return supervisor.Connection{Name: name, Err: errors.New("refused")}
-	}
-	way := []supervisor.TitleStatus{{Kind: "movie", ID: 1, Title: "Film", State: supervisor.Coming}}
-	for name, tc := range map[string]struct {
-		titles []supervisor.TitleStatus
-		apps   []supervisor.Connection
-		want   string
-	}{
-		"one app":            {way, []supervisor.Connection{down("Torrent client")}, "The torrent client isn&#39;t answering."},
-		"several":            {way, []supervisor.Connection{down("Plex"), down("Radarr")}, "Two apps aren&#39;t working."},
-		"none":               {way, []supervisor.Connection{{Name: "Plex"}}, ""},
-		"nothing on its way": {nil, []supervisor.Connection{down("Plex")}, ""},
-	} {
-		_, body, _ := send(t, &fakeSource{status: supervisor.Status{Titles: tc.titles, Connections: tc.apps}}, get("/"))
-		line := strings.Index(body, `class="trouble`)
-		if (line >= 0) != (tc.want != "") {
-			t.Errorf("%s: a line about it: %v", name, line >= 0)
+func TestTitlesThatCantBeFound(t *testing.T) {
+	stuck := func(n int, noIndexer bool) (out []supervisor.TitleStatus) {
+		for range n {
+			out = append(out, supervisor.TitleStatus{Kind: "movie", Title: "Quarry", State: supervisor.Looking, Reason: "x", NoIndexer: noIndexer})
 		}
-		if tc.want != "" && (!strings.Contains(body, tc.want+` <a href="#needs">`) || !strings.Contains(body, `id="needs"`) || line > strings.Index(body, "<h2>On its way</h2>")) {
-			t.Errorf("%s: no %q above the list", name, tc.want)
+		return out
+	}
+	none := supervisor.Health{NoIndexer: []supervisor.NoIndexer{{App: "Radarr"}}}
+	for name, tc := range map[string]struct {
+		st          supervisor.Status
+		cards, rows int
+	}{
+		"one":              {supervisor.Status{Titles: stuck(1, false)}, 1, 0},
+		"more than fit":    {supervisor.Status{Titles: stuck(shownStuck+3, false)}, shownStuck, 0},
+		"without indexers": {supervisor.Status{Titles: stuck(5, true), Health: none}, 0, 1},
+	} {
+		_, body, _ := send(t, &fakeSource{status: tc.st}, get("/"))
+		if cards, rows := strings.Count(body, `class="card need"`), strings.Count(body, `data-key="trouble `); cards != tc.cards || rows != tc.rows {
+			t.Errorf("%s: %d titles and %d problems", name, cards, rows)
+		}
+		if strings.Contains(body, "more can't be found") != (tc.cards == shownStuck) {
+			t.Errorf("%s: says there are more, or doesn't", name)
 		}
 	}
 }

@@ -19,50 +19,68 @@ import (
 func TestConnections(t *testing.T) {
 	now := time.Now()
 	refused := &url.Error{Op: "Get", URL: "http://private:8989/", Err: &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}}
+	hour := now.Add(-2 * time.Hour)
 	for _, tt := range []struct {
-		in   supervisor.Connection
-		want connection
+		in    supervisor.Connection
+		state indicator
+		row   string
 	}{
-		{supervisor.Connection{Version: "7.1"}, connection{State: "Connected", Tone: "tone-ok", Detail: "Version 7.1"}},
-		{supervisor.Connection{At: now.Add(-3 * time.Minute)}, connection{State: "Connected", Tone: "tone-ok", Detail: "Last used 3 minutes ago"}},
-		{supervisor.Connection{}, connection{State: "Not used yet", Tone: "tone-wait", Detail: "Nothing to do with it so far"}},
-		{supervisor.Connection{Err: fmt.Errorf("x: %w", supervisor.ErrWrongKey)}, connection{State: "Wrong API key", Tone: "tone-warn", Detail: "It turned the key down"}},
-		{supervisor.Connection{Err: refused, At: now.Add(-2 * time.Hour)}, connection{State: "Not working", Tone: "tone-warn", Detail: "Problem: connection refused. Last worked 2 hours ago"}},
-		{supervisor.Connection{Err: context.DeadlineExceeded}, connection{State: "Not working", Tone: "tone-warn", Detail: "Problem: it took too long to answer"}},
-		{supervisor.Connection{Err: errors.New("502")}, connection{State: "Not working", Tone: "tone-warn", Detail: "Problem: 502"}},
+		{supervisor.Connection{Name: "Radarr", Version: "7.1"}, indicator{markOK, "Radarr", ""}, ""},
+		{supervisor.Connection{Name: "Plex", At: hour}, indicator{markOK, "Plex", ""}, ""},
+		{supervisor.Connection{Name: "Plex"}, indicator{markUnknown, "Plex", "Not checked"}, ""},
+		{supervisor.Connection{Name: "Radarr", Err: fmt.Errorf("x: %w", supervisor.ErrWrongKey)}, indicator{markWarn, "Radarr", "Wrong key"}, "Radarr turned down its API key. New films can't start, and your films are missing from this page, until the key in the settings is right."},
+		{supervisor.Connection{Name: "Sonarr", Err: refused, At: hour}, indicator{markWarn, "Sonarr", "Not answering"}, "Sonarr isn't answering. New episodes can't start, and your shows are missing from this page, until it answers. Problem: connection refused. It last worked 2 hours ago."},
+		{supervisor.Connection{Name: "Client", Err: context.DeadlineExceeded}, indicator{markWarn, "Client", "Not answering"}, "The client isn't answering. New downloads can't start until it answers. Problem: it took too long to answer."},
+		{supervisor.Connection{Name: "Home Assistant", Err: errors.New("502")}, indicator{markWarn, "Home Assistant", "Not answering"}, "Home Assistant isn't answering. It isn't told about titles that are ready. Problem: 502."},
 	} {
-		if got, _ := newConnections([]supervisor.Connection{tt.in}, now); got[0] != tt.want {
-			t.Errorf("%+v: %+v", tt.in, got[0])
+		all, broken := newServices(supervisor.Status{Connections: []supervisor.Connection{tt.in}}, now)
+		if all[0] != tt.state || says(broken) != tt.row {
+			t.Errorf("%+v: %+v, %q", tt.in, all, says(broken))
 		}
 	}
 	bad, good := supervisor.Connection{Name: "Sonarr", Err: refused}, supervisor.Connection{Name: "Radarr", Version: "7.1"}
-	locked := supervisor.Connection{Name: "Radarr", Err: supervisor.ErrWrongKey}
-	for name, tt := range map[string]struct {
-		in   []supervisor.Connection
-		want []string
-	}{
-		"all fine":     {[]supervisor.Connection{good}, nil},
-		"one down":     {[]supervisor.Connection{good, bad}, []string{"Sonarr isn't answering. New episodes can't start until it answers."}},
-		"a wrong key":  {[]supervisor.Connection{locked}, []string{"Radarr turned down its API key. New films can't start until the key in the settings is right."}},
-		"both of them": {[]supervisor.Connection{bad, bad}, []string{"Sonarr isn't answering. New episodes can't start until it answers.", "Sonarr isn't answering. New episodes can't start until it answers."}},
-	} {
-		var got []string
-		_, broken := newConnections(tt.in, now)
-		for _, c := range broken {
-			got = append(got, c.Says+". "+c.Stops)
-		}
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("%s: %q", name, got)
-		}
-	}
-	_, body, _ := send(t, &fakeSource{status: supervisor.Status{Connections: []supervisor.Connection{good, bad}}}, get("/"))
-	if !strings.Contains(body, "Version 7.1") || !strings.Contains(body, "Sonarr isn&#39;t answering") || !strings.Contains(body, "connection refused") || strings.Contains(body, "private") {
+	_, body, _ := send(t, &fakeSource{status: supervisor.Status{Connections: []supervisor.Connection{good, bad}, Problems: []error{fmt.Errorf("sonarr: %w", refused)}}}, get("/"))
+	if !strings.Contains(body, "Versions: Radarr 7.1") || !strings.Contains(body, "Sonarr isn&#39;t answering") || !strings.Contains(body, "connection refused") || strings.Contains(body, "private") {
 		t.Error("the connections aren't on the overview, or show an address")
 	}
-	if strings.Contains(body, "Everything is connected") {
-		t.Error("says that all is well when it isn't")
+	if strings.Contains(body, "Some titles are missing") {
+		t.Error("says at the top too that Sonarr is down")
 	}
-	if _, body, _ := send(t, &fakeSource{status: supervisor.Status{Connections: []supervisor.Connection{good}}}, get("/")); !strings.Contains(body, "Everything is connected") {
-		t.Error("doesn't say that all is well")
+	if _, body, _ := send(t, &fakeSource{status: supervisor.Status{Connections: []supervisor.Connection{good}, Problems: []error{errors.New("sonarr: odd")}}}, get("/")); !strings.Contains(body, "Some titles are missing") {
+		t.Error("no word of titles that are missing for another reason")
+	}
+}
+
+func TestPartsOfAFailedCheck(t *testing.T) {
+	down := errors.New("refused")
+	both := errors.Join(fmt.Errorf("radarr: %w", down), errors.New("sonarr: no quality profile called HD"))
+	st := supervisor.Status{
+		Last:        supervisor.LastPass{At: time.Now(), Err: both},
+		Connections: []supervisor.Connection{{Name: "Radarr", Err: down}, {Name: "Sonarr", Version: "5"}},
+	}
+	_, body, _ := send(t, &fakeSource{status: st}, get("/"))
+	if !strings.Contains(body, "didn&#39;t finish") || !strings.Contains(body, "sonarr: no quality profile called HD") || strings.Contains(body, "radarr: refused") {
+		t.Error("the check failed for two reasons, and the one without a row isn't there, or both are")
+	}
+	st.Last.Err = errors.Join(fmt.Errorf("radarr: %w", down))
+	if _, body, _ := send(t, &fakeSource{status: st}, get("/")); strings.Contains(body, "didn&#39;t finish") {
+		t.Error("says twice that Radarr is down")
+	}
+}
+
+func TestAppThatOnlySaysItsThere(t *testing.T) {
+	all := []string{supervisor.CheckIndexers, supervisor.CheckMessages, supervisor.CheckDisks, supervisor.CheckFolders, supervisor.CheckDownloads}
+	st := supervisor.Status{
+		Connections: []supervisor.Connection{{Name: "Client", Version: "v5.3"}, {Name: "Radarr", Version: "7"}, {Name: "Sonarr", Version: "5"}},
+		Health:      supervisor.Health{At: time.Now(), Unknown: []supervisor.Unknown{{App: "Radarr", Checks: all[:2], Err: errors.New("status 500")}, {App: "Radarr", Checks: all[2:], Err: context.DeadlineExceeded}, {App: "Sonarr", Checks: all[:1], Err: errors.New("odd")}}},
+	}
+	_, services, checks := newRows(st, time.Now())
+	if want := []indicator{{markOK, "Client", ""}, {markUnknown, "Radarr", "Couldn't be checked"}, {markOK, "Sonarr", ""}}; !slices.Equal(services, want) {
+		t.Errorf("services: %+v", services)
+	}
+	for _, want := range []string{"Versions: Client 5.3, Radarr 7, Sonarr 5", "Radarr: couldn't check indexers and health messages, as status 500", "Radarr: couldn't check disk space, folders and downloads, as it took too long to answer"} {
+		if !slices.Contains(checks, check{markUnknown, want}) {
+			t.Errorf("no %q in %+v", want, checks)
+		}
 	}
 }

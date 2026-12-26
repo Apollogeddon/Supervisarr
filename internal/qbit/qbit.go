@@ -112,6 +112,17 @@ func (c *Client) Want(ctx context.Context, hash string, indexes []int, want bool
 	return err
 }
 
+// Delete removes a torrent and what it downloaded.
+func (c *Client) Delete(ctx context.Context, hash string) error {
+	if c.Allow != nil {
+		if err := c.Allow(ctx); err != nil {
+			return fmt.Errorf("torrents/delete: %w", err)
+		}
+	}
+	_, err := c.call(ctx, http.MethodPost, "torrents/delete", url.Values{"hashes": {strings.ToLower(hash)}, "deleteFiles": {"true"}})
+	return err
+}
+
 // Version returns the client's version.
 func (c *Client) Version(ctx context.Context) (string, error) {
 	b, err := c.call(ctx, http.MethodGet, "app/version", nil)

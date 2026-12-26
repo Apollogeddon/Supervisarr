@@ -162,11 +162,6 @@ func (r *Radarr) QueuedMovies(ctx context.Context) (Queue, error) {
 	return out, err
 }
 
-// DeleteMovieFile deletes a file.
-func (r *Radarr) DeleteMovieFile(ctx context.Context, file int) error {
-	return r.do(ctx, callTimeout, http.MethodDelete, "moviefile/"+strconv.Itoa(file), nil, nil, nil)
-}
-
 func (r *Radarr) history(ctx context.Context, id int) ([]historyRecord, error) {
 	var out []historyRecord
 	err := r.get(ctx, "history/movie", idQuery("movieId", id), &out)

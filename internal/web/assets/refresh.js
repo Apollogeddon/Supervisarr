@@ -25,7 +25,7 @@ function show(next) {
 }
 
 async function refresh() {
-  if (busy() || location.pathname === "/new") return; // which would search again
+  if (busy() || ["/new", "/logs"].includes(location.pathname)) return; // the first would search again, and logs.js has the other
   try {
     const page = new URL(location.href);
     for (const said of ["done", "new", "on"]) page.searchParams.delete(said); // it has been read by now
@@ -78,12 +78,90 @@ main.addEventListener("click", (event) => {
     // Every episode shares one dialog, and so does every season.
     const { name, episode, season, adds } = opener.dataset;
     if (name) dialog.querySelector(".asks").textContent = name;
-    if (episode) dialog.querySelector("[name=episode]").value = episode;
+    if (episode && dialog.id !== "swap") dialog.querySelector("[name=episode]").value = episode;
     if (season) dialog.querySelector("[name=season]").value = season;
     if (adds) dialog.querySelector(".adds").textContent = adds;
+    const swap = dialog.querySelector("[data-opens=swap]");
+    if (swap) [swap.hidden, swap.dataset.episode] = [!("swaps" in opener.dataset), episode];
+    if (dialog.id === "swap") {
+      opener.closest("dialog")?.close();
+      first ??= dialog.querySelector(".offer").cloneNode(true);
+      dialog.querySelector(".offer").replaceWith(first.cloneNode(true));
+      offer(dialog, new URLSearchParams(episode ? { episode } : {}));
+    }
     return dialog.showModal();
   }
   if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();
+});
+
+// Fills the swap dialog with other copies, asking again for as long as they're searched for. Only the last
+// thing that was asked for counts.
+let asked = 0, first;
+async function offer(dialog, query) {
+  const turn = ++asked, stale = () => turn !== asked || !dialog.isConnected;
+  const part = (name) => dialog.querySelector(name);
+  const say = (text) => { if (part("[role=status]").textContent !== text) part("[role=status]").textContent = text; };
+  try {
+    const res = await fetch(`${dialog.dataset.from}?${query}`);
+    if (res.redirected) return location.reload(); // logged out
+    const next = new DOMParser().parseFromString(await res.text(), "text/html").querySelector(".offer");
+    if (stale()) return;
+    if (!next) throw new Error(res.statusText);
+    part(".offer").replaceWith(next);
+    if (next.dataset.title) part("#swap-title").textContent = next.dataset.title;
+    say(next.querySelector(".says")?.textContent ?? `${next.querySelectorAll("[name=choice]").length} copies found.`);
+    if ("looking" in next.dataset) setTimeout(() => dialog.open && !stale() && offer(dialog, query), 2000);
+  } catch {
+    if (stale()) return;
+    const text = document.createElement("p"), wait = document.createElement("div");
+    text.textContent = "supervisarr didn't answer. Close this and try again in a moment.";
+    wait.className = "wait";
+    wait.append(text);
+    part(".offer").replaceChildren(wait);
+    say(text.textContent);
+  }
+}
+
+main.addEventListener("click", (event) => {
+  const link = event.target.closest("#swap .link");
+  if (!link) return;
+  if (!("scopes" in link.dataset)) { // another pack for one season
+    const pick = link.nextElementSibling;
+    [link.hidden, pick.hidden] = [true, false];
+    link.closest("li").querySelector("small").hidden = true; // the list says it
+    return pick.focus();
+  }
+  const scopes = main.querySelector("#swap .scopes");
+  main.querySelector("#swap .picks").hidden = true;
+  scopes.hidden = false;
+  document.getElementById("swap-title").textContent = scopes.dataset.title;
+  scopes.querySelector(":checked").focus();
+});
+
+main.addEventListener("change", (event) => {
+  const el = event.target;
+  if (el.closest(".scope") && el.matches("select")) el.closest("li").querySelector("input").checked = true;
+  if (el.matches("#swap [name=choice]")) {
+    const does = main.querySelector("#swap .does");
+    if (!does) return;
+    does.querySelector("b").textContent = el.dataset.does;
+    does.querySelector("small").textContent = el.dataset.says;
+  }
+  if (el.matches("#swap .parts select")) {
+    // As the page has it.
+    const size = (bytes) => bytes < 1 ? "" : `${bytes >= 1e10 ? Math.round(bytes / 1e9) : Math.round(bytes / 1e8) / 10} GB`;
+    const mine = el.closest("li").querySelector(".size"), parts = el.closest(".parts");
+    mine.dataset.bytes = el.selectedOptions[0].dataset.bytes;
+    mine.textContent = size(Number(mine.dataset.bytes));
+    const total = [...parts.querySelectorAll(".size")].reduce((sum, one) => sum + Number(one.dataset.bytes), 0);
+    parts.parentElement.querySelector("label .size").textContent = size(total);
+  }
+});
+
+main.addEventListener("submit", (event) => {
+  if (!event.target.matches("#swap .scopes")) return;
+  event.preventDefault();
+  offer(event.target.closest("dialog"), new URLSearchParams(new FormData(event.target)));
 });
 
 // Answers a suggestion without loading the page again, which would lose the reader's place.

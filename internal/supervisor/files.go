@@ -171,7 +171,14 @@ func (s *Supervisor) chooseQueued(ctx context.Context, lib *library) error {
 			packs[d.Hash], holds[d.Hash] = d, append(holds[d.Hash], id)
 		}
 	}
+	swapping, err := s.inSwap(ctx)
+	if err != nil {
+		return err
+	}
 	for hash, d := range packs {
+		if swapping[strings.ToLower(hash)] {
+			continue
+		}
 		i := slices.IndexFunc(lib.series, func(sh arr.Series) bool { return sh.ID == d.Series && managed(sh.Tags, lib.forTV.Tag) })
 		if i < 0 || len(holds[hash]) < 2 {
 			continue
@@ -328,7 +335,9 @@ func (s *Supervisor) fromTorrent(ctx context.Context, sh arr.Series, p store.Pac
 				f.Group = whole.Group
 			}
 			if err := s.act(ctx, "import", kindShow, fresh[f.Episodes[0]], "it's in a pack that is there already: "+p.Name,
-				func() error { return s.sonarr.ImportParsed(ctx, sh.ID, p.Hash, f.at(p.Path), f.Parsed) }); err != nil {
+				func() error {
+					return s.takes(ctx, p.Hash, func() error { return s.sonarr.ImportParsed(ctx, sh.ID, p.Hash, f.at(p.Path), f.Parsed) })
+				}); err != nil {
 				return false, err
 			}
 		}
@@ -342,6 +351,9 @@ func (s *Supervisor) fromTorrent(ctx context.Context, sh arr.Series, p store.Pac
 
 // arriving reports whether to go on waiting for episodes whose file in a pack is being downloaded.
 func (s *Supervisor) arriving(ctx context.Context, episodes []int, names map[int]string, p store.Pack) (bool, error) {
+	if err := s.takes(ctx, p.Hash, nil); err != nil {
+		return false, err
+	}
 	key := s.key(ctx, "arriving", episodes[0])
 	since, err := s.store.LastSearch(ctx, key)
 	if err != nil {

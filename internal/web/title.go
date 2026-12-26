@@ -34,7 +34,8 @@ type titlePage struct {
 	// StreamMode is whether titles are streamed, and not downloaded.
 	StreamMode bool
 	Events     []events
-	Swaps      []pickable // of a show
+	Swap       *swapping
+	CanSwap    bool
 	Starts     []pickable // the episodes of a show that are out, newest first
 	Latest     int        // the ID of the first of its latest few, or 0
 	Rest       string     // the episodes that getting the whole show adds, or "" when there are none
@@ -69,8 +70,9 @@ type episode struct {
 
 // start is the episode that the dialog asks about.
 type start struct {
-	ID   int
-	Name string
+	ID    int
+	Name  string
+	Swaps bool // whether there is a copy to swap
 }
 
 type episodeState struct {
@@ -110,6 +112,12 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 		why.Tab, why.Path, why.Link = "Titles", r.URL.Path, "Try again"
 		h.fail(w, http.StatusBadGateway, why)
 	default:
+		h.hideSecrets(d.History)
+		if d.Swap != nil {
+			for i := range d.Swap.Rows {
+				d.Swap.Rows[i].Why = h.source.Redact(d.Swap.Rows[i].Why) // it can have what the app answered
+			}
+		}
 		h.render(w, http.StatusOK, "title", newTitlePage(d, r.URL.Query().Get("done"), h.now()))
 	}
 }
@@ -129,6 +137,8 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	if !d.Kept {
 		p.Lead, p.More = newLead(d.TitleStatus, now)
 	}
+	p.Swap = newSwapping(d, now)
+	p.CanSwap = d.CanSwap() && !d.NotLive && (p.Swap == nil || p.Swap.Over)
 	canStart := d.CanStart && !d.NotLive
 	total := 0
 	for _, s := range d.Seasons {
@@ -140,12 +150,9 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		for _, e := range s.Episodes {
 			square := newEpisode(e, now)
 			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
-			if e.State == supervisor.Ready || e.State == supervisor.Coming {
-				p.Swaps = append(p.Swaps, this)
-			}
 			if canStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
-				square.Start = &start{e.ID, fmt.Sprintf("season %d, episode %d", s.Number, e.Number)}
+				square.Start = &start{e.ID, fmt.Sprintf("season %d, episode %d", s.Number, e.Number), p.CanSwap && (e.State == supervisor.Ready || e.State == supervisor.Coming)}
 			}
 			out.Episodes = append(out.Episodes, square)
 		}
@@ -197,8 +204,8 @@ func newLead(t supervisor.TitleStatus, now time.Time) (lead string, more []strin
 			more = append(more, sentence(place{u.Season, supervisor.Episode{Number: u.Episode}}.String())+" comes out "+strings.TrimPrefix(comesOut(u, now), "Out ")+".")
 		}
 	}
-	if t.CanSearch() && t.Reason != "" {
-		if part := missing(t); part != "" {
+	if t.CanSearch() && (t.Reason != "" || t.NoIndexer) {
+		if part := missing(t); part != "" && !t.NoIndexer {
 			more = append(more, "Can't find "+part+" yet.")
 		}
 		more = append(more, problem(t)+" "+looksAgain(t, now))

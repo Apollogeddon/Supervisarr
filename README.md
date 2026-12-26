@@ -17,17 +17,17 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Gets the next episodes, not the whole show.** It has the next 3 ready from the last one you watched in Plex, even if that was before you added the show, and gets more as you watch. On a show's page, **Start from** picks any other episode, or the latest 3. You can also tap an episode there: it asks first, then starts from that one. **Get season** and **Get all** fetch every episode that is out, and any you deleted, without changing where you're up to. They stay with the rest of your watchlist, where **Keep** has a show for good. Set `ahead` for another number, or to 0 in `stream` mode for the whole show.
 - **Takes shows as they are shared.** Single episodes, season packs and packs of several seasons all count, and a pack with enough seeders goes first when you want all of it. When you only want the next few episodes, it still takes a pack first if it can choose the files (see below): the best one that has them all, of one season or several, by quality, then score, then seeders. It then only takes single episodes while a season airs, or in its first two weeks after, when no pack has them. If it can't choose the files, it looks for each episode before settling for a pack. From a pack of several seasons it takes only the episodes you lack, and never one you deleted. When you need more of them, it has Sonarr import them from the pack you already have.
 - **Takes only the files you want.** Give it your torrent client as `torrent_client` and it chooses the files in a pack: the next episodes, or one film of a collection. qBittorrent doesn't download the others, and distribyted leaves them out of its folders. As you watch, it turns on the next file and has Sonarr import that, on into the pack's later seasons, without another search. Radarr and Sonarr still find, fetch and import everything. A collection is only taken when a film has no release of its own with enough seeders.
-- **Checks what it downloads.** With `torrent_client` set, it looks at a download's files as soon as the client knows them. One with a program or shortcut in it, no video, or clearly another film or other episodes is dropped before anything is imported, and the next best release taken. **Activity** says why. While the client doesn't answer it waits, and it never judges a download that you or another app started. It leaves one as it is if something was imported from it, or if the client already had it.
+- **Checks what it downloads.** With `torrent_client` set, it looks at a download's files as soon as the client knows them. One with a program or shortcut in it, no video, or clearly another film or other episodes is dropped before anything is imported, and the next best release taken. **Logs** says why. While the client doesn't answer it waits, and it never judges a download that you or another app started. It leaves one as it is if something was imported from it, or if the client already had it.
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
 - **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Stream**.
 - **Uses the ratings you prefer.** Set `plex.ratings` to `tmdb` and every film library in Plex shows and sorts by TMDB's ratings, as shows already do.
 - **Uses the language you prefer.** Set `plex.language`, such as `en-AU`, and the Plex libraries you named in the config show their details in it, including those you had already. Others are left alone, and so are all of them if you don't set it.
 - **Keeps your favourites.** Press **Keep** on a title's page and it moves to your permanent library. Radarr or Sonarr then downloads it for good, the whole show and new episodes included, and goes on to a better release when one turns up. Set `keep_profile` to give these titles a quality profile of their own. A stream isn't copied: you can go on watching it until you delete it in Plex.
-- **Leaves deleting to you.** It never deletes a file you have unless you ask it to swap it, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
+- **Leaves deleting to you.** It never deletes a file you have, except to put the copy you picked with **Swap** in its place, and never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps Plex from downloading your streams.** In `stream` mode it turns off what makes Plex read whole files in the libraries for watchlist titles: preview thumbnails, and the detection of intros, credits, ads and voices. Three more, for chapter thumbnails, loudness and extensive media analysis, are for the whole server, so they are only turned off if you set `plex.turn_off_analysis`.
 - **Checks the settings that streaming relies on.** In `stream` mode it turns on hard links in Radarr and Sonarr, as they would otherwise import a stream by copying, and so downloading, all of it. It warns when Plex doesn't allow deleting media, and when Plex empties its trash after every scan, which would drop every stream while your client is offline. Set `plex.turn_off_auto_trash` to have that turned off.
 - **Is the only one to pick releases for your watchlist.** It turns off monitoring in Radarr and Sonarr for the titles with its tag, so neither fetches one by itself. Titles you keep, and those without the tag, are left as they are.
-- **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release, unless every download has stopped, as that is more likely your connection. For a stream that won't play, press **Swap**. A release that was swapped isn't picked for that title again.
+- **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release (without `torrent_client`, a torrent stays in your client for you to remove), unless every download has stopped, as that is more likely your connection. For a copy that won't play, or to get a better one, press **Swap** and pick another. The one you have stays until the new one has arrived, passed the same checks and been put in place.
 - **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
 - **Is careful.** It removes nothing when the watchlist comes back empty, incomplete or suspiciously short. Every decision is logged with its reason.
 
@@ -35,7 +35,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 | | |
 | :--- | :--- |
-| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, choosing files in packs and collections, keeping titles, leaving deleted titles alone, dry-run |
+| **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, choosing files in packs and collections, keeping titles, leaving deleted titles alone, reading how the apps are doing, dry-run |
 | **Built, tested against stand-ins** | The web page |
 | **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions (the titles are read from the real Plex, your history and libraries aren't yet) |
 | **Planned** | Showing the suggestions in Plex itself |
@@ -78,13 +78,32 @@ It needs no secrets, and ends with an error if there is a mistake.
 
 Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
-**Overview** opens with what is ready to watch, the latest first, and which episode of a show is next. Then comes what is on its way, with the time left if your download client gives one, and what comes out in the next two weeks. It only mentions problems when there are some: titles that haven't been found in two days, and apps that don't answer. The page updates by itself every minute.
+**Overview** opens with what is ready to watch, the latest first, and which episode of a show is next. Then comes what is on its way, with the time left if your client gives one, titles that haven't been found in two days, and what comes out in the next two weeks. The page updates by itself every minute.
+
+**Needs a look** is at the top, and only there when something is in the way and you can do something about it. Each problem is one line. Open it for what it stops, what to do, and what the app said:
+
+- **An app doesn't answer,** or turns down its key.
+- **A library's folder is missing or empty** while titles should be in it. It gets ten minutes first, also after your client comes back, as a stream's folder takes a while to fill. While the client is down, a folder that only has streams is part of the client's line, as that's the cause. Any other folder keeps its own.
+- **No indexer works.** Titles that wait for one aren't listed as well.
+- **A disk is almost full:** less than a tenth is free, or less than 100 GB on a disk of over 1 TB. If you download, also when downloads stop, at `download.min_free_space_gb`. Folders that don't report a real size, as with streams, are left out.
+- **A finished download wasn't imported.** It's only there once supervisarr and the app had time to deal with it themselves: half an hour, or over six hours for streams and for packs that were imported in part. One that **Swap** is still busy with is never listed.
+- **Radarr or Sonarr reports an error,** or, if you stream, that the client removes finished downloads.
+
+**Services** and **Indexers** come below what is ready to watch, with a mark for each app you've set up and for each indexer. **Client** is your torrent client. A tick means that it works. Indexers go by name, so one that both Radarr and Sonarr have is there once: **Off** when it's off everywhere, and **Off in Radarr** when it still works in Sonarr. Those that are off come first. That is no reason for a line under **Needs a look** while others work.
+
+**Other checks**, at the bottom, opens a list of the rest: disks, folders, finished downloads, warnings from Radarr and Sonarr, versions, and what couldn't be checked and why. Messages about updates, RSS and automatic search are left out. **Logs** has when each problem started and ended.
+
+supervisarr looks at both apps as often as it checks your watchlist. It only reads what they know already, and never searches or tests an indexer. None of this affects `/healthz` or the API.
 
 **Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Each title has a page of its own, which says where you're up to and shows the state of every episode. Open **Details** there for the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.
-- **Swap**, on the title's own page, to delete a film or episode that won't play and find another release.
+- **Swap**, on the title's own page, to pick another copy of what you have.
+
+**Swap** searches your indexers and lists the other copies, best first by the same rules as always. The ones your rules turn down come after that with the reason, and you can still pick them. For a show it suggests replacing everything that came from the same download, and other seasons only where the new copy is better than yours. Press **Change** to replace the whole show, one season or one episode instead. It can go from a pack for each season to one pack for all of them, or the other way around, and never gets episodes you don't have.
+
+You can go on watching the old copy until the new one is ready. Old downloads that supervisarr started are removed once nothing uses them, which needs `torrent_client` set. One stays in your torrent client when supervisarr can't tell, such as after you removed its title. If a download fails, you keep the copy you have and the page says so. You can stop a swap until it's done: what hasn't moved yet stays as it was. If there is no other copy, it can keep looking and swap when one turns up. Tick **Never pick my current copy again** if there is something wrong with the one you have.
 
 Searching there also finds films and shows you don't have, through Radarr and Sonarr. Each has two buttons:
 
@@ -93,7 +112,12 @@ Searching there also finds films and shows you don't have, through Radarr and So
 
 **Keep** on the page of a title from your watchlist shows the same figures.
 
-**Activity** lists what supervisarr did, day by day. **Details** says why, with the name of the release. A title links to its page, while Radarr or Sonarr has it.
+**Logs** lists what supervisarr did and anything that went wrong, day by day, and follows along while it's open. New entries wait while you're reading further down. Search it, or pick one kind:
+
+- **Decisions** are what it did with your titles, or would do in a dry run, and why, with the name of the release. A title links to its page, while Radarr or Sonarr has it. They stay for 90 days.
+- **Errors**, **Warnings** and **Info** are the rest of the log. Something that goes on happening is one entry a day, with how often. The latest 1,000 are kept, in at most 2 MB beside the database, so they are still there after a restart.
+
+Keys, passwords and magnet links are left out, and so is what follows the `?` in an address. The container's own log has every line as it was written.
 
 ### For You
 
