@@ -1,6 +1,7 @@
 package web
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,6 +143,8 @@ func TestEvents(t *testing.T) {
 		"Started getting season 1, episodes 1, 2 and 4 of Fog":    {grab("x: Fog.S01E04.WEB (5 seeders)"), grab("x: Fog.S01E01E02.WEB (5 seeders)")},
 		"Couldn't find season 1, episodes 4 to 6 of Fog yet":      {wait("Fog S01E06", 0), wait("Fog S01E05", time.Minute), wait("Fog S01E04", time.Hour), wait("Fog S01E04", 7*time.Hour)},
 		"Would let go of Rain, as it left your watchlist":         {{At: now, DryRun: true, Action: "remove movie", Kind: "movie", Title: "Rain", Reason: "x"}},
+		"Stopped Radarr fetching Rain by itself":                  {{At: now, Action: "unmonitor", Kind: "movie", Title: "Rain", Reason: "x"}},
+		"Would stop Sonarr fetching Fog by itself":                {{At: now, DryRun: true, Action: "unmonitor", Kind: "series", Title: "Fog", Reason: "x"}},
 		"Couldn't find A Film S01E02 yet":                         {{At: now, Action: "wait", Kind: "movie", Title: "A Film S01E02"}},
 		"Started getting season 1, episode 2 and season 2 of Fog": {grab("x: Fog.S01E02.WEB (5 seeders)"), grab("x: Fog.S02.WEB (5 seeders)")},
 		"Started getting episodes from season 2 of Fog":           {grab("x, for 2 of its 10 episodes: Fog.S02.A (5 seeders)"), grab("x, for 1 of its 10 episodes: Fog.S02.B (5 seeders)")},
@@ -161,6 +164,45 @@ func TestEvents(t *testing.T) {
 		if len(got[0].List[0].Why) != n {
 			t.Errorf("%s: %d reasons of %d", want, len(got[0].List[0].Why), n)
 		}
+	}
+	// What was started after a copy was dropped is another try, above it.
+	at := func(ago time.Duration, action, title, why string) store.Decision {
+		return store.Decision{At: now.Add(-ago), Action: action, Kind: "series", Title: title, Reason: why}
+	}
+	history := []store.Decision{
+		at(1*time.Minute, "grab", "Fog", "x: Fog.S01E03.C (5 seeders)"),
+		at(2*time.Minute, "grab", "Fog", "x: Fog.S01E01.C (5 seeders)"),
+		at(3*time.Minute, "swap", "Fog S01E01", "x"),
+		at(4*time.Minute, "grab", "Fog", "x: Fog.S01E01.B (5 seeders)"),
+		at(5*time.Minute, "grab", "Rain", "x: Rain.S01E02.A (5 seeders)"),
+		at(6*time.Minute, "turn down", "Fog S01E01", "x"),
+		at(7*time.Minute, "grab", "Fog", "x: Fog.S01E02.A (5 seeders)"),
+		at(8*time.Minute, "grab", "Rain", "x: Rain.S01E01.A (5 seeders)"),
+		at(9*time.Minute, "grab", "Fog", "x: Fog.S01E01.A (5 seeders)"),
+	}
+	read := func(in []store.Decision) (said, keys []string) {
+		for _, e := range newEvents(in, now)[0].List {
+			said, keys = append(said, e.What()), append(keys, e.Key)
+		}
+		return said, keys
+	}
+	said, keys := read(history)
+	want := []string{
+		"Started getting season 1, episodes 1 and 3 of Fog",
+		"Dropped a copy of season 1, episode 1 of Fog, to find another",
+		"Started getting season 1, episode 1 of Fog",
+		"Started getting season 1, episodes 1 and 2 of Rain",
+		"Turned down a copy of season 1, episode 1 of Fog, to find another",
+		"Started getting season 1, episodes 1 and 2 of Fog",
+	}
+	if !slices.Equal(said, want) {
+		t.Errorf("got %q, want %q", said, want)
+	}
+	if n := len(slices.Compact(slices.Sorted(slices.Values(keys)))); n != len(want) {
+		t.Errorf("%d keys for %d events: %q", n, len(want), keys)
+	}
+	if _, before := read(history[3:]); !slices.Equal(before, keys[2:]) {
+		t.Errorf("the keys %q became %q once there was more", before, keys[2:])
 	}
 	days := newEvents([]store.Decision{wait("Fog S01E01", 0), wait("Fog S01E01", 20*time.Hour), wait("Fog S01E01", 5*24*time.Hour), wait("Fog S01E01", 400*24*time.Hour)}, now)
 	var names []string

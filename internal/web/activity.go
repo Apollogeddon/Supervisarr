@@ -28,6 +28,7 @@ type event struct {
 	Key                  string // the same each time the page is drawn
 	Why                  []why
 	same                 same
+	of                   *episodesOf
 }
 
 type why struct{ At, Text string }
@@ -76,7 +77,7 @@ func link(days []events, pages []supervisor.Page) {
 	}
 }
 
-// said is what each action did, and what it would do in a dry run. %s is the title.
+// said is what each action did, and what it would do in a dry run. %s is the title, and {app} the one that has it.
 var said = map[string][2]string{
 	"add movie":           {"Added %s from your watchlist", "Would add %s from your watchlist"},
 	"add show":            {"Added %s from your watchlist", "Would add %s from your watchlist"},
@@ -94,7 +95,7 @@ var said = map[string][2]string{
 	"keep":                {"Started keeping %s for good", "Would keep %s for good"},
 	"swap":                {"Dropped a copy of %s, to find another", "Would drop a copy of %s, to find another"},
 	"turn down":           {"Turned down a copy of %s, to find another", "Would turn down a copy of %s, to find another"},
-	"unmonitor":           {"Stopped Radarr and Sonarr fetching %s by themselves", "Would stop Radarr and Sonarr fetching %s by themselves"},
+	"unmonitor":           {"Stopped {app} fetching %s by itself", "Would stop {app} fetching %s by itself"},
 	"stop fetching":       {"Stopped looking for %s, as you deleted it", "Would stop looking for %s, as you deleted it"},
 	"use hard links":      {"Turned on hard links in %s", "Would turn on hard links in %s"},
 	"keep offline titles": {"Stopped Plex emptying the trash on %s", "Would stop Plex emptying the trash on %s"},
@@ -104,10 +105,10 @@ var said = map[string][2]string{
 }
 
 // newEvents puts decisions in the user's words. Those about episodes of one show on one day are one
-// event, and so is looking for the same title time after time.
+// event, and so is looking for the same title time after time, until a copy of it is dropped: what comes
+// after that is another try.
 func newEvents(decisions []store.Decision, now time.Time) []events {
 	var out []events
-	parts := map[string]*episodesOf{}
 	for _, d := range decisions {
 		at := d.At.In(now.Location())
 		name := past(at, now)
@@ -118,29 +119,53 @@ func newEvents(decisions []store.Decision, now time.Time) []events {
 		title, part := episodesIn(d)
 		a := same{d.Action, d.Kind, title, d.DryRun}
 		reason := why{at.Format("3:04 pm"), d.Reason}
+		merges := slices.Contains([]string{"wait", "grab", "import", "download"}, d.Action)
 		i := -1
-		if slices.Contains([]string{"wait", "grab", "import", "download"}, d.Action) {
-			i = slices.IndexFunc(today.List, func(e event) bool { return e.same == a })
+		if merges {
+			i = sameTry(today.List, a)
 		}
 		if i < 0 {
-			today.List = append(today.List, event{At: reason.At, same: a, Key: at.Format("2006-01-02 ") + strings.Join([]string{d.Action, d.Kind, title}, " ")})
-			i = len(today.List) - 1
-			if !slices.Contains([]string{"wait", "grab", "import", "download"}, d.Action) {
-				today.List[i].Key += at.Format(" 15:04:05")
+			key := at.Format("2006-01-02 ") + strings.Join([]string{d.Action, d.Kind, title}, " ")
+			if !merges {
+				key += at.Format(" 15:04:05")
 			}
+			today.List = append(today.List, event{At: reason.At, same: a, Key: key, of: &episodesOf{seasons: map[int]map[int]bool{}}})
+			i = len(today.List) - 1
 		}
 		e := &today.List[i]
 		if reason.Text != "" {
 			e.Why = append(e.Why, reason)
 		}
-		if parts[e.Key] == nil {
-			parts[e.Key] = &episodesOf{seasons: map[int]map[int]bool{}}
-		}
-		parts[e.Key].add(part)
-		e.Before, e.After = around(a, parts[e.Key])
+		e.of.add(part)
+		e.Before, e.After = around(a, e.of)
 		e.Title = title
 	}
+	for _, day := range out {
+		// Counted from the oldest, so that a key stays the same when something newer comes on top.
+		times := map[string]int{}
+		for i := len(day.List) - 1; i >= 0; i-- {
+			key := day.List[i].Key
+			if times[key]++; times[key] > 1 {
+				day.List[i].Key += fmt.Sprintf(" (%d)", times[key])
+			}
+		}
+	}
 	return out
+}
+
+// sameTry returns the event that something older is part of, or -1 when there is none, or when a copy
+// of the title was dropped in between. The list is newest first.
+func sameTry(list []event, a same) int {
+	for i := len(list) - 1; i >= 0; i-- {
+		e := list[i].same
+		if e == a {
+			return i
+		}
+		if (e.action == "turn down" || e.action == "swap") && e == (same{e.action, a.kind, a.title, a.dry}) {
+			return -1
+		}
+	}
+	return -1
 }
 
 // around is what the sentence says before and after the title.
@@ -153,7 +178,7 @@ func around(a same, of *episodesOf) (before, after string) {
 	if a.dry {
 		i = 1
 	}
-	before, after, _ = strings.Cut(form[i], "%s")
+	before, after, _ = strings.Cut(strings.Replace(form[i], "{app}", appOf(a.kind), 1), "%s")
 	return before + of.which(), after
 }
 
