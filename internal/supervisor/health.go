@@ -98,15 +98,15 @@ type Folder struct {
 	Streams   bool // everything in it comes from the torrent client, and is gone while that is down
 }
 
-// Refused is a finished download that needs a person to import it. ID is 0 unless it's of a title
-// that supervisarr manages.
+// Refused is a finished download that needs a person to import it. ID is 0 when the app can't tell what
+// it's of.
 type Refused struct {
 	App, Kind   string
 	ID          int
 	Title, Name string // Title is "" when the app can't tell
 	Reasons     []string
+	Hash        string
 
-	key  string
 	wait time.Duration // how long it may take before it needs anyone
 }
 
@@ -193,7 +193,7 @@ type answers struct {
 	folders                              []arr.Folder
 	disks                                []arr.Disk
 	titles                               []arr.Shelved
-	refusals                             []arr.Refusal
+	refusals                             []arr.Queued
 	tag                                  int
 	empty                                map[string]bool // by the path of a folder
 	messagesErr, indexersErr, foldersErr error
@@ -489,16 +489,16 @@ func (c *checkup) examineDownloads(ctx context.Context, h *Health, a *answers, s
 		if swapping[strings.ToLower(d.Hash)] {
 			continue // the swap imports it itself, or drops it. Its time only starts once that is over
 		}
-		r := Refused{App: a.name, Kind: a.kind, Name: d.Name, key: d.Hash, wait: longPass}
+		r := Refused{App: a.name, Kind: a.kind, Name: d.Name, Hash: d.Hash, wait: longPass}
 		for _, why := range d.Reasons() {
 			r.Reasons = append(r.Reasons, logs.Redact(why))
 		}
 		at := slices.IndexFunc(a.titles, func(t arr.Shelved) bool { return t.ID == cmp.Or(d.Movie, d.Series) })
 		if at >= 0 {
 			t := a.titles[at]
-			r.Title = t.Title
+			r.Title, r.ID = t.Title, t.ID
 			if managed(t.Tags, a.tag) {
-				r.ID, r.wait = t.ID, c.patience(c.forTitle(ctx, a.kind, t.Details), a.kind, t.ID, d.Hash)
+				r.wait = c.patience(c.forTitle(ctx, a.kind, t.Details), a.kind, t.ID, d.Hash)
 			}
 		}
 		c.see(CheckDownloads, a.name, d.Hash)
@@ -590,7 +590,7 @@ func (c *checkup) settle(h *Health) {
 		}
 		f.Settling = h.At.Sub(from) < settling
 	}
-	h.Refused = slices.DeleteFunc(h.Refused, func(r Refused) bool { return h.At.Sub(c.seen(CheckDownloads, r.App, r.key)) < r.wait })
+	h.Refused = slices.DeleteFunc(h.Refused, func(r Refused) bool { return h.At.Sub(c.seen(CheckDownloads, r.App, r.Hash)) < r.wait })
 	for i := range h.Disks {
 		d := &h.Disks[i]
 		d.Low = d.Free < c.lowAt(*d)
@@ -679,7 +679,7 @@ func (c *checkup) troubles(h Health) map[string]trouble {
 		share(trouble{CheckMessages, "an app reports a problem", "an app no longer reports a problem", []any{"app", apps, "check", m.Source}, []any{"message", m.Text}, m.Source, m.Apps})
 	}
 	for _, r := range h.Refused {
-		out[CheckDownloads+"\n"+r.App+"\n"+r.key] = trouble{CheckDownloads, "a finished download can't be imported", "a download that couldn't be imported is dealt with", []any{"app", r.App, "download", r.Name}, []any{"reason", strings.Join(r.Reasons, " ")}, "", nil}
+		out[CheckDownloads+"\n"+r.App+"\n"+r.Hash] = trouble{CheckDownloads, "a finished download can't be imported", "a download that couldn't be imported is dealt with", []any{"app", r.App, "download", r.Name}, []any{"reason", strings.Join(r.Reasons, " ")}, "", nil}
 	}
 	for _, u := range h.Unknown {
 		out["unknown\n"+u.App] = trouble{"", "could not check how an app is doing", "an app says how it's doing again", []any{"app", u.App}, []any{"missing", strings.Join(u.Checks, ", "), "err", logs.Redact(u.Err.Error())}, "", nil}

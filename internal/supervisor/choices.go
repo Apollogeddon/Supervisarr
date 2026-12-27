@@ -130,6 +130,7 @@ type picker struct {
 	releases []Copy
 	min      int
 	partly   bool // whether a pack may be taken for fewer than half of its episodes
+	theirs   bool // the title is one that its app looks after
 }
 
 // about returns the episodes that a scope is about, which is all of the user's own from the same torrent

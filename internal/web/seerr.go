@@ -145,7 +145,7 @@ func requestOf(t supervisor.TitleStatus, user obj) obj {
 	}
 	return obj{
 		"id": id, "type": kindOf(t.Kind), "status": requestStatus(t), "is4k": false, "createdAt": stamp(t.Added), "updatedAt": stamp(updated(t)),
-		"requestedBy": user, "modifiedBy": nil, "seasons": seasons, "seasonCount": len(seasons),
+		"requestedBy": user, "modifiedBy": user, "seasons": seasons, "seasonCount": len(seasons),
 	}
 }
 
@@ -382,7 +382,7 @@ func issueOf(t supervisor.TitleStatus, user obj) obj {
 	id, at := seerrID(t.Kind, t.About), stamp(t.Since.Add(supervisor.StuckAfter))
 	return obj{
 		"id": id, "issueType": issueOther, "status": issueOpen, "problemSeason": 0, "problemEpisode": 0, "createdAt": at, "updatedAt": at,
-		"createdBy": user, "modifiedBy": nil, "media": mediaOf(t),
+		"createdBy": user, "modifiedBy": user, "media": mediaOf(t),
 		"comments": []obj{{"id": id, "message": t.Title + " can't be found. " + lastSearch(t), "createdAt": at, "updatedAt": at, "user": user}},
 	}
 }

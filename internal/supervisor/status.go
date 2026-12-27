@@ -36,6 +36,8 @@ const (
 	Deleted  State = "deleted"
 	Later    State = "later"
 	Past     State = "past"
+	Stuck    State = "stuck"   // downloaded, but its app can't import it
+	Skipped  State = "skipped" // of a title that its app looks after, but doesn't fetch this of
 	kindFilm       = "movie"
 	kindShow       = "series"
 )
@@ -156,6 +158,7 @@ func (t TitleStatus) CanSearch() bool { return t.Has(Looking) }
 // Status is what the web page shows.
 type Status struct {
 	DryRun   bool
+	Streams  bool // whether titles are streamed, and not downloaded
 	Limits   Limits
 	Last     LastPass
 	Titles   []TitleStatus // newest first
@@ -170,8 +173,9 @@ type Status struct {
 // Status reads where every managed title is up to. It's safe to call during a pass.
 func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	s.mu.Lock()
-	out := Status{DryRun: s.cfg.DryRun, Last: s.last, Health: s.health}
+	out := Status{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream, Last: s.last, Health: s.health}
 	s.mu.Unlock()
+	out.Health.Refused = slices.DeleteFunc(slices.Clone(out.Health.Refused), func(r Refused) bool { return s.dealtWith(r.Kind, r.Hash, out.Health.At) })
 	out.Limits = s.limits()
 	connections := make(chan []Connection, 1)
 	go func() { connections <- s.connections(ctx) }()
@@ -209,6 +213,9 @@ type Details struct {
 	Took    time.Duration    // until it could first be watched, or 0 if that wasn't recorded
 	History []store.Decision // newest first
 	Swap    *SwapState       // nil without a swap
+	Size    int64            // of the files of a title that is kept
+	Idle    bool             // its app doesn't look for it
+	Waiting []Waiting        // its downloads that are on their way, or can't be imported
 }
 
 // Details reads where one title is up to and what was done about it.
@@ -254,8 +261,24 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
 		return out, err
 	}
+	if out.Waiting, err = s.stuck(ctx, out.TitleStatus); err != nil {
+		return out, err
+	}
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
+}
+
+// stuck returns the downloads for one of supervisarr's titles that can't be imported. A swap sees to its own.
+func (s *Supervisor) stuck(ctx context.Context, t TitleStatus) ([]Waiting, error) {
+	if !t.Has(Coming) {
+		return nil, nil
+	}
+	swapping, err := s.inSwap(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.waitingFor(ctx, t.Kind, t.ID, nil)
+	return slices.DeleteFunc(all, func(w Waiting) bool { return !w.Refused || swapping[strings.ToLower(w.Hash)] }), err
 }
 
 // addRecords fills in what only the database knows.

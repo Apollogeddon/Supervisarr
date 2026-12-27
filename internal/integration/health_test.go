@@ -135,7 +135,7 @@ func TestReadsHealthOfRealApps(t *testing.T) {
 		r.radarr.insert(t, "History", row{"MovieId": 1, "SourceTitle": name, "Date": stamp(time.Hour), "Quality": quality, "Data": "{}", "EventType": 1, "Languages": "[1]", "DownloadId": strings.ToUpper(hash(9))})
 		r.fakes.known[hash(9)] = true
 		r.fakes.finishTorrent(name, hash(9), "radarr", downloads)
-		var refused []arr.Refusal
+		var refused []arr.Queued
 		waitFor(t, r.radarr, "a refused download", func() bool {
 			var err error
 			if refused, err = arr.NewRadarr(r.radarr.url, apiKey).Refusals(t.Context()); err != nil {

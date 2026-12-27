@@ -68,6 +68,17 @@ func (c *Client) filesIn(ctx context.Context, folder string) ([]PackFile, error)
 	return out, err
 }
 
+// AllFilesIn returns the videos in a download's folder, with the episodes that Sonarr finds in each of any show.
+func (c *Client) AllFilesIn(ctx context.Context, folder string) ([]PackFile, error) {
+	files, err := c.filesIn(ctx, folder)
+	for i, f := range files {
+		for _, e := range f.found {
+			files[i].Episodes = append(files[i].Episodes, e.ID)
+		}
+	}
+	return files, err
+}
+
 // FilesIn returns the videos in a download's folder.
 func (r *Radarr) FilesIn(ctx context.Context, folder string) ([]PackFile, error) {
 	return r.filesIn(ctx, folder)
@@ -148,6 +159,15 @@ func (c *Client) Check(ctx context.Context, t Take) ([]string, error) { return c
 // Replace has the app put a file in the place of what is there, and returns the ID of the command.
 func (c *Client) Replace(ctx context.Context, t Take) (int, error) {
 	return c.startImport(ctx, t.body())
+}
+
+// ImportAll is Replace for the files of one download, which the app then finishes with as a whole.
+func (c *Client) ImportAll(ctx context.Context, all []Take) (int, error) {
+	var files []map[string]any
+	for _, t := range all {
+		files = append(files, t.body())
+	}
+	return c.startImport(ctx, files...)
 }
 
 // Busy reports whether a command is still to finish. The app forgets old ones, which have.

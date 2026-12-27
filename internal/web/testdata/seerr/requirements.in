@@ -1,0 +1,2 @@
+# uv pip compile --generate-hashes --python-version 3.13 --no-header --no-emit-package orjson requirements.in -o requirements.txt
+python-overseerr==0.10.1

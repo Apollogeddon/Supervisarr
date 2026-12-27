@@ -42,6 +42,8 @@ type titlePage struct {
 	Rest       string     // the episodes that getting the whole show adds, or "" when there are none
 	Keep       *pill      // when the user keeps it
 	KeepSays   string
+	IsKept     bool // it's its app's, so the buttons for a stream don't apply
+	Waiting    []waiting
 	Space      *space // what keeping it takes, or nil when that isn't known
 }
 
@@ -84,12 +86,14 @@ type episodeState struct {
 // episodeStates is every state of an episode, in the order that the key lists them.
 var episodeStates = []episodeState{
 	{supervisor.Ready, "Ready"},
+	{supervisor.Stuck, "Needs fixing"},
 	{supervisor.Coming, "On its way"},
 	{supervisor.Looking, "Still looking"},
 	{supervisor.Later, "For later"},
 	{supervisor.Deleted, "Deleted"},
 	{supervisor.Past, "Before where you're up to"},
 	{supervisor.Unaired, "Not out yet"},
+	{supervisor.Skipped, "Not being fetched"},
 }
 
 func (h *handler) title(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +123,9 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 				d.Swap.Rows[i].Why = h.source.Redact(d.Swap.Rows[i].Why) // it can have what the app answered
 			}
 		}
+		for i := range d.Waiting {
+			h.redactWaiting(&d.Waiting[i])
+		}
 		h.render(w, http.StatusOK, "title", newTitlePage(d, r.URL.Query().Get("done"), h.now()))
 	}
 }
@@ -137,9 +144,15 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	p.Percent, p.Known = percent(d.Download)
 	if !d.Kept {
 		p.Lead, p.More = newLead(d.TitleStatus, now)
+	} else {
+		p.IsKept = true
+		p.Lead, p.More = keptLead(d, now)
+	}
+	for _, w := range d.Waiting {
+		p.Waiting = append(p.Waiting, newWaiting(w, d.NotLive))
 	}
 	p.Swap = newSwapping(d, now)
-	p.CanSwap = d.CanSwap() && !d.NotLive && (p.Swap == nil || p.Swap.Over)
+	p.CanSwap = d.CanSwap() && !d.Kept && !d.NotLive && (p.Swap == nil || p.Swap.Over)
 	canStart := d.CanStart && !d.NotLive
 	total := 0
 	for _, s := range d.Seasons {
@@ -245,11 +258,55 @@ func upTo(t supervisor.TitleStatus, now time.Time) string {
 	return name + " is next. It's fetched closer to when you need it."
 }
 
+// keptLead says what there is of a title that is kept.
+func keptLead(d supervisor.Details, now time.Time) (lead string, more []string) {
+	app := appOf(d.Kind)
+	if d.Kind == "movie" {
+		switch d.State {
+		case supervisor.Ready:
+			lead = "Ready to watch."
+		case supervisor.Coming:
+			lead = "On its way."
+		case supervisor.Unaired:
+			lead = comesOut(d.Upcoming, now) + "."
+		default:
+			if lead = app + " is looking for it."; d.Idle {
+				lead = app + " isn't looking for it."
+			}
+		}
+		if d.Runtime > 0 {
+			more = append(more, "Film, "+short(time.Duration(d.Runtime)*time.Minute))
+		}
+		return lead, more
+	}
+	ready, out := d.Count(supervisor.Ready), 0
+	for _, s := range d.Aired() {
+		out += len(s.Episodes)
+	}
+	switch {
+	case out == 0:
+		lead = "Nothing is out yet."
+	case ready == out:
+		lead = "You have every episode that is out."
+	default:
+		lead = fmt.Sprintf("You have %d of the %s that are out.", ready, plural(out, "episode"))
+	}
+	if n := d.Count(supervisor.Looking); n > 0 {
+		more = append(more, app+" is looking for "+several(n, "episode")+".")
+	}
+	if u := d.Upcoming; u != nil {
+		more = append(more, sentence(place{u.Season, supervisor.Episode{Number: u.Episode}}.String())+" comes out "+strings.TrimPrefix(comesOut(u, now), "Out ")+".")
+	}
+	return lead, more
+}
+
 // newKeep says how keeping a title is going, or nothing when the user doesn't keep it.
 func newKeep(d supervisor.Details) (*pill, string) {
 	switch {
 	case d.Kept && !d.Keeping:
 		return &keptPill, appOf(d.Kind) + " looks after it from here."
+	case d.Kept && len(d.Waiting) > 0:
+		return &keepingPill, "It's being downloaded for good."
 	case d.Kept && d.Kind == "movie":
 		return &keepingPill, "Radarr downloads it for good as soon as it finds it."
 	case d.Kept:
@@ -285,6 +342,7 @@ func counts(t supervisor.TitleStatus) string {
 		words string
 	}{
 		{supervisor.Ready, "ready"},
+		{supervisor.Stuck, "to fix"},
 		{supervisor.Coming, "on the way"},
 		{supervisor.Looking, "to find"},
 		{supervisor.Later, "for later"},
@@ -319,7 +377,8 @@ func newFacts(d supervisor.Details, now time.Time) []fact {
 		quality = d.Grab.Quality
 	}
 	add("Quality", quality)
-	if d.CanSearch() {
+	add("Size", sizeOf(d.Size))
+	if d.CanSearch() && !d.Kept {
 		add("Looking for", span(now.Sub(d.Since)))
 		if d.Reason != "" {
 			add("Last search", sentence(strings.TrimPrefix(lastSearch(d.TitleStatus), "Last search: ")))

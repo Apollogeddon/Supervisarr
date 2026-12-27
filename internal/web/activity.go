@@ -76,6 +76,8 @@ var said = map[string][2]string{
 	"choose":              {"Picked which episodes of %s to get", "Would pick which episodes of %s to get"},
 	"give up on":          {"Gave up on a collection that should have had %s", "Would give up on a collection that should have %s"},
 	"clear":               {"Tidied up after %s", "Would tidy up after %s"},
+	"match":               {"Added a download of %s, as you matched its files", "Would add a download of %s, as you matched its files"},
+	"remove download":     {"Removed a download of %s", "Would remove a download of %s"},
 	"keep":                {"Started keeping %s for good", "Would keep %s for good"},
 	"swap":                {"Dropped a copy of %s, to find another", "Would drop a copy of %s, to find another"},
 	"replace":             {"Swapped %s for another copy", "Would swap %s for another copy"},

@@ -33,20 +33,23 @@ type Series struct {
 	// NextAiring is of the next episode that Sonarr is to fetch, or nil.
 	NextAiring *time.Time `json:"nextAiring"`
 	Statistics struct {
-		Files  int `json:"episodeFileCount"`
-		Wanted int `json:"episodeCount"` // those with a file, and those that are out and monitored
+		Files  int   `json:"episodeFileCount"`
+		Wanted int   `json:"episodeCount"` // those with a file, and those that are out and monitored
+		Size   int64 `json:"sizeOnDisk"`
 	} `json:"statistics"`
 }
 
 // Episode is an episode of a show. Season 0 holds its specials.
 type Episode struct {
-	ID      int        `json:"id"`
-	Season  int        `json:"seasonNumber"`
-	Number  int        `json:"episodeNumber"`
-	Title   string     `json:"title"`
-	HasFile bool       `json:"hasFile"`
-	FileID  int        `json:"episodeFileId"`
-	Aired   *time.Time `json:"airDateUtc"`
+	ID      int    `json:"id"`
+	Season  int    `json:"seasonNumber"`
+	Number  int    `json:"episodeNumber"`
+	Title   string `json:"title"`
+	HasFile bool   `json:"hasFile"`
+	// Monitored is whether Sonarr is to fetch it, if it does so for the show.
+	Monitored bool       `json:"monitored"`
+	FileID    int        `json:"episodeFileId"`
+	Aired     *time.Time `json:"airDateUtc"`
 }
 
 // Series returns every show.

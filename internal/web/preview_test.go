@@ -51,7 +51,7 @@ func TestSuggestionPage(t *testing.T) {
 	}
 	has(t, body, true, "<h1>Low Tide</h1>", "Show from 2024, 1 season, 50 min an episode", "Drama, Sci-Fi and mystery, rated 8.3, M",
 		"Two &lt;sisters&gt;.", "Because you liked Dunes", "Season 1", `<li class="later"`, `<li class="unaired"`, "Out</li>", "Not out yet</li>",
-		`src="/for-you/poster/series/abc"`, `name="genre" value="drama"`, `value="add">Stream<`, `value="seen"`, `value="no"`, `href="/for-you?genre=drama"`)
+		`src="/for-you/poster/series/abc"`, `name="genre" value="drama"`, `>Stream</button>`, `data-asks="Stream Low Tide?"`, `value="seen"`, `value="no"`, `href="/for-you?genre=drama"`)
 
 	change := func(edit func(*supervisor.Suggestion)) string {
 		t.Helper()

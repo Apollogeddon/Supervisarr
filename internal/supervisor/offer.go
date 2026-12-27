@@ -31,7 +31,11 @@ var (
 )
 
 // piece is one search: for a season, or an episode by its ID, or a film with zeroes.
-type piece struct{ season, episode int }
+// theirs is whether the title is one that its app looks after.
+type piece struct {
+	season, episode int
+	theirs          bool
+}
 
 type haul struct {
 	releases []arr.Release
@@ -53,7 +57,7 @@ type hunt struct {
 // pieces returns the searches that a scope takes.
 func (p picker) pieces() []piece {
 	if p.kind == kindFilm {
-		return []piece{{}}
+		return []piece{{theirs: p.theirs}}
 	}
 	var out []piece
 	files, seasons := map[int]bool{}, map[int]bool{}
@@ -65,7 +69,7 @@ func (p picker) pieces() []piece {
 	if len(files) == 1 && len(p.first) < 3 {
 		for _, h := range p.have {
 			if p.first[h.ID] {
-				out = append(out, piece{h.Season, h.ID})
+				out = append(out, piece{h.Season, h.ID, p.theirs})
 			}
 		}
 		if !p.partly {
@@ -75,7 +79,7 @@ func (p picker) pieces() []piece {
 	for _, h := range p.have {
 		if seasons[h.Season] {
 			delete(seasons, h.Season)
-			out = append(out, piece{season: h.Season})
+			out = append(out, piece{season: h.Season, theirs: p.theirs})
 		}
 	}
 	return out
@@ -143,9 +147,12 @@ func (s *Supervisor) huntFor(ctx context.Context, kind string, id int, p piece) 
 	} else {
 		app = &s.sonarr.Client
 	}
-	tag, err := app.Tag(ctx, s.cfg.Watchlist.Tag)
-	if err != nil {
-		return nil, err
+	tag := 0
+	if !p.theirs {
+		var err error
+		if tag, err = app.Tag(ctx, s.cfg.Watchlist.Tag); err != nil {
+			return nil, err
+		}
 	}
 	delay, err := app.Delay(ctx, tag)
 	if err != nil {
@@ -244,16 +251,21 @@ func (s *Supervisor) OfferSwap(ctx context.Context, kind string, id int, scope S
 			out.Ours[hash] = !ours.IsZero()
 		}
 	}
+	return out, s.offer(ctx, &p, &out)
+}
+
+// offer has other copies searched for, and adds what there is so far.
+func (s *Supervisor) offer(ctx context.Context, p *picker, out *Offered) error {
 	pieces := p.pieces()
-	s.look(ctx, kind, id, pieces)
-	all, left, err := s.hauled(kind, id, pieces)
+	s.look(ctx, p.kind, p.id, pieces)
+	all, left, err := s.hauled(p.kind, p.id, pieces)
 	out.Of, out.Done, out.Searching, out.Err = len(pieces), len(pieces)-left, left > 0, err
 	out.Left = time.Duration(left) * (s.cfg.Releases.SearchGap + searchTakes)
-	if err := s.offers(ctx, &p, all); err != nil {
-		return out, err
+	if err := s.offers(ctx, p, all); err != nil {
+		return err
 	}
 	out.Choices, out.TurnedDown = p.choices()
-	return out, nil
+	return nil
 }
 
 // hauled returns what the searches found so far, and how many are still to end.
@@ -299,18 +311,27 @@ func (s *Supervisor) Swap(ctx context.Context, kind string, id int, pick Picked)
 	if err != nil {
 		return err
 	}
-	all, left, _ := s.hauled(kind, id, p.pieces())
-	if left == len(p.pieces()) {
-		return ErrNotSearched
-	}
-	if err := s.offers(ctx, &p, all); err != nil {
+	c, err := s.chosen(ctx, &p, pick)
+	if err != nil {
 		return err
+	}
+	return s.startSwap(ctx, p, c, pick.Never)
+}
+
+// chosen returns what the user picked, out of what was found.
+func (s *Supervisor) chosen(ctx context.Context, p *picker, pick Picked) (Choice, error) {
+	all, left, _ := s.hauled(p.kind, p.id, p.pieces())
+	if left == len(p.pieces()) {
+		return Choice{}, ErrNotSearched
+	}
+	if err := s.offers(ctx, p, all); err != nil {
+		return Choice{}, err
 	}
 	good, turnedDown := p.choices()
 	good = append(good, turnedDown...)
 	i := slices.IndexFunc(good, func(c Choice) bool { return c.ID == pick.Choice })
 	if i < 0 {
-		return ErrOldChoice
+		return Choice{}, ErrOldChoice
 	}
 	c := good[i]
 	for n, id := range pick.Seasons {
@@ -319,7 +340,7 @@ func (s *Supervisor) Swap(ctx context.Context, kind string, id int, pick Picked)
 		}
 		j := slices.IndexFunc(c.Others[n], func(o Copy) bool { return o.ID == id })
 		if j < 0 {
-			return ErrOldChoice
+			return Choice{}, ErrOldChoice
 		}
 		for k := range c.Parts {
 			if c.Parts[k].Replaces[0].Season == n {
@@ -327,7 +348,7 @@ func (s *Supervisor) Swap(ctx context.Context, kind string, id int, pick Picked)
 			}
 		}
 	}
-	return s.startSwap(ctx, p, c, pick.Never)
+	return c, nil
 }
 
 // startSwap notes a swap, for the next step to begin with.
@@ -349,16 +370,21 @@ func (s *Supervisor) KeepLooking(ctx context.Context, kind string, id int, pick 
 	if err != nil {
 		return err
 	}
+	return s.keepLooking(ctx, store.Replacing{
+		Kind: kind, ID: id, Title: p.Title, Known: appID(kind, p.Details), Never: pick.Never, Scope: string(pick.Scope), Around: p.around.ID,
+	})
+}
+
+func (s *Supervisor) keepLooking(ctx context.Context, r store.Replacing) error {
 	if s.dry(ctx) {
-		return s.act(ctx, "look for swap", kind, p.Title, "you asked to", nil)
+		return s.act(ctx, "look for swap", r.Kind, r.Title, "you asked to", nil)
 	}
 	// It was just searched for.
-	if err := s.store.SetSearched(ctx, s.key(ctx, "swap/"+kind, id), s.now()); err != nil {
+	if err := s.store.SetSearched(ctx, s.key(ctx, "swap/"+r.Kind, r.ID), s.now()); err != nil {
 		return err
 	}
-	return s.begin(ctx, store.Replacing{
-		Kind: kind, ID: id, Title: p.Title, Known: appID(kind, p.Details), Never: pick.Never, Looking: true, Scope: string(pick.Scope), Around: p.around.ID,
-	})
+	r.Looking = true
+	return s.begin(ctx, r)
 }
 
 // lookForSwaps searches for one of the titles that another copy is wanted of.
@@ -391,6 +417,9 @@ func (s *Supervisor) lookForSwaps(ctx context.Context) error {
 }
 
 func (s *Supervisor) lookForSwap(ctx context.Context, key string, r store.Replacing) error {
+	if r.Fix != "" {
+		return s.lookForFix(ctx, key, r)
+	}
 	p, _, err := s.picker(ctx, r.Kind, r.ID, Scope(r.Scope), r.Around)
 	if errors.Is(err, ErrNothingToSwap) || errors.Is(err, ErrUnknownTitle) {
 		return s.editSwap(ctx, key, func(*store.Replacing) bool { return false })
@@ -398,25 +427,38 @@ func (s *Supervisor) lookForSwap(ctx context.Context, key string, r store.Replac
 	if err != nil {
 		return err
 	}
+	c, ok, err := s.huntNow(ctx, &p)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return s.act(ctx, "wait to swap", r.Kind, r.Title, "no other copy that your rules like", nil)
+	}
+	return s.startSwap(ctx, p, c, r.Never)
+}
+
+// huntNow searches for everything that a picker is after, and returns the best that the rules like and that has
+// all of it.
+func (s *Supervisor) huntNow(ctx context.Context, p *picker) (c Choice, ok bool, err error) {
 	var all []found
 	for _, one := range p.pieces() {
-		got, err := s.huntFor(ctx, r.Kind, r.ID, one)
+		got, err := s.huntFor(ctx, p.kind, p.id, one)
 		if err != nil {
-			return err
+			return c, false, err
 		}
 		for _, x := range got {
 			all = append(all, found{x, one.season, one.episode})
 		}
 	}
-	if err := s.offers(ctx, &p, all); err != nil {
-		return err
+	if err := s.offers(ctx, p, all); err != nil {
+		return c, false, err
 	}
 	good, _ := p.choices()
 	i := slices.IndexFunc(good, func(c Choice) bool { return len(c.Missing) == 0 })
 	if i < 0 {
-		return s.act(ctx, "wait to swap", r.Kind, r.Title, "no other copy that your rules like", nil)
+		return c, false, nil
 	}
-	return s.startSwap(ctx, p, good[i], r.Never)
+	return good[i], true, nil
 }
 
 // SwapState is how a swap is going.

@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -23,21 +24,21 @@ func TestTitlesFilter(t *testing.T) {
 	}}
 	for query, want := range map[string]struct {
 		titles string
-		states []int // All, then in the order they're shown
+		states []int // in any state, needing to be fixed, and then in the order they're shown
 	}{
-		"":                         {"1 2 3 4", []int{4, 2, 1, 1, 1, 1, 0}},
-		"show=ready":               {"1 2", []int{4, 2, 1, 1, 1, 1, 0}},
-		"show=unaired":             {"3", []int{4, 2, 1, 1, 1, 1, 0}}, // not a show with an episode to come
-		"show=deleted&kind=series": {"4", []int{2, 1, 1, 1, 0, 1, 0}},
-		"find=+LIGHT+":             {"1 2", []int{2, 2, 1, 1, 0, 0, 0}},
-		"find=light&kind=movie":    {"2", []int{1, 1, 0, 0, 0, 0, 0}},
-		"find=light&show=deleted":  {"", []int{2, 2, 1, 1, 0, 0, 0}},
-		"show=nonsense":            {"", []int{4, 2, 1, 1, 1, 1, 0}},
-		"find=%zz":                 {"1 2 3 4", []int{4, 2, 1, 1, 1, 1, 0}},
+		"":                         {"1 2 3 4", []int{4, 0, 2, 1, 1, 1, 1}},
+		"show=ready":               {"1 2", []int{4, 0, 2, 1, 1, 1, 1}},
+		"show=unaired":             {"3", []int{4, 0, 2, 1, 1, 1, 1}}, // not a show with an episode to come
+		"show=deleted&kind=series": {"4", []int{2, 0, 1, 1, 1, 0, 1}},
+		"find=+LIGHT+":             {"1 2", []int{2, 0, 2, 1, 1, 0, 0}},
+		"find=light&kind=movie":    {"2", []int{1, 0, 1, 0, 0, 0, 0}},
+		"find=light&show=deleted":  {"", []int{2, 0, 2, 1, 1, 0, 0}},
+		"show=nonsense":            {"", []int{4, 0, 2, 1, 1, 1, 1}},
+		"find=%zz":                 {"1 2 3 4", []int{4, 0, 2, 1, 1, 1, 1}},
 	} {
 		p := newTitlesPage(st, nil, notices{}, readFilter(query), time.Now())
 		var ids []string
-		for _, l := range p.List {
+		for _, l := range slices.Concat(p.Parts[0].List, p.Parts[1].List) {
 			ids = append(ids, string(rune('0'+l.ID)))
 		}
 		var counts []int
@@ -53,13 +54,13 @@ func TestTitlesFilter(t *testing.T) {
 	_, body, _ := send(t, f, get("/titles?kind=series&find=light"))
 	for _, want := range []string{
 		"Season 1, episode 1 is ready. Can&#39;t find season 1, episode 3 yet", `src="/poster/series/1"`, `value="light"`,
-		`name="filter" value="find=light&amp;kind=series"`, `href="/titles?find=light&amp;kind=series&amp;show=ready"`, ">Yours</h2>",
+		`name="filter" value="find=light&amp;kind=series"`, `href="/titles?find=light&amp;kind=series&amp;show=ready"`, `<span class="count">1</span></h2>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}
 	}
-	if _, body, _ := send(t, f, get(`/titles?find="><script>`)); !strings.Contains(body, "No titles match") || strings.Contains(body, "<script>") {
+	if _, body, _ := send(t, f, get(`/titles?find="><script>`)); !strings.Contains(body, "No titles here match") || strings.Contains(body, "<script>") {
 		t.Error("a search for nothing, or not escaped")
 	}
 }
@@ -87,19 +88,26 @@ func TestTitlesKept(t *testing.T) {
 		{Kind: "movie", ID: 2, Title: "Winter", State: supervisor.Ready, Added: at(-3 * time.Hour)},
 	}}
 	for query, want := range map[string]struct{ titles, chip string }{
-		"":                     {"The <i>Lightship|Harbour Lights|Winter|Moving House", "All 4"},
-		"show=kept":            {"The <i>Lightship|Winter|Moving House", "Kept 3"},
-		"show=kept&kind=movie": {"Winter|Moving House", "Kept 2"},
-		"find=light":           {"The <i>Lightship|Harbour Lights", "All 2"},
-		"show=ready":           {"Harbour Lights|Moving House", "Ready to watch 2"},
+		"":                       {"Harbour Lights / The <i>Lightship|Winter|Moving House", "All 4, Watchlist 1, Downloads 3"},
+		"in=streaming":           {"Harbour Lights", "All 4, Watchlist 1, Downloads 3"},
+		"in=downloads":           {"The <i>Lightship|Winter|Moving House", "All 4, Watchlist 1, Downloads 3"},
+		"show=kept&kind=movie":   {"Winter|Moving House", "All 2, Watchlist 0, Downloads 2"}, // an older link
+		"in=nonsense&find=light": {"Harbour Lights / The <i>Lightship", "All 2, Watchlist 1, Downloads 1"},
+		"show=ready":             {"Harbour Lights / The <i>Lightship|Winter|Moving House", "All 4, Watchlist 1, Downloads 3"},
 	} {
 		p := newTitlesPage(f.status, f.keptOnes, notices{}, readFilter(query), time.Now())
-		var titles []string
-		for _, l := range p.List {
-			titles = append(titles, l.Title)
+		var parts, chips []string
+		for _, part := range p.Parts {
+			var titles []string
+			for _, l := range part.List {
+				titles = append(titles, l.Title)
+			}
+			parts = append(parts, strings.Join(titles, "|"))
 		}
-		i := slices.IndexFunc(p.States, func(c choice) bool { return c.On })
-		if chip := p.States[i].Name + " " + string(rune('0'+p.States[i].Titles)); strings.Join(titles, "|") != want.titles || chip != want.chip {
+		for _, c := range p.Ins {
+			chips = append(chips, fmt.Sprintf("%s %d", c.Name, c.Titles))
+		}
+		if titles, chip := strings.Join(parts, " / "), strings.Join(chips, ", "); titles != want.titles || chip != want.chip {
 			t.Errorf("%q: titles %q, %s", query, titles, chip)
 		}
 	}
@@ -132,10 +140,49 @@ func TestWhereKept(t *testing.T) {
 		"On its way":                      {Kind: "series", State: supervisor.Coming, Next: &friday},
 		"Radarr is looking for it":        {Kind: "movie", State: supervisor.Looking},
 		"Sonarr isn't looking for it":     {Kind: "series", State: supervisor.Looking, Idle: true},
+		"Only in Plex":                    {Kind: "movie", State: supervisor.Ready, OnlyPlex: true},
 		"Keeping":                         {Kind: "movie", State: supervisor.Ready, Keeping: true},
 	} {
 		if got, _ := whereKept(k, now); got != want {
 			t.Errorf("%q, not %q", got, want)
 		}
+	}
+}
+
+func TestTitlesSections(t *testing.T) {
+	st := supervisor.Status{Streams: true, Health: supervisor.Health{Refused: []supervisor.Refused{
+		{Kind: "series", ID: 3, Title: "Tidewater", Hash: "AB"}, {Kind: "movie", Name: "some.file", Hash: "C/D"},
+	}}, Titles: []supervisor.TitleStatus{{Kind: "series", ID: 1, Title: "Harbour Lights", State: supervisor.Ready}}}
+	kept := []supervisor.KeptTitle{
+		{Kind: "movie", Title: "Home Film", State: supervisor.Ready, OnlyPlex: true},
+		{Kind: "series", ID: 3, Title: "Tidewater", State: supervisor.Coming, Files: 20, Size: 41.2e9},
+		{Kind: "movie", ID: 3, Title: "Winter", State: supervisor.Ready, Quality: "Bluray-1080p", Size: 9.4e9},
+	}
+	_, body, _ := send(t, &fakeSource{status: st, keptOnes: kept}, get("/titles"))
+	for _, want := range []string{
+		`>Streaming <span class="count">1</span>`, `>Downloads <span class="count">4</span>`, "20 episodes, 41 GB", "1080p Blu-ray, 9.4 GB", "Only in Plex",
+		`href="/fix/series/AB"`, `href="/fix/movie/C%2FD"`, "Sonarr couldn&#39;t add it", `Needs fixing <span>2</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in the page", want)
+		}
+	}
+	if strings.Contains(body, `/title/movie/0`) || strings.Contains(body, `/poster/movie/0`) {
+		t.Error("a link for a title that has no page")
+	}
+	p := newTitlesPage(st, kept, notices{}, filter{}, time.Now())
+	if first, last := p.Parts[1].List[0].Title, p.Parts[1].List[3].Title; first != "some.file" || last != "Home Film" {
+		t.Errorf("downloads start with %q and end with %q", first, last)
+	}
+	many := make([]supervisor.KeptTitle, shownTitles+1)
+	for i := range many {
+		many[i] = supervisor.KeptTitle{Kind: "movie", ID: i + 1, Title: "Film", State: supervisor.Ready}
+	}
+	p = newTitlesPage(supervisor.Status{}, many, notices{}, filter{}, time.Now())
+	if d := p.Parts[1]; len(d.List) != shownTitles || d.Titles != shownTitles+1 || d.All != "/titles?in=downloads" {
+		t.Errorf("%d of %d listed, all at %q", len(d.List), d.Titles, d.All)
+	}
+	if p = newTitlesPage(supervisor.Status{}, many, notices{}, filter{In: inDownloads}, time.Now()); len(p.Parts) != 1 || len(p.Parts[0].List) != len(many) {
+		t.Error("not all of them, when asked for")
 	}
 }

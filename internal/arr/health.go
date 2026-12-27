@@ -187,19 +187,20 @@ func (s *Sonarr) Shelved(ctx context.Context) ([]Shelved, error) {
 	return out, err
 }
 
-// Refusal is a finished download that the app can't import. Movie and Series are 0 when it can't
-// tell what the download is of.
-type Refusal struct {
-	Movie int `json:"movieId"`
+// Queued is a download in an app's queue. Movie and Series are 0 when it can't tell what that is of.
+type Queued struct {
+	Movie   int `json:"movieId"`
+	Episode int `json:"episodeId"` // the first of Episodes
 	Download
-	Said []struct {
+	Episodes []int `json:"-"` // that it was grabbed for
+	Said     []struct {
 		About   string   `json:"title"` // the release or a file
 		Reasons []string `json:"messages"`
 	} `json:"statusMessages"`
 }
 
 // Reasons is why, without saying anything twice.
-func (r Refusal) Reasons() []string {
+func (r Queued) Reasons() []string {
 	var out []string
 	for _, s := range r.Said {
 		for _, why := range s.Reasons {
@@ -211,14 +212,14 @@ func (r Refusal) Reasons() []string {
 	return out
 }
 
-// Refusals returns the downloads that can't be imported, once each.
-func (c *Client) Refusals(ctx context.Context) ([]Refusal, error) {
-	var out []Refusal
-	seen := map[string]bool{}
+// Queued returns every download in the queue once, of titles that the app doesn't know too.
+func (c *Client) Queued(ctx context.Context) ([]Queued, error) {
+	var out []Queued
+	at := map[string]int{}
 	for n, got := 1, 0; ; n++ {
 		var page struct {
-			Total   int       `json:"totalRecords"`
-			Records []Refusal `json:"records"`
+			Total   int      `json:"totalRecords"`
+			Records []Queued `json:"records"`
 		}
 		query := url.Values{"page": {strconv.Itoa(n)}, "pageSize": {"1000"}, "includeUnknownMovieItems": {"true"}, "includeUnknownSeriesItems": {"true"}}
 		if err := c.get(ctx, "queue", query, &page); err != nil {
@@ -228,13 +229,23 @@ func (c *Client) Refusals(ctx context.Context) ([]Refusal, error) {
 			if r.Hash == "" {
 				r.Hash = strconv.Itoa(r.QueueID)
 			}
-			if r.Refused() && !seen[r.Hash] {
-				seen[r.Hash] = true
-				out = append(out, r)
+			i, seen := at[r.Hash]
+			if !seen {
+				i = len(out)
+				at[r.Hash], out = i, append(out, r)
+			}
+			if r.Episode != 0 {
+				out[i].Episodes = append(out[i].Episodes, r.Episode)
 			}
 		}
 		if got += len(page.Records); len(page.Records) == 0 || got >= page.Total {
 			return out, nil
 		}
 	}
+}
+
+// Refusals returns the finished downloads that can't be imported, once each.
+func (c *Client) Refusals(ctx context.Context) ([]Queued, error) {
+	all, err := c.Queued(ctx)
+	return slices.DeleteFunc(all, func(q Queued) bool { return !q.Refused() }), err
 }

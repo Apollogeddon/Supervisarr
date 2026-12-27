@@ -40,6 +40,7 @@ type fakeSource struct {
 	pages      []supervisor.Page
 	keptOnes   []supervisor.KeptTitle
 	keptErr    error
+	fix        supervisor.Fix
 	lines      []logs.Line
 }
 
@@ -530,4 +531,34 @@ func TestAssets(t *testing.T) {
 			t.Errorf("%s: %d %s", path, res.Code, res.Header().Get("Content-Type"))
 		}
 	}
+}
+
+func (f *fakeSource) Fix(_ context.Context, kind, hash string, title int) (supervisor.Fix, error) {
+	f.calls = append(f.calls, fmt.Sprintf("fix %s %s %d", kind, hash, title))
+	return f.fix, f.err
+}
+
+func (f *fakeSource) MatchFiles(_ context.Context, kind, hash string, title int, picks map[string][]int) error {
+	f.calls = append(f.calls, fmt.Sprintf("match %s %s %d %v", kind, hash, title, picks))
+	return f.refuse
+}
+
+func (f *fakeSource) OfferFix(_ context.Context, kind, hash string) (supervisor.Offered, error) {
+	f.calls = append(f.calls, fmt.Sprintf("offer fix %s %s", kind, hash))
+	return f.offered, f.err
+}
+
+func (f *fakeSource) FixWith(_ context.Context, kind, hash string, pick supervisor.Picked) error {
+	f.calls = append(f.calls, fmt.Sprintf("fix with %s %s %s %v", kind, hash, pick.Choice, pick.Never))
+	return f.refuse
+}
+
+func (f *fakeSource) KeepFixing(_ context.Context, kind, hash string, pick supervisor.Picked) error {
+	f.calls = append(f.calls, fmt.Sprintf("keep fixing %s %s %v", kind, hash, pick.Never))
+	return f.refuse
+}
+
+func (f *fakeSource) RemoveDownload(_ context.Context, kind, hash string, never bool) error {
+	f.calls = append(f.calls, fmt.Sprintf("remove %s %s %v", kind, hash, never))
+	return f.refuse
 }

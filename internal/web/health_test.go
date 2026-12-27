@@ -51,7 +51,7 @@ No indexer set up in Radarr. Nothing new can be found for your films. Add an ind
 Shows folder is empty. What was in it can't be watched. Check that the disk is connected and the torrent client is running. Sonarr looks for it in /shows.
 No indexer works in Radarr and Sonarr. Nothing new can be found for your films and shows. They're tried again by themselves, so look into it if this lasts.
 Films and shows disk almost full, 40 GB left. New titles may not fit. Delete something you've finished with. It has /films and /shows.
-A Film wasn't imported. It can't be watched yet. Import or remove it under Activity in Radarr. Radarr says: Sample.
+A Film couldn't be added. It finished downloading, but Radarr can't add it without you. It can't be watched until you fix it. Radarr says: Sample.
 Radarr reports two errors. This can stop new titles from arriving. See System in Radarr. It broke Again
 Radarr and Sonarr report an error. This can stop new titles from arriving. See System in Radarr and Sonarr. Both`},
 		"one cause": {supervisor.Status{Connections: down, Health: supervisor.Health{
@@ -69,7 +69,7 @@ Films folder is missing. What was in it can't be watched. Check that the disk is
 Films folders are missing. Nothing new can go in them. Check that the disk is connected and the torrent client is running. Radarr looks for it in /new. Radarr looks for it in /kept.`},
 		"several downloads": {supervisor.Status{Health: supervisor.Health{
 			Refused: []supervisor.Refused{{App: "Radarr", Name: "a.film"}, {App: "Sonarr", Name: "b.show", Reasons: []string{"1.", "2.", "3.", "4.", "5."}}},
-		}}, "Two downloads weren't imported. They can't be watched yet. Import or remove them under Activity in Radarr and Sonarr. a.film: no reason given. b.show: 1. 2. 3. And two other reasons."},
+		}}, "Two downloads couldn't be added. They finished downloading, but Radarr and Sonarr can't add them without you. They can't be watched until you fix them. a.film: no reason given. b.show: 1. 2. 3. And two other reasons."},
 	} {
 		rows, _, _ := newRows(tt.in, now)
 		if got := says(rows); got != tt.want {
@@ -168,15 +168,15 @@ func TestOverviewHealth(t *testing.T) {
 	bad := fine
 	bad.Messages = []supervisor.Message{{Apps: []string{"Radarr"}, Error: true, Text: "<script>alert(1)</script> http://x/?apikey=" + fake}, {Apps: []string{"Radarr"}, Text: "http://x/?token=" + fake}}
 	bad.Indexers = []supervisor.Indexer{{Name: "<u>One</u>"}, {Name: "http://x/?apikey=" + fake}}
-	bad.Refused = []supervisor.Refused{{App: "Radarr", Kind: "movie", ID: 4, Title: "<b>Film</b>", Reasons: []string{"<i>no</i>"}}}
+	bad.Refused = []supervisor.Refused{{App: "Radarr", Kind: "movie", ID: 4, Title: "<b>Film</b>", Hash: "AB", Reasons: []string{"<i>no</i>"}}}
 	body := page(supervisor.Status{Health: bad, Problems: []error{errors.New("http://x/?apikey=" + fake)}})
 	for _, not := range []string{"<script>alert", "<b>Film", "<i>no", "<u>One", fake, "<details open"} {
 		if strings.Contains(body, not) {
 			t.Errorf("the page has %q", not)
 		}
 	}
-	if !strings.Contains(body, `<a href="/title/movie/4">`) || strings.Count(body, `class="card troubles"`) != 1 {
-		t.Error("no link to the title, or not one card")
+	if !strings.Contains(body, `<a href="/fix/movie/AB">`) || strings.Count(body, `class="card troubles"`) != 1 {
+		t.Error("no link to fix it, or not one card")
 	}
 
 	low := fine

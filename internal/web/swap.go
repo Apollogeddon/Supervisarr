@@ -25,6 +25,7 @@ type offerPage struct {
 	Scope    string
 	Around   int
 	DryRun   bool
+	Fix      string // the download that another copy is for, or ""
 
 	Looking  bool
 	Done, Of int
@@ -79,19 +80,24 @@ func scopeOf(scope, season, episode string) supervisor.Scope {
 // picked is an action on what was chosen in the swap dialog.
 func picked(do func(context.Context, string, int, supervisor.Picked) error) action {
 	return func(r *http.Request, kind string, id, episode int) error {
-		pick := supervisor.Picked{
-			Scope: supervisor.Scope(r.PostFormValue("scope")), Episode: episode, Choice: r.PostFormValue("choice"),
-			Seasons: map[int]string{}, Never: r.PostFormValue("never") != "",
-		}
-		for name := range r.PostForm {
-			if n, ok := strings.CutPrefix(name, "season-"); ok {
-				if n, err := strconv.Atoi(n); err == nil {
-					pick.Seasons[n] = r.PostFormValue(name)
-				}
+		return do(r.Context(), kind, id, readPick(r, episode))
+	}
+}
+
+// readPick reads what was chosen, once the form was parsed.
+func readPick(r *http.Request, episode int) supervisor.Picked {
+	pick := supervisor.Picked{
+		Scope: supervisor.Scope(r.PostFormValue("scope")), Episode: episode, Choice: r.PostFormValue("choice"),
+		Seasons: map[int]string{}, Never: r.PostFormValue("never") != "",
+	}
+	for name := range r.PostForm {
+		if n, ok := strings.CutPrefix(name, "season-"); ok {
+			if n, err := strconv.Atoi(n); err == nil {
+				pick.Seasons[n] = r.PostFormValue(name)
 			}
 		}
-		return do(r.Context(), kind, id, pick)
 	}
+	return pick
 }
 
 // offerSwap draws the inside of the swap dialog, which asks for it again while the searches go on.
@@ -106,16 +112,26 @@ func (h *handler) offerSwap(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
 	defer cancel()
 	o, err := h.source.OfferSwap(ctx, kind, id, scopeOf(q.Get("scope"), q.Get("season"), q.Get("one")), around)
+	h.drawOffer(w, kind, "", o, err)
+}
+
+func (h *handler) drawOffer(w http.ResponseWriter, kind, fix string, o supervisor.Offered, err error) {
 	switch {
+	case errors.Is(err, supervisor.ErrNoDownload), errors.Is(err, supervisor.ErrFixing):
+		h.render(w, http.StatusOK, "swap", offerPage{Problem: noDownload.What + ". " + noDownload.Instead})
 	case errors.Is(err, supervisor.ErrNothingToSwap), errors.Is(err, supervisor.ErrUnknownTitle):
 		h.render(w, http.StatusOK, "swap", offerPage{Problem: "There is nothing to swap any more. Its file or download has gone since you opened the page."})
 	case errors.Is(err, supervisor.ErrNotLive):
 		h.render(w, http.StatusOK, "swap", offerPage{Problem: notLive.What + "."})
 	case err != nil:
-		h.log.Error("could not offer a swap", "kind", kind, "id", id, "err", err)
+		h.log.Error("could not offer other copies", "kind", kind, "id", o.ID, "err", err)
 		h.render(w, http.StatusOK, "swap", offerPage{Problem: appOf(kind) + " didn't answer. Close this and try again in a moment."})
 	default:
-		h.render(w, http.StatusOK, "swap", newOfferPage(o))
+		p := newOfferPage(o)
+		if fix != "" {
+			p.forFix(fix)
+		}
+		h.render(w, http.StatusOK, "swap", p)
 	}
 }
 
@@ -176,6 +192,12 @@ func newOfferPage(o supervisor.Offered) offerPage {
 		}
 	}
 	return p
+}
+
+// forFix has the dialog ask for a copy in place of a download, which is all that it's about.
+func (p *offerPage) forFix(hash string) {
+	p.Title, p.Fix, p.Scope, p.Seasons, p.Episodes = "Try another copy", hash, "", nil, nil
+	p.Have = "The copy you pick is downloaded, and takes the place of the one that didn't work."
 }
 
 // searching says how the searches are going.
@@ -522,6 +544,7 @@ type swapping struct {
 	Text, Tone string
 	Rows       []moving
 	Button     string
+	Asks       string // which question that asks
 }
 
 type moving struct{ Name, Text, Tone string }
@@ -532,7 +555,7 @@ func newSwapping(d supervisor.Details, now time.Time) *swapping {
 		return nil
 	}
 	film := d.Kind == "movie"
-	out := &swapping{Over: s.Over, Tone: "tone-data", Button: "Stop the swap"}
+	out := &swapping{Over: s.Over, Tone: "tone-data", Button: "Stop the swap", Asks: "stop"}
 	if film {
 		out.Button = "Cancel the swap"
 	}
@@ -543,10 +566,10 @@ func newSwapping(d supervisor.Details, now time.Time) *swapping {
 			out.Text += " It looks again in " + span(wait) + "."
 		}
 		out.Text += " What you have stays until there is one."
-		out.Tone, out.Button = "tone-wait", "Stop looking"
+		out.Tone, out.Button, out.Asks = "tone-wait", "Stop looking", "stop-looking"
 		return out
 	case s.Over:
-		out.Button = "Hide this"
+		out.Button, out.Asks = "Hide this", "hide"
 	case s.Stopping:
 		out.Text, out.Button = "Stopping the swap.", ""
 	}

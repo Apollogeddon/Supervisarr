@@ -17,7 +17,7 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 - **A library's folder is missing or empty** while titles should be in it. It gets ten minutes first, also after your client comes back, as a stream's folder takes a while to fill. While the client is down, a folder that only has streams is part of the client's line, as that's the cause. Any other folder keeps its own.
 - **No indexer works.** Titles that wait for one aren't listed as well.
 - **A disk is almost full:** less than a tenth is free, or less than 100 GB on a disk of over 1 TB. If you download, also when downloads stop, at `download.min_free_space_gb`. Folders that don't report a real size, as with streams, are left out.
-- **A finished download wasn't imported.** It's only there once supervisarr and the app had time to deal with it themselves: half an hour, or over six hours for streams and for packs that were imported in part. One that **Swap** is still busy with is never listed.
+- **A finished download couldn't be added.** Press **Fix** next to it. It's only there once supervisarr and the app had time to deal with it themselves: half an hour, or over six hours for streams and for packs that were imported in part. One that **Swap** is still busy with is never listed.
 - **Radarr or Sonarr reports an error,** or, if you stream, that the client removes finished downloads.
 
 **Services** and **Indexers** come below what is ready to watch, with a mark for each app you've set up and for each indexer. **Torrent** is your torrent client. A tick means that it works. Indexers go by name, so one that both Radarr and Sonarr have is there once: **Off** when it's off everywhere, and **Off in Radarr** when it still works in Sonarr. Those that are off come first. That is no reason for a line under **Needs a look** while others work.
@@ -30,7 +30,12 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 {{< screenshot name="titles" alt="Titles, with those on their way first" >}}
 
-**Titles** lists everything from your watchlist. Filter it by where titles are up to, by films or shows, or by name. **Kept** has the titles you keep and those on your watchlist that Radarr or Sonarr already had, with one line each on where they're up to. supervisarr only shows those: it changes nothing about them, and neither the overview nor the API counts them. A show with some episodes ready and more on the way counts as both.
+**Titles** has everything you have, in two sections. A title is only ever in one of them:
+
+- **Streaming** is what supervisarr manages from your watchlist. If you download rather than stream, it's called **Watchlist**.
+- **Downloads** is your permanent library: what you keep, and what Radarr or Sonarr already had, with its quality and size. What only Plex has comes last, to look at only.
+
+Search and filter both by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Radarr and Sonarr look after your downloads themselves, and neither the overview nor the API counts them.
 
 {{< screenshot name="show" alt="A show's page, with where you're up to and every episode" >}}
 
@@ -39,6 +44,22 @@ Each title has a page of its own, which says where you're up to and shows the st
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted.
 - **Swap**, on the title's own page, to pick another copy of what you have.
+
+Those are for titles from your watchlist. Every button says what it will do and asks first, except for **Undo**.
+
+## Downloads
+
+The page of a title you download has every episode too, and lists what is on its way. **Cancel** stops a download and removes it from your torrent client.
+
+{{< screenshot name="fix" alt="Matching the files of a download to episodes" >}}
+
+**Fix** is there when a download has finished, but Radarr or Sonarr can't tell what is in it. It's in **Titles**, on the title's page and under **Needs a look**, for any title that Radarr or Sonarr has. If they can't tell which title it is, pick that first. Then there are three ways out:
+
+- **Match the files.** supervisarr suggests which file is which episode. Change what's wrong and add them. The download goes on seeding.
+- **Try another copy.** It lists other copies, as **Swap** does. The faulty download is only removed once the new one is on its way. If there is none, it can keep looking.
+- **Remove the download.** Nothing else is searched for.
+
+Radarr or Sonarr may get the same copy again after the last two. Tick **Never pick this copy again** to stop that.
 
 ## Swap
 
