@@ -70,8 +70,10 @@ type fakeArr struct {
 	inPack   []obj          // the files of a pack from before
 	wanted   []any          // the episodes that each grab was for, or nil for all of them
 	searches []string
-	asked    sync.Mutex
 }
+
+// asked is held to note a search, as one that was given up on may still be there when the next comes.
+var asked sync.Mutex
 
 func (f *fakeArr) serve(t *testing.T) string {
 	t.Helper()
@@ -186,9 +188,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 		_, _ = w.Write([]byte("poster"))
 	})
 	mux.HandleFunc("GET /api/v3/release", func(w http.ResponseWriter, r *http.Request) {
-		f.asked.Lock() // one that was given up on may still be here when the next comes
+		asked.Lock()
 		f.searches = append(f.searches, r.URL.RawQuery)
-		f.asked.Unlock()
+		asked.Unlock()
 		if f.onSearch != nil {
 			f.onSearch()
 		}
