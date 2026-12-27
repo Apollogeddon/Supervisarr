@@ -192,9 +192,6 @@ const (
 	strong = 0.4
 	// alike is how much of its genres a title shares with a favourite to be like it.
 	alike = 0.5
-	// The page can be filtered by this many favourite genres, each with enough titles to be worth it.
-	mostGenres   = 6
-	leastInGenre = 6
 	// A hidden gem is rated this well by no more than this many people.
 	gemScore = 7.5
 	gemVotes = 50000
@@ -281,37 +278,14 @@ func one(f func(*ranker) list) func(*ranker) []list {
 // little to show are left out.
 func Build(in Input, n int) []Row { return newRanker(in).build(n, "") }
 
-// always are the genres that the page has whatever the user likes, after the others. They may have no rows.
-var always = []string{"Anime", "Fantasy"}
+// GenreNames are the genres that the page can be filtered by. They are the same for everybody.
+var GenreNames = []string{"Action", "Anime", "Comedy", "Crime", "Drama", "Fantasy", "Horror", "Romance", "Sci-Fi", "Thriller"}
 
-// Genres makes the rows again for the genres that are worth it, by how much the user likes one and
-// how many candidates it has, and for those that are always there.
-// It picks from every candidate, as the rows for all genres have too few of any one.
+// Genres makes the rows again for each genre, from every candidate and what was found of it, as the
+// rows for all genres have too few of any one.
 func Genres(in Input, n int) []Genre {
-	r := newRanker(in)
-	worth := map[string]float64{}
-	for g, share := range r.share {
-		if r.genres[g] >= 0 && !slices.Contains(always, g) {
-			worth[g] = share * r.genres[g]
-		}
-	}
-	var names []string
-	for _, name := range slices.SortedFunc(maps.Keys(worth), func(a, b string) int {
-		return cmp.Or(cmp.Compare(worth[b], worth[a]), cmp.Compare(r.share[b], r.share[a]), cmp.Compare(a, b))
-	}) {
-		titles := 0
-		for _, row := range r.build(n, name) {
-			titles += len(row.Picks)
-		}
-		if titles < leastInGenre {
-			continue
-		}
-		if names = append(names, name); len(names) == mostGenres {
-			break
-		}
-	}
 	var out []Genre
-	for _, name := range append(names, always...) {
+	for _, name := range GenreNames {
 		out = append(out, Genre{name, newRanker(in.of(name)).build(n, name)})
 	}
 	return out
@@ -396,6 +370,11 @@ func (r *ranker) build(n int, genre string) []Row {
 			}
 			picks := r.pick(l, used, most)
 			if short := min(leastLike, most) - len(picks); short > 0 && len(l.more) > 0 && len(picks) >= leastAlike {
+				picks = r.fill(l, picks, used, short)
+			}
+			if short := most - len(picks); short > 0 && genre != "" && l.leaves {
+				// It was asked for, so one that is rated lower or liked less is better than a gap.
+				l.any, l.more = true, l.keys
 				picks = r.fill(l, picks, used, short)
 			}
 			if len(picks) < cmp.Or(l.fewest, leastPicks) {

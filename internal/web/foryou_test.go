@@ -161,7 +161,7 @@ func TestForYouGenres(t *testing.T) {
 		t.Errorf("an answer goes to %s", to)
 	}
 	feed.Rows = nil
-	if _, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you?genre=comedy")); !strings.Contains(body, "every suggestion in comedy") || !strings.Contains(body, chips) {
+	if _, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you?genre=comedy")); !strings.Contains(body, "Nothing more to suggest in comedy") || !strings.Contains(body, chips) {
 		t.Error("doesn't say that there are none left, or loses the chips")
 	}
 }

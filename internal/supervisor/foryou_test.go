@@ -476,7 +476,7 @@ func TestFiltersByGenre(t *testing.T) {
 	if err != nil || all.Genre != "" {
 		t.Fatalf("filters by %q, error %v", all.Genre, err)
 	}
-	equal(t, "genres", all.Genres, []string{"Drama", "Comedy"})
+	equal(t, "genres", all.Genres, feed.GenreNames)
 	comedies := func() []string {
 		t.Helper()
 		got, err := h.ForYou(t.Context(), "comedy")
@@ -504,8 +504,8 @@ func TestFiltersByGenre(t *testing.T) {
 		}
 		equal(t, "after an answer", comedies(), want[i+1:])
 	}
-	if all, _ = h.ForYou(t.Context(), ""); !slices.Equal(all.Genres, []string{"Drama"}) {
-		t.Errorf("still offers %v", all.Genres)
+	if all, _ = h.ForYou(t.Context(), ""); !slices.Equal(all.Genres, feed.GenreNames) {
+		t.Errorf("offers %v once all of one are answered", all.Genres)
 	}
 }
 
@@ -535,9 +535,6 @@ func TestLooksForTitlesOfAGenre(t *testing.T) {
 	slices.Sort(ids)
 	// One was watched, and there is no Sonarr for the show.
 	equal(t, "anime", ids, []string{"f50", "f51", "f53"})
-	if slices.Contains(got.Genres, "Fantasy") {
-		t.Error("offers a genre with nothing in it")
-	}
 
 	f.broken = "/library/categories/"
 	h.refresh(t)

@@ -62,7 +62,7 @@ const (
 	maxShelves = 12
 	perShelf   = 15
 	// perGenre is how many are read of each shelf of a genre.
-	perGenre = 20
+	perGenre = 30
 	// onList is how many are read of a shelf of titles that aren't out yet.
 	onList = 100
 	// readNew is when what was read about a title is out of date that came out within newlyOut, or hasn't yet.
@@ -119,11 +119,8 @@ func (s *Supervisor) ForYou(ctx context.Context, genre string) (ForYou, error) {
 	out.NotLive = map[feed.Key]bool{}
 	out.Rows = unmarked(saved.Rows, marked)
 	for _, g := range saved.Genres {
-		rows := unmarked(g.Rows, marked)
 		if strings.EqualFold(g.Name, genre) {
-			out.Rows, out.Genre = rows, g.Name
-		} else if len(rows) == 0 {
-			continue
+			out.Rows, out.Genre = unmarked(g.Rows, marked), g.Name
 		}
 		out.Genres = append(out.Genres, g.Name)
 	}

@@ -401,29 +401,39 @@ func TestGenres(t *testing.T) {
 			}
 		}
 	}
-	// Horror was turned down.
-	if !slices.Equal(names, []string{"Drama", "Crime", "War", "Anime", "Fantasy"}) || len(got["Crime"]) != 7 || !slices.Contains(got["Crime"], "both") || !slices.Contains(got["Crime"], "owned") {
+	// They are the same whatever the user likes.
+	if !slices.Equal(names, GenreNames) || len(got["Crime"]) != 7 || !slices.Contains(got["Crime"], "both") || !slices.Contains(got["Crime"], "owned") {
 		t.Errorf("got %v, with %v for crime", names, got["Crime"])
 	}
 }
 
-// Fantasy is disliked here, and there is little anime.
-func TestSomeGenresAreAlwaysThere(t *testing.T) {
-	in := input([]Taste{watched("x", "Drama", 1), {Title: title("y", "Fantasy"), How: TurnedDown, Like: -1, At: now}})
-	for genre, n := range map[string]int{"Drama": 40, "Fantasy": 9, "Anime": 1} {
-		for i := range n {
-			x := title(fmt.Sprintf("%s%d", genre, i), genre)
-			in.Titles[x.Key] = x
+// Few are rated well enough for the page of all genres, and the user turned one down.
+func TestAGenreIsFilledUp(t *testing.T) {
+	in := input([]Taste{watched("x", "Drama", 1), {Title: title("y", "Horror"), How: TurnedDown, Like: -1, At: now}})
+	for i := range 20 {
+		x := title(fmt.Sprintf("horror%02d", i), "Horror")
+		if i >= 3 {
+			x.Score = 6.2
+		}
+		if i == 19 {
+			x.Score = 4
+		}
+		in.Titles[x.Key] = x
+	}
+	for _, row := range Build(in, 20) {
+		if slices.ContainsFunc(row.Picks, func(p Pick) bool { return p.Score < leastFilm }) {
+			t.Errorf("%s has one that is rated low", row.Heading)
 		}
 	}
-	names := func() (out []string) {
-		for _, g := range Genres(in, 10) {
-			out = append(out, g.Name)
-		}
-		return out
+	genres := Genres(in, 20)
+	rows := genres[slices.IndexFunc(genres, func(g Genre) bool { return g.Name == "Horror" })].Rows
+	if len(rows) != 1 || rows[0].Heading != top || len(rows[0].Picks) != 10 {
+		t.Fatalf("got %v", rows)
 	}
-	if got := names(); !slices.Equal(got, []string{"Drama", "Anime", "Fantasy"}) {
-		t.Errorf("got %v", got)
+	for i, p := range rows[0].Picks {
+		if p.Score == 4 || (i < 3) != (p.Score == 7.5) {
+			t.Errorf("%s is number %d", p.ID, i)
+		}
 	}
 }
 
