@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.20.0...v0.21.0) (2026-12-27)
+
+
+### Features
+
+* ten fixed genres on For You, each looked up on Plex ([#59](https://github.com/Apollogeddon/Supervisarr/issues/59)) ([6895c3d](https://github.com/Apollogeddon/Supervisarr/commit/6895c3dc625e686ae498c2f101eaefc4ee808016))
+
 ## [0.20.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.19.1...v0.20.0) (2026-12-27)
 
 
