@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -50,4 +51,22 @@ func TestRemovesAnOldDownloadAfterAnError(t *testing.T) {
 	l.broken = nil
 	l.goOn(time.Minute)
 	equal(t, "deleted", l.client.deleted, []string{"old"})
+}
+
+// Radarr being away for a moment doesn't cost the film.
+func TestTakesAFilmFromACollectionAfterAnError(t *testing.T) {
+	torrents, names := twoFilms()
+	r := &fakeArr{titles: []obj{movie(1, obj{"title": "One", "qualityProfileId": 2})}, names: names, single: map[string][]obj{"movie": {films("One.Trilogy.1080p", 50, 7)}}}
+	h := newHarness(t, r, nil, []string{"m1"}, withTorrents(torrents.serve(t)))
+	h.pass(t)
+	r.queue = []obj{{"id": 5, "downloadId": "ABC", "title": "One.Trilogy.1080p", "outputPath": "/downloads/Films", "trackedDownloadState": "importBlocked"}}
+	r.broken = map[string]bool{"POST command": true}
+	h.pass(t)
+	equal(t, "writes", r.writes, nil)
+	r.broken = nil
+	h.clock = h.clock.Add(time.Minute)
+	h.pass(t)
+	if !slices.Contains(r.writes, "POST command") {
+		t.Errorf("wrote %v", r.writes)
+	}
 }
