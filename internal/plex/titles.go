@@ -43,7 +43,7 @@ type About struct {
 	Released string `json:"originallyAvailableAt"`
 	Thumb    string `json:"thumb"`
 	Summary  string `json:"summary"`
-	// Films have a list by nearly the same name, which Go would read into the one above.
+	// Many titles have a list by nearly the same name, which Go would read into the one above.
 	Summaries unread `json:"Summary"`
 
 	Duration int64 `json:"duration"` // in milliseconds, of an episode for a show
