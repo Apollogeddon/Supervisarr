@@ -67,6 +67,9 @@ func TestToComeByGenre(t *testing.T) {
 		in.Titles[x.Key] = x
 	}
 	for _, g := range Genres(in, 18) {
+		if g.Name != "Drama" && g.Name != "Crime" {
+			continue
+		}
 		i := slices.IndexFunc(g.Rows, func(r Row) bool { return r.Heading == FilmsToCome })
 		if i < 0 || !slices.Equal(ids(g.Rows[i].Picks), []string{"soon" + g.Name}) {
 			t.Errorf("%s has %v", g.Name, g.Rows)

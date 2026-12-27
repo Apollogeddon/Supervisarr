@@ -61,7 +61,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 	}
 	if f.Genre != "" {
 		v.Genre = strings.ToLower(f.Genre)
-		v.Empty = "You've answered every suggestion in " + v.Genre + ". There are new ones once a day."
+		v.Empty = "Nothing more to suggest in " + v.Genre + " right now. It looks for more once a day."
 	}
 	if len(f.Genres) > 0 {
 		v.Genres = []genreChip{{"All", forYouPath("", ""), f.Genre == ""}}

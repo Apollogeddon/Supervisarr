@@ -24,7 +24,9 @@ import (
 const (
 	feedEvery   = 24 * time.Hour
 	feedRetry   = time.Hour
-	feedTimeout = 15 * time.Minute
+	feedTimeout = 30 * time.Minute
+	// feedVersion goes up when a feed has something new, so that an older one is made again at once.
+	feedVersion = 1
 	// readAgain is when what was read about a title is out of date.
 	readAgain = 30 * 24 * time.Hour
 	// learnFrom is how far back watch history says something about taste.
@@ -59,6 +61,8 @@ const (
 	maxLikely  = 300
 	maxShelves = 12
 	perShelf   = 15
+	// perGenre is how many are read of each shelf of a genre.
+	perGenre = 30
 	// onList is how many are read of a shelf of titles that aren't out yet.
 	onList = 100
 	// readNew is when what was read about a title is out of date that came out within newlyOut, or hasn't yet.
@@ -86,8 +90,9 @@ type ForYou struct {
 }
 
 type savedFeed struct {
-	Rows   []feed.Row
-	Genres []feed.Genre
+	Version int
+	Rows    []feed.Row
+	Genres  []feed.Genre
 	// Shown is when each title was first suggested, by its kind and ID.
 	Shown map[string]time.Time
 }
@@ -114,11 +119,8 @@ func (s *Supervisor) ForYou(ctx context.Context, genre string) (ForYou, error) {
 	out.NotLive = map[feed.Key]bool{}
 	out.Rows = unmarked(saved.Rows, marked)
 	for _, g := range saved.Genres {
-		rows := unmarked(g.Rows, marked)
 		if strings.EqualFold(g.Name, genre) {
-			out.Rows, out.Genre = rows, g.Name
-		} else if len(rows) == 0 {
-			continue
+			out.Rows, out.Genre = unmarked(g.Rows, marked), g.Name
 		}
 		out.Genres = append(out.Genres, g.Name)
 	}
@@ -274,7 +276,10 @@ func (s *Supervisor) KeepForYou(ctx context.Context) {
 		return
 	}
 	for {
-		_, at, err := s.store.Feed(ctx)
+		saved, at, err := s.savedFeed(ctx)
+		if saved.Version < feedVersion {
+			at = time.Time{}
+		}
 		wait := at.Add(feedEvery).Sub(s.now())
 		if err == nil && wait <= 0 {
 			wait = feedEvery
@@ -352,7 +357,7 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Rows, out.Genres = made.Rows, made.Genres
+	out.Version, out.Rows, out.Genres = feedVersion, made.Rows, made.Genres
 	for _, row := range out.all() {
 		for i := range row.Picks {
 			row.Picks[i].People = nil // only the ranking needs them
@@ -730,6 +735,7 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 	in := feed.Input{
 		Now: l.now(), Titles: map[feed.Key]feed.Title{}, Shown: map[feed.Key]time.Time{},
 		Waiting: map[string]time.Time{}, Library: map[feed.Key]feed.Title{}, Listed: map[feed.Key]bool{},
+		Found: map[string][]feed.Title{},
 	}
 	hidden := l.hidden()
 	for _, t := range l.tastes() {
@@ -942,7 +948,15 @@ func (l *learner) build(ctx context.Context, in *feed.Input) (savedFeed, error) 
 			}
 		}
 		from = nil
-		for _, row := range rowsOf(*in).all() {
+		made := rowsOf(*in)
+		found, err := l.genres(ctx, in, made.Genres, hidden)
+		if err != nil {
+			return savedFeed{}, err
+		}
+		if found {
+			made = rowsOf(*in)
+		}
+		for _, row := range made.all() {
 			for _, p := range row.Picks {
 				from = append(from, p.Title)
 			}
@@ -995,6 +1009,37 @@ func (s *Supervisor) discover(ctx context.Context) []plex.Shelf {
 	return shelves
 }
 
+// genres looks on Plex for titles of the genres that it hasn't yet, and reports whether there were any.
+func (l *learner) genres(ctx context.Context, in *feed.Input, genres []feed.Genre, hidden map[feed.Key]bool) (bool, error) {
+	found := false
+	for _, g := range genres {
+		if _, ok := in.Found[g.Name]; ok {
+			continue
+		}
+		in.Found[g.Name] = nil
+		shelves, err := retried(ctx, l.Supervisor, func() ([]plex.Shelf, error) { return l.plex.GenreShelves(ctx, g.Name) })
+		if err != nil {
+			l.log.Warn("could not read what Plex has of a genre", "genre", g.Name, "err", err)
+			continue
+		}
+		shelves = slices.DeleteFunc(shelves, func(s plex.Shelf) bool { return slices.Contains(otherShelves, path.Base(s.Key)) })
+		for _, key := range l.onShelves(ctx, shelves, perGenre, hidden) {
+			a, err := l.about(ctx, key.ID)
+			if err != nil {
+				return false, err
+			}
+			if a.Title != "" && l.suggestable(key, a) {
+				in.Found[g.Name], found = append(in.Found[g.Name], newTitle(key, a)), true
+			}
+		}
+	}
+	return found, nil
+}
+
+// otherShelves are those of a genre that say nothing about how good a title is: what Plex streams
+// itself, and a few at random.
+var otherShelves = []string{"on-plex", "random"}
+
 // soonShelves are those of what isn't out yet, by how the last part of their keys starts.
 var soonShelves = []string{"highly-anticipated-movies", "coming-soon"}
 
@@ -1025,15 +1070,20 @@ func (s *Supervisor) toCome(ctx context.Context, shelves []plex.Shelf, hidden ma
 // popular returns what is on the shelves of Plex's own Discover page. The feed can do without, so
 // a failure is only logged.
 func (s *Supervisor) popular(ctx context.Context, shelves []plex.Shelf, hidden map[feed.Key]bool) []feed.Key {
-	var lists [][]feed.Key
 	// The others are for a season or a theme.
 	others := slices.DeleteFunc(slices.Clone(shelves), trending)
 	shelves = append(slices.DeleteFunc(shelves, func(s plex.Shelf) bool { return !trending(s) }), others...)
+	return s.onShelves(ctx, shelves, perShelf, hidden)
+}
+
+// onShelves returns the first titles of each shelf, those that come first on any of them first.
+func (s *Supervisor) onShelves(ctx context.Context, shelves []plex.Shelf, most int, hidden map[feed.Key]bool) []feed.Key {
+	var lists [][]feed.Key
 	for _, shelf := range shelves {
 		if len(lists) == maxShelves {
 			break
 		}
-		items, err := retried(ctx, s, func() ([]plex.Item, error) { return s.plex.OnShelf(ctx, shelf, perShelf) })
+		items, err := retried(ctx, s, func() ([]plex.Item, error) { return s.plex.OnShelf(ctx, shelf, most) })
 		if err != nil {
 			s.log.Warn("could not read what is popular on Plex", "shelf", shelf.Title, "err", err)
 			continue
@@ -1118,7 +1168,9 @@ func genreNames(name string) []string {
 	case "Action & Adventure", "Action/Adventure":
 		return []string{"Action", "Adventure"}
 	case "Sci-Fi & Fantasy":
-		return []string{"Science Fiction", "Fantasy"}
+		return []string{"Sci-Fi", "Fantasy"}
+	case "Science Fiction":
+		return []string{"Sci-Fi"}
 	case "Talk Show":
 		return []string{"Talk"}
 	case "War & Politics":
