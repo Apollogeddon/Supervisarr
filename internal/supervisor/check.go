@@ -178,7 +178,7 @@ func (s *Supervisor) passed(ctx context.Context, hash string) error {
 // believed reports whether to act on a fault. A client that has the wrong idea of its torrents would
 // otherwise cost every download, and every good release with them.
 func (s *Supervisor) believed(ctx context.Context, f fault) (bool, error) {
-	files, err := s.torrents.Files(ctx, noTorrent)
+	files, err := s.torrentsOf(ctx).Files(ctx, noTorrent)
 	if err != nil && !errors.Is(err, qbit.ErrNotFound) {
 		return false, err
 	}
@@ -223,7 +223,7 @@ func (s *Supervisor) doubt(ctx context.Context, f fault) error {
 // Radarr and Sonarr look at a new download after a few seconds, so this can't wait for the next pass.
 // It returns errTurnedDown when another release is to be grabbed instead.
 func (s *Supervisor) settle(ctx context.Context, t store.Target, r arr.Release, had func(hash string) bool) error {
-	if s.torrents == nil || r.Protocol == "usenet" {
+	if s.torrentsOf(ctx) == nil || r.Protocol == "usenet" {
 		return nil
 	}
 	err := s.settleFiles(ctx, t, r, had)
@@ -444,7 +444,7 @@ func (s *Supervisor) queuedItem(ctx context.Context, d grabbed) (item, bool, err
 
 // checkQueued looks at the files of the downloads whose files weren't known when they were grabbed.
 func (s *Supervisor) checkQueued(ctx context.Context, lib *library) error {
-	if s.torrents == nil {
+	if s.torrentsOf(ctx) == nil {
 		return nil
 	}
 	films, err := s.queuedFilms(ctx, lib)
@@ -545,7 +545,7 @@ func (s *Supervisor) checkOne(ctx context.Context, d grabbed) error {
 	if at, err := s.store.LastSearch(ctx, s.checkedKey(ctx, d.hash)); err != nil || !at.IsZero() {
 		return err
 	}
-	files, err := s.torrents.Files(ctx, d.hash)
+	files, err := s.torrentsOf(ctx).Files(ctx, d.hash)
 	if errors.Is(err, qbit.ErrNotFound) {
 		return nil // not a torrent, or not in this client
 	}

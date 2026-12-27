@@ -44,6 +44,8 @@ type titlePage struct {
 	KeepSays   string
 	IsKept     bool // it's its app's, so the buttons for a stream don't apply
 	Waiting    []waiting
+	Missing    string      // the label of the button that has its app look for what isn't there, or ""
+	OtherCopy  bool        // a download can be replaced by another copy
 	Wants      *seasonPick // what Sonarr gets of a show that is kept, or nil when that can't be chosen here
 	Space      *space      // what keeping it takes, or nil when that isn't known
 }
@@ -110,6 +112,7 @@ type start struct {
 	ID    int
 	Name  string
 	Swaps bool // whether there is a copy to swap
+	Only  bool // whether that is all there is to do with it
 }
 
 type episodeState struct {
@@ -182,12 +185,23 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		p.IsKept = true
 		p.Lead, p.More = keptLead(d, now)
 	}
-	for _, w := range d.Waiting {
-		p.Waiting = append(p.Waiting, newWaiting(w, d.NotLive))
-	}
 	p.Wants = newWants(d)
 	p.Swap = newSwapping(d, now)
-	p.CanSwap = d.CanSwap() && !d.Kept && !d.NotLive && (p.Swap == nil || p.Swap.Over)
+	free := !d.NotLive && (p.Swap == nil || p.Swap.Over)
+	// A download of a title that is kept has a button of its own for that.
+	p.CanSwap = free && d.CanSwap() && (!d.Kept || d.Has(supervisor.Ready))
+	for _, w := range d.Waiting {
+		one := newWaiting(w, d.NotLive)
+		if free && d.Kept && !w.Refused && !w.Working {
+			one.Copies, p.OtherCopy = fixPath(w.Kind, w.Hash)+"/copies", true
+		}
+		p.Waiting = append(p.Waiting, one)
+	}
+	if d.Kept && d.Missing > 0 && free {
+		if p.Missing = "Look for it now"; d.Kind != "movie" {
+			p.Missing = "Get missing episodes"
+		}
+	}
 	canStart := d.CanStart && !d.NotLive
 	total := 0
 	for _, s := range d.Seasons {
@@ -201,7 +215,10 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
 			if canStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
-				square.Start = &start{e.ID, fmt.Sprintf("season %d, episode %d", s.Number, e.Number), p.CanSwap && (e.State == supervisor.Ready || e.State == supervisor.Coming)}
+				square.Start = &start{ID: e.ID, Name: fmt.Sprintf("season %d, episode %d", s.Number, e.Number), Swaps: p.CanSwap && (e.State == supervisor.Ready || e.State == supervisor.Coming)}
+			}
+			if d.Kept && p.CanSwap && e.State == supervisor.Ready {
+				square.Start = &start{ID: e.ID, Only: true}
 			}
 			out.Episodes = append(out.Episodes, square)
 		}

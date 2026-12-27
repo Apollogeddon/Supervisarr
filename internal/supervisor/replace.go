@@ -196,7 +196,7 @@ func (s *Supervisor) step(ctx context.Context, key string) error {
 		}
 		return nil
 	}
-	ctx = s.forID(ctx, r.Kind, r.Known, r.Title)
+	ctx = forTheirs(s.forID(ctx, r.Kind, r.Known, r.Title), r.Theirs)
 	if s.dry(ctx) || key != s.swapKey(ctx, r.Kind, r.ID) {
 		return nil // it goes on when the title is live again
 	}
@@ -251,6 +251,15 @@ func (m *mover) app() *arr.Client {
 		return &m.sonarr.Client
 	}
 	return nil
+}
+
+// copiesOf reads what there is of the title, as long as the same app or supervisarr still looks after it.
+func (m *mover) copiesOf(ctx context.Context, kind string, id int) (copies, error) {
+	o, err := m.Supervisor.copiesOf(ctx, kind, id)
+	if err == nil && o.theirs != m.swap.Theirs {
+		return o, ErrUnknownTitle
+	}
+	return o, err
 }
 
 func (m *mover) name(u store.Moving) string {
@@ -378,6 +387,11 @@ func (m *mover) moved(ctx context.Context, u *store.Moving) error {
 			}
 		}
 	}
+	if m.swap.Theirs {
+		if err := m.leaveAlone(ctx, *u); err != nil {
+			return err
+		}
+	}
 	u.State = store.Moved
 	m.leave(u.Hash)
 	return nil
@@ -392,7 +406,7 @@ func (m *mover) leave(hash string) {
 
 // get grabs the release of a part.
 func (m *mover) get(ctx context.Context, p *store.Part) error {
-	if m.now().Sub(p.Tried) < tryAgain || m.noRoom(m.swap.Kind) {
+	if m.now().Sub(p.Tried) < tryAgain || !m.swap.Theirs && m.noRoom(m.swap.Kind) {
 		return nil
 	}
 	p.Grabbed = m.now()
@@ -552,6 +566,7 @@ func (m *mover) wantAgain(ctx context.Context, units []store.Moving) error {
 // giveUp ends what hasn't moved yet of a part. The old copies stay.
 func (m *mover) giveUp(ctx context.Context, p *store.Part, o copies, state string) error {
 	var keys []string
+	var without []store.Moving
 	for i := range p.Moving {
 		u := &p.Moving[i]
 		if u.Over() {
@@ -560,10 +575,16 @@ func (m *mover) giveUp(ctx context.Context, p *store.Part, o copies, state strin
 		u.State = state
 		if h, _ := o.of(u.Episode); h.file == 0 {
 			keys = append(keys, m.searchKey(ctx, *u)) // there's nothing to keep, so it's looked for as before
+			without = append(without, *u)
 		}
 	}
 	if err := m.store.ForgetSearches(ctx, keys...); err != nil {
 		return err
+	}
+	if m.swap.Theirs {
+		if err := m.findAgainByApp(ctx, without); err != nil {
+			return err
+		}
 	}
 	return m.end(ctx, p, o)
 }
@@ -637,7 +658,7 @@ func (m *mover) clearMoved(ctx context.Context, p *store.Part) error {
 			return err
 		}
 	}
-	if m.swap.Kind == kindShow && p.Path != "" && p.Release.FullSeason {
+	if m.swap.Kind == kindShow && p.Path != "" && p.Release.FullSeason && !m.swap.Theirs {
 		return m.store.KeepPack(ctx, m.swapKey(ctx, kindShow, m.swap.ID), store.Pack{Hash: p.Hash, Name: p.Release.Title, Path: p.Path})
 	}
 	return nil
@@ -673,11 +694,11 @@ func (m *mover) dropNew(ctx context.Context, p *store.Part, o copies) error {
 	if stays, err := m.mustStay(ctx, m.swap.Kind, m.swap.ID, d.hash); err != nil || stays {
 		return err
 	}
-	ours, err := m.store.LastSearch(ctx, newKey(d.hash))
+	ours, err := m.store.LastSearch(ctx, m.newKey(ctx, d.hash))
 	if err != nil || ours.IsZero() {
 		return err
 	}
-	return m.torrents.Delete(ctx, d.hash)
+	return m.torrentsOf(ctx).Delete(ctx, d.hash)
 }
 
 // abandon drops a swap of a title that supervisarr doesn't manage any more. The old torrents stay, and so
@@ -769,6 +790,11 @@ func (m *mover) dropOld(ctx context.Context, hash string) (done bool, err error)
 			}
 		}
 	}
+	if m.swap.Theirs {
+		if old.past, err = m.pastOf(ctx, m.swap.Kind, m.swap.ID); err != nil {
+			return false, err
+		}
+	}
 	return m.dropUnused(ctx, old, func(ours time.Time) (bool, error) {
 		if maybe, err := m.untraced(ctx, m.swap.Kind, m.swap.ID, ours); err != nil || maybe {
 			return maybe, err
@@ -783,14 +809,15 @@ func (m *mover) dropOld(ctx context.Context, hash string) (done bool, err error)
 type leftover struct {
 	kind, title string
 	hash, name  string
-	key         string // what the packs of the title are kept under
+	past        arr.Past // of the title, if its app looks after it
+	key         string   // what the packs of the title are kept under
 }
 
 // dropUnused removes a torrent if supervisarr brought it and nothing uses it. mayUse has the last word on
 // whether the title still does, given when the torrent was grabbed. It reports whether that is settled,
 // either way.
 func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(ours time.Time) (bool, error)) (done bool, err error) {
-	if s.torrents == nil {
+	if s.torrentsOf(ctx) == nil {
 		return true, nil
 	}
 	if !s.useLock.TryLock() {
@@ -798,7 +825,7 @@ func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(o
 	}
 	defer s.useLock.Unlock()
 	hash := old.hash
-	ours, err := s.store.LastSearch(ctx, newKey(hash))
+	ours, err := s.broughtAt(ctx, old.past, hash)
 	if err != nil || ours.IsZero() {
 		return err == nil, err
 	}
@@ -830,13 +857,13 @@ func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(o
 	if elsewhere, err := s.store.PackElsewhere(ctx, hash, old.key); err != nil || elsewhere {
 		return err == nil, err
 	}
-	if _, err := s.torrents.Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
+	if _, err := s.torrentsOf(ctx).Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
 		return true, s.store.ForgetPack(ctx, hash)
 	} else if err != nil {
 		return false, err
 	}
 	err = s.act(ctx, "remove old", old.kind, old.title, "nothing uses it any more: "+old.name, func() error {
-		return errors.Join(s.torrents.Delete(ctx, hash), s.store.ForgetPack(ctx, hash))
+		return errors.Join(s.torrentsOf(ctx).Delete(ctx, hash), s.store.ForgetPack(ctx, hash))
 	})
 	return err == nil, err
 }

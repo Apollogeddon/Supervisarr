@@ -25,6 +25,7 @@ type waiting struct {
 	supervisor.Waiting
 	Of, Text, Tone string // which episodes it's for, and how it's going
 	Fix            string // the page that deals with it, or ""
+	Copies         string // where other copies to have instead are listed, or ""
 	CanCancel      bool
 }
 
@@ -303,6 +304,13 @@ func newAsk(what, title string, streams bool) ask {
 	switch what {
 	case "search":
 		return ask{"Search for " + title + " now?", "supervisarr asks your indexers right away, instead of waiting for the next try. If there is a good copy, it starts getting it."}
+	case "missing":
+		app := "Sonarr"
+		what := "It looks for the episodes that are out and that you don't have, also any you deleted, and downloads them for good."
+		if streams {
+			app, what = "Radarr", "It downloads the film for good once it finds it."
+		}
+		return ask{"Have " + app + " look for " + title + "?", what}
 	case "again":
 		return ask{"Get " + title + " again?", "What you deleted is looked for and fetched again."}
 	case "stop":

@@ -258,6 +258,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case errors.Is(err, supervisor.ErrSwapping):
 			refuse(http.StatusConflict, failure{What: "A swap is on its way already", Instead: "Stop that one first to pick another copy."})
 			return
+		case errors.Is(err, supervisor.ErrNoRoom):
+			refuse(http.StatusConflict, failure{What: "There isn't enough free space for another copy", Instead: "Nothing was changed. The copy you have stays until the new one is in place, so there has to be room for both."})
+			return
 		case errors.Is(err, supervisor.ErrNoSeason):
 			refuse(http.StatusConflict, failure{What: "The show has no such season any more", Instead: "Nothing was changed. Open its page again to see what there is now."})
 			return

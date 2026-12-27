@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -236,6 +237,8 @@ func (s *Supervisor) OfferSwap(ctx context.Context, kind string, id int, scope S
 	}
 	out.TitleStatus = TitleStatus{Kind: kind, ID: id, Title: p.Title}
 	out.Current, out.Names, out.UpTo = p.around.about(), p.around.names, upTo
+	ctx = forTheirs(ctx, p.theirs)
+	there := s.inTheirClient(ctx)
 	out.Ours = map[string]bool{}
 	for _, h := range p.have {
 		out.Have = append(out.Have, h.about())
@@ -243,12 +246,12 @@ func (s *Supervisor) OfferSwap(ctx context.Context, kind string, id int, scope S
 			out.About = append(out.About, h.about())
 		}
 		hash := strings.ToLower(h.from.Hash)
-		if _, known := out.Ours[hash]; !known && hash != "" && s.torrents != nil {
-			ours, err := s.store.LastSearch(ctx, newKey(hash))
+		if _, known := out.Ours[hash]; !known && hash != "" && s.torrentsOf(ctx) != nil {
+			ours, err := s.broughtAt(ctx, p.past, hash)
 			if err != nil {
 				return out, err
 			}
-			out.Ours[hash] = !ours.IsZero()
+			out.Ours[hash] = !ours.IsZero() && there(hash)
 		}
 	}
 	return out, s.offer(ctx, &p, &out)
@@ -353,7 +356,12 @@ func (s *Supervisor) chosen(ctx context.Context, p *picker, pick Picked) (Choice
 
 // startSwap notes a swap, for the next step to begin with.
 func (s *Supervisor) startSwap(ctx context.Context, p picker, c Choice, never bool) error {
-	r := store.Replacing{Kind: p.kind, ID: p.id, Title: p.Title, Known: appID(p.kind, p.Details), Never: never, Parts: p.parts(c)}
+	r := store.Replacing{Kind: p.kind, ID: p.id, Title: p.Title, Known: appID(p.kind, p.Details), Never: never, Parts: p.parts(c), Theirs: p.theirs}
+	if p.theirs {
+		if ok, err := s.fits(ctx, p.kind, p.folder, c.Size()); err != nil || !ok {
+			return cmp.Or(err, ErrNoRoom)
+		}
+	}
 	if s.dry(ctx) {
 		return s.act(ctx, "replace", p.kind, p.Title, "you chose "+c.Parts[0].Title, nil)
 	}
@@ -434,7 +442,11 @@ func (s *Supervisor) lookForSwap(ctx context.Context, key string, r store.Replac
 	if !ok {
 		return s.act(ctx, "wait to swap", r.Kind, r.Title, "no other copy that your rules like", nil)
 	}
-	return s.startSwap(ctx, p, c, r.Never)
+	err = s.startSwap(ctx, p, c, r.Never)
+	if errors.Is(err, ErrNoRoom) {
+		return s.act(ctx, "wait to swap", r.Kind, r.Title, "not enough free space for "+c.Parts[0].Title, nil)
+	}
+	return err
 }
 
 // huntNow searches for everything that a picker is after, and returns the best that the rules like and that has

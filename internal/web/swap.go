@@ -197,7 +197,7 @@ func newOfferPage(o supervisor.Offered) offerPage {
 // forFix has the dialog ask for a copy in place of a download, which is all that it's about.
 func (p *offerPage) forFix(hash string) {
 	p.Title, p.Fix, p.Scope, p.Seasons, p.Episodes = "Try another copy", hash, "", nil, nil
-	p.Have = "The copy you pick is downloaded, and takes the place of the one that didn't work."
+	p.Have = "The copy you pick is downloaded, and takes the place of this one."
 }
 
 // searching says how the searches are going.

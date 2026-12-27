@@ -87,6 +87,12 @@ main.addEventListener("click", (event) => {
       opener.closest("dialog")?.close();
       first ??= dialog.querySelector(".offer").cloneNode(true);
       dialog.querySelector(".offer").replaceWith(first.cloneNode(true));
+      // It's also for a download, which has other copies of its own.
+      const title = dialog.querySelector("#swap-title");
+      dialog.dataset.own ??= dialog.dataset.from;
+      dialog.dataset.named ??= title.textContent;
+      dialog.dataset.from = opener.dataset.from ?? dialog.dataset.own;
+      title.textContent = opener.dataset.title ?? dialog.dataset.named;
       offer(dialog, new URLSearchParams(episode ? { episode } : {}));
     }
     return dialog.showModal();

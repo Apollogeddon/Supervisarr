@@ -631,7 +631,7 @@ func (s *Supervisor) namesOf(ctx context.Context, kind string, id int, q arr.Que
 
 // fixPicker chooses among other copies of what a download was grabbed for, for a title that its app looks after.
 func (s *Supervisor) fixPicker(ctx context.Context, kind string, q arr.Queued, of subject) (picker, error) {
-	o := copies{Details: of.Details, kind: kind, id: of.id, episodes: map[int]arr.Episode{}}
+	o := copies{Details: of.Details, kind: kind, id: of.id, episodes: map[int]arr.Episode{}, theirs: true}
 	names, err := s.namesOf(ctx, kind, of.id, q)
 	if err != nil {
 		return picker{}, err
@@ -656,7 +656,7 @@ func (s *Supervisor) fixPicker(ctx context.Context, kind string, q arr.Queued, o
 	if len(o.have) == 0 {
 		return picker{}, ErrNothingToSwap
 	}
-	p := picker{copies: o, around: o.have[0], min: s.cfg.Releases.MinSeeders, partly: s.worthIt(0, 1), theirs: true}
+	p := picker{copies: o, around: o.have[0], min: s.cfg.Releases.MinSeeders, partly: s.worthIt(0, 1)}
 	p.first = o.about("", p.around)
 	return p, nil
 }

@@ -21,6 +21,7 @@ type living struct {
 	*harness
 	client *fakeTorrents
 	fileID int
+	more   obj // of the title
 }
 
 func (l *living) past(kind, name, hash string, episode int, path string) {
@@ -42,17 +43,24 @@ func lists(progress float64, names ...string) []obj {
 // the hash that it maps to.
 func newLiving(t *testing.T, film bool, client bool, episodes map[int]string) *living {
 	t.Helper()
-	l := &living{fakeArr: &fakeArr{names: map[string]obj{}}, client: &fakeTorrents{more: map[string][]obj{}}, fileID: 100}
+	return livingWith(t, film, client, episodes, nil, func(*living, *config.Config) {})
+}
+
+// livingWith is newLiving with more about the title and the config.
+func livingWith(t *testing.T, film bool, client bool, episodes map[int]string, more obj, also func(*living, *config.Config)) *living {
+	t.Helper()
+	l := &living{more: more, fakeArr: &fakeArr{names: map[string]obj{}}, client: &fakeTorrents{more: map[string][]obj{}}, fileID: 100}
 	change := func(c *config.Config) {
 		if client {
 			c.TorrentClient.URL = l.client.serve(t)
 		}
+		also(l, c)
 	}
 	if film {
-		l.titles = []obj{movie(1, obj{"qualityProfileId": 2})}
+		l.titles = []obj{movie(1, with(obj{"qualityProfileId": 2}, more))}
 		l.harness = newHarness(t, l.fakeArr, nil, []string{"m1"}, change)
 	} else {
-		l.titles = []obj{series(1, obj{"qualityProfileId": 2})}
+		l.titles = []obj{series(1, with(obj{"qualityProfileId": 2}, more))}
 		l.harness = newHarness(t, nil, l.fakeArr, []string{"s1"}, change)
 	}
 	ids := []int{}
@@ -72,8 +80,10 @@ func newLiving(t *testing.T, film bool, client bool, episodes map[int]string) *l
 		}
 		l.past("grabbed", name, hash, id, "")
 		l.has(id, name, hash, fmt.Sprintf("/dl/%s/%d.mkv", name, id))
-		if err := l.store.SetSearched(t.Context(), newKey(hash), l.clock); err != nil {
-			t.Fatal(err)
+		if more == nil { // its app grabs what it looks after
+			if err := l.store.SetSearched(t.Context(), l.newKey(t.Context(), hash), l.clock); err != nil {
+				t.Fatal(err)
+			}
 		}
 		l.client.more[hash] = lists(1, name+"/x.mkv")
 	}
@@ -109,7 +119,7 @@ func (l *living) has(id int, name, hash, path string) {
 	l.fileID++
 	l.past("downloadFolderImported", name, hash, id, path)
 	if id == 0 {
-		l.titles = []obj{movie(1, obj{"qualityProfileId": 2, "hasFile": true, "movieFile": obj{"id": l.fileID}})}
+		l.titles = []obj{movie(1, with(obj{"qualityProfileId": 2, "hasFile": true, "movieFile": obj{"id": l.fileID}}, l.more))}
 		return
 	}
 	for _, e := range l.episodes {
@@ -182,7 +192,7 @@ func (l *living) swapTo(t *testing.T, parts ...store.Part) string {
 			parts[i].Moving[j] = h.moving()
 		}
 	}
-	if err := l.begin(ctx, store.Replacing{Kind: kind, ID: 1, Title: o.Title, Known: known, Parts: parts}); err != nil {
+	if err := l.begin(ctx, store.Replacing{Kind: kind, ID: 1, Title: o.Title, Known: known, Parts: parts, Theirs: o.theirs}); err != nil {
 		t.Fatal(err)
 	}
 	return kind + "/1"

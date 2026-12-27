@@ -29,6 +29,7 @@ type Series struct {
 	Tags      []int     `json:"tags"`
 	Added     time.Time `json:"added"`
 	Monitored bool      `json:"monitored"`
+	Path      string    `json:"path"`
 	Profile   int       `json:"qualityProfileId"`
 	// NewItems is "none" when Sonarr is to leave out seasons that it hears of later.
 	NewItems string `json:"monitorNewItems"`
@@ -159,15 +160,23 @@ func (s *Sonarr) Monitor(ctx context.Context, id int, m Monitoring) error {
 		return err
 	}
 	// Last, as a season that changes takes its episodes along.
-	for on, ids := range map[bool][]int{true: m.On, false: m.Off} {
-		if len(ids) == 0 {
-			continue
-		}
-		if err := s.do(ctx, callTimeout, http.MethodPut, "episode/monitor", nil, map[string]any{"episodeIds": ids, "monitored": on}, nil); err != nil {
-			return err
-		}
+	if err := s.MonitorEpisodes(ctx, m.On, true); err != nil {
+		return err
 	}
-	return nil
+	return s.MonitorEpisodes(ctx, m.Off, false)
+}
+
+// MonitorEpisodes changes whether Sonarr downloads some episodes by itself.
+func (s *Sonarr) MonitorEpisodes(ctx context.Context, ids []int, on bool) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.do(ctx, callTimeout, http.MethodPut, "episode/monitor", nil, map[string]any{"episodeIds": ids, "monitored": on}, nil)
+}
+
+// StartEpisodeSearch has Sonarr find some episodes by itself.
+func (s *Sonarr) StartEpisodeSearch(ctx context.Context, ids []int) error {
+	return s.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "EpisodeSearch", "episodeIds": ids}, nil)
 }
 
 // StartSeasonSearch has Sonarr find what a season lacks by itself.

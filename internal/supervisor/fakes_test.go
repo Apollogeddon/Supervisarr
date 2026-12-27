@@ -232,7 +232,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 		}
 		what, _, _ := strings.Cut(path, "/")
 		if r.Method == http.MethodDelete && (what == "queue" || what == "moviefile" || what == "episodefile") {
-			f.writes = append(f.writes, "DELETE "+path+"?"+r.URL.RawQuery)
+			f.writes, f.bodies = append(f.writes, "DELETE "+path+"?"+r.URL.RawQuery), append(f.bodies, nil)
 			if f.onDelete != nil {
 				f.onDelete()
 			}

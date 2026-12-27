@@ -120,7 +120,7 @@ func TestFixButtons(t *testing.T) {
 func TestOfferFix(t *testing.T) {
 	f := &fakeSource{offered: aFilm()}
 	_, body, _ := send(t, f, get("/fix/movie/AB/copies"))
-	has(t, body, true, `action="/fix/copy"`, `name="hash" value="AB"`, "Get this copy", "Never pick the copy that didn't work again", "Try another copy")
+	has(t, body, true, `action="/fix/copy"`, `name="hash" value="AB"`, "Get this copy", "Never pick the copy it replaces again", "Try another copy")
 	has(t, body, false, `action="/swap"`, `name="never" value="yes" checked`)
 	f.offered.Choices, f.offered.TurnedDown = nil, nil
 	_, body, _ = send(t, f, get("/fix/movie/AB/copies"))
@@ -143,8 +143,30 @@ func TestKeptPage(t *testing.T) {
 	f := &fakeSource{kept: &d, err: supervisor.ErrUnknownTitle}
 	_, body, _ := send(t, f, get("/title/series/4"))
 	has(t, body, true, "You have 2 of the 6 episodes that are out.", "Sonarr is looking for one episode.", `<li class="stuck"`, `<li class="skipped"`, "Not being fetched",
-		`href="/fix/series/AB"`, "Season 2, episode 2", "On its way, 40%", "Cancel this download?", `name="hash" value="CD"`, "Adding the files as you matched them", "41 GB")
-	has(t, body, false, `action="/search"`, `action="/again"`, `data-opens="swap"`, `data-opens="start-from"`, `name="hash" value="AB"`, `name="hash" value="EF"`)
+		`href="/fix/series/AB"`, "Season 2, episode 2", "On its way, 40%", "Cancel this download?", `name="hash" value="CD"`, "Adding the files as you matched them", "41 GB",
+		`id="swap"`, `>Swap</button>`, `data-opens="swap" data-from="/fix/series/CD/copies"`, "Pick one you have to swap its copy", `data-opens="swap" data-episode="0"`)
+	has(t, body, false, `action="/search"`, `action="/again"`, `/fix/series/AB/copies`, `/fix/series/EF/copies`, `data-opens="start-from"`, `data-opens="start-here"`, `name="hash" value="AB"`, `name="hash" value="EF"`)
+}
+
+func TestKeptPageGetsWhatIsMissing(t *testing.T) {
+	film := supervisor.Details{Kept: true, Missing: 1, TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 4, Title: "Quiet Harbour", State: supervisor.Looking}}
+	f := &fakeSource{kept: &film, err: supervisor.ErrUnknownTitle}
+	_, body, _ := send(t, f, get("/title/movie/4"))
+	has(t, body, true, `action="/again"`, "Look for it now", "Have Radarr look for Quiet Harbour?")
+	has(t, body, false, `id="swap"`)
+	film.State, film.Missing = supervisor.Ready, 0
+	_, body, _ = send(t, f, get("/title/movie/4"))
+	has(t, body, true, `data-opens="swap"`, `id="swap"`, `data-from="/swap/movie/4"`)
+	has(t, body, false, `action="/again"`)
+	show := supervisor.Details{Kept: true, Missing: 2, TitleStatus: supervisor.TitleStatus{
+		Kind: "series", ID: 4, Title: "Harbour Lights", State: supervisor.Ready, Seasons: []supervisor.Season{{Number: 1, Episodes: episodes(supervisor.Ready, supervisor.Deleted, supervisor.Deleted)}},
+	}}
+	f.kept = &show
+	_, body, _ = send(t, f, get("/title/series/4"))
+	has(t, body, true, `action="/again"`, "Get missing episodes", "Have Sonarr look for Harbour Lights?", `>Swap</button>`)
+	show.Swap = &supervisor.SwapState{Rows: []supervisor.SwapRow{{Going: true}}}
+	_, body, _ = send(t, f, get("/title/series/4"))
+	has(t, body, false, `id="swap"`, `data-opens="swap"`, `action="/again"`)
 }
 
 // Every button that does something asks first, but for Undo.
