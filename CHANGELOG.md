@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.18.0...v0.19.0) (2026-12-27)
+
+
+### Features
+
+* rows of what is out now, and what is to come ([#53](https://github.com/Apollogeddon/Supervisarr/issues/53)) ([fb8e78a](https://github.com/Apollogeddon/Supervisarr/commit/fb8e78ab480f7edf614674690aa1e51405e566f5))
+
 ## [0.18.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.17.0...v0.18.0) (2026-12-27)
 
 
