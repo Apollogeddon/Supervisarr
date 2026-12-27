@@ -173,6 +173,7 @@ func (h *harness) suggested(t *testing.T) []string {
 func lastSeen(daysAgo int) int64 { return testNow.AddDate(0, 0, -daysAgo).Unix() }
 
 func TestForYouLeavesOutWhatYouKnow(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{
 		held:      []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil)},
 		watchlist: []string{"f3"},
@@ -203,6 +204,7 @@ func TestForYouLeavesOutWhatYouKnow(t *testing.T) {
 }
 
 func TestForYouLearnsFromTheWatchlistAlone(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{watchlist: []string{"s1"}, similar: map[string][]string{"s1": {"s2", "s3", "s4"}}}
 	h := f.harness(t, nil, &fakeArr{}, func(c *config.Config) { c.Plex.URL = "" })
 	h.refresh(t)
@@ -210,6 +212,7 @@ func TestForYouLearnsFromTheWatchlistAlone(t *testing.T) {
 }
 
 func TestForYouReadsAboutATitleOnce(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{watchlist: []string{"f1"}, similar: map[string][]string{"f1": {"f2", "f3", "f4"}}}
 	h := f.harness(t, &fakeArr{}, nil, nil)
 	h.refresh(t)
@@ -233,6 +236,7 @@ func some(t *testing.T, change func(*config.Config)) (*fakeCatalogue, *harness) 
 }
 
 func TestAnswersToSuggestions(t *testing.T) {
+	t.Parallel()
 	f, h := some(t, nil)
 	ctx := t.Context()
 	for _, err := range []error{
@@ -264,6 +268,7 @@ func TestAnswersToSuggestions(t *testing.T) {
 }
 
 func TestDryRunAddsNothing(t *testing.T) {
+	t.Parallel()
 	f, h := some(t, func(c *config.Config) { c.DryRun = true })
 	if err := h.AddSuggested(t.Context(), "movie", "f2"); !errors.Is(err, ErrDryRun) {
 		t.Errorf("got %v", err)
@@ -280,6 +285,7 @@ func TestDryRunAddsNothing(t *testing.T) {
 
 // The page asks Plex nothing to say which can be added.
 func TestSaysWhichSuggestionsAreLive(t *testing.T) {
+	t.Parallel()
 	for entry, want := range map[string]int{"tmdb:2": 4, "title f3": 4, "tvdb:2": 5} {
 		f, h := some(t, only(entry))
 		asked := len(f.asked)
@@ -298,6 +304,7 @@ func TestSaysWhichSuggestionsAreLive(t *testing.T) {
 }
 
 func TestOnlyLiveSuggestionsAreAdded(t *testing.T) {
+	t.Parallel()
 	f, h := some(t, only("tmdb:2"))
 	for id, tmdb := range map[string]int{"f2": 2, "f3": 3} {
 		if err := h.store.SavePlexIDs(t.Context(), id, tmdb, 0); err != nil {
@@ -314,6 +321,7 @@ func TestOnlyLiveSuggestionsAreAdded(t *testing.T) {
 }
 
 func TestKeepsTheLastGoodFeed(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"/library/sections/watchlist", "/library/sections", "/status", "/library/metadata"} {
 		t.Run(path, func(t *testing.T) {
 			f, h := some(t, nil)
@@ -338,6 +346,7 @@ func TestKeepsTheLastGoodFeed(t *testing.T) {
 }
 
 func TestForYouDoesWithoutShelves(t *testing.T) {
+	t.Parallel()
 	f, h := some(t, nil)
 	f.broken = "/hubs"
 	h.refresh(t)
@@ -347,6 +356,7 @@ func TestForYouDoesWithoutShelves(t *testing.T) {
 }
 
 func TestRadarrDownKeepsTheLastFeed(t *testing.T) {
+	t.Parallel()
 	_, h := some(t, nil)
 	h.radarr.broken = map[string]bool{"GET movie": true}
 	if h.RefreshForYou(t.Context()) == nil || len(h.suggested(t)) != 5 {
@@ -355,6 +365,7 @@ func TestRadarrDownKeepsTheLastFeed(t *testing.T) {
 }
 
 func TestForYouOff(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{}
 	h := f.harness(t, &fakeArr{}, nil, func(c *config.Config) { c.ForYou = false })
 	h.KeepForYou(t.Context()) // returns at once
@@ -362,6 +373,7 @@ func TestForYouOff(t *testing.T) {
 }
 
 func TestLike(t *testing.T) {
+	t.Parallel()
 	recent, old := testNow.AddDate(0, 0, -10), testNow.AddDate(0, 0, -90)
 	episodes := func(n int) map[string]bool {
 		out := map[string]bool{}
@@ -396,6 +408,7 @@ func TestLike(t *testing.T) {
 }
 
 func TestALongWatchlistDoesNotHideWhatWasWatched(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeArr{}, nil, nil, nil)
 	l := &learner{Supervisor: h.Supervisor, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}}
 	for i := range 100 {
@@ -427,6 +440,7 @@ func headings(t *testing.T, h *harness) map[string][]string {
 }
 
 func TestFiltersByGenre(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{
 		held:    []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)})},
 		similar: map[string][]string{"f1": {}},
@@ -480,6 +494,7 @@ func TestFiltersByGenre(t *testing.T) {
 }
 
 func TestReadyToWatch(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{
 		held:      []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil), film("f3", nil), film("f4", nil), film("f5", nil)},
 		watchlist: []string{"f5", "f9"},
@@ -497,6 +512,7 @@ func TestReadyToWatch(t *testing.T) {
 }
 
 func TestSuggestsTheFirstOfASeriesThatWasNotSeen(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{
 		// Only the second leads to the first.
 		similar: map[string][]string{"f1": {"f13"}, "f13": {"f11", "f12"}},
@@ -515,6 +531,7 @@ func TestSuggestsTheFirstOfASeriesThatWasNotSeen(t *testing.T) {
 }
 
 func TestRemembersWhenATitleWasFirstSuggested(t *testing.T) {
+	t.Parallel()
 	_, h := some(t, nil)
 	first := h.clock
 	h.clock = first.AddDate(0, 0, 20)
@@ -531,6 +548,7 @@ func TestRemembersWhenATitleWasFirstSuggested(t *testing.T) {
 }
 
 func TestUsesTheRatingsThatWerePicked(t *testing.T) {
+	t.Parallel()
 	f := newFakeScans()
 	f.settings["/library/sections/1"][ratingsSource] = "rottentomatoes"
 	f.settings["/library/sections/3"][ratingsSource] = "themoviedb"
@@ -551,18 +569,20 @@ func TestUsesTheRatingsThatWerePicked(t *testing.T) {
 }
 
 func TestNewTitleTidiesWhatPlexSends(t *testing.T) {
+	t.Parallel()
 	var a plex.About
-	body := `{"title": "Clone High (2023)", "year": 2023, "Genre": [{"tag": "Fantasy"}, {"tag": "Sci-Fi & Fantasy"}, {"tag": "Science Fiction"}]}`
+	body := `{"title": "Some Show (2023)", "year": 2023, "Genre": [{"tag": "Fantasy"}, {"tag": "Sci-Fi & Fantasy"}, {"tag": "Science Fiction"}]}`
 	if err := json.Unmarshal([]byte(body), &a); err != nil {
 		t.Fatal(err)
 	}
 	got := newTitle(feed.Key{}, a)
-	if got.Name != "Clone High" || !slices.Equal(got.Genres, []string{"Fantasy", "Science Fiction"}) {
+	if got.Name != "Some Show" || !slices.Equal(got.Genres, []string{"Fantasy", "Science Fiction"}) {
 		t.Errorf("got %q with %q", got.Name, got.Genres)
 	}
 }
 
 func TestReadsTrendingShelvesFirstAndPastBrokenOnes(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var c obj
 		switch path := r.URL.Path; path {
@@ -591,6 +611,7 @@ func TestReadsTrendingShelvesFirstAndPastBrokenOnes(t *testing.T) {
 }
 
 func TestReadyToWatchNeedsAFile(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{held: []obj{
 		film("f1", nil), film("f2", nil), film("f3", nil), film("f4", obj{"Media": nil}), film("f5", obj{"deletedAt": 1}),
 	}}
@@ -601,6 +622,7 @@ func TestReadyToWatchNeedsAFile(t *testing.T) {
 
 // Otherwise the similar titles of those that count the most are the only ones there are.
 func TestEveryTasteHasCandidates(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{similar: map[string][]string{}}
 	seen := func(id string, daysAgo int) {
 		f.history = append(f.history, obj{"accountID": 1, "type": "movie", "title": "Title " + id, "originallyAvailableAt": "2020-01-01", "viewedAt": lastSeen(daysAgo)})
@@ -626,6 +648,7 @@ func TestEveryTasteHasCandidates(t *testing.T) {
 }
 
 func TestAShowIsNotKnownForItsDirectors(t *testing.T) {
+	t.Parallel()
 	var a plex.About
 	if err := json.Unmarshal([]byte(`{"title": "x", "Director": [{"tag": "Someone"}], "Role": [{"tag": "Star"}]}`), &a); err != nil {
 		t.Fatal(err)
@@ -640,6 +663,7 @@ func TestAShowIsNotKnownForItsDirectors(t *testing.T) {
 }
 
 func TestReadsAgainAfterAFailure(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeArr{}, nil, nil, nil)
 	waits := 0
 	h.sleep = func(context.Context, time.Duration) error { waits++; return nil }
@@ -671,6 +695,7 @@ func TestReadsAgainAfterAFailure(t *testing.T) {
 }
 
 func TestTitlesByTheSamePeople(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{
 		held:    []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil)},
 		similar: map[string][]string{"f1": {"f11", "f12"}},
@@ -701,6 +726,7 @@ func TestTitlesByTheSamePeople(t *testing.T) {
 }
 
 func TestTitlesByTheSamePeopleComeOnTop(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeArr{}, &fakeArr{}, nil, nil)
 	l := &learner{Supervisor: h.Supervisor}
 	taste := feed.Taste{How: feed.Watched, Like: 1, At: testNow}
@@ -716,6 +742,7 @@ func TestTitlesByTheSamePeopleComeOnTop(t *testing.T) {
 
 // Films and shows take turns, and what is only on the watchlist isn't asked about.
 func TestAsksForTheStrongestTastes(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{}
 	h := f.harness(t, &fakeArr{}, &fakeArr{}, nil)
 	l := &learner{Supervisor: h.Supervisor}

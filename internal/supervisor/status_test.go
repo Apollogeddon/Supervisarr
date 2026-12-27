@@ -24,6 +24,7 @@ func statuses(t *testing.T, h *harness) (Status, map[string]TitleStatus) {
 }
 
 func TestMovieStates(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{
 		titles: []obj{
 			movie(1, obj{"title": "Ready", "hasFile": true}), movie(2, obj{"title": "Coming"}),
@@ -49,6 +50,7 @@ func TestMovieStates(t *testing.T) {
 }
 
 func TestShowStates(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{
 		free:   1e12,
 		titles: []obj{series(1, nil)},
@@ -75,6 +77,7 @@ func TestShowStates(t *testing.T) {
 }
 
 func TestSearchNow(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil)}}
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil)}}
 	h := newHarness(t, r, s, []string{"m1", "s1"}, nil)
@@ -100,6 +103,7 @@ func TestSearchNow(t *testing.T) {
 }
 
 func TestGetAgain(t *testing.T) {
+	t.Parallel()
 	before := obj{"episodeId": 1, "eventType": "episodeFileDeleted", "date": "2026-05-01T00:00:00Z"}
 	after := obj{"episodeId": 1, "eventType": "episodeFileDeleted", "date": "2026-06-02T00:00:00Z"}
 	r := &fakeArr{titles: []obj{movie(1, nil)}, history: []obj{before}, single: map[string][]obj{"movie": {release("film", 50)}}}
@@ -128,6 +132,7 @@ func TestGetAgain(t *testing.T) {
 }
 
 func TestStatusWithAnAppDown(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil)}}
 	s := &fakeArr{broken: map[string]bool{"GET series": true}}
 	h := newHarness(t, r, s, []string{"m1"}, nil)
@@ -141,6 +146,7 @@ func TestStatusWithAnAppDown(t *testing.T) {
 }
 
 func TestStatusDetails(t *testing.T) {
+	t.Parallel()
 	quality := obj{"quality": obj{"name": "Bluray-1080p"}}
 	r := &fakeArr{
 		titles: []obj{
@@ -192,6 +198,7 @@ func TestStatusDetails(t *testing.T) {
 }
 
 func TestUsualTime(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeArr{}, nil, nil, nil)
 	for key, took := range map[string]time.Duration{"a": time.Minute, "b": time.Hour, "c": 20 * time.Minute} {
 		if err := errors.Join(h.store.StartWait(t.Context(), key, key, testNow.Add(-took)), h.store.EndWait(t.Context(), key, testNow)); err != nil {
@@ -208,6 +215,7 @@ func TestUsualTime(t *testing.T) {
 }
 
 func TestPoster(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeArr{}, &fakeArr{}, nil, nil)
 	for _, kind := range []string{"movie", "series"} {
 		if b, err := h.Poster(t.Context(), kind, 1); string(b) != "poster" || err != nil {
@@ -223,15 +231,16 @@ func TestPoster(t *testing.T) {
 }
 
 func TestDetails(t *testing.T) {
+	t.Parallel()
 	// The show and movie share a name, and another show's name starts with it.
-	r := &fakeArr{titles: []obj{movie(1, obj{"title": "Fargo", "added": "2026-06-01T11:00:00Z"})}, single: map[string][]obj{"movie": {release("film", 50)}}}
+	r := &fakeArr{titles: []obj{movie(1, obj{"title": "Fable", "added": "2026-06-01T11:00:00Z"})}, single: map[string][]obj{"movie": {release("film", 50)}}}
 	s := &fakeArr{
-		titles:   []obj{series(1, obj{"title": "Fargo"}), series(2, obj{"title": "Fargo Stories"})},
+		titles:   []obj{series(1, obj{"title": "Fable"}), series(2, obj{"title": "Fable Stories"})},
 		episodes: []obj{episode(1, obj{"title": "Pilot"}), episode(2, obj{"airDateUtc": nil})},
 	}
 	h := newHarness(t, r, s, []string{"m1", "s1", "s2"}, nil)
 	h.pass(t)
-	r.titles = []obj{movie(1, obj{"title": "Fargo", "hasFile": true, "movieFile": obj{"dateAdded": "2026-06-01T12:30:00Z"}})}
+	r.titles = []obj{movie(1, obj{"title": "Fable", "hasFile": true, "movieFile": obj{"dateAdded": "2026-06-01T12:30:00Z"}})}
 	h.pass(t)
 
 	film, err := h.Details(t.Context(), "movie", 1)
@@ -239,7 +248,7 @@ func TestDetails(t *testing.T) {
 		t.Errorf("film: %+v, error %v", film, err)
 	}
 	show, err := h.Details(t.Context(), "series", 1)
-	if err != nil || len(show.History) != 1 || show.History[0].Title != "Fargo S01E01" || show.Reason == "" || show.Took != 0 {
+	if err != nil || len(show.History) != 1 || show.History[0].Title != "Fable S01E01" || show.Reason == "" || show.Took != 0 {
 		t.Errorf("show: %+v, error %v", show, err)
 	}
 	if e := show.Seasons[0].Episodes; len(e) != 2 || e[0].Title != "Pilot" || e[1].State != Unaired || len(show.Aired()[0].Episodes) != 1 {

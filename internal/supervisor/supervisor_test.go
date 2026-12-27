@@ -20,6 +20,7 @@ func equal(t *testing.T, what string, got, want []string) {
 }
 
 func TestAddsWhatIsMissing(t *testing.T) {
+	t.Parallel()
 	r, s := &fakeArr{}, &fakeArr{}
 	newHarness(t, r, s, []string{"m1", "s2"}, nil).pass(t)
 	equal(t, "radarr", r.writes, []string{"POST movie"})
@@ -36,6 +37,7 @@ func TestAddsWhatIsMissing(t *testing.T) {
 }
 
 func TestLeavesPermanentTitlesAlone(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, obj{"tags": []int{}}), movie(2, obj{"tags": []int{}})}}
 	newHarness(t, r, nil, []string{"m1"}, nil).pass(t)
 	equal(t, "writes", r.writes, nil)
@@ -43,6 +45,7 @@ func TestLeavesPermanentTitlesAlone(t *testing.T) {
 }
 
 func TestRemovesWhatLeftTheWatchlist(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, obj{"hasFile": true}), movie(2, obj{"hasFile": true})}}
 	s := &fakeArr{titles: []obj{series(10, nil), series(11, nil)}}
 	newHarness(t, r, s, []string{"m1", "s10"}, nil).pass(t)
@@ -51,6 +54,7 @@ func TestRemovesWhatLeftTheWatchlist(t *testing.T) {
 }
 
 func TestDoubtfulWatchlistRemovesNothing(t *testing.T) {
+	t.Parallel()
 	var many []obj
 	for i := 1; i <= 20; i++ {
 		many = append(many, movie(i, obj{"hasFile": true}))
@@ -67,6 +71,7 @@ func TestDoubtfulWatchlistRemovesNothing(t *testing.T) {
 }
 
 func TestChoosesAMovieRelease(t *testing.T) {
+	t.Parallel()
 	rejected := with(release("cam", 900), obj{"approved": false})
 	for name, tc := range map[string]struct {
 		found []obj
@@ -87,6 +92,7 @@ func TestChoosesAMovieRelease(t *testing.T) {
 }
 
 func TestSkipsMoviesThatNeedNoSearch(t *testing.T) {
+	t.Parallel()
 	for name, r := range map[string]*fakeArr{
 		"has a file":     {titles: []obj{movie(1, obj{"hasFile": true})}},
 		"not out yet":    {titles: []obj{movie(1, obj{"isAvailable": false})}},
@@ -100,6 +106,7 @@ func TestSkipsMoviesThatNeedNoSearch(t *testing.T) {
 }
 
 func TestDeletedMovieStaysDeleted(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{
 		titles:  []obj{movie(1, obj{"monitored": true})},
 		history: []obj{{"eventType": "downloadFolderImported"}},
@@ -111,6 +118,7 @@ func TestDeletedMovieStaysDeleted(t *testing.T) {
 }
 
 func TestFailedDownloadIsNotADeletion(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{
 		titles:  []obj{movie(1, nil)},
 		history: []obj{{"eventType": "grabbed"}, {"eventType": "downloadFailed"}},
@@ -121,6 +129,7 @@ func TestFailedDownloadIsNotADeletion(t *testing.T) {
 }
 
 func TestWaitsBeforeSearchingAgain(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil)}}
 	h := newHarness(t, r, nil, []string{"m1"}, nil)
 	for _, step := range []struct {
@@ -136,6 +145,7 @@ func TestWaitsBeforeSearchingAgain(t *testing.T) {
 }
 
 func TestNewEpisodeIsRetriedSooner(t *testing.T) {
+	t.Parallel()
 	aired := testNow.Add(-time.Hour).Format(time.RFC3339)
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, obj{"airDateUtc": aired})}}
 	h := newHarness(t, nil, s, []string{"s1"}, nil)
@@ -148,6 +158,7 @@ func TestNewEpisodeIsRetriedSooner(t *testing.T) {
 }
 
 func TestFetchesShows(t *testing.T) {
+	t.Parallel()
 	two := []obj{episode(1, nil), episode(2, nil)}
 	three := []obj{episode(1, nil), episode(2, nil), episode(3, nil)}
 	hadFirst := []obj{{"episodeId": 1, "eventType": "episodeFileDeleted"}}
@@ -186,6 +197,7 @@ func TestFetchesShows(t *testing.T) {
 }
 
 func TestDownloadMode(t *testing.T) {
+	t.Parallel()
 	var ten []obj
 	single := map[string][]obj{}
 	for i := 1; i <= 10; i++ {
@@ -221,12 +233,14 @@ func TestDownloadMode(t *testing.T) {
 }
 
 func TestNewestTitleGoesFirst(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, obj{"added": "2026-01-01T00:00:00Z"}), movie(2, obj{"added": "2026-05-01T00:00:00Z"})}}
 	newHarness(t, r, nil, []string{"m1", "m2"}, nil).pass(t)
 	equal(t, "searches", r.searches, []string{"movieId=2", "movieId=1"})
 }
 
 func TestDryRunChangesNothing(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{
 		titles: []obj{movie(1, nil), movie(2, nil)},
 		single: map[string][]obj{"movie": {release("a", 50)}},
@@ -260,6 +274,7 @@ func TestDryRunChangesNothing(t *testing.T) {
 
 // The Logs page has decisions from the database, so the log it keeps only has those that never got there.
 func TestDecisionsAreNotKeptTwice(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeArr{}, nil, nil, nil)
 	kept, err := logs.Open(t.TempDir())
 	if err != nil {
@@ -285,6 +300,7 @@ func TestDecisionsAreNotKeptTwice(t *testing.T) {
 }
 
 func TestSlowSeasonSearchFallsBackToEpisodes(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{
 		titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil), episode(2, nil)}, slow: true,
 		single: map[string][]obj{"1": {release("e1", 50, 1)}, "2": {release("e2", 50, 2)}},
@@ -294,6 +310,7 @@ func TestSlowSeasonSearchFallsBackToEpisodes(t *testing.T) {
 }
 
 func TestFailedReleaseIsTriedOnce(t *testing.T) {
+	t.Parallel()
 	bad := release("refused", 50, 1)
 	s := &fakeArr{
 		titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil), episode(2, nil)}, refuse: map[string]bool{"refused": true},

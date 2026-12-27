@@ -169,11 +169,9 @@ func (s *Supervisor) takeFilm(ctx context.Context, m arr.Movie, p store.Pack, ou
 	if !film.Done() || p.Path == "" {
 		return true, nil
 	}
-	if due, err := s.due(ctx, s.key(ctx, "import film", m.ID), nil); err != nil || !due {
+	asked := s.key(ctx, "import film", m.ID)
+	if due, err := s.due(ctx, asked, nil); err != nil || !due {
 		return true, err
-	}
-	if err := s.store.SetSearched(ctx, s.key(ctx, "import film", m.ID), s.now()); err != nil {
-		return false, err
 	}
 	if film.Quality.Quality.ID == 0 {
 		whole, err := s.radarr.Parse(ctx, p.Name)
@@ -182,11 +180,15 @@ func (s *Supervisor) takeFilm(ctx context.Context, m arr.Movie, p store.Pack, ou
 		}
 		film.Quality = whole.Quality
 	}
+	if err := s.store.SetSearched(ctx, asked, s.now()); err != nil {
+		return false, err
+	}
 	if err := s.act(ctx, "import", kindFilm, m.Title, "it's in a collection: "+p.Name,
 		func() error {
 			return s.takes(ctx, p.Hash, func() error { return s.radarr.ImportParsed(ctx, m.ID, p.Hash, film.at(p.Path), film.Parsed) })
 		}); err != nil {
-		return false, err
+		// Or it would be too late by the time that it's asked again.
+		return false, errors.Join(err, s.store.ForgetSearches(context.WithoutCancel(ctx), asked))
 	}
 	if queued {
 		// Radarr would go on opening the file, as it waits for a film that it can't tell.

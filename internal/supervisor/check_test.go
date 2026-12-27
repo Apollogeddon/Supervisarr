@@ -82,6 +82,7 @@ func (h *harness) turnedDown(t *testing.T) (out []string) {
 }
 
 func TestWhatIsWrongWithTheFilesOfAnEpisode(t *testing.T) {
+	t.Parallel()
 	names := map[string]obj{
 		"Show.S01E01": understood(1), "Show.S01E02": understood(2), "S 1x03": understood(3),
 		// Without a season they're of the first.
@@ -130,6 +131,7 @@ func TestWhatIsWrongWithTheFilesOfAnEpisode(t *testing.T) {
 }
 
 func TestAProgramCalledCom(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{"a/setup.com": "it has a program in it, setup.com", "www.site.com": "", "From site.com": ""} {
 		f, err := findFault("x", []qbit.File{{Name: "x.mkv", Size: 9}, {Name: name, Size: 9}}, func(int) (string, error) { return "", nil })
 		if err != nil || f.why != want {
@@ -139,6 +141,7 @@ func TestAProgramCalledCom(t *testing.T) {
 }
 
 func TestWhatIsWrongWithTheFilesOfAFilm(t *testing.T) {
+	t.Parallel()
 	about := func(title string, year int) obj {
 		return obj{"parsedMovieInfo": obj{"movieTitles": []string{title}, "year": year}}
 	}
@@ -165,6 +168,7 @@ func TestWhatIsWrongWithTheFilesOfAFilm(t *testing.T) {
 
 // What is known when it's grabbed is checked there and then, and the next best release taken.
 func TestTakesTheNextReleaseWhenOneHasTheWrongFiles(t *testing.T) {
+	t.Parallel()
 	hashed := func(o obj, hash string) obj { return with(o, obj{"infoHash": hash}) }
 	t.Run("film", func(t *testing.T) {
 		torrents := &fakeTorrents{more: map[string][]obj{"bad": holding("x/Film.mkv", "x/setup.exe"), "good": holding("Film.mkv")}}
@@ -246,6 +250,7 @@ func lateEpisode(files ...string) (*fakeTorrents, *fakeArr) {
 }
 
 func TestChecksADownloadOnceItsFilesAreKnown(t *testing.T) {
+	t.Parallel()
 	const reason = "S S01E01: it has a program in it, setup.exe: S.S01E01-A"
 	for name, tc := range map[string]struct {
 		files  []string
@@ -307,6 +312,7 @@ func TestChecksADownloadOnceItsFilesAreKnown(t *testing.T) {
 
 // When it was grabbed but not noted whether the client had it before, it may well be in use.
 func TestLeavesATorrentThatMayNotBeNew(t *testing.T) {
+	t.Parallel()
 	torrents, s := lateEpisode("S01E04.mkv", "setup.exe")
 	h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
 	h.ours(t, kindShow, "S.S01E01-A")
@@ -321,6 +327,7 @@ func TestLeavesATorrentThatMayNotBeNew(t *testing.T) {
 }
 
 func TestChecksAfterARestart(t *testing.T) {
+	t.Parallel()
 	torrents, s := lateEpisode("S01E01.mkv", "setup.exe")
 	torrents.late = 99
 	h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
@@ -342,6 +349,7 @@ func TestChecksAfterARestart(t *testing.T) {
 
 // A fine download isn't looked at again, whatever happens to its files.
 func TestChecksADownloadOnce(t *testing.T) {
+	t.Parallel()
 	torrents, s := lateEpisode("S01E01.mkv")
 	h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
 	h.ours(t, kindShow, "S.S01E01-A")
@@ -353,6 +361,7 @@ func TestChecksADownloadOnce(t *testing.T) {
 
 // The same title turned down again waits as after a failed grab, rather than going round in every pass.
 func TestWaitsWhenATitleIsTurnedDownAgain(t *testing.T) {
+	t.Parallel()
 	torrents, s := lateEpisode("setup.exe")
 	s.season = []obj{with(release("S.S01E01-B", 50, 1), obj{"infoHash": "DEF"}), with(release("S.S01E01-C", 40, 1), obj{"infoHash": "GHI"})}
 	s.single = map[string][]obj{"1": s.season}
@@ -374,6 +383,7 @@ func TestWaitsWhenATitleIsTurnedDownAgain(t *testing.T) {
 
 // Several downloads at once: programs go, but it doubts a client that shows no video in any of them.
 func TestDoesNotEmptyTheQueue(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		file string
 		want int
@@ -406,6 +416,7 @@ func TestDoesNotEmptyTheQueue(t *testing.T) {
 }
 
 func TestTurnsDownACollectionWithAProgram(t *testing.T) {
+	t.Parallel()
 	torrents := &fakeTorrents{late: 99, files: holding("Films/M.mkv", "Films/setup.exe")}
 	r := &fakeArr{titles: []obj{movie(1, nil)}, names: map[string]obj{"M": {"movie": obj{"id": 1}}}, history: []obj{grabbedEvent(0, "abc", "M Collection")}}
 	r.queue = []obj{with(onItsWay(11, 0, "abc", "M Collection"), obj{"movieId": 0})}
@@ -425,6 +436,7 @@ func TestTurnsDownACollectionWithAProgram(t *testing.T) {
 }
 
 func TestLeavesUsenetAlone(t *testing.T) {
+	t.Parallel()
 	torrents := &fakeTorrents{more: map[string][]obj{"nzb": holding("setup.exe")}}
 	r := &fakeArr{titles: []obj{movie(1, nil)}, single: map[string][]obj{"movie": {with(release("a", 90), obj{"protocol": "usenet"})}}, history: []obj{grabbedEvent(0, "nzb", "a")}}
 	h := newHarness(t, r, nil, []string{"m1"}, threeAhead(torrents.serve(t), config.Stream))

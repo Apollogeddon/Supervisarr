@@ -326,6 +326,7 @@ func inPlexNow(t *testing.T, change func(*config.Config)) *picking {
 }
 
 func TestARowOnHome(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, nil)
 	if got := fmt.Sprint(p.has(2)["tags"]); got != fmt.Sprint([]int{pickTag}) {
 		t.Errorf("tagged %s", got)
@@ -361,6 +362,7 @@ func TestARowOnHome(t *testing.T) {
 }
 
 func TestOffByDefault(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindFilm, []int{2}, func(c *config.Config) { c.ForYouRows.Enabled = false })
 	p.app.single["movie"] = []obj{goodFilm()}
 	p.pass(t)
@@ -369,6 +371,7 @@ func TestOffByDefault(t *testing.T) {
 }
 
 func TestADryRunOnlySaysWhatItWouldPick(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(*config.Config){
 		"dry run": func(c *config.Config) { c.DryRun, c.ForYouRows.Films = true, 2 },
 		"only":    only("tmdb:77"),
@@ -405,6 +408,7 @@ func TestADryRunOnlySaysWhatItWouldPick(t *testing.T) {
 }
 
 func TestTheNextBestWithoutAGoodCopy(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindFilm, []int{2, 3, 4, 5, 6, 8}, func(c *config.Config) { c.ForYouRows.PerDay = 1 })
 	p.app.single["movie"] = []obj{release("weak", 2)}
 	p.pass(t)
@@ -439,6 +443,7 @@ func TestTheNextBestWithoutAGoodCopy(t *testing.T) {
 }
 
 func TestWatchlistFirst(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindFilm, []int{2}, nil)
 	if err := p.plex.AddToWatchlist(t.Context(), "m9"); err != nil {
 		t.Fatal(err)
@@ -455,6 +460,7 @@ func TestWatchlistFirst(t *testing.T) {
 }
 
 func TestAPickBecomesYours(t *testing.T) {
+	t.Parallel()
 	for name, do := range map[string]func(t *testing.T, p *picking){
 		"played":  func(_ *testing.T, p *picking) { p.home.held["1"][1]["viewCount"] = 1 },
 		"started": func(_ *testing.T, p *picking) { p.home.held["1"][1]["viewOffset"] = 60000 },
@@ -501,6 +507,7 @@ func TestAPickBecomesYours(t *testing.T) {
 }
 
 func TestKeepsAPick(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, func(c *config.Config) {
 		c.Libraries.Permanent = []config.Library{{Name: "Films", Type: config.Movies}}
 	})
@@ -514,6 +521,7 @@ func TestKeepsAPick(t *testing.T) {
 }
 
 func TestUnplayedAfterTwoWeeks(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, nil)
 	p.app.mayErase = true
 	p.app.writes = nil
@@ -547,6 +555,7 @@ func TestUnplayedAfterTwoWeeks(t *testing.T) {
 
 // Everything that keeps a pick from being removed with its files.
 func TestNeverRemovesWhatYouMayWant(t *testing.T) {
+	t.Parallel()
 	must := func(t *testing.T, err error) {
 		t.Helper()
 		if err != nil {
@@ -615,6 +624,7 @@ func TestNeverRemovesWhatYouMayWant(t *testing.T) {
 }
 
 func TestKeepsThePickWhenItCantBeRemoved(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, nil)
 	p.app.mayErase = true
 	p.clock = p.clock.Add(15 * 24 * time.Hour)
@@ -627,6 +637,7 @@ func TestKeepsThePickWhenItCantBeRemoved(t *testing.T) {
 }
 
 func TestDeletedInPlex(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, nil)
 	p.app.single["movie"] = nil
 	p.home.held["1"] = p.home.held["1"][:1]
@@ -659,6 +670,7 @@ func TestDeletedInPlex(t *testing.T) {
 
 // Some clients drop a torrent along with its last file.
 func TestDeletedWithItsTorrent(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, func(c *config.Config) { c.Watchlist.Mode = config.Stream })
 	p.app.single["movie"] = nil
 	p.home.held["1"] = p.home.held["1"][:1]
@@ -676,6 +688,7 @@ func TestDeletedWithItsTorrent(t *testing.T) {
 }
 
 func TestManyGoneAtOnceAreLeftAlone(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		others int
 		apart  time.Duration // from when the first went to when the rest did
@@ -738,6 +751,7 @@ func TestManyGoneAtOnceAreLeftAlone(t *testing.T) {
 
 // What makes a pick that is gone from Plex look deleted, and isn't the user's doing.
 func TestNotEverythingGoneIsDeleted(t *testing.T) {
+	t.Parallel()
 	gone := func(p *picking) { p.home.held["1"] = p.home.held["1"][:1] }
 	noFile := func(p *picking) { p.has(2)["hasFile"] = false }
 	for name, do := range map[string]struct{ first, later func(p *picking) }{
@@ -782,6 +796,7 @@ func TestNotEverythingGoneIsDeleted(t *testing.T) {
 }
 
 func TestRemovedInItsApp(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, nil)
 	p.app.single["movie"] = nil
 	before := p.app.titles
@@ -804,6 +819,7 @@ func TestRemovedInItsApp(t *testing.T) {
 }
 
 func TestLeavesFilesFromBefore(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindFilm, []int{2}, nil)
 	p.app.single["movie"] = []obj{goodFilm()}
 	p.app.folders["/films"] = append(p.app.folders["/films"], obj{"path": "/films/T2<nil>"})
@@ -815,6 +831,7 @@ func TestLeavesFilesFromBefore(t *testing.T) {
 }
 
 func TestOnlyTouchesItsOwnRow(t *testing.T) {
+	t.Parallel()
 	t.Run("by the same name", func(t *testing.T) {
 		p := newPicking(t, kindFilm, []int{2}, nil)
 		p.home.made = []*made{{key: "10", library: "1", title: "films for you", items: []string{"500"}}}
@@ -851,6 +868,7 @@ func TestOnlyTouchesItsOwnRow(t *testing.T) {
 }
 
 func TestTheRowFollowsThePicks(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, nil)
 	p.suggest(t, 3)
 	p.app.history = nil // the fake has only one for all of them
@@ -872,6 +890,7 @@ func TestTheRowFollowsThePicks(t *testing.T) {
 }
 
 func TestNeedsTheSameClient(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindFilm, []int{2}, nil)
 	p.app.single["movie"] = []obj{goodFilm()}
 	p.app.clients = []obj{{"id": 1, "enable": true, "tags": []int{7}}, {"id": 2, "enable": true, "tags": []int{}}}
@@ -883,6 +902,7 @@ func TestNeedsTheSameClient(t *testing.T) {
 }
 
 func TestGivesUpOnADownload(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindFilm, []int{2}, nil)
 	p.app.single["movie"] = []obj{goodFilm()}
 	p.pass(t)
@@ -902,6 +922,7 @@ func TestGivesUpOnADownload(t *testing.T) {
 }
 
 func TestAShowStartsWithOneEpisode(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindShow, []int{2}, nil)
 	p.app.episodes = airing([]obj{episode(1, nil), episode(2, nil), episode(3, nil)})
 	p.app.season = []obj{release("e1", 50, 1), release("e2", 50, 2), release("e3", 50, 3)}
@@ -933,6 +954,7 @@ func TestAShowStartsWithOneEpisode(t *testing.T) {
 }
 
 func TestAShowTakesOneFileOfAPack(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindShow, []int{2}, nil)
 	pack1, names := oneSeason()
 	for key, o := range names {
@@ -978,6 +1000,7 @@ func TestAShowTakesOneFileOfAPack(t *testing.T) {
 }
 
 func TestTheFeedIsntTaughtByPicks(t *testing.T) {
+	t.Parallel()
 	key := feed.Key{Kind: kindFilm, ID: "m2"}
 	for name, tc := range map[string]struct {
 		view   viewing

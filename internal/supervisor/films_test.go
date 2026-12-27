@@ -33,6 +33,7 @@ func withTorrents(url string) func(*config.Config) {
 }
 
 func TestTakesFilmsFromACollection(t *testing.T) {
+	t.Parallel()
 	torrents, names := twoFilms()
 	one, two := movie(1, obj{"title": "One", "qualityProfileId": 2}), movie(2, obj{"title": "Two", "qualityProfileId": 2, "isAvailable": false, "collection": obj{"title": "One Collection"}})
 	r := &fakeArr{titles: []obj{one, two}, names: names, single: map[string][]obj{"movie": {release("weak", 2), films("One.Trilogy.1080p", 50, 7)}}}
@@ -72,6 +73,7 @@ func TestTakesFilmsFromACollection(t *testing.T) {
 }
 
 func TestLeavesOtherCollections(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		releases []obj
 		want     []string
@@ -93,6 +95,7 @@ func TestLeavesOtherCollections(t *testing.T) {
 }
 
 func TestGivesUpOnACollectionWithoutTheFilm(t *testing.T) {
+	t.Parallel()
 	torrents, names := twoFilms()
 	r := &fakeArr{titles: []obj{movie(3, obj{"title": "One", "qualityProfileId": 2})}, names: names, single: map[string][]obj{"movie": {films("One Trilogy", 50, 7), release("weak", 1)}}}
 	h := newHarness(t, r, nil, []string{"m3"}, withTorrents(torrents.serve(t)))

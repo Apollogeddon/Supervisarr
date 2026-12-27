@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -70,6 +71,9 @@ type fakeArr struct {
 	wanted   []any          // the episodes that each grab was for, or nil for all of them
 	searches []string
 }
+
+// asked is held to note a search, as one that was given up on may still be there when the next comes.
+var asked sync.Mutex
 
 func (f *fakeArr) serve(t *testing.T) string {
 	t.Helper()
@@ -184,7 +188,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 		_, _ = w.Write([]byte("poster"))
 	})
 	mux.HandleFunc("GET /api/v3/release", func(w http.ResponseWriter, r *http.Request) {
+		asked.Lock()
 		f.searches = append(f.searches, r.URL.RawQuery)
+		asked.Unlock()
 		if f.onSearch != nil {
 			f.onSearch()
 		}

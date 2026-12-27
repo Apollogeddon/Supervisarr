@@ -46,6 +46,7 @@ func queuedPack(state string, episodes ...int) (out []obj) {
 }
 
 func TestGetsAWholeSeasonFromThePackThatIsThere(t *testing.T) {
+	t.Parallel()
 	t.Run("one from before", func(t *testing.T) {
 		torrents, names := oneSeason()
 		for i := range torrents.files {
@@ -91,6 +92,7 @@ func TestGetsAWholeSeasonFromThePackThatIsThere(t *testing.T) {
 }
 
 func TestGetsAWholeShowFromAPackOfSeveralSeasons(t *testing.T) {
+	t.Parallel()
 	torrents, names := oneSeason()
 	s := &fakeArr{
 		titles: []obj{series(1, nil)}, episodes: threeSeasons(), names: names,
@@ -109,6 +111,7 @@ func TestGetsAWholeShowFromAPackOfSeveralSeasons(t *testing.T) {
 
 // Without a torrent client there are no files to choose, and each episode has its own release here.
 func TestGetsAWholeSeasonBesideTheNextFew(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(5), single: singles(50, allSix...)}
 	h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{history: []obj{saw(3, 1)}}, t, 1))
 	h.pass(t)
@@ -140,6 +143,7 @@ func TestGetsAWholeSeasonBesideTheNextFew(t *testing.T) {
 
 // The next few follow the user as before, once the rest is there.
 func TestStillGetsTheNextFewAfterAWholeSeason(t *testing.T) {
+	t.Parallel()
 	v := &viewer{history: []obj{saw(1, 5)}}
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(1), single: singles(50, allSix...)}
 	h := newHarness(t, nil, s, []string{"s1"}, follow(v, t, 1))
@@ -153,6 +157,7 @@ func TestStillGetsTheNextFewAfterAWholeSeason(t *testing.T) {
 }
 
 func TestGetsDeletedEpisodesOnceWhenAskedForAll(t *testing.T) {
+	t.Parallel()
 	at := func(ago time.Duration, id int, event string) obj {
 		return obj{"episodeId": id, "eventType": event, "date": testNow.Add(-ago)}
 	}
@@ -186,6 +191,7 @@ func TestGetsDeletedEpisodesOnceWhenAskedForAll(t *testing.T) {
 }
 
 func TestRemembersWhatWasAskedForAfterARestart(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(), single: singles(50, allSix...)}
 	h := newHarness(t, nil, s, []string{"s1"}, follow(&viewer{}, t, 1))
 	h.getAll(t, 3)
@@ -204,6 +210,7 @@ func TestRemembersWhatWasAskedForAfterARestart(t *testing.T) {
 }
 
 func TestADryRunOnlySaysWhatItWouldGet(t *testing.T) {
+	t.Parallel()
 	torrents, names := oneSeason()
 	for i := range torrents.files {
 		torrents.files[i]["priority"] = 0
@@ -228,6 +235,7 @@ func TestADryRunOnlySaysWhatItWouldGet(t *testing.T) {
 }
 
 func TestRefusesToGetWhatIsNotThere(t *testing.T) {
+	t.Parallel()
 	episodes := append(airing(threeSeasons(1, 2)), episode(80, obj{"seasonNumber": 0}), episode(81, obj{"seasonNumber": 4, "airDateUtc": nil}))
 	for name, tc := range map[string]struct {
 		kind             string
@@ -262,6 +270,7 @@ func TestRefusesToGetWhatIsNotThere(t *testing.T) {
 
 // A search for each episode of a long season would hold up every other title.
 func TestTakesAPackForMostOfASeason(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{
 		titles: []obj{series(1, nil)}, episodes: sixEpisodes(1),
 		season: []obj{pack("season", 90, 2, 3, 4, 5, 6)}, single: singles(50, allSix...),

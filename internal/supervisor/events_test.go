@@ -48,6 +48,7 @@ func (h *harness) listen(t *testing.T) {
 }
 
 func TestTellsHomeAssistantWhenATitleIsReady(t *testing.T) {
+	t.Parallel()
 	added := testNow.Add(-time.Hour).Format(time.RFC3339)
 	home := &fakeHome{}
 	r := &fakeArr{titles: []obj{movie(1, obj{"added": added}), movie(2, obj{"added": added, "hasFile": true})}}
@@ -71,6 +72,7 @@ func TestTellsHomeAssistantWhenATitleIsReady(t *testing.T) {
 }
 
 func TestDropsNewsThatIsADayOld(t *testing.T) {
+	t.Parallel()
 	home := &fakeHome{status: http.StatusBadGateway}
 	r := &fakeArr{titles: []obj{movie(1, obj{"added": testNow.Format(time.RFC3339)})}}
 	h := newHarness(t, r, nil, []string{"m1"}, home.serve(t))
@@ -85,6 +87,7 @@ func TestDropsNewsThatIsADayOld(t *testing.T) {
 }
 
 func TestTellsHomeAssistantWhenATitleIsStuck(t *testing.T) {
+	t.Parallel()
 	home := &fakeHome{}
 	s := &fakeArr{titles: []obj{series(3, nil)}, episodes: []obj{episode(1, nil)}}
 	h := newHarness(t, nil, s, []string{"s3"}, home.serve(t))
@@ -103,6 +106,7 @@ func TestTellsHomeAssistantWhenATitleIsStuck(t *testing.T) {
 }
 
 func TestADryRunSendsNoEvents(t *testing.T) {
+	t.Parallel()
 	home := &fakeHome{}
 	change := home.serve(t)
 	s := &fakeArr{titles: []obj{series(3, nil)}, episodes: []obj{episode(1, nil)}}
@@ -119,6 +123,7 @@ func TestADryRunSendsNoEvents(t *testing.T) {
 }
 
 func TestWebhookAddresses(t *testing.T) {
+	t.Parallel()
 	home := &fakeHome{}
 	h := newHarness(t, &fakeArr{}, nil, nil, home.serve(t))
 	for _, address := range []string{
@@ -153,6 +158,7 @@ func TestWebhookAddresses(t *testing.T) {
 
 // What a dry run couldn't find says nothing about a title that is live now.
 func TestADryRunLeavesNothingStuck(t *testing.T) {
+	t.Parallel()
 	home := &fakeHome{}
 	s := &fakeArr{titles: []obj{series(3, nil)}, episodes: []obj{episode(1, nil)}}
 	h := newHarness(t, nil, s, []string{"s3"}, home.serve(t))

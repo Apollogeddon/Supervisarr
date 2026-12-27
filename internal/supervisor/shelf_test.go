@@ -11,6 +11,7 @@ import (
 )
 
 func TestKeptTitles(t *testing.T) {
+	t.Parallel()
 	mine := func(id int, more obj) obj {
 		out := movie(id, with(obj{"tags": []int{}, "monitored": true}, more))
 		out["title"], out["added"] = "Title "+strconv.Itoa(id), testNow.Add(-time.Duration(id)*time.Hour)

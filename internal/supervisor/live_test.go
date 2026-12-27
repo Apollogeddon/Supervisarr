@@ -98,6 +98,7 @@ func (h *harness) said(t *testing.T) (out []string) {
 var untouched = []string{"file 0", "file 1", "file 2", "file 3", "file 4", "file 5", "file 6", "file 7", "file 8"}
 
 func TestChangesNothingForTitlesThatAreNotLive(t *testing.T) {
+	t.Parallel()
 	everything := newBusy(t, only())
 	everything.day(t)
 	for _, want := range []string{"PUT movie/editor", "DELETE movie/2", "POST movie", "PUT series/editor", "DELETE series/2", "POST series", "r"} {
@@ -130,6 +131,7 @@ func TestChangesNothingForTitlesThatAreNotLive(t *testing.T) {
 
 // Each kind of thing to do is done for a title that is live, and only for that one.
 func TestActsOnTheTitlesThatAreLive(t *testing.T) {
+	t.Parallel()
 	for title, tc := range map[string]struct {
 		radarr, sonarr []string // the start of each write
 		grabs          []string
@@ -188,6 +190,7 @@ func TestActsOnTheTitlesThatAreLive(t *testing.T) {
 }
 
 func TestLiveTitlesComeFirst(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil), movie(2, obj{"added": "2026-01-01T00:00:00Z"})}, single: map[string][]obj{"movie": {release("a", 50)}}}
 	h := newHarness(t, r, nil, []string{"m1", "m2"}, only("m1"))
 	r.onSearch = func() { h.clock = h.clock.Add(searchBudget) }
@@ -200,6 +203,7 @@ func TestLiveTitlesComeFirst(t *testing.T) {
 
 // What the live titles rely on is set for the whole server.
 func TestTrialSetsUpTheApps(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{copies: true, noTag: true}
 	newHarness(t, r, nil, []string{"m1"}, only("m2")).pass(t)
 	equal(t, "writes", slices.Compact(r.writes), []string{"POST tag"})
@@ -209,6 +213,7 @@ func TestTrialSetsUpTheApps(t *testing.T) {
 }
 
 func TestANameIsTheTitleOnTheWatchlist(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil), movie(2, obj{"title": "m1"})}}
 	h := newHarness(t, r, nil, []string{"m1"}, only("m1"))
 	h.pass(t)
@@ -221,6 +226,7 @@ func TestANameIsTheTitleOnTheWatchlist(t *testing.T) {
 
 // A name that could be more than one title makes none of them live, and an ID always means one.
 func TestAnAmbiguousNameIsNotLive(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		watchlist []string
 		only      []string
@@ -267,6 +273,7 @@ func TestAnAmbiguousNameIsNotLive(t *testing.T) {
 }
 
 func TestCountsTheLiveTitles(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeArr{}, &fakeArr{}, []string{"m1", "s2", "s3"}, only("M1", "tvdb:3", "tmdb:3", "nothing"))
 	if got := h.limits(); got != (Limits{On: true}) {
 		t.Errorf("before a pass: %+v", got)
@@ -294,6 +301,7 @@ func notSearched(err error) error {
 }
 
 func TestButtonsOnlyWorkForLiveTitles(t *testing.T) {
+	t.Parallel()
 	setup := func() (*harness, *fakeArr, *fakeArr) {
 		file := obj{"hasFile": true, "movieFile": obj{"id": 5}}
 		r := &fakeArr{titles: []obj{movie(1, file), movie(2, obj{"hasFile": true, "movieFile": obj{"id": 6}})}}
@@ -347,6 +355,7 @@ func TestButtonsOnlyWorkForLiveTitles(t *testing.T) {
 }
 
 func TestOnlyLiveTitlesCanBeAskedFor(t *testing.T) {
+	t.Parallel()
 	for title, live := range map[string]bool{"tmdb:2": true, "looked up": true, "tmdb:9": false} {
 		r := &fakeArr{}
 		h := newHarness(t, r, nil, nil, func(c *config.Config) {
@@ -387,6 +396,7 @@ func TestOnlyLiveTitlesCanBeAskedFor(t *testing.T) {
 
 // Even a change that forgets to ask is stopped.
 func TestStopsAWriteThatSlipsThrough(t *testing.T) {
+	t.Parallel()
 	torrents, _ := oneSeason()
 	r := &fakeArr{}
 	h := newHarness(t, r, nil, nil, func(c *config.Config) { threeAhead(torrents.serve(t), config.Stream)(c); only("m1")(c) })

@@ -9,6 +9,7 @@ import (
 )
 
 func TestStopsTheAppsFromFetchingByThemselves(t *testing.T) {
+	t.Parallel()
 	monitored := func(o obj, title string, extra obj) obj {
 		return with(with(o, obj{"monitored": true, "title": title}), extra)
 	}
@@ -55,6 +56,7 @@ func TestStopsTheAppsFromFetchingByThemselves(t *testing.T) {
 }
 
 func TestTriesAgainWhenAnAppWillNotUnmonitor(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, obj{"monitored": true})}, broken: map[string]bool{"PUT movie/editor": true}, single: map[string][]obj{"movie": {release("a", 50)}}}
 	h := newHarness(t, r, nil, []string{"m1"}, nil)
 	h.pass(t)

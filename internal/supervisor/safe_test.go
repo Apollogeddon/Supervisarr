@@ -56,6 +56,7 @@ func (l *living) states(t *testing.T, key string) (out []string) {
 }
 
 func TestKeepsTheNewCopyOfATitleThatLeaves(t *testing.T) {
+	t.Parallel()
 	t.Run("some episodes have moved", func(t *testing.T) {
 		l := newLiving(t, false, true, map[int]string{101: "old", 102: "old"})
 		l.named(101, 102)
@@ -99,6 +100,7 @@ func TestKeepsTheNewCopyOfATitleThatLeaves(t *testing.T) {
 }
 
 func TestKeepsAnOldPackThatMayBeInUse(t *testing.T) {
+	t.Parallel()
 	// The old pack waits, as the app still has it in its queue.
 	waiting := func(t *testing.T) *living {
 		l := newLiving(t, false, true, map[int]string{101: "old", 102: "old"})
@@ -166,6 +168,7 @@ func TestKeepsAnOldPackThatMayBeInUse(t *testing.T) {
 
 // Without a torrent client nothing tells whether something plays from a download.
 func TestRemovesNothingWithoutATorrentClient(t *testing.T) {
+	t.Parallel()
 	kept := func(t *testing.T, l *living) {
 		t.Helper()
 		cleared := false
@@ -211,6 +214,7 @@ func TestRemovesNothingWithoutATorrentClient(t *testing.T) {
 
 // One that supervisarr didn't add may have been there before, for a title that has left.
 func TestKeepsATorrentThatItKnowsNothingAbout(t *testing.T) {
+	t.Parallel()
 	for done, stays := range map[float64]bool{0.4: false, 1: true} {
 		l := newLiving(t, false, true, map[int]string{101: "", 102: ""})
 		l.sends("theirs", 0.4, []int{101}, "theirs/101.mkv", "theirs/102.mkv")
@@ -243,6 +247,7 @@ func sharing(t *testing.T) (*living, string) {
 }
 
 func TestFindsAnEpisodeWhoseFileWentWithAnother(t *testing.T) {
+	t.Parallel()
 	for name, stop := range map[string]func(*testing.T, *living){
 		"stopped": func(t *testing.T, l *living) {
 			if err := l.StopSwap(t.Context(), kindShow, 1); err != nil {
@@ -282,6 +287,7 @@ func TestFindsAnEpisodeWhoseFileWentWithAnother(t *testing.T) {
 }
 
 func TestLooksAgainBeforeEachImport(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		meanwhile func(*living)
 		from      string
@@ -309,6 +315,7 @@ func TestLooksAgainBeforeEachImport(t *testing.T) {
 }
 
 func TestADeletionByTheUserWins(t *testing.T) {
+	t.Parallel()
 	for _, film := range []bool{true, false} {
 		id, kind := 101, kindShow
 		if film {
@@ -352,6 +359,7 @@ func (l *living) spoil(t *testing.T, key, text string) {
 }
 
 func TestGoesOnPastASwapThatCantBeRead(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		text  string
 		stays bool
@@ -381,6 +389,7 @@ func TestGoesOnPastASwapThatCantBeRead(t *testing.T) {
 
 // A show that was removed and added again while a pack was on its way has files that Sonarr can't place.
 func TestKeepsATorrentThatFilesMayBeFrom(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		added time.Time
 		stays bool
@@ -401,6 +410,7 @@ func TestKeepsATorrentThatFilesMayBeFrom(t *testing.T) {
 }
 
 func TestDropsAUsenetDownloadThatNothingCameFrom(t *testing.T) {
+	t.Parallel()
 	for _, imported := range []bool{false, true} {
 		l := newLiving(t, false, false, map[int]string{101: "", 102: ""})
 		l.sends("slow", 0.4, []int{101}, "x")
@@ -418,6 +428,7 @@ func TestDropsAUsenetDownloadThatNothingCameFrom(t *testing.T) {
 
 // Deleting it within the minute after its import counts as well.
 func TestLeavesWhatTheUserDeletesAfterASwap(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, false, true, map[int]string{101: "old"})
 	l.named(101)
 	l.sends("new", 1, []int{101}, "new/101.mkv")
@@ -440,6 +451,7 @@ func TestLeavesWhatTheUserDeletesAfterASwap(t *testing.T) {
 
 // Importing one episode of an old file would take the other with it.
 func TestKeepsAFileWithAnEpisodeThatIsNotPartOfTheSwap(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, false, true, map[int]string{101: "", 102: ""})
 	l.named(101)
 	l.sends("slow", 1, []int{101, 102}, "slow/both.mkv")
@@ -464,6 +476,7 @@ func TestKeepsAFileWithAnEpisodeThatIsNotPartOfTheSwap(t *testing.T) {
 
 // The same, with both new files in one download.
 func TestFindsAnEpisodeWhoseFileWentWithAnotherOfThePack(t *testing.T) {
+	t.Parallel()
 	for _, deleted := range []bool{false, true} { // whether the user deletes the one that came right away
 		l := newLiving(t, false, true, map[int]string{101: "old", 102: "old"})
 		l.episodes[1]["episodeFileId"] = l.episodes[0]["episodeFileId"]

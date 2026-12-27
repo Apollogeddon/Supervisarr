@@ -17,7 +17,7 @@ func TestTitlesFilter(t *testing.T) {
 		{Kind: "series", ID: 1, Title: "Harbour Lights", State: supervisor.Coming, CanStart: true, Reason: "nothing usable", Download: arr.Download{Size: 100, Left: 38}, Seasons: []supervisor.Season{
 			{Number: 1, Episodes: episodes(supervisor.Ready, supervisor.Coming, supervisor.Looking, supervisor.Deleted, supervisor.Unaired)},
 		}},
-		{Kind: "movie", ID: 2, Title: "The Lighthouse", State: supervisor.Ready, Quality: "Bluray-1080p"},
+		{Kind: "movie", ID: 2, Title: "The Lightship", State: supervisor.Ready, Quality: "Bluray-1080p"},
 		{Kind: "movie", ID: 3, Title: "Winter", State: supervisor.Unaired},
 		{Kind: "series", ID: 4, Title: "Finished", State: supervisor.Deleted},
 	}}
@@ -83,14 +83,14 @@ func TestTitlesKept(t *testing.T) {
 		{Kind: "series", ID: 1, Title: "Harbour Lights", State: supervisor.Ready, Added: at(-2 * time.Hour)},
 		{Kind: "movie", ID: 2, Title: "Moving House", State: supervisor.Ready, Keeping: true, Added: at(-4 * time.Hour)},
 	}}, keptOnes: []supervisor.KeptTitle{
-		{Kind: "series", ID: 3, Title: "The <i>Lighthouse", State: supervisor.Ready, Next: &soon, Added: at(-time.Hour)},
+		{Kind: "series", ID: 3, Title: "The <i>Lightship", State: supervisor.Ready, Next: &soon, Added: at(-time.Hour)},
 		{Kind: "movie", ID: 2, Title: "Winter", State: supervisor.Ready, Added: at(-3 * time.Hour)},
 	}}
 	for query, want := range map[string]struct{ titles, chip string }{
-		"":                     {"The <i>Lighthouse|Harbour Lights|Winter|Moving House", "All 4"},
-		"show=kept":            {"The <i>Lighthouse|Winter|Moving House", "Kept 3"},
+		"":                     {"The <i>Lightship|Harbour Lights|Winter|Moving House", "All 4"},
+		"show=kept":            {"The <i>Lightship|Winter|Moving House", "Kept 3"},
 		"show=kept&kind=movie": {"Winter|Moving House", "Kept 2"},
-		"find=light":           {"The <i>Lighthouse|Harbour Lights", "All 2"},
+		"find=light":           {"The <i>Lightship|Harbour Lights", "All 2"},
 		"show=ready":           {"Harbour Lights|Moving House", "Ready to watch 2"},
 	} {
 		p := newTitlesPage(f.status, f.keptOnes, notices{}, readFilter(query), time.Now())
@@ -104,7 +104,7 @@ func TestTitlesKept(t *testing.T) {
 		}
 	}
 	_, body, _ := send(t, f, get("/titles?show=kept"))
-	if !strings.Contains(body, `<a href="/title/series/3">The &lt;i&gt;Lighthouse</a>`) || !strings.Contains(body, ">Next episode to") || strings.Contains(body, `action="/search"`) || strings.Contains(body, `action="/again"`) {
+	if !strings.Contains(body, `<a href="/title/series/3">The &lt;i&gt;Lightship</a>`) || !strings.Contains(body, ">Next episode to") || strings.Contains(body, `action="/search"`) || strings.Contains(body, `action="/again"`) {
 		t.Error("no line, not escaped, or a button")
 	}
 

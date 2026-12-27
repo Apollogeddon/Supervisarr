@@ -80,6 +80,7 @@ func shown(t *testing.T, change func(*config.Config)) *picking {
 }
 
 func TestARowOfWhatIsOutNow(t *testing.T) {
+	t.Parallel()
 	p := shown(t, nil)
 	if got := p.saved(t, 2); got.Row != store.RowOutNow || got.Arrived.IsZero() {
 		t.Errorf("saved %+v", got)
@@ -113,6 +114,7 @@ func TestARowOfWhatIsOutNow(t *testing.T) {
 }
 
 func TestTheRowOutNowGoesAfterTheOther(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, outNow)
 	p.offer(t, map[string][]int{feed.FilmsOutNow: {3}})
 	p.app.found = map[int]obj{3: atHome}
@@ -129,6 +131,7 @@ func TestTheRowOutNowGoesAfterTheOther(t *testing.T) {
 }
 
 func TestARenamedRowIsYours(t *testing.T) {
+	t.Parallel()
 	p := shown(t, nil)
 	p.home.made[0].title = "Mine"
 	p.pass(t)
@@ -143,6 +146,7 @@ func TestARenamedRowIsYours(t *testing.T) {
 }
 
 func TestNoFilmThatIsOnlyInCinemas(t *testing.T) {
+	t.Parallel()
 	for heading, change := range map[string]func(*config.Config){feed.FilmsOutNow: outNow, feed.FilmsForYou: nil} {
 		p := newPicking(t, kindFilm, nil, change)
 		p.offer(t, map[string][]int{heading: {2, 3, 4}})
@@ -179,6 +183,7 @@ func TestNoFilmThatIsOnlyInCinemas(t *testing.T) {
 }
 
 func TestTheEmptiestRowGoesFirst(t *testing.T) {
+	t.Parallel()
 	live := func(kind, row string, n int) (out []*store.Pick) {
 		for i := range n {
 			out = append(out, &store.Pick{Kind: kind, Row: row, ID: fmt.Sprint(kind, row, i), At: testNow.Add(-48 * time.Hour), Grabbed: testNow.Add(-47 * time.Hour), Arrived: testNow.Add(-46 * time.Hour)})
@@ -217,6 +222,7 @@ func TestTheEmptiestRowGoesFirst(t *testing.T) {
 }
 
 func TestATitleIsInOneRow(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindFilm, nil, func(c *config.Config) { outNow(c); c.DryRun, c.ForYouRows.Films, c.ForYouRows.FilmsOutNow = true, 2, 8 })
 	both := []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 	p.app.found = map[int]obj{}
@@ -250,6 +256,7 @@ func TestATitleIsInOneRow(t *testing.T) {
 
 // Every row of 25 can fill up, at the pace that is set.
 func TestLongRowsFillUp(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindFilm, nil, func(c *config.Config) {
 		c.DryRun, c.ForYouRows.Films, c.ForYouRows.FilmsOutNow = true, 25, 25
 	})
@@ -267,6 +274,7 @@ func TestLongRowsFillUp(t *testing.T) {
 }
 
 func TestShowsOutNow(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindShow, nil, outNow)
 	p.offer(t, map[string][]int{feed.ShowsOutNow: {2}})
 	p.app.episodes = airing([]obj{episode(1, nil), episode(2, nil)})
@@ -284,6 +292,7 @@ func TestShowsOutNow(t *testing.T) {
 
 // What removes a suggestion, and what keeps it, is the same for every row.
 func TestTheRowOutNowIsAsSafe(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		change func(*picking)
 		gone   bool
@@ -324,6 +333,7 @@ func TestTheRowOutNowIsAsSafe(t *testing.T) {
 
 // Those of 0.18.0 have no row, and its feed only the page's.
 func TestPicksFromBeforeAreForYou(t *testing.T) {
+	t.Parallel()
 	p := inPlexNow(t, outNow)
 	if got := p.saved(t, 2); got.Row != "" || p.home.made[0].title != "Films for you" {
 		t.Errorf("saved %+v and made %+v", got, p.home.made[0])
@@ -335,6 +345,7 @@ func TestPicksFromBeforeAreForYou(t *testing.T) {
 }
 
 func TestReadsTheShelvesByDate(t *testing.T) {
+	t.Parallel()
 	asked := map[string]int{}
 	item := func(id, kind, at string) obj {
 		return obj{"ratingKey": id, "type": kind, "originallyAvailableAt": at}
@@ -372,6 +383,7 @@ func TestReadsTheShelvesByDate(t *testing.T) {
 }
 
 func TestReadsAboutANewTitleAgainSooner(t *testing.T) {
+	t.Parallel()
 	for released, want := range map[string]int{"2020-01-01": 1, "2026-05-20": 2, "2027-01-01": 2} {
 		asked := 0
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -394,6 +406,7 @@ func TestReadsAboutANewTitleAgainSooner(t *testing.T) {
 
 // What was put on the watchlist from the rows of what is to come waits, without a search, until it's out.
 func TestAWatchlistedTitleWaitsUntilItIsOut(t *testing.T) {
+	t.Parallel()
 	p := newPicking(t, kindFilm, nil, func(c *config.Config) { c.ForYouRows.Enabled = false })
 	p.app.onAdd = func(o obj) { o["isAvailable"] = false }
 	p.app.single["movie"] = []obj{goodFilm()}
@@ -438,6 +451,7 @@ func TestAWatchlistedTitleWaitsUntilItIsOut(t *testing.T) {
 }
 
 func TestTheFeedHasTheRowsForPlex(t *testing.T) {
+	t.Parallel()
 	f := &fakeCatalogue{
 		watchlist: []string{"f1"}, similar: map[string][]string{"f1": {"f2", "f3", "f4", "s5"}}, shelf: []string{"f6"},
 		released: map[string]string{"f3": "2026-05-01", "f4": "2026-07-01", "s5": "2026-08-01", "f6": "2026-04-01"},
@@ -485,6 +499,7 @@ func TestTheFeedHasTheRowsForPlex(t *testing.T) {
 
 // The feed of an older version has nothing for the new rows, so they'd stay empty for a day.
 func TestRenewsAFeedFromBeforeTheRows(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		body string
 		want bool

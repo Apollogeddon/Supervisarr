@@ -27,7 +27,7 @@ type Movie struct {
 	Profile     int       `json:"qualityProfileId"`
 	Size        int64     `json:"sizeOnDisk"`
 	Collection  struct {
-		Title string `json:"title"` // such as Alien Collection
+		Title string `json:"title"` // such as Some Collection
 	} `json:"collection"`
 	File struct {
 		ID      int       `json:"id"`

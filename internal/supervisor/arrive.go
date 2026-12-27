@@ -517,6 +517,10 @@ func (m *mover) outcome(ctx context.Context, p *store.Part, u *store.Moving) err
 		return m.lost(ctx, u, neither)
 	}
 	p.Why = "your app couldn't put the new copy in its place" // nor would it the rest, at the cost of the old ones
+	if u.State == store.Importing {
+		// Or that it once took the old one looks like it was put back, if this goes wrong before it's asked to.
+		u.Last = past.Took(u.Episode, u.Hash)
+	}
 	return m.putBack(ctx, u)
 }
 

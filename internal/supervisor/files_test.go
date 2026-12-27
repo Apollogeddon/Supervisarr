@@ -174,6 +174,7 @@ func threeAhead(torrents string, mode config.Mode) func(*config.Config) {
 func noSleep(context.Context, time.Duration) error { return nil }
 
 func TestTakesTheNextEpisodesFromASeasonPack(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []config.Mode{config.Stream, config.Download} {
 		t.Run(string(mode), func(t *testing.T) {
 			torrents, names := oneSeason()
@@ -239,6 +240,7 @@ func airing(episodes []obj) []obj {
 
 // With the files to choose from, a well-seeded pack goes before single episodes however few are wanted.
 func TestPacksGoFirstWhenFilesCanBeChosen(t *testing.T) {
+	t.Parallel()
 	hashed := func(o obj, weight, score int) obj {
 		return with(o, obj{"infoHash": "ABC", "qualityWeight": 100 * weight, "customFormatScore": score})
 	}
@@ -295,6 +297,7 @@ func TestPacksGoFirstWhenFilesCanBeChosen(t *testing.T) {
 
 // A pack of several seasons goes on giving episodes when a season ends, without another search.
 func TestCrossesSeasonsInAPack(t *testing.T) {
+	t.Parallel()
 	torrents, names := oneSeason()
 	for id := range 6 {
 		torrents.files[id]["priority"] = 0
@@ -315,6 +318,7 @@ func TestCrossesSeasonsInAPack(t *testing.T) {
 }
 
 func TestChoosesLate(t *testing.T) {
+	t.Parallel()
 	torrents, names := oneSeason()
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(1), names: names}
 	for _, id := range allSix {
@@ -331,6 +335,7 @@ func TestChoosesLate(t *testing.T) {
 }
 
 func TestLeavesAPackWholeWhenItCannotTell(t *testing.T) {
+	t.Parallel()
 	torrents, _ := oneSeason()
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(), season: []obj{with(pack("s1", 50, allSix...), obj{"infoHash": "ABC"})}}
 	newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream)).pass(t)
@@ -341,6 +346,7 @@ func TestLeavesAPackWholeWhenItCannotTell(t *testing.T) {
 }
 
 func TestSearchesAgainWhenAPackIsOfNoUse(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(*fakeTorrents){
 		"it's gone":     func(f *fakeTorrents) { f.gone = true },
 		"it's too slow": func(f *fakeTorrents) { f.files[0]["progress"] = 0.1 },
@@ -365,6 +371,7 @@ func TestSearchesAgainWhenAPackIsOfNoUse(t *testing.T) {
 }
 
 func TestKeepingAShowGetsTheRestOfItsPacks(t *testing.T) {
+	t.Parallel()
 	torrents, _ := oneSeason()
 	torrents.files[4]["priority"] = 0
 	h := newHarness(t, nil, &fakeArr{}, nil, threeAhead(torrents.serve(t), config.Download))
@@ -380,6 +387,7 @@ func TestKeepingAShowGetsTheRestOfItsPacks(t *testing.T) {
 }
 
 func TestWhereAFileIs(t *testing.T) {
+	t.Parallel()
 	for _, tc := range [][3]string{
 		{"Pack/S1/a.mkv", "/d/Pack", "/d/Pack/S1/a.mkv"},
 		{"a.mkv", "/d/a.mkv", "/d/a.mkv"},
@@ -394,6 +402,7 @@ func TestWhereAFileIs(t *testing.T) {
 }
 
 func TestWaitsAsLongAsTheDelayProfile(t *testing.T) {
+	t.Parallel()
 	const forTag, others = 7, 99
 	for name, tc := range map[string]struct {
 		delays []obj
@@ -419,6 +428,7 @@ func TestWaitsAsLongAsTheDelayProfile(t *testing.T) {
 // A pack that was grabbed lately without bringing an episode is left for a while, but not when it was
 // removed from the torrent client before Sonarr could import it.
 func TestTakesAPackAgainOnceItsTorrentIsGone(t *testing.T) {
+	t.Parallel()
 	for name, tt := range map[string]struct {
 		gone, down bool
 		want       []string

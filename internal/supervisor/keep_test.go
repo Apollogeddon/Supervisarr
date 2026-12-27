@@ -50,6 +50,7 @@ func keepers() (r, s *fakeArr) {
 }
 
 func TestKeep(t *testing.T) {
+	t.Parallel()
 	r, s := keepers()
 	h := newHarness(t, r, s, nil, keeping(t, nil)) // neither is on the watchlist any more
 	for _, kind := range []string{"movie", "series"} {
@@ -112,6 +113,7 @@ func TestKeep(t *testing.T) {
 }
 
 func TestKeepInDownloadMode(t *testing.T) {
+	t.Parallel()
 	r, _ := keepers()
 	h := newHarness(t, r, nil, []string{"m1"}, keeping(t, func(c *config.Config) { c.Watchlist.Mode = config.Download }))
 	if err := h.Keep(t.Context(), "movie", 1); err != nil {
@@ -130,6 +132,7 @@ func TestKeepInDownloadMode(t *testing.T) {
 }
 
 func TestKeepTriesAgain(t *testing.T) {
+	t.Parallel()
 	r, _ := keepers()
 	r.broken = map[string]bool{"PUT movie/editor": true}
 	h := newHarness(t, r, nil, nil, keeping(t, nil))
@@ -143,6 +146,7 @@ func TestKeepTriesAgain(t *testing.T) {
 }
 
 func TestKeepInADryRun(t *testing.T) {
+	t.Parallel()
 	r, _ := keepers()
 	h := newHarness(t, r, nil, []string{"m1"}, keeping(t, func(c *config.Config) { c.DryRun = true }))
 	if err := h.Keep(t.Context(), "movie", 1); err != nil {
@@ -160,6 +164,7 @@ func TestKeepInADryRun(t *testing.T) {
 }
 
 func TestWhatCannotBeKept(t *testing.T) {
+	t.Parallel()
 	r, s := keepers()
 	h := newHarness(t, r, s, nil, nil)
 	for want, x := range map[error]struct {
@@ -180,6 +185,7 @@ func TestWhatCannotBeKept(t *testing.T) {
 
 // Logs goes without the links to one app's titles while that is down.
 func TestPages(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil)}}
 	s := &fakeArr{titles: []obj{series(2, obj{"tags": []int{}})}}
 	h := newHarness(t, r, s, nil, nil)

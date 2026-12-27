@@ -75,6 +75,7 @@ func untouchedPack(t *testing.T, h *harness, torrents *fakeTorrents, a *fakeArr)
 }
 
 func TestLeavesAPackInUseAlone(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		change func(*testing.T, *harness, *fakeArr)
 		client func(*fakeTorrents, *fakeArr)
@@ -143,6 +144,7 @@ func TestLeavesAPackInUseAlone(t *testing.T) {
 
 // Sonarr takes a while to show what it grabbed, and waits for the episode for good unless it's cleared.
 func TestClearsAPackInUseThatShowsUpLate(t *testing.T) {
+	t.Parallel()
 	torrents, s := inUse()
 	torrents.had, s.history = []string{"abc"}, []obj{}
 	delete(s.season[0], "infoHash")
@@ -173,6 +175,7 @@ func TestClearsAPackInUseThatShowsUpLate(t *testing.T) {
 
 // A pack in use that does have the next episodes gives those as well, and goes on having the others.
 func TestTakesMoreFromAPackInUse(t *testing.T) {
+	t.Parallel()
 	torrents, s := inUse()
 	torrents.files = holding("S01E01.mkv", "S01E02.mkv", "S01E03.mkv", "S01E04.mkv", "S01E05.mkv", "S01E06.mkv")
 	for _, i := range []int{3, 4, 5} {
@@ -191,6 +194,7 @@ func TestTakesMoreFromAPackInUse(t *testing.T) {
 // One that was removed and comes back once its files are gone as well has nothing in use, and only what is
 // wanted is fetched.
 func TestChoosesFromAPackThatCameBack(t *testing.T) {
+	t.Parallel()
 	torrents, s := inUse()
 	torrents.files = holding("S01E01.mkv", "S01E02.mkv", "S01E03.mkv", "S01E04.mkv", "S01E05.mkv", "S01E06.mkv")
 	torrents.gone, s.episodes = true, sixEpisodes()
@@ -204,6 +208,7 @@ func TestChoosesFromAPackThatCameBack(t *testing.T) {
 }
 
 func TestLeavesACollectionInUseAlone(t *testing.T) {
+	t.Parallel()
 	for name, hash := range map[string]string{"by Radarr": "ABC", "by supervisarr": "abc"} {
 		t.Run(name, func(t *testing.T) {
 			torrents, names := twoFilms()
@@ -228,6 +233,7 @@ func TestLeavesACollectionInUseAlone(t *testing.T) {
 
 // A collection that is on its way for one film doesn't have another that it's grabbed for as well.
 func TestLeavesACollectionForAnotherFilmAlone(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		late  int // how often its files aren't known when the second is searched for
 		grabs []string
@@ -268,6 +274,7 @@ func TestLeavesACollectionForAnotherFilmAlone(t *testing.T) {
 
 // Swapping one episode doesn't take away what others came from.
 func TestSwapsWithoutDroppingATorrentInUse(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		note string
 		want string
@@ -288,6 +295,7 @@ func TestSwapsWithoutDroppingATorrentInUse(t *testing.T) {
 
 // Sonarr lists every episode of a pack, so the first may well have a file from elsewhere.
 func TestDropsAPackWhoseFirstEpisodeIsThere(t *testing.T) {
+	t.Parallel()
 	torrents, s := inUse()
 	s.history = nil
 	for id := 1; id <= 3; id++ {
