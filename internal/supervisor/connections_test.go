@@ -25,7 +25,7 @@ func TestConnections(t *testing.T) {
 		return out
 	}
 	got := look()
-	if len(got) != 5 || !errors.Is(got["Client"].Err, ErrWrongKey) || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
+	if len(got) != 5 || !errors.Is(got["Torrent"].Err, ErrWrongKey) || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
 		t.Errorf("apps: %+v", got)
 	}
 	if p := got["Plex"]; !p.At.IsZero() || p.Err != nil {
@@ -51,7 +51,7 @@ func TestConnections(t *testing.T) {
 	elsewhere := httptest.NewServer(http.NotFoundHandler())
 	defer elsewhere.Close()
 	h = newHarness(t, nil, nil, nil, func(c *config.Config) { c.TorrentClient.URL = elsewhere.URL })
-	if got := look()["Client"]; got.Err == nil || got.Err.Error() != "there is no client at its address" {
+	if got := look()["Torrent"]; got.Err == nil || got.Err.Error() != "there is no client at its address" {
 		t.Errorf("at a wrong address: %+v", got)
 	}
 }
@@ -70,7 +70,7 @@ func TestOrderOfConnections(t *testing.T) {
 	for _, client := range []string{works.URL, "http://127.0.0.1:1"} {
 		all := func(c *config.Config) { c.TorrentClient.URL, c.HomeAssistant.URL = client, works.URL }
 		for _, radarr := range []*fakeArr{{}, broken} {
-			if got := names(newHarness(t, radarr, &fakeArr{}, nil, all)); !slices.Equal(got, []string{"Plex", "Client", "Radarr", "Sonarr", "Home Assistant"}) {
+			if got := names(newHarness(t, radarr, &fakeArr{}, nil, all)); !slices.Equal(got, []string{"Plex", "Torrent", "Radarr", "Sonarr", "Home Assistant"}) {
 				t.Errorf("got %q", got)
 			}
 		}

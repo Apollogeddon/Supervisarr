@@ -164,7 +164,7 @@ Set `for_you: true` for a page of suggestions. It needs no key beyond the ones y
 
 A row with too little to show is left out, and a title is in one row at most. Only **More from …** has more than two titles by one person.
 
-Pick a genre at the top to see only that one. There are up to six, chosen by what you like and how much there is of it, and each has its own picks rather than what is left of the others.
+Pick a genre at the top to see only that one. There are up to six, chosen by what you like and how much there is of it, then Anime and Fantasy. Each has its own picks: supervisarr also looks through what Plex lists for that genre, what is popular, new or coming soon in it, and ranks that by what you like.
 
 Each title says why it's there, and has three buttons. **Seen it** is the eye, and **Not interested** the thumb.
 

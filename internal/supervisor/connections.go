@@ -67,7 +67,7 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 	}
 	// In the order that pages list them.
 	if s.torrents != nil {
-		ask("Client", func(ctx context.Context) (string, error) {
+		ask("Torrent", func(ctx context.Context) (string, error) {
 			version, err := s.torrents.Version(ctx)
 			if errors.Is(err, qbit.ErrLogin) {
 				err = ErrWrongKey

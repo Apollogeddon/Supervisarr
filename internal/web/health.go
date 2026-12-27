@@ -113,7 +113,7 @@ func folderTroubles(folders []supervisor.Folder) []trouble {
 		if titles == 0 {
 			t.Stops = "Nothing new can go in " + isOr(n, "it", "them")
 		}
-		t.Stops += ". Check that the disk is connected and the client is running."
+		t.Stops += ". Check that the disk is connected and the torrent client is running."
 		out = append(out, t)
 	}
 	return out
@@ -150,7 +150,7 @@ func appErrors(messages []supervisor.Message, clientDown bool) []trouble {
 	for _, m := range messages {
 		if m.Act {
 			out = append(out, trouble{
-				Key: "removes " + m.Text, Says: "Client removes finished downloads",
+				Key: "removes " + m.Text, Says: "The torrent client removes finished downloads",
 				Stops:   "A stream stops working once it's removed. Turn that off there, so that supervisarr decides when.",
 				Details: []string{and(m.Apps) + isOr(len(m.Apps), " says: ", " say: ") + m.Text},
 			})

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -401,8 +402,67 @@ func TestGenres(t *testing.T) {
 		}
 	}
 	// Horror was turned down.
-	if !slices.Equal(names, []string{"Drama", "Crime", "War"}) || len(got["Crime"]) != 7 || !slices.Contains(got["Crime"], "both") || !slices.Contains(got["Crime"], "owned") {
+	if !slices.Equal(names, []string{"Drama", "Crime", "War", "Anime", "Fantasy"}) || len(got["Crime"]) != 7 || !slices.Contains(got["Crime"], "both") || !slices.Contains(got["Crime"], "owned") {
 		t.Errorf("got %v, with %v for crime", names, got["Crime"])
+	}
+}
+
+// Fantasy is disliked here, and there is little anime.
+func TestSomeGenresAreAlwaysThere(t *testing.T) {
+	in := input([]Taste{watched("x", "Drama", 1), {Title: title("y", "Fantasy"), How: TurnedDown, Like: -1, At: now}})
+	for genre, n := range map[string]int{"Drama": 40, "Fantasy": 9, "Anime": 1} {
+		for i := range n {
+			x := title(fmt.Sprintf("%s%d", genre, i), genre)
+			in.Titles[x.Key] = x
+		}
+	}
+	names := func() (out []string) {
+		for _, g := range Genres(in, 10) {
+			out = append(out, g.Name)
+		}
+		return out
+	}
+	if got := names(); !slices.Equal(got, []string{"Drama", "Anime", "Fantasy"}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestAGenreHasWhatWasFoundOfIt(t *testing.T) {
+	in := input([]Taste{watched("x", "Drama", 1), {Title: title("y", "Anime"), How: TurnedDown, Like: -1, At: now}})
+	for i := range 40 {
+		x := title(fmt.Sprintf("drama%d", i), "Drama")
+		in.Titles[x.Key] = x
+	}
+	fresh, soon, other := ago(title("fresh", "Anime"), 30), ago(title("soon", "Anime"), -20), title("other", "Horror")
+	in.Found = map[string][]Title{"Anime": {fresh, soon, other}}
+	for i := range 8 {
+		in.Found["Anime"] = append(in.Found["Anime"], title(fmt.Sprintf("anime%d", i), "Anime"))
+	}
+	before := len(in.Titles)
+	for _, row := range Build(in, 10) {
+		if slices.ContainsFunc(row.Picks, func(p Pick) bool { return !slices.Contains(p.Genres, "Drama") }) {
+			t.Errorf("%s has what was found of a genre", row.Heading)
+		}
+	}
+	genres := Genres(in, 18)
+	i := slices.IndexFunc(genres, func(g Genre) bool { return g.Name == "Anime" })
+	var got []string
+	for _, row := range genres[i].Rows {
+		got = append(got, ids(row.Picks)...)
+		if row.Heading == FilmsToCome && !slices.Equal(ids(row.Picks), []string{"soon"}) {
+			t.Errorf("to come: %v", ids(row.Picks))
+		}
+		for _, p := range row.Picks {
+			if strings.Contains(p.Reason, "taste") {
+				t.Errorf("%s: %q, of a genre that was turned down", p.ID, p.Reason)
+			}
+		}
+	}
+	if len(got) != 10 || !slices.Contains(got, "fresh") || !slices.Contains(got, "soon") || slices.Contains(got, "other") {
+		t.Errorf("got %v", got)
+	}
+	if len(in.Titles) != before {
+		t.Error("adds them to the candidates for the other rows")
 	}
 }
 

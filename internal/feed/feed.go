@@ -83,6 +83,8 @@ type Input struct {
 	Tastes  []Taste
 	Titles  map[Key]Title // the candidates
 	Popular []Key         // the candidates that many people watch now, most first
+	// Found is what Plex lists of a genre, the most popular first. Only the rows of that genre have them.
+	Found map[string][]Title
 	// Shown is when each title was first suggested.
 	Shown map[Key]time.Time
 	// Waiting is when the first film came out that the user has of a franchise and hasn't seen.
@@ -190,7 +192,7 @@ const (
 	strong = 0.4
 	// alike is how much of its genres a title shares with a favourite to be like it.
 	alike = 0.5
-	// The page can be filtered by this many genres, each with enough titles to be worth it.
+	// The page can be filtered by this many favourite genres, each with enough titles to be worth it.
 	mostGenres   = 6
 	leastInGenre = 6
 	// A hidden gem is rated this well by no more than this many people.
@@ -200,6 +202,7 @@ const (
 
 type ranker struct {
 	Input
+	only    string             // the genre that every title is to be of, or ""
 	genres  map[string]float64 // 1 for the favourite, under 0 for the disliked
 	people  map[string]float64
 	follows map[string]bool // who made or led several titles that were liked
@@ -278,37 +281,59 @@ func one(f func(*ranker) list) func(*ranker) []list {
 // little to show are left out.
 func Build(in Input, n int) []Row { return newRanker(in).build(n, "") }
 
+// always are the genres that the page has whatever the user likes, after the others. They may have no rows.
+var always = []string{"Anime", "Fantasy"}
+
 // Genres makes the rows again for the genres that are worth it, by how much the user likes one and
-// how many candidates it has.
+// how many candidates it has, and for those that are always there.
 // It picks from every candidate, as the rows for all genres have too few of any one.
 func Genres(in Input, n int) []Genre {
 	r := newRanker(in)
 	worth := map[string]float64{}
 	for g, share := range r.share {
-		if r.genres[g] >= 0 {
+		if r.genres[g] >= 0 && !slices.Contains(always, g) {
 			worth[g] = share * r.genres[g]
 		}
 	}
-	var out []Genre
+	var names []string
 	for _, name := range slices.SortedFunc(maps.Keys(worth), func(a, b string) int {
 		return cmp.Or(cmp.Compare(worth[b], worth[a]), cmp.Compare(r.share[b], r.share[a]), cmp.Compare(a, b))
 	}) {
-		rows, titles := r.build(n, name), 0
-		for _, row := range rows {
+		titles := 0
+		for _, row := range r.build(n, name) {
 			titles += len(row.Picks)
 		}
 		if titles < leastInGenre {
 			continue
 		}
-		if out = append(out, Genre{name, rows}); len(out) == mostGenres {
+		if names = append(names, name); len(names) == mostGenres {
 			break
 		}
+	}
+	var out []Genre
+	for _, name := range append(names, always...) {
+		out = append(out, Genre{name, newRanker(in.of(name)).build(n, name)})
 	}
 	return out
 }
 
+// of adds what was found of a genre to the candidates.
+func (in Input) of(genre string) Input {
+	in.Titles = maps.Clone(in.Titles)
+	var popular []Key
+	for _, t := range in.Found[genre] {
+		if _, ok := in.Titles[t.Key]; !ok {
+			in.Titles[t.Key] = t
+		}
+		popular = append(popular, t.Key)
+	}
+	in.Popular = append(popular, in.Popular...)
+	return in
+}
+
 // build makes the rows, with only titles of a genre unless it's "". Then a row needs just one.
 func (r *ranker) build(n int, genre string) []Row {
+	r.only = genre
 	used := map[Key]bool{}
 	lists := make([][]list, len(groups))
 	kept := map[Key]int{} // the list that a title is kept for
@@ -587,7 +612,7 @@ func (t Title) led(p Person) bool {
 func (r *ranker) newAndPopular() list {
 	l := list{reason: r.why, score: func(t Title) float64 { return r.score(t) + r.popular[t.Key] }}
 	for _, k := range r.Popular {
-		if t := r.Titles[k]; r.out(t) && r.Now.Sub(t.Released) < newFor && t.Votes >= minVotes && r.genre(t) >= 0 && r.fits(t) && !slices.Contains(l.keys, k) {
+		if t := r.Titles[k]; r.out(t) && r.Now.Sub(t.Released) < newFor && t.Votes >= minVotes && (r.genre(t) >= 0 || r.only != "") && r.fits(t) && !slices.Contains(l.keys, k) {
 			l.keys = append(l.keys, k)
 		}
 	}
@@ -609,7 +634,7 @@ func (r *ranker) toCome(films bool) list {
 		soon: true, any: true, fewest: 1,
 		keys: r.all(func(t Title) bool {
 			known := slices.ContainsFunc(t.People, func(p Person) bool { return !p.Minor && r.leading[p.Name] && r.people[p.Name] > 0 })
-			return t.film() == films && r.soon(t) && (of(t) > 0 || r.genre(t) >= 0 && (r.lead(t) > 0 || known || r.genre(t) >= strong))
+			return t.film() == films && r.soon(t) && (of(t) > 0 || r.only != "" || r.genre(t) >= 0 && (r.lead(t) > 0 || known || r.genre(t) >= strong))
 		}),
 		score: func(t Title) float64 {
 			return leadWeight*(of(t)+r.lead(t)) + genreWeight*r.genre(t) + peopleWeight*r.person(t) - waitWeight*float64(t.Released.Sub(r.Now))/float64(soonFor)
@@ -746,7 +771,11 @@ func (r *ranker) genre(t Title) float64 {
 	sum, most := 0.0, 0.0
 	for _, g := range t.Genres {
 		says := cmp.Or(r.common[g], 1)
-		sum += says * r.genres[g]
+		likes := r.genres[g]
+		if g == r.only {
+			likes = max(likes, 0) // it was asked for
+		}
+		sum += says * likes
 		most += says
 	}
 	return sum / max(most, math.SmallestNonzeroFloat64)

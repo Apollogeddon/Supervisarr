@@ -43,7 +43,7 @@ func newSeerr(t *testing.T) *seerr {
 	show := about(t, `{"title":"Show","tmdbId":20,"tvdbId":200,"year":2021,"seasons":[{"seasonNumber":0,"statistics":{"totalEpisodeCount":9}},{"seasonNumber":1,"statistics":{"totalEpisodeCount":4}}]}`)
 	s := &seerr{fakeSource: &fakeSource{status: supervisor.Status{
 		Last:        supervisor.LastPass{At: at(0)},
-		Connections: []supervisor.Connection{{Name: "Plex", At: at(0)}, {Name: "Client", Version: "5.3"}, {Name: "Radarr", Version: "7"}, {Name: "Sonarr", Err: errors.New("private")}, {Name: "Home Assistant"}},
+		Connections: []supervisor.Connection{{Name: "Plex", At: at(0)}, {Name: "Torrent", Version: "5.3"}, {Name: "Radarr", Version: "7"}, {Name: "Sonarr", Err: errors.New("private")}, {Name: "Home Assistant"}},
 		Titles: []supervisor.TitleStatus{
 			{
 				Kind: "series", ID: 1, Title: "Show", State: supervisor.Coming, About: show, Added: at(-1), Download: arr.Download{Size: 100, Left: 40},

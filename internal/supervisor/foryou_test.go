@@ -33,7 +33,8 @@ type fakeCatalogue struct {
 	series    map[string]string   // the collection of each film that is in one
 	held      []obj
 	history   []obj
-	broken    string // the start of the paths that fail
+	pages     map[string][]string // the titles on the page of each genre
+	broken    string              // the start of the paths that fail
 	added     []string
 	asked     []string
 }
@@ -87,6 +88,21 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 		case "/actions/addToWatchlist":
 			f.added = append(f.added, r.URL.Query().Get("ratingKey"))
 		default:
+			if genre, ok := strings.CutPrefix(r.URL.Path, "/library/categories/"); ok {
+				genre, shelf, one := strings.Cut(genre, "/")
+				switch {
+				case f.pages[genre] == nil:
+					http.NotFound(w, r)
+				case !one:
+					at := r.URL.Path + "/"
+					reply(obj{"Hub": []obj{{"key": at + "trending-trailers", "type": "clip"}, {"key": at + "genre-popular", "type": "mixed"}, {"key": at + "random", "type": "mixed"}}})
+				case shelf == "genre-popular":
+					reply(obj{"Metadata": items(f.pages[genre])})
+				default:
+					t.Errorf("asked for the shelf %s", shelf)
+				}
+				return
+			}
 			if id, ok := strings.CutPrefix(r.URL.Path, "/hubs/credits/"); ok {
 				reply(obj{"Metadata": items(f.credits[id])})
 				return
@@ -493,6 +509,59 @@ func TestFiltersByGenre(t *testing.T) {
 	}
 }
 
+// Nothing that was watched leads to any anime.
+func TestLooksForTitlesOfAGenre(t *testing.T) {
+	t.Parallel()
+	f := &fakeCatalogue{
+		held:    []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f52", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)})},
+		similar: map[string][]string{"f1": {"f2", "f3", "f4"}},
+		genres:  map[string]string{},
+		pages:   map[string][]string{"anime": {"f50", "f51", "f52", "f53", "s54"}},
+	}
+	for _, id := range f.pages["anime"] {
+		f.genres[id] = "Anime"
+	}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	equal(t, "for every genre", h.suggested(t), []string{"f2", "f3", "f4"})
+	got, err := h.ForYou(t.Context(), "anime")
+	if err != nil || got.Genre != "Anime" || len(got.Rows) != 1 {
+		t.Fatalf("got %+v, error %v", got, err)
+	}
+	var ids []string
+	for _, p := range got.Rows[0].Picks {
+		ids = append(ids, p.ID)
+	}
+	slices.Sort(ids)
+	// One was watched, and there is no Sonarr for the show.
+	equal(t, "anime", ids, []string{"f50", "f51", "f53"})
+	if slices.Contains(got.Genres, "Fantasy") {
+		t.Error("offers a genre with nothing in it")
+	}
+
+	f.broken = "/library/categories/"
+	h.refresh(t)
+	equal(t, "without the pages", h.suggested(t), []string{"f2", "f3", "f4"})
+}
+
+func TestMakesAFeedOfAnOlderVersionAgain(t *testing.T) {
+	t.Parallel()
+	_, h := some(t, nil)
+	if err := h.store.SaveFeed(t.Context(), []byte(`{"Rows": []}`), h.now()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go h.KeepForYou(ctx)
+	for range 200 {
+		if saved, _, _ := h.savedFeed(t.Context()); saved.Version == feedVersion {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Error("waits a day")
+}
+
 func TestReadyToWatch(t *testing.T) {
 	t.Parallel()
 	f := &fakeCatalogue{
@@ -576,7 +645,7 @@ func TestNewTitleTidiesWhatPlexSends(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := newTitle(feed.Key{}, a)
-	if got.Name != "Some Show" || !slices.Equal(got.Genres, []string{"Fantasy", "Science Fiction"}) {
+	if got.Name != "Some Show" || !slices.Equal(got.Genres, []string{"Fantasy", "Sci-Fi"}) {
 		t.Errorf("got %q with %q", got.Name, got.Genres)
 	}
 }

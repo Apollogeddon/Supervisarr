@@ -105,14 +105,19 @@ func (s *Store) SavePlexIDs(ctx context.Context, ratingKey string, tmdb, tvdb in
 	return err
 }
 
-// LastSearch is when key was last searched for, or the zero time.
-func (s *Store) LastSearch(ctx context.Context, key string) (time.Time, error) {
+// when reads a time by its key, or the zero time if there is none.
+func (s *Store) when(ctx context.Context, query, key string) (time.Time, error) {
 	var at int64
-	err := s.db.QueryRowContext(ctx, `SELECT at FROM searches WHERE key = ?`, key).Scan(&at)
+	err := s.db.QueryRowContext(ctx, query, key).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, nil
 	}
 	return time.Unix(at, 0), err
+}
+
+// LastSearch is when key was last searched for, or the zero time.
+func (s *Store) LastSearch(ctx context.Context, key string) (time.Time, error) {
+	return s.when(ctx, `SELECT at FROM searches WHERE key = ?`, key)
 }
 
 // SetSearched records a search for key.
@@ -133,12 +138,7 @@ func (s *Store) ForgetSearches(ctx context.Context, keys ...string) error {
 
 // WantedAgain is when the user last asked for a deleted title back, or the zero time.
 func (s *Store) WantedAgain(ctx context.Context, key string) (time.Time, error) {
-	var at int64
-	err := s.db.QueryRowContext(ctx, `SELECT at FROM against WHERE key = ?`, key).Scan(&at)
-	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, nil
-	}
-	return time.Unix(at, 0), err
+	return s.when(ctx, `SELECT at FROM against WHERE key = ?`, key)
 }
 
 // WantAgain records that the user asked for a deleted title back.

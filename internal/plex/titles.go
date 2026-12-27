@@ -113,12 +113,21 @@ type Shelf struct {
 
 // Shelves returns the rows of films and shows on Plex's Discover page, in its order.
 func (c *Client) Shelves(ctx context.Context) ([]Shelf, error) {
+	return c.shelves(ctx, "/hubs/sections/home")
+}
+
+// GenreShelves returns the rows of films and shows on Plex's page of a genre, in its order.
+func (c *Client) GenreShelves(ctx context.Context, genre string) ([]Shelf, error) {
+	return c.shelves(ctx, "/library/categories/"+url.PathEscape(strings.ReplaceAll(strings.ToLower(genre), " ", "-")))
+}
+
+func (c *Client) shelves(ctx context.Context, path string) ([]Shelf, error) {
 	var page struct {
 		MediaContainer struct {
 			Hub []Shelf `json:"Hub"`
 		} `json:"MediaContainer"`
 	}
-	if err := c.read(ctx, "/hubs/sections/home", nil, &page); err != nil {
+	if err := c.read(ctx, path, nil, &page); err != nil {
 		return nil, err
 	}
 	var out []Shelf
