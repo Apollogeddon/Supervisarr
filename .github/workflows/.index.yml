@@ -84,6 +84,29 @@ jobs:
       id-token: write
       attestations: write
 
+  # the site in docs/, a module of its own: checked and built on every change, and deployed to GitHub Pages from main
+  website:
+    if: ${{ github.event_name != 'schedule' }}
+    uses: apollogeddon/forgego/.github/workflows/website.yml@main
+    with:
+      working_directory: docs
+      # the service's scan already checks the repository for secrets
+      enable_secrets: false
+      artifact_name: pages-dist
+    permissions:
+      contents: read
+      pull-requests: write
+
+  pages:
+    needs: website
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    uses: apollogeddon/forgego/.github/workflows/pages.yml@main
+    with:
+      artifact_name: pages-dist
+    permissions:
+      pages: write
+      id-token: write
+
   # weekly, on a manual run or after a Dependabot merge, forgego's files refreshed through a pull request; the release GitHub App's token, when one is set, lets it run the checks
   patch:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch' }}
@@ -96,9 +119,24 @@ jobs:
       contents: write
       pull-requests: write
 
+  # the same for the site, which pins its own forgego
+  patch-docs:
+    name: patch (docs)
+    needs: patch
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') }}
+    uses: apollogeddon/forgego/.github/workflows/patch.yml@main
+    with:
+      working_directory: docs
+      app_client_id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+    secrets:
+      APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    permissions:
+      contents: write
+      pull-requests: write
+
   # Dependabot's pull requests: a review request, and a squash merge when the checks passed
   merge:
-    needs: [service, docker, integration]
+    needs: [service, docker, integration, website]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
     uses: apollogeddon/forgego/.github/workflows/merge.yml@main
     with:

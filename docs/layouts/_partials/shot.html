@@ -1,0 +1,7 @@
+{{- /* A screenshot in the reader's theme: name-light.png and name-dark.png in static/images/screenshots, one shown per theme by assets/css/custom.css. */ -}}
+{{- $name := .name -}}{{- $alt := .alt -}}{{- $load := cond (.eager | default false) "eager" "lazy" -}}
+{{- range slice "light" "dark" -}}
+{{- $path := printf "images/screenshots/%s-%s.png" $name . -}}
+{{- $size := imageConfig (printf "static/%s" $path) -}}
+<img class="screenshot screenshot-{{ . }}" src="{{ $path | relURL }}" alt="{{ $alt }}" width="{{ div $size.Width 2 }}" height="{{ div $size.Height 2 }}" loading="{{ $load }}">
+{{- end -}}

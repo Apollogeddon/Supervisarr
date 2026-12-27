@@ -18,8 +18,24 @@ updates:
     cooldown:
       default-days: 3
 
+  # the site is its own module: its go.mod holds the theme
   - package-ecosystem: "gomod"
-    directory: "/.forgego/forgego"
+    directory: "/docs"
+    schedule:
+      interval: "weekly"
+    groups:
+      docs:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "docs(deps)"
+    cooldown:
+      default-days: 3
+
+  - package-ecosystem: "gomod"
+    directories:
+      - "/.forgego/forgego"
+      - "/docs/.forgego/forgego"
     schedule:
       interval: "weekly"
     groups:

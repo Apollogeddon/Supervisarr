@@ -1,0 +1,102 @@
+/* The app's own colours and typeface, over Hextra's. */
+@font-face { font-family: "Inter"; font-display: swap; font-weight: 100 900; src: url("../../fonts/inter.woff2") format("woff2"); }
+
+:root {
+  --primary-hue: 318deg;
+  --primary-saturation: 66%;
+  --primary-lightness: 34%;
+  --page: #ffffff;
+  --band: #f3f0f5;
+  --line: #dfdae3;
+  --ink: #1f1923;
+  --ink-2: #4b4352;
+  --accent: #8f1d6e;
+  --accent-hover: #751558;
+  --on-accent: #ffffff;
+}
+
+html.dark {
+  --primary-saturation: 69%;
+  --primary-lightness: 69%;
+  --page: #161219;
+  --hx-color-dark: #161219;
+  --band: #211b25;
+  --line: #3a3140;
+  --ink: #f1ecf3;
+  --ink-2: #c4bac9;
+  --accent: #e678c0;
+  --accent-hover: #ef97d0;
+  --on-accent: #260b1e;
+}
+
+body { font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+html body { background: var(--page); }
+
+/* Show each screenshot in the theme the site is in. */
+html.dark .screenshot-light,
+html:not(.dark) .screenshot-dark {
+  display: none;
+}
+
+.screenshot { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
+.content .screenshot { margin-block: 1.5rem; }
+/* its two phones have borders of their own, and nothing between them */
+.screenshot[src*="mobile"] { max-width: 640px; border: 0; border-radius: 0; }
+
+/* The front page */
+.home { color: var(--ink); line-height: 1.6; padding-bottom: 5rem; }
+.home section { max-width: 72rem; margin-inline: auto; padding-inline: 1.5rem; }
+.home h1, .home h2, .home h3 { font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
+.home h2 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); }
+.home p { color: var(--ink-2); text-wrap: pretty; }
+
+.home-hero { padding-top: clamp(3rem, 8vw, 6rem); }
+.home-hero h1 { font-size: clamp(2.25rem, 1.4rem + 3.8vw, 4rem); max-width: 17ch; letter-spacing: -0.035em; line-height: 1.05; }
+.home-lead { margin-top: 1.25rem; max-width: 38rem; font-size: 1.1875rem; }
+.home-hero .screenshot { margin-top: 3.5rem; }
+html .home-hero .shot-wide .screenshot { box-shadow: 0 32px 64px -32px rgba(143, 29, 110, 0.35); }
+
+.home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
+.content a code { color: var(--accent-hover); }
+
+.home-button { display: inline-block; padding: 0.7rem 1.25rem; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.home-button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.home-button-quiet { background: none; border-color: var(--line); color: var(--ink); }
+.home-button-quiet:hover { background: var(--band); border-color: var(--line); }
+.home a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+
+.home-steps { margin-top: clamp(4rem, 9vw, 7rem) !important; }
+.home-steps ol { counter-reset: step; display: grid; gap: 2rem; margin-top: 2rem; }
+.home-steps li { counter-increment: step; border-top: 2px solid var(--accent); padding-top: 1rem; }
+.home-steps h3 { font-size: 1.25rem; }
+.home-steps h3::before { content: counter(step) ". "; color: var(--accent); }
+.home-steps li p { margin-top: 0.5rem; }
+
+.home-feature { display: grid; gap: 2rem; align-items: center; margin-top: clamp(4rem, 9vw, 7rem) !important; }
+.home-feature p { margin-top: 0.9rem; font-size: 1.0625rem; }
+.home-feature a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+.home-more { margin-top: clamp(4rem, 9vw, 7rem) !important; }
+.home-more dl { display: grid; gap: 1.75rem 2.5rem; margin-top: 2rem; }
+.home-more dt { font-weight: 600; }
+.home-more dd { margin-top: 0.25rem; color: var(--ink-2); }
+
+.home-start { margin-top: clamp(4rem, 9vw, 7rem) !important; }
+.home-start p { margin-top: 0.75rem; max-width: 38rem; }
+.home-start .home-actions { margin-top: 1.5rem; }
+
+.home-hero .shot-wide { display: none; }
+.home-hero .shot-phone .screenshot { margin-inline: auto; margin-top: 2rem; box-shadow: none; }
+
+@media (min-width: 48rem) {
+  .home-hero .shot-wide { display: block; }
+  .home-hero .shot-phone { display: none; }
+  .home-steps ol, .home-more dl { grid-template-columns: repeat(3, 1fr); }
+  .home-feature { grid-template-columns: 5fr 8fr; gap: 3.5rem; }
+  .home-feature-flip { grid-template-columns: 8fr 5fr; }
+  .home-feature-flip > div { order: 2; }
+}
+
+/* the names of commands in code, which the theme has too faint */
+html .chroma .nb { color: #17618f !important; }
+html.dark .chroma .nb { color: #8fd4ff !important; }

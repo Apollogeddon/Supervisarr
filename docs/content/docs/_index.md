@@ -1,0 +1,61 @@
+---
+title: Getting started
+weight: 1
+---
+
+supervisarr is a Plex companion for Radarr and Sonarr. Put a film or show on your Plex watchlist, and
+it adds the title and picks a release that will actually download.
+
+{{< screenshot name="overview" alt="The overview: what is ready to watch, whether the services and indexers work, and what is on its way" >}}
+
+## What you need
+
+- A Plex account.
+- Radarr, Sonarr or both, with their indexers and a torrent client set up. It's tested with Radarr 7.1
+  and Sonarr 5.0. Packs of several seasons need Sonarr 5.
+- Docker, or a binary from the [releases page](https://github.com/Apollogeddon/Supervisarr/releases).
+
+## 1. Write the config file
+
+Copy [`supervisarr.example.yaml`](https://github.com/Apollogeddon/Supervisarr/blob/main/supervisarr.example.yaml)
+to `config/supervisarr.yaml` and set the addresses of Radarr and Sonarr. This is enough to start with:
+
+```yaml
+radarr:
+  url: http://radarr:7878
+sonarr:
+  url: http://sonarr:8989
+```
+
+Make a `data` folder that user 65532 can write to, for the database.
+
+## 2. Start it
+
+You need your [Plex token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/),
+the API keys from **Settings → General** in Radarr and Sonarr, and a password of at least 12 characters for
+the web page. Put each in the environment variable of its name, then run:
+
+```bash
+docker run -d --name supervisarr -p 8787:8787 \
+  -v ./config:/config:ro -v ./data:/data \
+  -e SUPERVISARR_PLEX_TOKEN -e SUPERVISARR_RADARR_API_KEY -e SUPERVISARR_SONARR_API_KEY \
+  -e SUPERVISARR_PASSWORD \
+  ghcr.io/apollogeddon/supervisarr:latest
+```
+
+## 3. See what it would do, then let it
+
+{{< callout type="info" >}}
+It starts with `dry_run` on: it logs what it would do, and changes nothing.
+{{< /callout >}}
+
+Open `http://localhost:8787` and read **Logs**. Once you're happy with it, set `dry_run: false` and restart it.
+
+To try it on a few titles first, list them in `watchlist.only`. It acts on those, and only logs what it would do for
+the rest.
+
+## Next
+
+- [Set up Plex](plex/), so that you can do all of it from there.
+- [How it picks](how-it-picks/) says what it does with your titles, and what it leaves alone.
+- [Configuration](configuration/) has every setting.
