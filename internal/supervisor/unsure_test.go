@@ -278,6 +278,32 @@ func TestReasonsToKeepATorrent(t *testing.T) {
 	})
 }
 
+// Nothing is wrong with these but whose they are.
+func TestRemovesOnlyWhatItBrought(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		note func(h *harness) error
+		goes bool
+	}{
+		"brought by supervisarr":    {func(h *harness) error { return h.noteTorrent(ctx, "abc", false) }, true},
+		"in the client before":      {func(h *harness) error { return h.noteTorrent(ctx, "abc", true) }, false},
+		"nothing is known about it": {func(h *harness) error { return h.store.ForgetSearches(ctx, newKey("abc"), hadKey("abc")) }, false},
+		"only that it was once gone": {func(h *harness) error {
+			return errors.Join(h.store.ForgetSearches(ctx, newKey("abc")), h.store.SetSearched(ctx, droppedKey("abc"), testNow))
+		}, false},
+	} {
+		h, client := both(t, kindFilm)
+		if err := c.note(h); err != nil {
+			t.Fatal(err)
+		}
+		left := leftover{kind: kindFilm, title: "M", hash: "abc", name: "abc", key: "x"}
+		done, err := h.dropUnused(ctx, left, func(time.Time) (bool, error) { return false, nil })
+		if !done || err != nil || (len(client.deleted) > 0) != c.goes {
+			t.Errorf("%s: settled %v, deleted %v, %v", name, done, client.deleted, err)
+		}
+	}
+}
+
 // client is the torrent client of a harness.
 func (h *harness) client(t *testing.T) *fakeTorrents {
 	t.Helper()
