@@ -90,6 +90,8 @@ type Input struct {
 	// Library is what the user has and hasn't watched, and Listed is the watchlist.
 	Library map[Key]Title
 	Listed  map[Key]bool
+	// Passed is what a row in Plex had, or couldn't get, not long ago.
+	Passed map[Key]bool
 }
 
 // Pick is a suggested title.
@@ -119,6 +121,10 @@ const (
 	reviewWeight  = 2
 	popularWeight = 1
 	knownWeight   = 1
+	// newWeight is for a title that came out today, in the rows of new ones, and waitWeight is taken off for
+	// each year that one isn't out for.
+	newWeight  = 1
+	waitWeight = 2
 	// yearsWeight is for each decade that a title is too far from the years that the user watches,
 	// up to mostYears.
 	yearsWeight = 1
@@ -133,6 +139,9 @@ const (
 
 // IgnoredAfter is how long a title is suggested for before others take its place.
 const IgnoredAfter = 14 * 24 * time.Hour
+
+// NewFor is how long a title is new.
+const NewFor = 18 * 30 * 24 * time.Hour
 
 // The votes are IMDb's, which has many times those of TMDB, and the scores TMDB's, as Plex has no
 // count for them. So they say how much a score is worth, and how widely a title is known.
@@ -154,7 +163,7 @@ const (
 	leastLike  = 5 // that a row like a favourite is filled up to
 	leastNew   = 6 // of what is popular
 	fewestTop  = 10
-	newFor     = 18 * 30 * 24 * time.Hour
+	soonFor    = 365 * 24 * time.Hour // the longest wait for one that is suggested
 	// Films under leastFilm and shows under leastShow are left out, unless leastLeads liked titles
 	// lead to one. Nothing makes up for less than worstFilm or worstShow. TMDB rates shows higher.
 	leastFilm  = 6.5
@@ -229,6 +238,8 @@ type list struct {
 	any    bool // whether it may have titles that are rated low, or from another time
 	ready  bool // whether it's from the library, and not from the candidates
 	series bool // whether it's of series that the user has started
+	fresh  bool // whether it's of new titles, of such a series or not
+	soon   bool // whether it's of titles that aren't out yet, of such a series or not
 	leaves bool // whether it leaves some for the other rows when there are few
 	person bool // whether it's of titles by one person
 	holds  int  // the number that titles are kept for it under, or 0
@@ -243,10 +254,10 @@ type group struct {
 	lists   func(*ranker) []list
 }
 
-// The rows that Plex can have too.
+// The rows of what isn't out yet.
 const (
-	ShowsForYou = "Shows for you"
-	FilmsForYou = "Films for you"
+	FilmsToCome = "Films to come"
+	ShowsToCome = "Shows to come"
 )
 
 // groups are the kinds of row, in the order of the page. One that comes first also chooses first.
@@ -254,6 +265,8 @@ var groups = []group{
 	{ShowsForYou, 1, 0, 0, one((*ranker).shows)},
 	{FilmsForYou, 1, 0, 0, one((*ranker).films)},
 	{"New and popular", 1, leastNew, 0, one((*ranker).newAndPopular)},
+	{FilmsToCome, 1, 0, 0, one(func(r *ranker) list { return r.toCome(true) })},
+	{ShowsToCome, 1, 0, 0, one(func(r *ranker) list { return r.toCome(false) })},
 	{"More like %s", 3, keptLike, plenty, (*ranker).becauseWatched},
 	{"More from %s", 3, keptFrom, 0, (*ranker).moreFrom},
 	{"Next in a series", 1, 0, 0, one((*ranker).series)},
@@ -579,13 +592,40 @@ func (t Title) led(p Person) bool {
 func (r *ranker) newAndPopular() list {
 	l := list{reason: r.why, score: func(t Title) float64 { return r.score(t) + r.popular[t.Key] }}
 	for _, k := range r.Popular {
-		if t := r.Titles[k]; r.out(t) && r.Now.Sub(t.Released) < newFor && t.Votes >= minVotes && r.genre(t) >= 0 && r.fits(t) && !slices.Contains(l.keys, k) {
+		if t := r.Titles[k]; r.out(t) && r.Now.Sub(t.Released) < NewFor && t.Votes >= minVotes && r.genre(t) >= 0 && r.fits(t) && !slices.Contains(l.keys, k) {
 			l.keys = append(l.keys, k)
 		}
 	}
 	slices.SortStableFunc(l.keys, func(a, b Key) int { return cmp.Compare(l.score(r.Titles[b]), l.score(r.Titles[a])) })
 	l.keys = l.keys[:min(len(l.keys), max((len(l.keys)+1)/2, leastNew))]
 	return l
+}
+
+// toCome is the films or shows that aren't out yet and match the user's taste, as there are hardly any
+// votes to go by.
+func (r *ranker) toCome(films bool) list {
+	of := func(t Title) float64 {
+		if last := r.started[t.Franchise]; last != nil {
+			return last.Weight(r.Now)
+		}
+		return 0
+	}
+	return list{
+		soon: true, any: true, fewest: 1,
+		keys: r.all(func(t Title) bool {
+			known := slices.ContainsFunc(t.People, func(p Person) bool { return !p.Minor && r.leading[p.Name] && r.people[p.Name] > 0 })
+			return t.film() == films && r.soon(t) && (of(t) > 0 || r.genre(t) >= 0 && (r.lead(t) > 0 || known || r.genre(t) >= strong))
+		}),
+		score: func(t Title) float64 {
+			return leadWeight*(of(t)+r.lead(t)) + genreWeight*r.genre(t) + peopleWeight*r.person(t) - waitWeight*float64(t.Released.Sub(r.Now))/float64(soonFor)
+		},
+		reason: func(t Title) string {
+			if last := r.started[t.Franchise]; last != nil {
+				return "The same series as " + last.Name
+			}
+			return r.why(t)
+		},
+	}
 }
 
 // different is well-rated titles outside the favourite genres, which something liked still leads to.
@@ -764,6 +804,20 @@ func (r *ranker) tooFar(t Title) float64 {
 	return min(max(float64(apart[leastNear-1]-yearsApart), 0)/10*yearsWeight, mostYears)
 }
 
+// soon reports whether a title comes out within soonFor.
+func (r *ranker) soon(t Title) bool {
+	return t.Released.After(r.Now) && t.Released.Sub(r.Now) < soonFor
+}
+
+// inTurn reports whether a list may have a title, by which films of its franchise the user has seen.
+func (r *ranker) inTurn(l list, t Title) bool {
+	if l.soon {
+		_, behind := r.first[t.Franchise]
+		return t.Franchise == "" || !behind
+	}
+	return r.next(t) && (l.fresh || l.series == (r.started[t.Franchise] != nil))
+}
+
 // next reports whether a title is the first of its franchise that the user hasn't seen.
 func (r *ranker) next(t Title) bool {
 	return t.Franchise == "" || !t.Released.After(r.first[t.Franchise])
@@ -815,7 +869,7 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 	}
 	for _, k := range l.keys {
 		t, ok := from[k]
-		if !ok || used[k] || seen[k] || !r.out(t) || !l.ready && (!r.next(t) || l.series != (r.started[t.Franchise] != nil)) || !l.any && !r.fits(t) || !l.ready && bad(t) {
+		if !ok || used[k] || seen[k] || l.soon != r.soon(t) || !l.soon && !r.out(t) || !l.ready && !r.inTurn(l, t) || !l.any && !r.fits(t) || !l.ready && !l.soon && bad(t) {
 			continue
 		}
 		seen[k] = true

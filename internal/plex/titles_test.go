@@ -2,6 +2,7 @@ package plex
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -62,6 +63,21 @@ func TestShelvesStayOnPlex(t *testing.T) {
 		if _, err := c.OnShelf(t.Context(), Shelf{Key: key}, 1); err == nil {
 			t.Errorf("%q would take the token elsewhere", key)
 		}
+	}
+}
+
+// Without a start plex.tv answers for some of them with a redirect.
+func TestAsksForAsManyAsItNeeds(t *testing.T) {
+	c := New("http://unused", "secret")
+	c.http.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if q := r.URL.Query(); q.Get("X-Plex-Container-Start") != "0" || q.Get("X-Plex-Container-Size") != "5" || q.Get("a") != "b" {
+			t.Errorf("asked for %s", r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"MediaContainer": {"Metadata": [{"ratingKey": "1", "originallyAvailableAt": "2026-05-04"}, {"ratingKey": "2"}]}}`))}, nil
+	})
+	items, err := c.OnShelf(t.Context(), Shelf{Key: "/hubs/x?a=b"}, 5)
+	if err != nil || len(items) != 2 || items[0].Date().Format(time.DateOnly) != "2026-05-04" || !items[1].Date().IsZero() {
+		t.Errorf("got %v and %v", items, err)
 	}
 }
 

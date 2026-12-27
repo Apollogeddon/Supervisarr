@@ -228,6 +228,7 @@ type Details struct {
 		Kind string `json:"coverType"`
 		URL  string `json:"remoteUrl"`
 	} `json:"images"`
+	Status string `json:"status"` // such as released, for a film that can be had at home
 	// The dates are nil until they are known. A show has the last two.
 	Cinemas    *time.Time `json:"inCinemas"`
 	Digital    *time.Time `json:"digitalRelease"`
@@ -246,6 +247,13 @@ type Details struct {
 
 // tmdbImages is where TMDB serves its images, each by a path of one part.
 const tmdbImages = "https://image.tmdb.org/"
+
+// AtHome reports whether a film can be had outside cinemas. A lookup's isAvailable doesn't say, as that goes by
+// a setting of films that Radarr has. Without the dates Radarr takes one for released after 90 days.
+func (d Details) AtHome(now time.Time) bool {
+	past := func(at *time.Time) bool { return at != nil && !at.After(now) }
+	return d.Status == "released" || past(d.Digital) || past(d.Physical)
+}
 
 // TMDBImage returns the path of the title's poster or fanart on TMDB, such as /abc.jpg, or "" when
 // it has none there. Those of shows come from TVDB.

@@ -28,7 +28,8 @@ type home struct {
 	sessions []obj
 	history  []obj
 	calls    []string
-	broken   string // the path that fails
+	order    map[string][]string // the rows of each library, by what they show
+	broken   string              // the path that fails
 	next     int
 }
 
@@ -131,7 +132,26 @@ func (p *home) serve(t *testing.T) string {
 		}
 		return obj{}
 	})
-	answer("PUT /hubs/sections/{id}/manage/{hub}/move", func(*http.Request) obj { return obj{} })
+	answer("PUT /hubs/sections/{id}/manage/{hub}/move", func(r *http.Request) obj {
+		name := func(hub string) string {
+			for _, m := range p.made {
+				if hub == "custom.collection."+m.library+"."+m.key {
+					return m.title
+				}
+			}
+			t.Errorf("no such row: %q", hub)
+			return ""
+		}
+		if p.order == nil {
+			p.order = map[string][]string{}
+		}
+		at, library := 0, r.PathValue("id")
+		if after := r.URL.Query().Get("after"); after != "" {
+			at = slices.Index(p.order[library], name(after)) + 1
+		}
+		p.order[library] = slices.Insert(p.order[library], at, name(r.PathValue("hub")))
+		return obj{}
+	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Plex-Token") != "token" {
 			t.Errorf("%s: no token", r.URL.Path)

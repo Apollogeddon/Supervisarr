@@ -31,10 +31,14 @@ func TestMakesARow(t *testing.T) {
 	if err := c.PutFirst(t.Context(), l, id); err != nil {
 		t.Fatal(err)
 	}
+	if err := c.PutAfter(t.Context(), l, "78", id); err != nil {
+		t.Fatal(err)
+	}
 	want := []string{
 		"POST /library/collections?sectionId=3&smart=0&title=Films+for+you&type=1&uri=server%3A%2F%2Fbox%2Fcom.plexapp.plugins.library%2Flibrary%2Fmetadata%2F5%2C6",
 		"POST /hubs/sections/3/manage?metadataItemId=77&promotedToOwnHome=1&promotedToRecommended=1&promotedToSharedHome=0",
 		"PUT /hubs/sections/3/manage/custom.collection.3.77/move?",
+		"PUT /hubs/sections/3/manage/custom.collection.3.78/move?after=custom.collection.3.77",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("asked for\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -75,5 +79,20 @@ func TestAnyPlayCounts(t *testing.T) {
 	playing, err := answer(t, `{"MediaContainer": {"Metadata": [{"ratingKey": "9", "grandparentRatingKey": "7"}]}}`).Playing(t.Context())
 	if err != nil || !slices.Contains(playing, "7") {
 		t.Errorf("playing %v and %v", playing, err)
+	}
+}
+
+func TestPutsARowFirstWhenTheOtherIsHidden(t *testing.T) {
+	for code, want := range map[int]int{http.StatusNotFound: 2, http.StatusBadRequest: 2, http.StatusServiceUnavailable: 1} {
+		asked := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if asked++; r.URL.Query().Has("after") {
+				w.WriteHeader(code)
+			}
+		}))
+		err := New(srv.URL, "secret").PutAfter(t.Context(), Library{Key: "3"}, "78", "77")
+		if srv.Close(); asked != want || (err == nil) != (want == 2) {
+			t.Errorf("%d: asked %d times, error %v", code, asked, err)
+		}
 	}
 }

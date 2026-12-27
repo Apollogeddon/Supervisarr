@@ -42,6 +42,7 @@ type fakeArr struct {
 	adds     bool     // a title that is added is there from then on, with ID 7
 	genres   []string // of every title that is looked up
 	lookups  int
+	found    map[int]obj // what Radarr's lookup says of a film
 	onSearch func()
 	onDelete func() // of a file or download
 	onGrab   func(guid string)
@@ -94,7 +95,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("movie/lookup/tmdb", func(r *http.Request) any {
 		f.lookups++
 		id, _ := strconv.Atoi(r.URL.Query().Get("tmdbId"))
-		return obj{"title": "Looked up", "tmdbId": id, "genres": f.genres}
+		return with(obj{"title": "Looked up", "tmdbId": id, "genres": f.genres}, f.found[id])
 	})
 	reply("movie/lookup", func(*http.Request) any {
 		return []obj{{"title": "One", "tmdbId": 1}, {"title": "Two", "tmdbId": 2}}
