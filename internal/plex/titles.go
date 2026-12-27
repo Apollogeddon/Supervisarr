@@ -158,6 +158,37 @@ func (c *Client) OnShelf(ctx context.Context, s Shelf, most int) ([]Item, error)
 	return items[:min(len(items), most)], nil
 }
 
+// maxCredits is how many titles Plex gives for the people of another.
+const maxCredits = 30
+
+// FromCredits returns titles by the people who made or were in another, those by the best known
+// first. There are none for many titles.
+func (c *Client) FromCredits(ctx context.Context, id string) ([]Item, error) {
+	var page struct {
+		MediaContainer struct {
+			Hub []struct {
+				Shelf
+				ID string `json:"hubIdentifier"`
+			} `json:"Hub"`
+		} `json:"MediaContainer"`
+	}
+	err := c.read(ctx, "/library/metadata/"+url.PathEscape(id)+"/related", nil, &page)
+	var status *StatusError
+	if errors.As(err, &status) && status.Code == http.StatusNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The others are of the same studio, or alike in a way that is the same for most titles.
+	for _, h := range page.MediaContainer.Hub {
+		if h.ID == "more-from-credits" {
+			return c.OnShelf(ctx, h.Shelf, maxCredits)
+		}
+	}
+	return nil, nil
+}
+
 // maxPoster is more than any poster needs.
 const maxPoster = 10 << 20
 

@@ -62,7 +62,8 @@ func (s *Supervisor) Offer(ctx context.Context, term string) (Offers, error) {
 	}
 	kept, keptErr := s.readShelves(ctx, kindFilm, kindShow)
 	keeps, keepsErr := s.store.Keeps(ctx)
-	err = errors.Join(err, keptErr, keepsErr)
+	picks, picksErr := s.picks(ctx)
+	err = errors.Join(err, keptErr, keepsErr, picksErr)
 	for _, f := range found {
 		if f.TMDB == 0 {
 			continue // nothing to ask for it by
@@ -70,6 +71,9 @@ func (s *Supervisor) Offer(ctx context.Context, term string) (Offers, error) {
 		id, files, ours := kept.find(f)
 		if ours {
 			continue
+		}
+		if _, ok := picks[titleKey{f.Kind, appID(f.Kind, f.Details)}]; ok {
+			id, files = 0, false // only a suggestion so far
 		}
 		ctx := s.forTitle(ctx, f.Kind, f.Details)
 		o := Offer{Found: f, ID: id, There: id != 0, NotLive: s.leftOut(ctx), KeepsIn: s.keepsIn(f.Kind, f.Details)}
@@ -135,13 +139,16 @@ func (s *Supervisor) KeepNew(ctx context.Context, kind string, tmdb int) error {
 	if ctx, err = s.picked(ctx, kind, f.Details); err != nil {
 		return err
 	}
+	name := s.keepsIn(kind, f.Details)
+	root := s.folderOf(name)
+	if ok, err := s.keepPick(ctx, f, root != ""); err != nil || ok {
+		return err
+	}
 	if id, err := s.idOf(ctx, f); err != nil {
 		return err
 	} else if id != 0 {
 		return ErrHaveIt
 	}
-	name := s.keepsIn(kind, f.Details)
-	root := s.folderOf(name)
 	if root == "" {
 		return ErrNowhereToKeep
 	}

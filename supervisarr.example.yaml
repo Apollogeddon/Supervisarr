@@ -98,6 +98,23 @@ sonarr:
 # other key. Set plex.url too, or it only knows what is on your watchlist, not what you've watched.
 for_you: false
 
+# Have the best suggestions ready to play, in a row on Plex's Home for films and one for shows. It needs
+# for_you, plex.url and torrent_client.url.
+#
+# A title that nobody plays is removed after two weeks, with its files and its torrent. That is the only
+# time supervisarr deletes files of its own accord, and never those of a title that you played, put on your
+# watchlist or kept.
+for_you_rows:
+  enabled: false
+  # How many titles each row has. Set both to 0 to get no new ones, before you turn the rows off.
+  films: 10
+  shows: 10
+  # How many titles are fetched for the rows in a day, up to 10. Each takes a search or a few.
+  per_day: 3
+  # Marks these titles in Radarr and Sonarr, and has to differ from watchlist.tag. Give it to whatever has
+  # that tag there too: the download client, indexers and delay profile.
+  tag: supervisarr-picks
+
 watchlist:
   # download, for a client such as qBittorrent: stops when disk space runs low.
   # stream, for a client such as distribyted: can take whole packs, as only what you play takes space.

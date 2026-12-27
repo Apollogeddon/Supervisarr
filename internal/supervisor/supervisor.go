@@ -66,6 +66,7 @@ type Supervisor struct {
 	// refused is when Plex last didn't take a language for a library, by key. Only a pass uses it.
 	refused map[string]time.Time
 
+	pickLock sync.Mutex           // held to make a suggestion the user's, and to remove one that nobody played
 	stepping sync.Mutex           // held while swaps go on
 	swapLock sync.Mutex           // held to change what is saved of a swap
 	useLock  sync.Mutex           // held to start using a torrent, and to delete one that nothing uses
@@ -162,6 +163,10 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 		}
 		left.drop(lib)
 	}
+	// Before anything else is done about the user's titles, as these are among them now.
+	if err := s.claimPicks(ctx, titles, lib); err != nil {
+		s.log.Error("could not take on the suggestions that you want", "err", err)
+	}
 	if err := s.unmonitor(ctx, lib); err != nil {
 		s.log.Error("could not stop Radarr or Sonarr from fetching titles by themselves", "err", err)
 	}
@@ -189,8 +194,13 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err := s.lookForSwaps(ctx); err != nil {
 		s.log.Error("could not look for copies to swap to", "err", err)
 	}
-	if err := s.fetch(ctx, lib); err != nil {
+	deadline := s.now().Add(searchBudget)
+	if err := s.fetch(ctx, lib, deadline); err != nil {
 		return full, err
+	}
+	// Last, as what the user asked for goes first.
+	if err := s.keepRows(ctx, lib, deadline); err != nil {
+		s.log.Error("could not keep the For You rows in Plex", "err", err)
 	}
 	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions), s.now().Add(-keepMetrics))
 }

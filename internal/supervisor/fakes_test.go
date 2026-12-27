@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -50,6 +51,14 @@ type fakeArr struct {
 	against  []obj           // what it has against importing a file
 	unread   bool            // it can't open the files that it's asked about
 	busy     bool            // its commands never end
+
+	tags     []obj            // beside the one called stream
+	clients  []obj            // its download clients
+	folders  map[string][]obj // what is in a folder
+	mounted  bool             // its root folders are there
+	mayErase bool             // titles may be removed with their files
+	onAdd    func(title obj)
+	added    int
 
 	writes   []string
 	bodies   []obj
@@ -138,7 +147,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("rootfolder", func(*http.Request) any {
 		out := []obj{}
 		for _, path := range f.roots {
-			out = append(out, obj{"path": path, "freeSpace": f.free})
+			out = append(out, obj{"path": path, "freeSpace": f.free, "accessible": f.mounted})
 		}
 		if len(out) == 0 {
 			return []obj{{"path": "/tv", "freeSpace": f.free}}
@@ -160,7 +169,11 @@ func (f *fakeArr) serve(t *testing.T) string {
 		if f.noTag {
 			return []obj{}
 		}
-		return []obj{{"id": 7, "label": "stream"}}
+		return append([]obj{{"id": 7, "label": "stream"}}, f.tags...)
+	})
+	reply("downloadclient", func(*http.Request) any { return append([]obj{}, f.clients...) })
+	reply("filesystem", func(r *http.Request) any {
+		return obj{"directories": append([]obj{}, f.folders[strings.TrimRight(r.URL.Query().Get("path"), "/")]...)}
 	})
 	mux.HandleFunc("GET /api/v3/mediacover/{id}/poster-250.jpg", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Api-Key") != "key" || r.PathValue("id") != "1" {
@@ -217,7 +230,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 			}
 			return
 		}
-		if r.Method == http.MethodDelete && r.URL.Query().Get("deleteFiles") != "false" {
+		if r.Method == http.MethodDelete && r.URL.Query().Get("deleteFiles") != "false" && !f.mayErase {
 			t.Errorf("%s would delete files", r.URL)
 		}
 		if r.Method == http.MethodDelete {
@@ -225,8 +238,15 @@ func (f *fakeArr) serve(t *testing.T) string {
 			f.titles = slices.DeleteFunc(slices.Clone(f.titles), func(o obj) bool { return fmt.Sprint(o["id"]) == id })
 		}
 		if f.adds && r.Method == http.MethodPost && (path == "movie" || path == "series") {
-			body["id"] = 7
+			body["id"] = 7 + f.added
+			f.added++
+			if f.onAdd != nil {
+				f.onAdd(body)
+			}
 			f.titles = append(slices.Clone(f.titles), body)
+		}
+		if ids, _ := cmp.Or(body["movieIds"], body["seriesIds"]).([]any); f.adds && body["applyTags"] != nil && len(ids) == 1 {
+			f.retag(fmt.Sprint(ids[0]), body["applyTags"] == "add", body["tags"])
 		}
 		f.writes = append(f.writes, r.Method+" "+path)
 		f.bodies = append(f.bodies, body)
@@ -247,6 +267,25 @@ func (f *fakeArr) serve(t *testing.T) string {
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// retag adds tags to a title, or removes them.
+func (f *fakeArr) retag(id string, add bool, change any) {
+	list := func(v any) (out []int) {
+		b, _ := json.Marshal(v)
+		_ = json.Unmarshal(b, &out)
+		return out
+	}
+	for _, o := range f.titles {
+		if fmt.Sprint(o["id"]) != id {
+			continue
+		}
+		tags := slices.DeleteFunc(list(o["tags"]), func(t int) bool { return slices.Contains(list(change), t) })
+		if add {
+			tags = append(tags, list(change)...)
+		}
+		o["tags"] = tags
+	}
 }
 
 // servePlex serves a watchlist whose rating keys are "m<tmdb>" for movies and "s<tvdb>" for

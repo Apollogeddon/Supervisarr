@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/store"
@@ -13,11 +15,18 @@ import (
 
 type forYou struct {
 	notices
-	Rows []shelf
+	Rows   []shelf
+	Genres []genreChip // none when there is nothing to filter by
+	Genre  string      // as in the address, or ""
 	// Addable is whether any of them has that button.
 	Addable bool
 	Add     string // what the button that puts one on the watchlist says
 	Empty   string // what to say when there are no rows
+}
+
+type genreChip struct {
+	Name, Path string
+	On         bool
 }
 
 type shelf struct {
@@ -29,10 +38,11 @@ type pick struct {
 	feed.Pick
 	Initials, About string
 	NotLive         bool // it can't be added yet
+	Ready           bool // it can be played already
 }
 
 func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
-	f, err := h.source.ForYou(r.Context())
+	f, err := h.source.ForYou(r.Context(), r.URL.Query().Get("genre"))
 	if err != nil {
 		h.unreadable(w, r, "For You", err)
 		return
@@ -45,6 +55,16 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 	if !f.At.IsZero() {
 		v.Checked = "Updated " + ago(h.now().Sub(f.At)) + ", and once a day."
 		v.Empty = "Nothing to suggest right now. Watch, rate or add a few titles in Plex, and there will be more to go on tomorrow."
+	}
+	if f.Genre != "" {
+		v.Genre = strings.ToLower(f.Genre)
+		v.Empty = "You've answered every suggestion in " + v.Genre + ". There are new ones once a day."
+	}
+	if len(f.Genres) > 0 {
+		v.Genres = []genreChip{{"All", forYouPath("", ""), f.Genre == ""}}
+	}
+	for _, g := range f.Genres {
+		v.Genres = append(v.Genres, genreChip{g, forYouPath(g, ""), g == f.Genre})
 	}
 	if f.Err != nil {
 		v.Warnings = append(v.Warnings, warning{"The latest try at new suggestions didn't finish. It's tried again within an hour.", f.Err.Error(), f.Err})
@@ -59,12 +79,27 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 			if p.Year > 0 {
 				about += " from " + strconv.Itoa(p.Year)
 			}
-			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key]})
-			v.Addable = v.Addable || !f.NotLive[p.Key]
+			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Ready: row.Ready})
+			v.Addable = v.Addable || !row.Ready && !f.NotLive[p.Key]
 		}
 		v.Rows = append(v.Rows, s)
 	}
 	h.render(w, http.StatusOK, "foryou", v)
+}
+
+// forYouPath is the address of the page with only one genre, after an answer. Either can be "".
+func forYouPath(genre, done string) string {
+	q := url.Values{}
+	if genre != "" {
+		q.Set("genre", strings.ToLower(genre))
+	}
+	if done != "" {
+		q.Set("done", done)
+	}
+	if len(q) == 0 {
+		return "/for-you"
+	}
+	return "/for-you?" + q.Encode()
 }
 
 // answered says what the button that was just pressed did.
@@ -88,11 +123,11 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	dismiss := func(why store.Mark) func(context.Context, string, string) error {
 		return func(ctx context.Context, kind, id string) error { return h.source.Dismiss(ctx, kind, id, why) }
 	}
-	done := r.PostFormValue("answer")
+	done, genre := r.PostFormValue("answer"), r.PostFormValue("genre")
 	do := map[string]func(context.Context, string, string) error{
 		"add": h.source.AddSuggested, "seen": dismiss(store.Seen), "no": dismiss(store.NotInterested),
 	}[done]
-	refuse := func(status int, why failure) { h.fail(w, status, why.at("For You", "/for-you", "For You")) }
+	refuse := func(status int, why failure) { h.fail(w, status, why.at("For You", forYouPath(genre, ""), "For You")) }
 	if do == nil {
 		refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 		return
@@ -114,7 +149,7 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	case done == "add":
 		h.wake()
 	}
-	http.Redirect(w, r, "/for-you?done="+done, http.StatusSeeOther)
+	http.Redirect(w, r, forYouPath(genre, done), http.StatusSeeOther)
 }
 
 func (h *handler) suggestedPoster(w http.ResponseWriter, r *http.Request) {

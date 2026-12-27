@@ -64,7 +64,12 @@ func (c *Client) ChangeServer(ctx context.Context, values map[string]string) err
 }
 
 func (c *Client) put(ctx context.Context, path string, query url.Values) error {
-	res, err := c.do(ctx, http.MethodPut, path, query)
+	return c.send(ctx, http.MethodPut, path, query)
+}
+
+// send makes a request whose reply says nothing more than that it worked.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values) error {
+	res, err := c.do(ctx, method, path, query)
 	if err != nil {
 		return err
 	}

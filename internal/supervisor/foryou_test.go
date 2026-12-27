@@ -1,9 +1,13 @@
 package supervisor
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -23,6 +27,9 @@ type fakeCatalogue struct {
 	similar   map[string][]string
 	watchlist []string
 	shelf     []string
+	credits   map[string][]string // what is by the same people as each title
+	genres    map[string]string   // of each title that isn't a drama
+	series    map[string]string   // the collection of each film that is in one
 	held      []obj
 	history   []obj
 	broken    string // the start of the paths that fail
@@ -79,7 +86,19 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 		case "/actions/addToWatchlist":
 			f.added = append(f.added, r.URL.Query().Get("ratingKey"))
 		default:
+			if id, ok := strings.CutPrefix(r.URL.Path, "/hubs/credits/"); ok {
+				reply(obj{"Metadata": items(f.credits[id])})
+				return
+			}
 			id, ok := strings.CutPrefix(r.URL.Path, "/library/metadata/")
+			if id, related := strings.CutSuffix(id, "/related"); related {
+				hubs := []obj{{"hubIdentifier": "similarTitles", "key": "/hubs/filler"}}
+				if len(f.credits[id]) > 0 {
+					hubs = append(hubs, obj{"hubIdentifier": "more-from-credits", "key": "/hubs/credits/" + id})
+				}
+				reply(obj{"Hub": hubs})
+				return
+			}
 			if !ok || id == "f404" {
 				http.NotFound(w, r)
 				return
@@ -88,15 +107,20 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 			if id[0] == 's' {
 				scheme = "tvdb://"
 			}
+			collections := []obj{}
+			if in := f.series[id]; in != "" {
+				collections = append(collections, obj{"guid": "collection://" + in})
+			}
 			similar := []obj{}
 			for _, x := range f.similar[id] {
 				similar = append(similar, obj{"guid": "plex://" + kind(x) + "/" + x, "tag": "Title " + x})
 			}
 			reply(obj{"Metadata": []obj{with(item(id), obj{
-				"originallyAvailableAt": "2020-01-01", "imdbRatingCount": 5000, "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
-				"Genre": []obj{{"tag": "Drama"}}, "Director": []obj{{"tag": "Someone"}}, "Similar": similar,
-				"Rating": []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
-				"Guid":   []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},
+				"imdbRatingCount": 5000, "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
+				"Genre": []obj{{"tag": cmp.Or(f.genres[id], "Drama")}}, "Director": []obj{{"tag": "Maker of " + id}}, "Similar": similar,
+				"Rating":                []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
+				"Guid":                  []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},
+				"originallyAvailableAt": fmt.Sprintf("2020-01-%02d", 1+len(f.series[id])*(int(id[len(id)-1])-'0')), "Collection": collections,
 			})}})
 		}
 	}))
@@ -105,7 +129,7 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 }
 
 func film(id string, extra obj) obj {
-	return with(obj{"ratingKey": "10" + id[1:], "guid": "plex://movie/" + id, "title": "Title " + id, "year": 2020}, extra)
+	return with(obj{"ratingKey": "10" + id[1:], "guid": "plex://movie/" + id, "title": "Title " + id, "year": 2020, "Media": []obj{{"id": 1}}}, extra)
 }
 
 func (f *fakeCatalogue) harness(t *testing.T, r, s *fakeArr, change func(*config.Config)) *harness {
@@ -131,7 +155,7 @@ func (h *harness) refresh(t *testing.T) {
 
 func (h *harness) suggested(t *testing.T) []string {
 	t.Helper()
-	f, err := h.ForYou(t.Context())
+	f, err := h.ForYou(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +195,7 @@ func TestForYouLeavesOutWhatYouKnow(t *testing.T) {
 	h.refresh(t)
 	equal(t, "suggested later", h.suggested(t), []string{"f5", "f7", "f8", "f9"})
 
-	got, err := h.ForYou(t.Context())
+	got, err := h.ForYou(t.Context(), "")
 	if err != nil || got.Rows[0].Picks[0].Reason != "Because you watched Title f1" || !strings.HasPrefix(got.Rows[0].Picks[0].Poster, smallPosters+"/f") {
 		t.Errorf("got %+v and %v", got.Rows, err)
 	}
@@ -258,7 +282,7 @@ func TestSaysWhichSuggestionsAreLive(t *testing.T) {
 	for entry, want := range map[string]int{"tmdb:2": 4, "title f3": 4, "tvdb:2": 5} {
 		f, h := some(t, only(entry))
 		asked := len(f.asked)
-		got, err := h.ForYou(t.Context())
+		got, err := h.ForYou(t.Context(), "")
 		if err != nil || len(got.NotLive) != want || len(f.asked) != asked {
 			t.Errorf("%s: %v aren't live, asked %v, error %v", entry, got.NotLive, f.asked[asked:], err)
 		}
@@ -267,7 +291,7 @@ func TestSaysWhichSuggestionsAreLive(t *testing.T) {
 		}
 	}
 	_, h := some(t, nil)
-	if got, err := h.ForYou(t.Context()); err != nil || len(got.NotLive) > 0 {
+	if got, err := h.ForYou(t.Context(), ""); err != nil || len(got.NotLive) > 0 {
 		t.Errorf("without watchlist.only: %v, %v", got.NotLive, err)
 	}
 }
@@ -300,12 +324,12 @@ func TestKeepsTheLastGoodFeed(t *testing.T) {
 			if len(h.suggested(t)) != 5 {
 				t.Error("lost the last feed")
 			}
-			if got, _ := h.ForYou(t.Context()); got.Err == nil || !got.At.Equal(testNow) {
+			if got, _ := h.ForYou(t.Context(), ""); got.Err == nil || !got.At.Equal(testNow) {
 				t.Errorf("the page can't say what went wrong: %v, %v", got.Err, got.At)
 			}
 			f.broken = ""
 			h.refresh(t)
-			if got, _ := h.ForYou(t.Context()); got.Err != nil {
+			if got, _ := h.ForYou(t.Context(), ""); got.Err != nil {
 				t.Errorf("still says %v", got.Err)
 			}
 		})
@@ -337,19 +361,171 @@ func TestForYouOff(t *testing.T) {
 }
 
 func TestLike(t *testing.T) {
-	for want, v := range map[string]struct {
+	recent, old := testNow.AddDate(0, 0, -10), testNow.AddDate(0, 0, -90)
+	episodes := func(n int) map[string]bool {
+		out := map[string]bool{}
+		for i := range n {
+			out[strconv.Itoa(i)] = true
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
 		kind string
 		viewing
+		want float64
 	}{
-		"1.5":  {kindFilm, viewing{rating: 9}},
-		"-1":   {kindShow, viewing{rating: 2, all: true}},
-		"1":    {kindFilm, viewing{}},
-		"0.5":  {kindShow, viewing{viewed: 3}},
-		"0.33": {kindShow, viewing{episodes: map[string]bool{"1x1": true, "1x2": true}}},
+		"rated highly":                     {kindFilm, viewing{rating: 9}, 1.5},
+		"rated badly":                      {kindShow, viewing{rating: 2, all: true}, -1},
+		"a film":                           {kindFilm, viewing{played: true, at: old}, 1},
+		"a film, twice":                    {kindFilm, viewing{played: true, at: old, views: 2}, 1.3},
+		"a film, ticked as watched":        {kindFilm, viewing{at: recent}, 0.3},
+		"a film, before the history":       {kindFilm, viewing{at: testNow.AddDate(-3, 0, 0)}, 1},
+		"a show, just started":             {kindShow, viewing{played: true, at: recent, episodes: episodes(3)}, 0.5},
+		"a show, dropped":                  {kindShow, viewing{played: true, at: old, episodes: episodes(3)}, 0},
+		"a short show, all of it":          {kindShow, viewing{played: true, at: old, episodes: episodes(3), all: true}, 1},
+		"a show, for a season":             {kindShow, viewing{played: true, at: old, episodes: episodes(12)}, 1.25},
+		"a show, for years":                {kindShow, viewing{played: true, at: old, episodes: episodes(500)}, 2.2},
+		"a show, all ticked":               {kindShow, viewing{at: recent, viewed: 100, all: true}, 0.3},
+		"a show, played and mostly ticked": {kindShow, viewing{played: true, at: recent, viewed: 100, episodes: episodes(6)}, 1},
 	} {
-		if got := v.like(v.kind); fmt.Sprintf("%.2f", got) != func() string { w, _ := strconv.ParseFloat(want, 64); return fmt.Sprintf("%.2f", w) }() {
-			t.Errorf("got %v, want %s", got, want)
+		if got := tc.like(tc.kind, testNow); math.Abs(got-tc.want) > 0.001 {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+func TestALongWatchlistDoesNotHideWhatWasWatched(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	l := &learner{Supervisor: h.Supervisor, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}}
+	for i := range 100 {
+		key := feed.Key{Kind: kindFilm, ID: strconv.Itoa(i)}
+		l.seen[key] = &viewing{}
+		l.wanted[key] = i
+	}
+	watched := feed.Key{Kind: kindFilm, ID: "watched"}
+	l.seen[watched] = &viewing{watched: true, played: true, at: testNow.AddDate(-1, -11, 0)}
+	tastes := l.tastes()
+	if len(tastes) != maxListed+1 || tastes[0].Key != watched || tastes[0].Weight(testNow) < tastes[1].Weight(testNow) || tastes[maxListed].ID != "29" {
+		t.Errorf("got %d, starting with %+v", len(tastes), tastes[0])
+	}
+}
+
+func headings(t *testing.T, h *harness) map[string][]string {
+	t.Helper()
+	f, err := h.ForYou(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, row := range f.Rows {
+		for _, p := range row.Picks {
+			out[row.Heading] = append(out[row.Heading], p.ID)
+		}
+	}
+	return out
+}
+
+func TestFiltersByGenre(t *testing.T) {
+	f := &fakeCatalogue{
+		held:    []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)})},
+		similar: map[string][]string{"f1": {}},
+		genres:  map[string]string{},
+	}
+	for i := range 60 {
+		id := "f" + strconv.Itoa(100+i)
+		f.similar["f1"] = append(f.similar["f1"], id)
+		if i >= 50 { // so that the page for all genres has room for none
+			f.genres[id] = "Comedy"
+		}
+	}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	asked := len(f.asked)
+	all, err := h.ForYou(t.Context(), "nonsense")
+	if err != nil || all.Genre != "" {
+		t.Fatalf("filters by %q, error %v", all.Genre, err)
+	}
+	equal(t, "genres", all.Genres, []string{"Drama", "Comedy"})
+	comedies := func() []string {
+		t.Helper()
+		got, err := h.ForYou(t.Context(), "comedy")
+		if err != nil || got.Genre != "Comedy" {
+			t.Fatalf("filters by %q, error %v", got.Genre, err)
+		}
+		var ids []string
+		for _, row := range got.Rows {
+			for _, p := range row.Picks {
+				ids = append(ids, p.ID)
+			}
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	want := slices.Sorted(maps.Keys(f.genres))
+	equal(t, "comedies", comedies(), want)
+	if len(f.asked) != asked {
+		t.Errorf("asked Plex for %v", f.asked[asked:])
+	}
+	// Each can be answered, also when only the filter shows it.
+	for i, id := range want {
+		if err := h.Dismiss(t.Context(), kindFilm, id, store.Seen); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "after an answer", comedies(), want[i+1:])
+	}
+	if all, _ = h.ForYou(t.Context(), ""); !slices.Equal(all.Genres, []string{"Drama"}) {
+		t.Errorf("still offers %v", all.Genres)
+	}
+}
+
+func TestReadyToWatch(t *testing.T) {
+	f := &fakeCatalogue{
+		held:      []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil), film("f3", nil), film("f4", nil), film("f5", nil)},
+		watchlist: []string{"f5", "f9"},
+	}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	const ready = "Ready to watch"
+	equal(t, ready, headings(t, h)[ready], []string{"f5", "f2", "f3", "f4"})
+	if err := h.Dismiss(t.Context(), kindFilm, "f2", store.NotInterested); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "without the one that was turned down", headings(t, h)[ready], []string{"f5", "f3", "f4"})
+	h.refresh(t)
+	equal(t, "and later", headings(t, h)[ready], []string{"f5", "f3", "f4"})
+}
+
+func TestSuggestsTheFirstOfASeriesThatWasNotSeen(t *testing.T) {
+	f := &fakeCatalogue{
+		// Only the second leads to the first.
+		similar: map[string][]string{"f1": {"f13"}, "f13": {"f11", "f12"}},
+		series:  map[string]string{"f11": "one", "f12": "one", "f13": "one"},
+		history: []obj{{"accountID": 1, "type": "movie", "title": "Title f1", "originallyAvailableAt": "2020-01-01", "viewedAt": lastSeen(2)}},
+		shelf:   []string{"f21", "f22", "f23"},
+	}
+	r := &fakeArr{}
+	h := f.harness(t, r, nil, nil)
+	h.refresh(t)
+	equal(t, "suggested", h.suggested(t), []string{"f11", "f21", "f22", "f23"})
+	// The user has the first and hasn't seen it.
+	r.titles = []obj{movie(11, nil)}
+	h.refresh(t)
+	equal(t, "suggested", h.suggested(t), []string{"f21", "f22", "f23"})
+}
+
+func TestRemembersWhenATitleWasFirstSuggested(t *testing.T) {
+	_, h := some(t, nil)
+	first := h.clock
+	h.clock = first.AddDate(0, 0, 20)
+	h.refresh(t)
+	saved, _, err := h.savedFeed(t.Context())
+	if err != nil || len(saved.Shown) != 5 || !saved.Shown["movie f2"].Equal(first) {
+		t.Errorf("got %v, error %v", saved.Shown, err)
+	}
+	h.clock = first.Add(forgotten)
+	h.refresh(t)
+	if saved, _, _ = h.savedFeed(t.Context()); !saved.Shown["movie f2"].Equal(h.clock) {
+		t.Errorf("never forgets: %v", saved.Shown)
 	}
 }
 
@@ -410,5 +586,145 @@ func TestReadsTrendingShelvesFirstAndPastBrokenOnes(t *testing.T) {
 	// The festive one takes the place of the one that failed.
 	if len(got) != maxShelves || got[0].ID != "trend-1" || got[len(got)-1].ID != "festive" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestReadyToWatchNeedsAFile(t *testing.T) {
+	f := &fakeCatalogue{held: []obj{
+		film("f1", nil), film("f2", nil), film("f3", nil), film("f4", obj{"Media": nil}), film("f5", obj{"deletedAt": 1}),
+	}}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	equal(t, "ready", headings(t, h)["Ready to watch"], []string{"f1", "f2", "f3"})
+}
+
+// Otherwise the similar titles of those that count the most are the only ones there are.
+func TestEveryTasteHasCandidates(t *testing.T) {
+	f := &fakeCatalogue{similar: map[string][]string{}}
+	seen := func(id string, daysAgo int) {
+		f.history = append(f.history, obj{"accountID": 1, "type": "movie", "title": "Title " + id, "originallyAvailableAt": "2020-01-01", "viewedAt": lastSeen(daysAgo)})
+	}
+	for i := range maxLikely/10 + 1 {
+		id := "f" + strconv.Itoa(i+1)
+		seen(id, 1)
+		for j := range 10 {
+			f.similar[id] = append(f.similar[id], "f"+strconv.Itoa(1000+10*i+j))
+		}
+	}
+	seen("f900", 600)
+	f.similar["f900"] = []string{"f9001"}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	l := &learner{Supervisor: h.Supervisor, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}}
+	if err := l.learn(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	in, err := l.input(t.Context())
+	if _, ok := in.Titles[feed.Key{Kind: kindFilm, ID: "f9001"}]; err != nil || !ok || len(in.Titles) != maxLikely {
+		t.Errorf("%d candidates, and none from the last taste: %v", len(in.Titles), err)
+	}
+}
+
+func TestAShowIsNotKnownForItsDirectors(t *testing.T) {
+	var a plex.About
+	if err := json.Unmarshal([]byte(`{"title": "x", "Director": [{"tag": "Someone"}], "Role": [{"tag": "Star"}]}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	star, director := feed.Person{Name: "Star"}, feed.Person{Name: "Someone", Maker: true}
+	if got := newTitle(feed.Key{Kind: kindShow}, a).People; !slices.Equal(got, []feed.Person{star}) {
+		t.Errorf("a show: %v", got)
+	}
+	if got := newTitle(feed.Key{Kind: kindFilm}, a).People; !slices.Equal(got, []feed.Person{director, star}) {
+		t.Errorf("a film: %v", got)
+	}
+}
+
+func TestReadsAgainAfterAFailure(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	waits := 0
+	h.sleep = func(context.Context, time.Duration) error { waits++; return nil }
+	for name, tc := range map[string]struct {
+		err   error
+		fails int // before it answers
+		waits int
+		ok    bool
+	}{
+		"once":          {errors.New("timeout"), 1, 1, true},
+		"twice":         {&plex.StatusError{Code: http.StatusBadGateway}, 2, 2, true},
+		"always":        {errors.New("timeout"), 9, 2, false},
+		"too many":      {&plex.StatusError{Code: http.StatusTooManyRequests}, 1, 1, true},
+		"refused":       {&plex.StatusError{Code: http.StatusUnauthorized}, 9, 0, false},
+		"no such title": {plex.ErrUnknown, 9, 0, false},
+		"works at once": {nil, 0, 0, true},
+	} {
+		waits = 0
+		_, err := retried(t.Context(), h.Supervisor, func() (int, error) {
+			if tc.fails--; tc.fails >= 0 {
+				return 0, tc.err
+			}
+			return 1, nil
+		})
+		if (err == nil) != tc.ok || waits != tc.waits {
+			t.Errorf("%s: error %v after %d waits", name, err, waits)
+		}
+	}
+}
+
+func TestTitlesByTheSamePeople(t *testing.T) {
+	f := &fakeCatalogue{
+		held:    []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil)},
+		similar: map[string][]string{"f1": {"f11", "f12"}},
+		credits: map[string][]string{"f1": {"f12", "f1", "f2", "f13", "f14"}},
+		shelf:   []string{"f15"},
+	}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	equal(t, "suggested", h.suggested(t), []string{"f11", "f12", "f13", "f14", "f15"})
+	related := func() int {
+		return len(slices.DeleteFunc(slices.Clone(f.asked), func(path string) bool {
+			return !strings.Contains(path, "/related") && !strings.Contains(path, "/hubs/credits")
+		}))
+	}
+	if n := related(); n != 2 {
+		t.Errorf("took %d requests", n)
+	}
+	h.refresh(t)
+	if n := related(); n != 2 {
+		t.Errorf("asks again the next day: %d", n)
+	}
+
+	// The feed can do without.
+	f.broken = "/hubs/credits"
+	other := f.harness(t, &fakeArr{}, nil, nil)
+	other.refresh(t)
+	equal(t, "suggested", other.suggested(t), []string{"f11", "f12", "f15"})
+}
+
+func TestTitlesByTheSamePeopleComeOnTop(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, &fakeArr{}, nil, nil)
+	l := &learner{Supervisor: h.Supervisor}
+	taste := feed.Taste{How: feed.Watched, Like: 1, At: testNow}
+	for i := range maxLikely + maxFromCredits + 50 {
+		similar, credit := feed.Key{Kind: kindFilm, ID: "s" + strconv.Itoa(i)}, feed.Key{Kind: kindFilm, ID: "c" + strconv.Itoa(i)}
+		taste.Leads = append(taste.Leads, feed.Lead{Key: similar, Strength: 1}, feed.Lead{Key: credit, Strength: creditStrength, Credits: true})
+	}
+	got := l.likely(feed.Input{Now: testNow, Tastes: []feed.Taste{taste}}, nil)
+	if len(got) != maxLikely+maxFromCredits || got[maxLikely-1].ID[0] != 's' || got[maxLikely].ID[0] != 'c' {
+		t.Errorf("got %d", len(got))
+	}
+}
+
+// Films and shows take turns, and what is only on the watchlist isn't asked about.
+func TestAsksForTheStrongestTastes(t *testing.T) {
+	f := &fakeCatalogue{}
+	h := f.harness(t, &fakeArr{}, &fakeArr{}, nil)
+	l := &learner{Supervisor: h.Supervisor}
+	tastes := []feed.Taste{{Title: feed.Title{Key: feed.Key{Kind: kindFilm, ID: "f1"}}, How: feed.Listed, Like: 1}}
+	for i := range 40 {
+		tastes = append(tastes, feed.Taste{Title: feed.Title{Key: feed.Key{Kind: kindShow, ID: "s" + strconv.Itoa(i)}}, How: feed.Watched, Like: 1})
+	}
+	tastes = append(tastes, feed.Taste{Title: feed.Title{Key: feed.Key{Kind: kindFilm, ID: "f2"}}, How: feed.Watched, Like: 1})
+	l.fromCredits(t.Context(), tastes)
+	if len(f.asked) != maxAsked || f.asked[0] != "/library/metadata/f2/related" || slices.Contains(f.asked, "/library/metadata/f1/related") {
+		t.Errorf("asked %d: %v", len(f.asked), f.asked)
 	}
 }

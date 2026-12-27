@@ -41,6 +41,15 @@ func (s *Supervisor) Find(ctx context.Context, term string) ([]Found, error) {
 		wg.Go(func() { shows, showErr = s.findShows(ctx, term) })
 	}
 	wg.Wait()
+	// One that is only a suggestion is still to be asked for.
+	picks, pickErr := s.picks(ctx)
+	for _, found := range [][]Found{films, shows} {
+		for i, f := range found {
+			if _, ok := picks[titleKey{f.Kind, appID(f.Kind, f.Details)}]; ok {
+				found[i].Have = false
+			}
+		}
+	}
 	s.remember(films, shows)
 	// Taking turns, as either could be what was meant.
 	var out []Found
@@ -52,7 +61,7 @@ func (s *Supervisor) Find(ctx context.Context, term string) ([]Found, error) {
 			out = append(out, shows[i])
 		}
 	}
-	return out, errors.Join(filmErr, showErr)
+	return out, errors.Join(filmErr, showErr, pickErr)
 }
 
 func (s *Supervisor) findFilms(ctx context.Context, term string) ([]Found, error) {
@@ -114,6 +123,18 @@ func (s *Supervisor) remember(lists ...[]Found) {
 // LookUp returns a title by its TMDB ID. Sonarr can't look a show up by that, so a show must be in
 // Sonarr or have turned up in a search.
 func (s *Supervisor) LookUp(ctx context.Context, kind string, tmdb int) (Found, error) {
+	f, err := s.lookUp(ctx, kind, tmdb)
+	if err != nil {
+		return f, err
+	}
+	picks, err := s.picks(ctx)
+	if _, ok := picks[titleKey{kind, appID(kind, f.Details)}]; ok {
+		f.Have = false // only a suggestion so far
+	}
+	return f, err
+}
+
+func (s *Supervisor) lookUp(ctx context.Context, kind string, tmdb int) (Found, error) {
 	switch {
 	case kind == kindFilm && s.radarr != nil:
 		have, err := s.radarr.Movies(ctx)
@@ -161,6 +182,9 @@ func (s *Supervisor) request(ctx context.Context, kind string, tmdb int, why str
 		return f, err
 	}
 	if ctx, err = s.picked(ctx, kind, f.Details); err != nil {
+		return f, err
+	}
+	if ok, err := s.wantPick(ctx, f, why); err != nil || ok {
 		return f, err
 	}
 	id, err := s.idOf(ctx, f)

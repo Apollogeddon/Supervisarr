@@ -22,6 +22,18 @@ import (
 func newKey(hash string) string { return "torrent/new/" + strings.ToLower(hash) }
 func hadKey(hash string) string { return "torrent/had/" + strings.ToLower(hash) }
 
+// droppedKey is where it's noted when supervisarr removed a torrent, to tell that from one that went by itself.
+func droppedKey(hash string) string { return "torrent/dropped/" + strings.ToLower(hash) }
+
+// deleteTorrent removes a torrent from the client with its files.
+func (s *Supervisor) deleteTorrent(ctx context.Context, hash string) error {
+	// First, as it could be gone even if the client doesn't say so.
+	if err := s.store.SetSearched(ctx, droppedKey(hash), s.now()); err != nil {
+		return err
+	}
+	return s.torrents.Delete(ctx, hash)
+}
+
 // noteTorrent notes whether the client had a torrent before it was grabbed, for the checks of its files,
 // which can be after a restart.
 func (s *Supervisor) noteTorrent(ctx context.Context, hash string, had bool) error {
@@ -29,7 +41,7 @@ func (s *Supervisor) noteTorrent(ctx context.Context, hash string, had bool) err
 	if had {
 		note, other = other, note
 	}
-	if err := s.store.ForgetSearches(ctx, other); err != nil {
+	if err := s.store.ForgetSearches(ctx, other, droppedKey(hash)); err != nil {
 		return err
 	}
 	return s.store.SetSearched(ctx, note, s.now())
@@ -183,6 +195,11 @@ func (s *Supervisor) drop(ctx context.Context, kind string, id int, q arr.Downlo
 	}
 	if stays {
 		return app.ClearDownload(ctx, q.QueueID)
+	}
+	if q.Hash != "" {
+		if err := s.store.SetSearched(ctx, droppedKey(q.Hash), s.now()); err != nil {
+			return err
+		}
 	}
 	return app.DropDownload(ctx, q.QueueID)
 }
