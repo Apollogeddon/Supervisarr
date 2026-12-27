@@ -173,6 +173,10 @@ const (
 	leastWith = 2
 	// keptFrom is how many of a person's titles the other rows leave for that.
 	keptFrom = 5
+	// keptLike is how many of the titles that are really like a favourite the other rows leave for that.
+	keptLike = 3
+	// plenty is how many candidates there are before that, or the first rows would be left with too few.
+	plenty = 100
 	// mostBy is how many titles by one person any other row has.
 	mostBy = 2
 	// leastAlike is how many titles have to be really like a favourite before others fill up its row.
@@ -235,20 +239,21 @@ type group struct {
 	heading string // %s is what the row is about
 	most    int    // rows
 	kept    int    // how many of the best titles of each row the others leave alone
+	needs   int    // how many candidates there have to be for that, and the most comes last
 	lists   func(*ranker) []list
 }
 
 // groups are the kinds of row, in the order of the page. One that comes first also chooses first.
 var groups = []group{
-	{"Shows for you", 1, 0, one((*ranker).shows)},
-	{"Films for you", 1, 0, one((*ranker).films)},
-	{"New and popular", 1, leastNew, one((*ranker).newAndPopular)},
-	{"More like %s", 3, 0, (*ranker).becauseWatched},
-	{"More from %s", 2, keptFrom, (*ranker).moreFrom},
-	{"Next in a series", 1, 0, one((*ranker).series)},
-	{"Ready to watch", 1, 0, one((*ranker).ready)},
-	{"Hidden gems", 1, 0, one((*ranker).gems)},
-	{"A bit different", 1, 6, one((*ranker).different)},
+	{"Shows for you", 1, 0, 0, one((*ranker).shows)},
+	{"Films for you", 1, 0, 0, one((*ranker).films)},
+	{"New and popular", 1, leastNew, 0, one((*ranker).newAndPopular)},
+	{"More like %s", 3, keptLike, plenty, (*ranker).becauseWatched},
+	{"More from %s", 3, keptFrom, 0, (*ranker).moreFrom},
+	{"Next in a series", 1, 0, 0, one((*ranker).series)},
+	{"Ready to watch", 1, 0, 0, one((*ranker).ready)},
+	{"Hidden gems", 1, 0, 0, one((*ranker).gems)},
+	{"A bit different", 1, 6, 0, one((*ranker).different)},
 }
 
 func one(f func(*ranker) list) func(*ranker) []list {
@@ -296,7 +301,14 @@ func (r *ranker) build(n int, genre string) []Row {
 	keeps, holds := map[Key]bool{}, 0
 	for i, g := range groups {
 		lists[i] = g.lists(r)
-		made := 0
+	}
+	order := make([]int, len(groups))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(groups[a].needs, groups[b].needs) })
+	for _, i := range order {
+		g, made := groups[i], 0
 		for j := range lists[i] {
 			l := &lists[i][j]
 			if genre != "" {
@@ -306,7 +318,7 @@ func (r *ranker) build(n int, genre string) []Row {
 				}
 				l.keys, l.more = slices.DeleteFunc(l.keys, other), slices.DeleteFunc(l.more, other)
 			}
-			if g.kept == 0 || made == g.most {
+			if g.kept == 0 || made == g.most || len(r.Titles) < g.needs {
 				continue
 			}
 			least := cmp.Or(l.fewest, leastPicks)
