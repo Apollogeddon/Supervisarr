@@ -59,6 +59,7 @@ func apps() (radarr, sonarr *fakeArr) {
 }
 
 func TestAddsToTheTemporaryLibraries(t *testing.T) {
+	t.Parallel()
 	url, reads := serveLibraries(t, plexLibrary("Films", "movie", "/films"), plexLibrary("Temp Films", "movie", "/elsewhere", "/temp/films/"),
 		plexLibrary("Shows", "show", "/shows"), plexLibrary("Anime", "show", "/anime"), plexLibrary("Temp Shows", "show", "/temp/shows"))
 	r, s := apps()
@@ -80,6 +81,7 @@ func TestAddsToTheTemporaryLibraries(t *testing.T) {
 }
 
 func TestLibraryMistakesStopThePass(t *testing.T) {
+	t.Parallel()
 	good := []obj{plexLibrary("Films", "movie", "/films"), plexLibrary("Shows", "show", "/shows"), plexLibrary("Anime", "show", "/anime"), plexLibrary("Temp Shows", "show", "/temp/shows")}
 	for name, tc := range map[string]struct {
 		library obj
@@ -105,6 +107,7 @@ func TestLibraryMistakesStopThePass(t *testing.T) {
 }
 
 func TestLibrariesOfAnUnusedAppAreIgnored(t *testing.T) {
+	t.Parallel()
 	url, _ := serveLibraries(t, plexLibrary("Films", "movie", "/films"), plexLibrary("Temp Films", "movie", "/temp/films"))
 	r, _ := apps()
 	newHarness(t, r, nil, []string{"m1"}, named(url)).pass(t)
@@ -112,6 +115,7 @@ func TestLibrariesOfAnUnusedAppAreIgnored(t *testing.T) {
 }
 
 func TestSortsTitlesByGenre(t *testing.T) {
+	t.Parallel()
 	url, _ := serveLibraries(t, plexLibrary("Rest", "movie", "/films"), plexLibrary("Docs", "movie", "/temp/films"),
 		plexLibrary("Anime", "show", "/anime"), plexLibrary("Shows", "show", "/shows"))
 	sorted := func(c *config.Config) {
@@ -165,6 +169,7 @@ func TestSortsTitlesByGenre(t *testing.T) {
 }
 
 func TestCreatesMissingLibraries(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, dryRun bool, folder string) (*harness, *fakeArr, *[]string) {
 		t.Helper()
 		var created []string
@@ -219,6 +224,7 @@ func TestCreatesMissingLibraries(t *testing.T) {
 }
 
 func TestUsesTheLanguageThatWasPicked(t *testing.T) {
+	t.Parallel()
 	path := func(key string) string { return "/library/sections/" + key }
 	setup := func(t *testing.T, change func(*config.Config)) (*fakeScans, *harness) {
 		f := newFakeScans()

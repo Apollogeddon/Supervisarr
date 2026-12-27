@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -218,15 +219,16 @@ func everyWay(t *testing.T, tables []string, one func(t *testing.T, w *wrong) bo
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			for at := from; ; at += by {
-				w := &wrong{how: how, at: at}
-				if !one(t, w) {
+				w, came := &wrong{how: how, at: at}, false
+				// In a test of its own, so that its servers and database go once it's done.
+				if !t.Run(strconv.Itoa(at), func(t *testing.T) { came = one(t, w) }) {
+					t.Fatalf("at request %d, %s", at, w.where)
+				}
+				if !came {
 					if at == from {
 						t.Error("nothing went wrong")
 					}
 					return
-				}
-				if t.Failed() {
-					t.Fatalf("at request %d, %s", at, w.where)
 				}
 				if at > 1000 {
 					t.Fatal("it never ends")
@@ -504,7 +506,14 @@ func TestSwapsSurviveAnythingThatGoesWrong(t *testing.T) {
 					l.goOn(time.Minute)
 					c.then(l)
 				}
-				l.goOn(20 * time.Minute)
+				for range 20 {
+					// Once it's over a step does nothing but see that, and there are hundreds of these.
+					if r, there := l.pending(t, key); !there || !r.Ended.IsZero() {
+						l.goOn(time.Minute)
+						break
+					}
+					l.goOn(time.Minute)
+				}
 				for id, from := range c.want {
 					if got := l.from(t, id); got != from {
 						r, _ := l.pending(t, key)

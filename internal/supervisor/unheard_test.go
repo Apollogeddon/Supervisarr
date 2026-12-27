@@ -28,6 +28,7 @@ func unanswered(t *testing.T, progress float64) (*living, string) {
 }
 
 func TestGoesOnWithAGrabWhoseAnswerWasLost(t *testing.T) {
+	t.Parallel()
 	l, _ := unanswered(t, 0.5)
 	l.goOn(10 * time.Minute)
 	l.arrives("new")
@@ -39,6 +40,7 @@ func TestGoesOnWithAGrabWhoseAnswerWasLost(t *testing.T) {
 }
 
 func TestStopsASwapWhoseAnswerWasLost(t *testing.T) {
+	t.Parallel()
 	for name, onRecord := range map[string]bool{"once it's on record": true, "before it's on record": false} {
 		t.Run(name, func(t *testing.T) {
 			l, key := unanswered(t, 0.5)
@@ -66,6 +68,7 @@ func TestStopsASwapWhoseAnswerWasLost(t *testing.T) {
 
 // The app may have taken the new copy by itself by the time that supervisarr looks.
 func TestFindsThatAnUnheardGrabWasImported(t *testing.T) {
+	t.Parallel()
 	l, _ := unanswered(t, 1)
 	l.Swaps(context.Background())
 	l.has(0, "new", "new", "/dl/new/new.mkv")
@@ -74,6 +77,7 @@ func TestFindsThatAnUnheardGrabWasImported(t *testing.T) {
 }
 
 func TestTellsAGrabThatFailedFromOneThatMayNotHave(t *testing.T) {
+	t.Parallel()
 	dial := &net.OpError{Op: "dial", Err: errors.New("refused")}
 	for err, want := range map[error]bool{
 		&arr.StatusError{Code: http.StatusConflict}:                        false,

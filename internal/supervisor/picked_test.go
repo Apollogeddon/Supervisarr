@@ -25,6 +25,7 @@ func finds(t *testing.T) *harness {
 }
 
 func TestKeepsANewShow(t *testing.T) {
+	t.Parallel()
 	h := finds(t)
 	if err := h.KeepNew(t.Context(), kindShow, 20); err != nil {
 		t.Fatal(err)
@@ -48,6 +49,7 @@ func TestKeepsANewShow(t *testing.T) {
 
 // One of supervisarr's isn't offered.
 func TestDoesntOfferItsOwnShow(t *testing.T) {
+	t.Parallel()
 	h := finds(t)
 	h.sonarr.titles = []obj{series(2, nil)}
 	got, err := h.Offer(t.Context(), "x")
@@ -57,6 +59,7 @@ func TestDoesntOfferItsOwnShow(t *testing.T) {
 }
 
 func TestSaysWhenAPickGoesWrong(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		do     func(ctx context.Context, h *harness) error
 		tables []string
@@ -94,6 +97,7 @@ func TestSaysWhenAPickGoesWrong(t *testing.T) {
 
 // The app may not have the title yet, although it took it.
 func TestKeepsOnlyWhatTheAppHas(t *testing.T) {
+	t.Parallel()
 	h := finds(t)
 	h.radarr.adds = false
 	if err := h.KeepNew(t.Context(), kindFilm, 2); !errors.Is(err, ErrUnknownTitle) {
@@ -105,6 +109,7 @@ func TestKeepsOnlyWhatTheAppHas(t *testing.T) {
 }
 
 func TestPosterOfAFind(t *testing.T) {
+	t.Parallel()
 	h := finds(t)
 	if _, err := h.FoundPoster(t.Context(), kindFilm, 99); !errors.Is(err, ErrUnknownTitle) {
 		t.Errorf("one that no search found: %v", err)
@@ -121,6 +126,7 @@ func TestPosterOfAFind(t *testing.T) {
 }
 
 func TestNoRoomKnownWhenAnAppIsDown(t *testing.T) {
+	t.Parallel()
 	h := finds(t)
 	h.radarr.broken = map[string]bool{"GET rootfolder": true}
 	if room := h.roomFor(t.Context(), TitleStatus{Kind: kindFilm, KeepsIn: "Films"}); room != (Room{}) {
@@ -130,6 +136,7 @@ func TestNoRoomKnownWhenAnAppIsDown(t *testing.T) {
 
 // A dry run says what it would do about a download, a collection and a pack, and leaves them alone.
 func TestADryRunLeavesDownloadsAlone(t *testing.T) {
+	t.Parallel()
 	dry := func(torrents *fakeTorrents, t *testing.T) func(*config.Config) {
 		return func(c *config.Config) {
 			threeAhead(torrents.serve(t), config.Stream)(c)

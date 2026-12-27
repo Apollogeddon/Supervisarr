@@ -120,6 +120,7 @@ func (h *health) after(t *testing.T, wait time.Duration) (Health, string) {
 }
 
 func TestHealthy(t *testing.T) {
+	t.Parallel()
 	h := newHealth(t, nil)
 	if !h.health.At.IsZero() {
 		t.Error("known before the first look")
@@ -145,6 +146,7 @@ func TestHealthy(t *testing.T) {
 }
 
 func TestIndexersOff(t *testing.T) {
+	t.Parallel()
 	h := newHealth(t, nil)
 	// The same name at another address is another indexer.
 	h.sonarr.set("indexer", []obj{indexer("One", "http://p/1"), indexer("Two", "http://elsewhere/")})
@@ -193,6 +195,7 @@ func TestIndexersOff(t *testing.T) {
 }
 
 func TestMessages(t *testing.T) {
+	t.Parallel()
 	h := newHealth(t, nil)
 	clock := says("SystemTimeCheck", "error", "System time is off by more than 1 day")
 	h.radarr.set("health", []obj{
@@ -223,6 +226,7 @@ func TestMessages(t *testing.T) {
 }
 
 func TestDisks(t *testing.T) {
+	t.Parallel()
 	folder := func(path string, free, total int64) obj {
 		return obj{"path": path, "accessible": true, "freeSpace": free, "totalSpace": total}
 	}
@@ -267,6 +271,7 @@ func TestDisks(t *testing.T) {
 }
 
 func TestFolders(t *testing.T) {
+	t.Parallel()
 	h := newHealth(t, nil)
 	gone := obj{"path": "/media/films", "accessible": false}
 	h.radarr.set("rootfolder", []obj{gone})
@@ -298,6 +303,7 @@ func TestFolders(t *testing.T) {
 }
 
 func TestTorrentClientBack(t *testing.T) {
+	t.Parallel()
 	up := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if !up {
@@ -319,6 +325,7 @@ func TestTorrentClientBack(t *testing.T) {
 }
 
 func TestRefusedDownloads(t *testing.T) {
+	t.Parallel()
 	names := func(got Health) (out []string) {
 		for _, r := range got.Refused {
 			out = append(out, r.Name)
@@ -365,6 +372,7 @@ func TestRefusedDownloads(t *testing.T) {
 }
 
 func TestUnknownHealth(t *testing.T) {
+	t.Parallel()
 	h := newHealth(t, nil)
 	off := []obj{says("IndexerStatusCheck", "error", "All indexers are unavailable due to failures")}
 	h.radarr.set("health", off)
@@ -401,6 +409,7 @@ func TestUnknownHealth(t *testing.T) {
 
 // A swap's download is finished but not imported until the swap says so, which is no problem.
 func TestSwapsAreNoTrouble(t *testing.T) {
+	t.Parallel()
 	h := newHealth(t, func(c *config.Config) { c.Watchlist.Mode = config.Download })
 	h.radarr.set("queue", obj{"totalRecords": 2, "records": []obj{unimported("NEW", "importPending", obj{"movieId": 1}), unimported("other", "importBlocked", nil)}})
 	h.radarr.set("filesystem/media/films", obj{"directories": []obj{}})
@@ -441,6 +450,7 @@ func TestSwapsAreNoTrouble(t *testing.T) {
 
 // What both apps have is one problem, also while one of them doesn't answer.
 func TestSharedProblemsGoOn(t *testing.T) {
+	t.Parallel()
 	h := newHealth(t, nil)
 	clock := []obj{says("SystemTimeCheck", "error", "System time is off")}
 	low := func(path string) []obj {
@@ -481,6 +491,7 @@ func TestSharedProblemsGoOn(t *testing.T) {
 }
 
 func TestTellsEveryMissingFolder(t *testing.T) {
+	t.Parallel()
 	h := newHealth(t, nil)
 	h.radarr.set("health", []obj{says("RootFolderCheck", "error", "Multiple root folders are missing: /media/films | /elsewhere")})
 	if got, _ := h.after(t, 0); len(got.Messages) != 1 {
@@ -493,6 +504,7 @@ func TestTellsEveryMissingFolder(t *testing.T) {
 }
 
 func TestFoldersOfStreams(t *testing.T) {
+	t.Parallel()
 	film := func(id int, tags ...int) obj {
 		return obj{"id": id, "title": "Film", "tmdbId": id, "path": "/media/films/Film", "hasFile": true, "tags": tags}
 	}
@@ -519,6 +531,7 @@ func TestFoldersOfStreams(t *testing.T) {
 }
 
 func TestClientThatRemovesDownloads(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []config.Mode{config.Stream, config.Download} {
 		h := newHealth(t, func(c *config.Config) { c.Watchlist.Mode = mode })
 		h.radarr.set("health", []obj{says(removes, "warning", "It is set to remove completed downloads")})
@@ -529,6 +542,7 @@ func TestClientThatRemovesDownloads(t *testing.T) {
 }
 
 func TestLooksAgainSoonAfterNoAnswer(t *testing.T) {
+	t.Parallel()
 	h := newHealth(t, nil)
 	if wait := h.untilNextLook(h.look(t.Context())); wait != h.cfg.Interval {
 		t.Errorf("when all is well it waits %v", wait)

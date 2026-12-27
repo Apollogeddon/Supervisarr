@@ -63,6 +63,7 @@ func follow(v *viewer, t *testing.T, ahead int) func(*config.Config) {
 }
 
 func TestFollowsWhereYouAreUpTo(t *testing.T) {
+	t.Parallel()
 	here := []obj{{"ratingKey": "77", "title": "Another name", "Guid": []obj{{"id": "tvdb://1"}}}}
 	for name, tc := range map[string]struct {
 		viewer viewer
@@ -89,6 +90,7 @@ func TestFollowsWhereYouAreUpTo(t *testing.T) {
 }
 
 func TestFetchesMoreAsYouWatch(t *testing.T) {
+	t.Parallel()
 	v := &viewer{}
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(1, 2), single: singles(50, allSix...)}
 	h := newHarness(t, nil, s, []string{"s1"}, follow(v, t, 2))
@@ -103,6 +105,7 @@ func TestFetchesMoreAsYouWatch(t *testing.T) {
 }
 
 func TestPacksWhenOnlySomeEpisodesAreWanted(t *testing.T) {
+	t.Parallel()
 	season := func(seeders int) obj { return pack("season", seeders, 1, 2, 3, 4, 5, 6) }
 	one := slices.Collect(func(yield func(obj) bool) {
 		for id := 1; id <= 6 && yield(episode(id, nil)); id++ {
@@ -141,6 +144,7 @@ func TestPacksWhenOnlySomeEpisodesAreWanted(t *testing.T) {
 
 // Sonarr's season search often finds nothing but packs.
 func TestSearchesForEpisodesBeforeTakingAPack(t *testing.T) {
+	t.Parallel()
 	season := []obj{pack("season", 90, 1, 2, 3, 4, 5, 6)}
 	for name, tc := range map[string]struct {
 		season []obj
@@ -177,6 +181,7 @@ func TestSearchesForEpisodesBeforeTakingAPack(t *testing.T) {
 }
 
 func TestStartFrom(t *testing.T) {
+	t.Parallel()
 	deleted := obj{"episodeId": 5, "eventType": "episodeFileDeleted", "date": testNow.AddDate(0, 0, -9)}
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: threeSeasons(), single: singles(50, allSix...), history: []obj{deleted}}
 	v := &viewer{history: []obj{saw(1, 2)}}
@@ -207,6 +212,7 @@ func TestStartFrom(t *testing.T) {
 }
 
 func TestGetAgainGoesBack(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{
 		titles: []obj{series(1, nil)}, episodes: threeSeasons(3, 4, 5, 6), single: singles(50, 1, 2),
 		history: []obj{{"episodeId": 2, "eventType": "episodeFileDeleted", "date": testNow.AddDate(0, 0, -9)}},
@@ -222,6 +228,7 @@ func TestGetAgainGoesBack(t *testing.T) {
 }
 
 func TestTakesMoreFromAPackThatIsThere(t *testing.T) {
+	t.Parallel()
 	video := func(episodes ...int) obj {
 		ids := []obj{}
 		for _, id := range episodes {
@@ -281,6 +288,7 @@ func TestTakesMoreFromAPackThatIsThere(t *testing.T) {
 }
 
 func TestSearchesForEpisodesOfAShortSeason(t *testing.T) {
+	t.Parallel()
 	three := []obj{episode(1, nil), episode(2, nil), episode(3, nil)}
 	for name, tc := range map[string]struct {
 		episodes []obj
@@ -309,6 +317,7 @@ func TestSearchesForEpisodesOfAShortSeason(t *testing.T) {
 
 // A search can miss the best releases, as when an indexer is blocked for a while.
 func TestWaitsBeforeTakingAPackWithFewSeeders(t *testing.T) {
+	t.Parallel()
 	three := []obj{episode(1, nil), episode(2, nil), episode(3, nil)}
 	for name, weak := range map[string]obj{"a season pack": pack("pack", 1, 1, 2, 3), "a series pack": seriesPack("pack", 1, []int{1, 2, 3})} {
 		t.Run(name, func(t *testing.T) {
@@ -325,6 +334,7 @@ func TestWaitsBeforeTakingAPackWithFewSeeders(t *testing.T) {
 
 // A season search often misses some of an episode's releases, so the best it has may be one the app dislikes.
 func TestLooksFurtherThanADislikedRelease(t *testing.T) {
+	t.Parallel()
 	scored := func(guid string, score, episode int) obj {
 		return with(release(guid, 90, episode), obj{"customFormatScore": score})
 	}
@@ -353,6 +363,7 @@ func TestLooksFurtherThanADislikedRelease(t *testing.T) {
 
 // What a search for one episode finds comes after what the season's found, so the order isn't the app's.
 func TestTakesTheBestOfSeveralSearches(t *testing.T) {
+	t.Parallel()
 	scored := func(guid string, weight, score int) obj {
 		return with(release(guid, 90, 1), obj{"qualityWeight": 100 * weight, "customFormatScore": score})
 	}
@@ -368,6 +379,7 @@ func TestTakesTheBestOfSeveralSearches(t *testing.T) {
 
 // Stopping between a show's episodes would repeat its searches on the next pass.
 func TestFinishesTheEpisodesOfAShowItStarted(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{
 		titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil), episode(2, nil), episode(3, nil)},
 		season: []obj{pack("season", 90, 1, 2, 3)}, single: singles(50, 1, 2),
@@ -379,6 +391,7 @@ func TestFinishesTheEpisodesOfAShowItStarted(t *testing.T) {
 }
 
 func TestLeavesAGapBetweenSearches(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil), movie(2, nil)}}
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil)}}
 	h := newHarness(t, r, s, []string{"m1", "m2", "s1"}, func(c *config.Config) { c.Releases.SearchGap = 30 * time.Second })

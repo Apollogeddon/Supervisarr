@@ -11,6 +11,7 @@ import (
 )
 
 func TestConnections(t *testing.T) {
+	t.Parallel()
 	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	defer refuses.Close()
 	h := newHarness(t, &fakeArr{}, &fakeArr{broken: map[string]bool{"GET system/status": true}}, nil, func(c *config.Config) {
@@ -56,6 +57,7 @@ func TestConnections(t *testing.T) {
 }
 
 func TestOrderOfConnections(t *testing.T) {
+	t.Parallel()
 	works := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("v5.3")) }))
 	defer works.Close()
 	names := func(h *harness) (out []string) {

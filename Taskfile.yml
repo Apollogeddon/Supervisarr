@@ -52,7 +52,7 @@ tasks:
   test:
     desc: Run the tests with coverage and a JUnit report
     cmds:
-      - '{{.GOTESTSUM}} --junitfile junit-report.xml -- -coverprofile=coverage.out -covermode=atomic ./...'
+      - '{{.GOTESTSUM}} --junitfile junit-report.xml -- -timeout=20m -coverprofile=coverage.out -covermode=atomic ./...'
   test:integration:
     desc: Run supervisarr against real Radarr and Sonarr servers (Linux on x86-64)
     env:

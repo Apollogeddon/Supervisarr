@@ -47,6 +47,7 @@ func rejected(guid string, why ...string) obj {
 }
 
 func TestLogsHowAMovieSearchEnds(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		found  []obj
 		broken map[string]bool
@@ -71,6 +72,7 @@ func TestLogsHowAMovieSearchEnds(t *testing.T) {
 }
 
 func TestLogsShowSearchesAndGrabs(t *testing.T) {
+	t.Parallel()
 	quality := obj{"indexer": "Tracker", "quality": obj{"quality": obj{"name": "Bluray-1080p"}}}
 	s := &fakeArr{
 		titles:   []obj{series(1, nil)},
@@ -89,6 +91,7 @@ func TestLogsShowSearchesAndGrabs(t *testing.T) {
 }
 
 func TestLogsASeasonSearchThatTimesOut(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil), episode(2, nil)}, slow: true}
 	h := newHarness(t, nil, s, []string{"s1"}, nil)
 	h.pass(t)
@@ -98,6 +101,7 @@ func TestLogsASeasonSearchThatTimesOut(t *testing.T) {
 }
 
 func TestLogsHowLongTitlesTake(t *testing.T) {
+	t.Parallel()
 	at := func(minutes int) string {
 		return testNow.Add(time.Duration(minutes) * time.Minute).Format(time.RFC3339)
 	}
@@ -129,6 +133,7 @@ func TestLogsHowLongTitlesTake(t *testing.T) {
 }
 
 func TestADryRunLogsNoMetrics(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil)}, single: map[string][]obj{"movie": {release("ok", 50)}}}
 	h := newHarness(t, r, nil, []string{"m1"}, func(c *config.Config) { c.DryRun = true })
 	h.pass(t)
@@ -138,6 +143,7 @@ func TestADryRunLogsNoMetrics(t *testing.T) {
 }
 
 func TestKeepsMetricsLongerThanDecisions(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil)}, single: map[string][]obj{"movie": {release("ok", 50)}}}
 	h := newHarness(t, r, nil, []string{"m1"}, nil)
 	h.pass(t)

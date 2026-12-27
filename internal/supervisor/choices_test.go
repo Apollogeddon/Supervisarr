@@ -76,6 +76,7 @@ func listed(choices []Choice) (out []string) {
 }
 
 func TestWidensASwapOnlyToWorseCopies(t *testing.T) {
+	t.Parallel()
 	// Seasons 1 and 2 are from one torrent. The new pack is better than what there is of season 3, and as
 	// good as what there is of season 4.
 	have := ofSeasons("a:web", "a:web", "b:web", "c:disc")
@@ -102,6 +103,7 @@ func TestWidensASwapOnlyToWorseCopies(t *testing.T) {
 }
 
 func TestOffersPacksAndMixes(t *testing.T) {
+	t.Parallel()
 	six := ofSeasons("a:web", "b:web", "c:web", "d:web", "e:web", "f:web")
 	one := ofSeasons("x:web", "x:web", "x:web")
 	each := []Copy{rel("s1", disc, eps(1)...), rel("s2", disc, eps(2)...), rel("s3", disc, eps(3)...)}
@@ -162,6 +164,7 @@ func ids(choices []Choice) (out []string) {
 }
 
 func TestOffersOtherCopiesOfAFilm(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	r := func(name string, more obj) obj {
 		return with(obj{"guid": name, "indexerId": 1, "title": name, "infoHash": name, "seeders": 50, "mappedMovieId": 1}, more)
@@ -217,6 +220,7 @@ func TestOffersOtherCopiesOfAFilm(t *testing.T) {
 }
 
 func TestNeverPicksASwappedCopyAgainWhenAsked(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, false, true, map[int]string{101: "a", 201: "b"})
 	for _, id := range []int{101, 201} {
 		l.names[fmt.Sprint(id)] = obj{"series": obj{"id": 1}, "episodes": []obj{{"id": id}}}
@@ -237,6 +241,7 @@ func TestNeverPicksASwappedCopyAgainWhenAsked(t *testing.T) {
 }
 
 func TestSwapsWithAPackPickedForASeason(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, false, true, map[int]string{101: "x", 102: "x", 201: "x", 202: "x"})
 	p := func(name string, episodes ...int) obj {
 		return with(pack(name, 50, episodes...), obj{"infoHash": name})
@@ -263,6 +268,7 @@ func TestSwapsWithAPackPickedForASeason(t *testing.T) {
 }
 
 func TestKeepsLookingForAnotherCopy(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
 	l.sends("new", 1, []int{0}, "new/new.mkv")
@@ -298,6 +304,7 @@ func TestKeepsLookingForAnotherCopy(t *testing.T) {
 }
 
 func TestADryRunOnlySaysWhatItWouldSwap(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{
 		titles: []obj{movie(1, obj{"hasFile": true, "movieFile": obj{"id": 5}})}, single: map[string][]obj{"movie": {release("good", 50)}},
 	}

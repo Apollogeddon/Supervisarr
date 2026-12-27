@@ -9,6 +9,7 @@ import (
 )
 
 func TestFind(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeArr{titles: []obj{movie(2, obj{"hasFile": true}), movie(1, nil)}}, &fakeArr{}, nil, nil)
 	found, err := h.Find(t.Context(), "x")
 	if err != nil {
@@ -31,6 +32,7 @@ func TestFind(t *testing.T) {
 }
 
 func TestRequest(t *testing.T) {
+	t.Parallel()
 	radarr, sonarr := &fakeArr{titles: []obj{movie(1, obj{"hasFile": true}), movie(5, obj{"tags": []int{}})}}, &fakeArr{}
 	h := newHarness(t, radarr, sonarr, []string{"m1"}, nil)
 	ask := func(kind string, id int, want error) {
@@ -64,6 +66,7 @@ func TestRequest(t *testing.T) {
 }
 
 func TestDryRunRefusesRequests(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeArr{}, nil, nil, func(c *config.Config) { c.DryRun = true })
 	if _, err := h.Request(t.Context(), "movie", 2); !errors.Is(err, ErrDryRun) {
 		t.Errorf("got error %v", err)

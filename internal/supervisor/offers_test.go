@@ -9,6 +9,7 @@ import (
 )
 
 func TestOffer(t *testing.T) {
+	t.Parallel()
 	const gb = 1_000_000_000
 	free := int64(50 * gb)
 	keptFilm := func(id int) obj {
@@ -64,6 +65,7 @@ func TestOffer(t *testing.T) {
 }
 
 func TestStreamAndUndo(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{}
 	h := newHarness(t, r, nil, []string{"m1"}, nil)
 	h.pass(t)
@@ -99,6 +101,7 @@ func TestStreamAndUndo(t *testing.T) {
 }
 
 func TestKeepNew(t *testing.T) {
+	t.Parallel()
 	r, s := &fakeArr{adds: true, roots: []string{"/temp/films", "/films", "/cartoons"}}, &fakeArr{roots: []string{"/temp/series", "/series"}}
 	h := newHarness(t, r, s, nil, keeping(t, nil))
 	if _, err := h.Offer(t.Context(), "x"); err != nil {
@@ -158,6 +161,7 @@ func TestKeepNew(t *testing.T) {
 }
 
 func TestDryRunPicksNothing(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{}
 	h := newHarness(t, r, nil, nil, func(c *config.Config) { c.DryRun = true })
 	if _, err := h.Offer(t.Context(), "x"); err != nil {

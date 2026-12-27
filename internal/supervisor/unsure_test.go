@@ -91,6 +91,7 @@ var guardTables = []string{"searches", "replacing", "packs"}
 
 // Whatever can't be read could have been the reason to keep a torrent.
 func TestKeepsATorrentWhenItCantTell(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{kindFilm, kindShow} {
 		client := map[*harness]*fakeTorrents{}
 		set := func(t *testing.T) *harness {
@@ -157,6 +158,7 @@ func TestKeepsATorrentWhenItCantTell(t *testing.T) {
 
 // Each of these is reason enough by itself.
 func TestReasonsToKeepATorrent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	swap := func(h *harness, kind string, r store.Replacing) error {
 		r.Kind, r.ID = kind, 9
@@ -280,6 +282,7 @@ func TestReasonsToKeepATorrent(t *testing.T) {
 
 // Nothing is wrong with these but whose they are.
 func TestRemovesOnlyWhatItBrought(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, c := range map[string]struct {
 		note func(h *harness) error
@@ -316,6 +319,7 @@ func (h *harness) client(t *testing.T) *fakeTorrents {
 }
 
 func TestDropsFromUsenet(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		q      arr.Download
 		titles []obj
@@ -343,6 +347,7 @@ func TestDropsFromUsenet(t *testing.T) {
 
 // What reads from the apps says so when one doesn't answer, and changes nothing.
 func TestSaysWhenAnAppDoesntAnswer(t *testing.T) {
+	t.Parallel()
 	client := map[*harness]*fakeTorrents{}
 	set := func(t *testing.T) *harness {
 		torrents, s := inUse()
@@ -419,6 +424,7 @@ func TestSaysWhenAnAppDoesntAnswer(t *testing.T) {
 
 // Nothing else is taken for a title that supervisarr looks after.
 func TestUnknownTitles(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, obj{"hasFile": true}), movie(5, obj{"tags": []int{}})}}
 	s := &fakeArr{titles: []obj{series(1, nil), series(5, obj{"tags": []int{}})}, episodes: sixEpisodes(1)}
 	h := newHarness(t, r, s, nil, nil)

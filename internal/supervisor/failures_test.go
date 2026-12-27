@@ -10,6 +10,7 @@ import (
 
 // Without a full view of the library, a pass must change nothing at all.
 func TestUnreadableLibraryStopsThePass(t *testing.T) {
+	t.Parallel()
 	for _, call := range []string{"GET movie", "GET series", "GET tag", "GET qualityprofile", "GET rootfolder"} {
 		t.Run(call, func(t *testing.T) {
 			broken := map[string]bool{call: true}
@@ -27,6 +28,7 @@ func TestUnreadableLibraryStopsThePass(t *testing.T) {
 }
 
 func TestOneAppFailingDoesNotStopTheOther(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil)}, broken: map[string]bool{"GET queue": true}}
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil)}, single: map[string][]obj{"1": {release("e1", 50, 1)}}}
 	if err := newHarness(t, r, s, []string{"m1", "s1"}, nil).Pass(context.Background()); err == nil {
@@ -36,6 +38,7 @@ func TestOneAppFailingDoesNotStopTheOther(t *testing.T) {
 }
 
 func TestFailedAddIsTriedAgain(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{broken: map[string]bool{"POST movie": true}}
 	h := newHarness(t, r, nil, []string{"m1", "m2"}, nil)
 	h.pass(t)
@@ -46,6 +49,7 @@ func TestFailedAddIsTriedAgain(t *testing.T) {
 }
 
 func TestShowThatSonarrDoesNotKnow(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{unknown: true}
 	h := newHarness(t, nil, s, []string{"s1"}, nil)
 	h.pass(t)
@@ -54,6 +58,7 @@ func TestShowThatSonarrDoesNotKnow(t *testing.T) {
 
 // A search that went wrong is due again long before one that found nothing.
 func TestRetriesSoonAfterAFailure(t *testing.T) {
+	t.Parallel()
 	good := map[string][]obj{"movie": {release("a", 50)}, "1": {release("e1", 50, 1)}}
 	for name, calls := range map[string][]string{
 		"history": {"GET history/movie", "GET history/series"},
@@ -82,6 +87,7 @@ func TestRetriesSoonAfterAFailure(t *testing.T) {
 }
 
 func TestStoppingMidSearchDoesNotCostTheWait(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil)}, single: map[string][]obj{"movie": {release("a", 50)}}}
 	h := newHarness(t, r, nil, []string{"m1"}, nil)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -97,6 +103,7 @@ func TestStoppingMidSearchDoesNotCostTheWait(t *testing.T) {
 }
 
 func TestBrokenDatabaseGrabsNothing(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil), movie(2, nil)}, single: map[string][]obj{"movie": {release("a", 50)}}}
 	h := newHarness(t, r, nil, []string{"m1"}, nil)
 	if err := h.store.Close(); err != nil {
@@ -111,6 +118,7 @@ func TestBrokenDatabaseGrabsNothing(t *testing.T) {
 }
 
 func TestSearchBudgetLeavesTheRestDue(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil), movie(2, nil), movie(3, nil)}}
 	h := newHarness(t, r, nil, []string{"m1", "m2", "m3"}, nil)
 	r.onSearch = func() { h.clock = h.clock.Add(searchBudget / 2) }
@@ -121,6 +129,7 @@ func TestSearchBudgetLeavesTheRestDue(t *testing.T) {
 }
 
 func TestGivesUpOnATitleAfterAFewFailedGrabs(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{
 		titles: []obj{movie(1, nil)},
 		single: map[string][]obj{"movie": {release("a", 50), release("b", 50), release("c", 50), release("d", 50)}},
@@ -131,12 +140,14 @@ func TestGivesUpOnATitleAfterAFewFailedGrabs(t *testing.T) {
 }
 
 func TestIgnoresWhatTheAppsInUseCannotHandle(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{}
 	newHarness(t, r, nil, []string{"s5", "m1"}, func(c *config.Config) { c.Sonarr = config.Arr{} }).pass(t)
 	equal(t, "writes", r.writes, []string{"POST movie"})
 }
 
 func TestOldDecisionsArePruned(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{titles: []obj{movie(1, nil)}, single: map[string][]obj{"movie": {release("a", 50)}}}
 	h := newHarness(t, r, nil, []string{"m1"}, nil)
 	h.pass(t)

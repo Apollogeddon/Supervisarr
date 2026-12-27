@@ -11,6 +11,7 @@ import (
 
 // Its app once took the old copy, which mustn't pass for having put it back.
 func TestPutsTheOldCopyBackAfterAnError(t *testing.T) {
+	t.Parallel()
 	for _, call := range []string{"POST manualimport", "GET history/movie"} {
 		t.Run(call, func(t *testing.T) {
 			l := newLiving(t, true, true, map[int]string{0: "old"})
@@ -43,6 +44,7 @@ func TestPutsTheOldCopyBackAfterAnError(t *testing.T) {
 
 // An old download isn't settled while nobody can say whether something plays from it.
 func TestRemovesAnOldDownloadAfterAnError(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
 	l.sends("new", 1, []int{0}, "new/new.mkv")
@@ -58,6 +60,7 @@ func TestRemovesAnOldDownloadAfterAnError(t *testing.T) {
 
 // Radarr being away for a moment doesn't cost the film.
 func TestTakesAFilmFromACollectionAfterAnError(t *testing.T) {
+	t.Parallel()
 	torrents, names := twoFilms()
 	r := &fakeArr{titles: []obj{movie(1, obj{"title": "One", "qualityProfileId": 2})}, names: names, single: map[string][]obj{"movie": {films("One.Trilogy.1080p", 50, 7)}}}
 	h := newHarness(t, r, nil, []string{"m1"}, withTorrents(torrents.serve(t)))
@@ -76,6 +79,7 @@ func TestTakesAFilmFromACollectionAfterAnError(t *testing.T) {
 
 // A torrent says what its files are called, and mustn't have the app import one from elsewhere.
 func TestStaysInTheDownload(t *testing.T) {
+	t.Parallel()
 	files := []qbit.File{{Name: "../../etc/x.mkv"}, {Name: "/etc/x.mkv"}, {Name: "Pack/../../x.mkv"}, {Name: "Pack/a.mkv"}}
 	got, err := readNames(files, func(string) (arr.Parsed, error) { return arr.Parsed{}, nil })
 	if err != nil || len(got) != 1 || got[0].at("/downloads/Pack") != "/downloads/Pack/a.mkv" {

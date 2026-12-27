@@ -34,6 +34,7 @@ func (h *harness) dropDownload(t *testing.T, episode int) {
 const dropQuery = "?blocklist=false&removeFromClient=false&skipRedownload=true"
 
 func TestSwapsAStalledDownload(t *testing.T) {
+	t.Parallel()
 	r := &fakeArr{
 		titles:  []obj{movie(1, nil)},
 		queue:   []obj{queued(4, nil), queued(5, obj{"movieId": 2, "downloadId": "BB", "status": "downloading"})},
@@ -66,6 +67,7 @@ func TestSwapsAStalledDownload(t *testing.T) {
 }
 
 func TestLeavesDownloadsThatOnlyLookStalled(t *testing.T) {
+	t.Parallel()
 	two := []obj{queued(4, nil), queued(5, obj{"movieId": 2, "downloadId": "BB"})}
 	for name, tt := range map[string]struct {
 		queue  []obj
@@ -107,6 +109,7 @@ func TestLeavesDownloadsThatOnlyLookStalled(t *testing.T) {
 }
 
 func TestSwapsAStreamThatCannotBeImported(t *testing.T) {
+	t.Parallel()
 	refused := obj{"status": "completed", "sizeleft": 0, "trackedDownloadState": "importPending", "trackedDownloadStatus": "warning"}
 	for name, tt := range map[string]struct {
 		extra    obj

@@ -104,6 +104,7 @@ func (f *fakeScans) harness(t *testing.T, change func(*config.Config)) *harness 
 }
 
 func TestStopsScansOfStreams(t *testing.T) {
+	t.Parallel()
 	f := newFakeScans()
 	h := f.harness(t, nil)
 	h.pass(t)
@@ -131,6 +132,7 @@ func TestStopsScansOfStreams(t *testing.T) {
 }
 
 func TestStopsScansOfTheServerWhenAsked(t *testing.T) {
+	t.Parallel()
 	f := newFakeScans()
 	h := f.harness(t, func(c *config.Config) { c.Plex.TurnOffAnalysis = true })
 	h.pass(t)
@@ -149,6 +151,7 @@ func TestStopsScansOfTheServerWhenAsked(t *testing.T) {
 }
 
 func TestStopsEmptyingTheTrashWhenAsked(t *testing.T) {
+	t.Parallel()
 	f := newFakeScans()
 	h := f.harness(t, func(c *config.Config) { c.Plex.TurnOffAutoTrash = true })
 	h.pass(t)
@@ -161,6 +164,7 @@ func TestStopsEmptyingTheTrashWhenAsked(t *testing.T) {
 }
 
 func TestWarnsOnceAboutServerSettings(t *testing.T) {
+	t.Parallel()
 	f := newFakeScans()
 	h := f.harness(t, nil)
 	var log bytes.Buffer
@@ -175,6 +179,7 @@ func TestWarnsOnceAboutServerSettings(t *testing.T) {
 }
 
 func TestTurnsOnHardLinks(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		change func(*config.Config)
 		copies bool
@@ -195,6 +200,7 @@ func TestTurnsOnHardLinks(t *testing.T) {
 }
 
 func TestLeavesScansAlone(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(*config.Config){
 		"dry run":   func(c *config.Config) { c.DryRun, c.Plex.TurnOffAnalysis, c.Plex.TurnOffAutoTrash = true, true, true },
 		"downloads": func(c *config.Config) { c.Watchlist.Mode, c.Plex.TurnOffAnalysis = config.Download, true },
@@ -209,6 +215,7 @@ func TestLeavesScansAlone(t *testing.T) {
 }
 
 func TestScansThatCannotBeStoppedHoldNothingUp(t *testing.T) {
+	t.Parallel()
 	for name, f := range map[string]*fakeScans{"ignored": newFakeScans(), "broken": newFakeScans()} {
 		t.Run(name, func(t *testing.T) {
 			f.deaf, f.broken = name == "ignored", name == "broken"

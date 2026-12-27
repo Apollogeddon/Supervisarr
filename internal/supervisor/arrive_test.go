@@ -42,6 +42,7 @@ func stayed(t *testing.T, l *living, ids ...int) {
 }
 
 func TestSwapsWhatANewCopyHas(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		client bool
 		files  []string
@@ -131,6 +132,7 @@ func TestGivesUpOnWhatCantBeTaken(t *testing.T) {
 
 // What is in the way can go away.
 func TestTakesACopyOnceThereIsSpace(t *testing.T) {
+	t.Parallel()
 	l, _ := twoOfOld(t, true, "new/101.mkv", "new/102.mkv")
 	l.against = []obj{{"reason": "Not enough free space"}}
 	l.Swaps(t.Context())
@@ -144,6 +146,7 @@ func TestTakesACopyOnceThereIsSpace(t *testing.T) {
 }
 
 func TestLeavesAnAppThatImportsByItself(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
 	l.sends("new", 1, []int{0}, "new/new.mkv")
@@ -163,6 +166,7 @@ func TestLeavesAnAppThatImportsByItself(t *testing.T) {
 
 // An app that is told to never use a release again has it on record once it's replaced.
 func TestNeverUsesAReplacedCopyAgain(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
 	l.sends("new", 1, []int{0}, "new/new.mkv")
@@ -179,6 +183,7 @@ func TestNeverUsesAReplacedCopyAgain(t *testing.T) {
 
 // Two episodes of one old file go together, or not at all.
 func TestKeepsAFileOfTwoEpisodesWhenOneFails(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, false, true, map[int]string{101: "old", 102: "old"})
 	l.named(101, 102)
 	for _, e := range l.episodes {
@@ -197,6 +202,7 @@ func TestKeepsAFileOfTwoEpisodesWhenOneFails(t *testing.T) {
 }
 
 func TestPutsAnEpisodeBack(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		change func(l *living)
 		want   string
@@ -245,6 +251,7 @@ func TestPutsAnEpisodeBack(t *testing.T) {
 
 // An app that takes its time isn't asked twice, nor waited for without end.
 func TestWaitsForASlowImport(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
 	l.sends("new", 1, []int{0}, "new/new.mkv")
@@ -267,6 +274,7 @@ func TestWaitsForASlowImport(t *testing.T) {
 }
 
 func TestPicksTheFile(t *testing.T) {
+	t.Parallel()
 	of := func(movie, size int) torrentFile {
 		f := torrentFile{video: true}
 		f.Movie, f.Size = movie, int64(size)
@@ -293,6 +301,7 @@ func TestPicksTheFile(t *testing.T) {
 }
 
 func TestLooksForAForgottenRelease(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		found []obj
 		want  string
@@ -338,6 +347,7 @@ func TestLooksForAForgottenRelease(t *testing.T) {
 
 // An indexer that doesn't say the hash leaves the app to tell which download it is.
 func TestFindsADownloadWithoutItsHash(t *testing.T) {
+	t.Parallel()
 	part := partOf("new", 0)
 	part.Release.Hash = ""
 	t.Run("once it's on record", func(t *testing.T) {
@@ -363,6 +373,7 @@ func TestFindsADownloadWithoutItsHash(t *testing.T) {
 }
 
 func TestGivesUpOnARefusedGrab(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.refuse = map[string]bool{"new": true}
 	l.swapTo(t, partOf("new", 0))
@@ -376,6 +387,7 @@ func TestGivesUpOnARefusedGrab(t *testing.T) {
 
 // Stopping a swap whose download isn't known takes that along if it can be found, and nothing else.
 func TestStopsASwapWithoutAHash(t *testing.T) {
+	t.Parallel()
 	part := partOf("new", 0)
 	part.Release.Hash = ""
 	for _, recorded := range []bool{true, false} {
@@ -400,6 +412,7 @@ func TestStopsASwapWithoutAHash(t *testing.T) {
 
 // A title that isn't live is left as it is until it is again.
 func TestASwapWaitsInADryRun(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
 	l.sends("new", 1, []int{0}, "new/new.mkv")
@@ -421,6 +434,7 @@ func TestASwapWaitsInADryRun(t *testing.T) {
 
 // Another swap of the title mustn't lose track of what the last one had to remove.
 func TestTheNextSwapRemovesWhatTheLastLeft(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.names["new"], l.names["newer"] = obj{"title": "new", "movie": obj{"id": 1}}, obj{"title": "newer", "movie": obj{"id": 1}}
 	l.sends("new", 1, []int{0}, "new/new.mkv")
@@ -443,6 +457,7 @@ func TestTheNextSwapRemovesWhatTheLastLeft(t *testing.T) {
 
 // A torrent that something starts to use isn't looked at until that's done.
 func TestDoesntDeleteWhileSomethingIsGrabbed(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: ""})
 	if err := l.noteTorrent(t.Context(), "old", false); err != nil {
 		t.Fatal(err)

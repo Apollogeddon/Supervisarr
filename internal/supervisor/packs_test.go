@@ -22,6 +22,7 @@ func threeSeasons(have ...int) []obj {
 var allSix = []int{1, 2, 3, 4, 5, 6}
 
 func TestSeriesPacks(t *testing.T) {
+	t.Parallel()
 	const have, upgrade = "Existing file and the Quality profile does not allow upgrades", "Season pack does not meet the upgrade criteria. Upgradable: 5/6 (83.33%), Mode: All, Threshold: 100%"
 	grabbed := func(ago time.Duration, episodes ...int) (out []obj) {
 		for _, id := range episodes {
@@ -90,6 +91,7 @@ func TestSeriesPacks(t *testing.T) {
 }
 
 func TestSeriesPackInDownloadMode(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		ahead int
 		want  []string
@@ -115,6 +117,7 @@ func packQueue(state string) []obj {
 }
 
 func TestClearsImportedSeriesPacks(t *testing.T) {
+	t.Parallel()
 	imported := []obj{{"episodeId": 2, "eventType": "downloadFolderImported", "downloadId": "abc", "sourceTitle": "series"}}
 	grabbed := func(ago time.Duration) []obj {
 		return append([]obj{{"episodeId": 6, "eventType": "grabbed", "sourceTitle": "series", "date": testNow.Add(-ago)}}, imported...)
@@ -153,6 +156,7 @@ func TestClearsImportedSeriesPacks(t *testing.T) {
 
 // A pack that is given up on is replaced for all its episodes but the ones the user deleted.
 func TestSwappedSeriesPackLeavesDeletedEpisodes(t *testing.T) {
+	t.Parallel()
 	s := &fakeArr{
 		titles: []obj{series(1, nil)}, episodes: threeSeasons(), queue: packQueue("downloading"),
 		history: []obj{{"episodeId": 1, "eventType": "episodeFileDeleted", "date": testNow.Add(-time.Hour)}}, season: []obj{seriesPack("another", 50, allSix)},
@@ -173,6 +177,7 @@ func TestSwappedSeriesPackLeavesDeletedEpisodes(t *testing.T) {
 }
 
 func TestSeriesPackFoundForAnotherSeason(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		have    []int
 		seasons map[string][]obj

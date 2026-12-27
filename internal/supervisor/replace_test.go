@@ -242,6 +242,7 @@ func (l *living) told(t *testing.T) (out []string) {
 }
 
 func TestReplacesAFilmOnlyOnceTheNewCopyIsThere(t *testing.T) {
+	t.Parallel()
 	for _, client := range []bool{true, false} {
 		t.Run(strconv.FormatBool(client), func(t *testing.T) {
 			l := newLiving(t, true, client, map[int]string{0: "old"})
@@ -277,6 +278,7 @@ func TestReplacesAFilmOnlyOnceTheNewCopyIsThere(t *testing.T) {
 }
 
 func TestKeepsTheOldCopyWhenTheNewOneFails(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		do  func(*living)
 		say string
@@ -329,6 +331,7 @@ func TestKeepsTheOldCopyWhenTheNewOneFails(t *testing.T) {
 }
 
 func TestPutsTheOldCopyBackWhenTheNewOneCantBeWritten(t *testing.T) {
+	t.Parallel()
 	for _, canRestore := range []bool{true, false} {
 		l := newLiving(t, true, true, map[int]string{0: "old"})
 		l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
@@ -363,6 +366,7 @@ func TestPutsTheOldCopyBackWhenTheNewOneCantBeWritten(t *testing.T) {
 }
 
 func TestSwapsPartsOnTheirOwn(t *testing.T) {
+	t.Parallel()
 	old := map[int]string{101: "one", 102: "one", 201: "one", 202: "one", 301: "three", 303: ""}
 	l := newLiving(t, false, true, old)
 	for _, id := range []int{101, 102, 201, 202, 301} {
@@ -397,6 +401,7 @@ func TestSwapsPartsOnTheirOwn(t *testing.T) {
 }
 
 func TestPicksUpASwapAfterARestart(t *testing.T) {
+	t.Parallel()
 	// It stops at each write in turn, and then goes on with what is in the database.
 	for stop := range 14 {
 		l := newLiving(t, false, true, map[int]string{101: "old", 102: "old"})
@@ -433,6 +438,7 @@ func TestPicksUpASwapAfterARestart(t *testing.T) {
 func (l *living) sonarrAllows(allow func(context.Context) error) { l.Supervisor.sonarr.Allow = allow }
 
 func TestStopsASwap(t *testing.T) {
+	t.Parallel()
 	for _, had := range []bool{false, true} {
 		l := newLiving(t, false, true, map[int]string{101: "old", 201: "old"})
 		for _, id := range []int{101, 201} {
@@ -463,6 +469,7 @@ func TestStopsASwap(t *testing.T) {
 }
 
 func TestSwapsTheEpisodesOfOneFileTogether(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, false, true, map[int]string{101: "old", 102: "old"})
 	l.episodes[1]["episodeFileId"] = l.episodes[0]["episodeFileId"]
 	for _, id := range []int{101, 102} {
@@ -483,6 +490,7 @@ func TestSwapsTheEpisodesOfOneFileTogether(t *testing.T) {
 }
 
 func TestSwapsADownloadThatIsStillOnItsWay(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, false, true, map[int]string{101: "", 102: ""})
 	l.names["101"] = obj{"series": obj{"id": 1}, "episodes": []obj{{"id": 101}}}
 	if err := l.noteTorrent(t.Context(), "slow", false); err != nil {
@@ -504,6 +512,7 @@ func TestSwapsADownloadThatIsStillOnItsWay(t *testing.T) {
 }
 
 func TestStopsASwapOfATitleToKeep(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.cfg.Libraries.Permanent = []config.Library{{Name: "Films", Type: config.Movies}}
 	l.sends("new", 0.5, []int{0}, "new/new.mkv")
@@ -518,6 +527,7 @@ func TestStopsASwapOfATitleToKeep(t *testing.T) {
 }
 
 func TestDropsTheSwapOfATitleThatLeaves(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.sends("new", 0.5, []int{0}, "new/new.mkv")
 	key := l.swapTo(t, partOf("new", 0))
@@ -530,6 +540,7 @@ func TestDropsTheSwapOfATitleThatLeaves(t *testing.T) {
 }
 
 func TestLeavesASwapAloneOtherwise(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, false, true, map[int]string{101: "old", 102: "old", 103: ""})
 	for _, id := range []int{101, 102} {
 		l.names[fmt.Sprint(id)] = obj{"series": obj{"id": 1}, "episodes": []obj{{"id": id}}}
@@ -556,6 +567,7 @@ func TestLeavesASwapAloneOtherwise(t *testing.T) {
 }
 
 func TestGivesUpOnASwapThatStalls(t *testing.T) {
+	t.Parallel()
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.sends("new", 0.5, []int{0}, "new/new.mkv")
 	key := l.swapTo(t, partOf("new", 0))
