@@ -400,7 +400,7 @@ func within(places []int, n int) int {
 func oldTitle(t feed.Title) feedold.Title {
 	out := feedold.Title{Key: feedold.Key(t.Key), Name: t.Name, Released: t.Released, Year: t.Year, Poster: t.Poster, Genres: t.Genres, Franchise: t.Franchise, Score: t.Score, Votes: t.Votes}
 	for _, p := range t.People {
-		out.People = append(out.People, feedold.Person(p))
+		out.People = append(out.People, feedold.Person{Name: p.Name, Maker: p.Maker})
 	}
 	return out
 }
