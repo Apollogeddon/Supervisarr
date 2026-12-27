@@ -126,7 +126,7 @@ Set `for_you: true` for a page of suggestions. It needs no key beyond the ones y
 - **Shows for you** and **Films for you**, the best picks of each
 - **New and popular**, for the half of it that suits you the most
 - **More like …**, for up to three favourites that enough titles are really like
-- **More from …**, for up to two people who directed or starred in at least two titles you liked, directors first
+- **More from …**, for up to three people who directed or starred in at least two titles you liked, directors first
 - **Next in a series**, for the next film of a series you started
 - **Ready to watch**, for what you have and haven't started, with your watchlist first
 - **Hidden gems**, for well-rated titles that few people have seen
