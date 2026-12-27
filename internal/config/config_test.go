@@ -75,7 +75,9 @@ func TestRejectsMistakes(t *testing.T) {
 		ok + "for_you: true\nfor_you_rows: {enabled: true}\n":                                         "needs torrent_client.url",
 		ok + "for_you_rows: {enabled: true, films: 51}\n":                                             "for_you_rows.films",
 		ok + "for_you_rows: {enabled: true, shows: -1}\n":                                             "for_you_rows.shows",
-		ok + "for_you_rows: {enabled: true, per_day: 11}\n":                                           "for_you_rows.per_day",
+		ok + "for_you_rows: {enabled: true, films_out_now: 51}\n":                                     "for_you_rows.films_out_now",
+		ok + "for_you_rows: {enabled: true, shows_out_now: -1}\n":                                     "for_you_rows.shows_out_now",
+		ok + "for_you_rows: {enabled: true, per_day: 21}\n":                                           "for_you_rows.per_day",
 		ok + "for_you_rows: {enabled: true, tag: My picks}\n":                                         "for_you_rows.tag",
 		ok + "for_you_rows: {enabled: true, tag: mine}\nwatchlist: {tag: Mine}\n":                     "same as watchlist.tag",
 		ok + "web: {api_key: short}\n":                                                                "web.api_key",
@@ -99,7 +101,9 @@ func TestCheckNeedsNoSecrets(t *testing.T) {
 		ok + "for_you: true\nfor_you_rows: {enabled: true}\n":                                    "needs torrent_client.url",
 		ok + "for_you_rows: {enabled: true, films: 51}\n":                                        "for_you_rows.films",
 		ok + "for_you_rows: {enabled: true, shows: -1}\n":                                        "for_you_rows.shows",
-		ok + "for_you_rows: {enabled: true, per_day: 11}\n":                                      "for_you_rows.per_day",
+		ok + "for_you_rows: {enabled: true, films_out_now: 51}\n":                                "for_you_rows.films_out_now",
+		ok + "for_you_rows: {enabled: true, shows_out_now: -1}\n":                                "for_you_rows.shows_out_now",
+		ok + "for_you_rows: {enabled: true, per_day: 21}\n":                                      "for_you_rows.per_day",
 		ok + "for_you_rows: {enabled: true, tag: My picks}\n":                                    "for_you_rows.tag",
 		ok + "for_you_rows: {enabled: true, tag: mine}\nwatchlist: {tag: Mine}\n":                "same as watchlist.tag",
 		ok + "web: {api_key: short}\n":                                                           "web.api_key",
@@ -149,5 +153,17 @@ func TestLibraryRules(t *testing.T) {
 		if _, err := load(t, yaml+"libraries: {temporary: [{name: A, type: movies}]}\n"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got error %v, want one about %s", err, want)
 		}
+	}
+}
+
+func TestLongRows(t *testing.T) {
+	c := Default().ForYouRows
+	if c.Films != 10 || c.Shows != 10 || c.FilmsOutNow != 0 || c.ShowsOutNow != 0 {
+		t.Errorf("starts with %+v", c)
+	}
+	got, err := load(t, "radarr: {url: http://r, api_key: k}\ntorrent_client: {url: http://q}\nplex: {url: http://p, token: p}\nfor_you: true\nweb: {password: long enough for it}\n"+
+		"for_you_rows: {enabled: true, films: 25, shows: 25, films_out_now: 25, shows_out_now: 25, per_day: 20}\n")
+	if err != nil || got.ForYouRows.ShowsOutNow != 25 || got.ForYouRows.FilmsOutNow != 25 || got.ForYouRows.PerDay != 20 {
+		t.Errorf("got %+v and %v", got.ForYouRows, err)
 	}
 }

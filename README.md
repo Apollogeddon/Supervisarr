@@ -37,8 +37,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 | :--- | :--- |
 | **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, choosing files in packs and collections, keeping titles, leaving deleted titles alone, reading how the apps are doing, dry-run |
 | **Built, tested against stand-ins** | The web page |
-| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions (the titles are read from the real Plex, your history and libraries aren't yet) |
-| **Planned** | Showing the suggestions in Plex itself |
+| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions and their rows (the titles are read from the real Plex, your history and libraries aren't yet) |
 
 ## What you need
 
@@ -125,6 +124,7 @@ Set `for_you: true` for a page of suggestions. It needs no key beyond the ones y
 
 - **Shows for you** and **Films for you**, the best picks of each
 - **New and popular**, for the half of it that suits you the most
+- **Films to come** and **Shows to come**, for what isn't out yet and suits you, up to a year ahead
 - **More like …**, for up to three favourites that enough titles are really like
 - **More from …**, for up to three people who directed or starred in at least two titles you liked, directors first
 - **Next in a series**, for the next film of a series you started
@@ -142,7 +142,9 @@ Each title says why it's there, and has three buttons. **Seen it** is the eye, a
 - **Seen it** hides it.
 - **Not interested** hides it for good, and counts against titles like it.
 
-Suggestions start from the titles Plex lists as similar to the ones you liked or as by the same people, and from what is popular on Plex. They are ranked by simple rules: how many titles you liked lead to one, then the genres and people they share, TMDB's rating, which counts for less when few people voted, and a little for how widely one is known.
+A title that isn't out yet says when it is. **Add** puts it on your watchlist too, and supervisarr looks for it once it's out: a film when Radarr says it can be had at home, which can be months after cinemas, and a show from its first episode. As nobody has rated these yet, they go by what you like alone.
+
+Suggestions start from the titles Plex lists as similar to the ones you liked or as by the same people, and from what is popular, new or coming soon on Plex. They are ranked by simple rules: how many titles you liked lead to one, then the genres and people they share, TMDB's rating, which counts for less when few people voted, and a little for how widely one is known.
 
 - **What counts most** is what you played, more so the more of a show you watched and the more recently. Ratings in Plex say the most. Your watchlist counts for a little, and so does a title you only ticked as watched. A show you left after three episodes or fewer doesn't count.
 - **What is left out** is what you've seen, have, had, or have on your watchlist, even after you delete it. So are titles with low ratings, unless several you liked lead there and the rating isn't terrible. Those from years you never watch come later. Of a series of films it suggests the first you haven't seen.
@@ -152,9 +154,29 @@ The page is made once a day, which takes a few minutes the first time. If Plex, 
 
 ### Rows in Plex
 
-Set `for_you_rows.enabled: true` to have the best suggestions ready to play in Plex: a **Films for you** and a **Shows for you** row on your Home and in each library's Recommended, with ten titles each. Only the server owner's Home gets them. With `dry_run` on, supervisarr lists what it would pick and fetches nothing.
+Set `for_you_rows.enabled: true` to have the best suggestions ready to play in Plex, in rows on your Home and in each library's Recommended. Only the server owner's Home gets them. With `dry_run` on, supervisarr lists what it would pick and fetches nothing.
 
-A show starts with one episode. Your watchlist always goes first, only a few titles are fetched a day (`per_day`), and one without a well-seeded copy is passed over for the next best. What happens to a title is up to you:
+| Row | Setting | Titles |
+| :--- | :--- | :--- |
+| **Films for you** | `films` | 10 |
+| **Shows for you** | `shows` | 10 |
+| **Films out now** | `films_out_now` | 0, so off |
+| **Shows out now** | `shows_out_now` | 0, so off |
+
+The last two are for what came out in the last year and a half and suits you, the best first. A film that is only in cinemas isn't picked. Plex has no list of new shows, so that row can stay short: older ones never fill it up. A title is in one row at most, and what both could have goes to the one for you, unless that leaves the other with next to nothing. In a library, the row for you comes first and what is out now right after. Move them in Plex if you like, as supervisarr only places them once.
+
+A row can have up to 50 titles. A title leaves after two weeks unless you play it, so the rows need about a fourteenth of their titles a day to stay full. `per_day` is how many are fetched, 3 unless you change it and 20 at most:
+
+| Rows | Titles | `per_day` to stay full |
+| :--- | :--- | :--- |
+| Two of 10 | 20 | 2 |
+| Four of 10 | 40 | 3 |
+| Two of 25 | 50 | 4 |
+| Four of 25 | 100 | 8 |
+
+A higher number fills them sooner, the emptiest first. Each title takes a search or a few, one title at a time, and an indexer may block you for too many, so go no higher than you need.
+
+A show starts with one episode. Your watchlist always goes first, and one without a well-seeded copy is passed over for the next best. What happens to a title is up to you:
 
 - **Play it**, or put it on your watchlist, and it's yours like any other: it leaves the row, and the next episodes of a show follow.
 - **Delete it** in Plex, and it's never suggested again. If more than two go within an hour, supervisarr takes it for a fault and leaves them alone: remove those in Radarr or Sonarr too.
@@ -164,7 +186,7 @@ That last one is the only time supervisarr deletes files of its own accord. Righ
 
 These titles have a tag of their own in Radarr and Sonarr, `supervisarr-picks`, and aren't counted or listed with your watchlist. Give that tag to whatever has `watchlist.tag` there: your download client, indexers and delay profile. None are fetched while they would go to another download client than your watchlist.
 
-supervisarr only changes the collections that it made. If you have one with the same name, rename it to get the row. In `download` mode each title takes its full size on disk until it's played or removed, so you may want shorter rows. To stop, set `films` and `shows` to 0 first and wait for the rows to empty, as supervisarr leaves everything where it is once the rows are off.
+supervisarr only changes the collections that it made. If you have one with the same name, rename it to get the row. In `download` mode each title takes its full size on disk until it's played or removed, so you may want shorter rows. To stop, set the size of every row to 0 first and wait for the rows to empty, as supervisarr leaves everything where it is once the rows are off.
 
 ### Records
 

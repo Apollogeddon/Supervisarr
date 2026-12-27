@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestClientsForATag(t *testing.T) {
@@ -34,6 +35,24 @@ func TestWhetherAFolderIsInUse(t *testing.T) {
 	}
 	if _, err := server(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }).InUse(t.Context(), "/films", "/films/New"); err == nil {
 		t.Error("took a failure for an empty folder")
+	}
+}
+
+// Radarr says of any film that it's available when it's only looked up.
+func TestWhetherAFilmIsAtHome(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for body, want := range map[string]bool{
+		`{"status": "released"}`: true,
+		`{"status": "inCinemas", "isAvailable": true, "inCinemas": "2026-05-01T00:00:00Z"}`:     false,
+		`{"status": "inCinemas", "digitalRelease": "2026-06-02T00:00:00Z"}`:                     false,
+		`{"status": "inCinemas", "digitalRelease": "2026-05-31T00:00:00Z"}`:                     true,
+		`{"physicalRelease": "2026-05-31T00:00:00Z", "digitalRelease": "2026-07-01T00:00:00Z"}`: true,
+		`{"status": "announced"}`: false, `{}`: false,
+	} {
+		d, err := server(t, reply(body)).LookUp(t.Context(), 1)
+		if err != nil || d.AtHome(now) != want {
+			t.Errorf("%s: %v and %v", body, d.AtHome(now), err)
+		}
 	}
 }
 

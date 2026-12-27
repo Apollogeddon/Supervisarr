@@ -48,15 +48,32 @@ type Item struct {
 	Title string `json:"title"`
 	Type  string `json:"type"`
 	Year  int    `json:"year"`
+	// Released is a date, or "". The watchlist has none.
+	Released string `json:"originallyAvailableAt"`
+}
+
+// Date returns when the title came out or will, or the zero time.
+func (i Item) Date() time.Time {
+	at, _ := time.Parse(time.DateOnly, i.Released)
+	return at
 }
 
 // New returns a client for the account that owns token.
 func New(base, token string) *Client {
 	return &Client{base: base, token: token, http: &http.Client{
-		Timeout: 30 * time.Second,
-		// A redirect would carry the token to another host.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout:       30 * time.Second,
+		CheckRedirect: sameServer,
 	}}
+}
+
+// sameServer follows a redirect for something that is only read, and only to the server that gave it, as it
+// takes the token along. plex.tv has them for lists that go by the user's streaming services.
+func sameServer(to *http.Request, via []*http.Request) error {
+	from := via[0]
+	if from.Method != http.MethodGet || to.URL.Scheme != from.URL.Scheme || to.URL.Host != from.URL.Host || len(via) > 2 {
+		return http.ErrUseLastResponse
+	}
+	return nil
 }
 
 type container struct {

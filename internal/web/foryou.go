@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/store"
@@ -20,7 +21,7 @@ type forYou struct {
 	Genre  string      // as in the address, or ""
 	// Addable is whether any of them has that button.
 	Addable bool
-	Add     string // what the button that puts one on the watchlist says
+	Adds    string // what the buttons that put one on the watchlist say
 	Empty   string // what to say when there are no rows
 }
 
@@ -39,6 +40,8 @@ type pick struct {
 	Initials, About string
 	NotLive         bool // it can't be added yet
 	Ready           bool // it can be played already
+	ToCome          bool // it isn't out yet
+	Add             string
 }
 
 func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +51,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := forYou{
-		Add:     addWord(f.Streams),
+		Adds:    addWord(f.Streams),
 		notices: notices{DryRun: f.DryRun, Trial: trial(f.Limits), Notice: answered(r.URL.Query().Get("done"))},
 		Empty:   "Your first suggestions are being made. That takes a few minutes, and this page shows them once they're ready.",
 	}
@@ -69,22 +72,36 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 	if f.Err != nil {
 		v.Warnings = append(v.Warnings, warning{"The latest try at new suggestions didn't finish. It's tried again within an hour.", f.Err.Error(), f.Err})
 	}
+	later := addWord(false) // there is nothing to stream yet
 	for _, row := range f.Rows {
 		s := shelf{Heading: row.Heading}
 		for _, p := range row.Picks {
-			about := "Film"
+			about, add, toCome := "Film", addWord(f.Streams), p.Released.After(h.now())
 			if p.Kind != "movie" {
 				about = "Show"
 			}
-			if p.Year > 0 {
+			if toCome {
+				about, add = outOn(p.Released), later
+				if v.Adds != later {
+					v.Adds = addWord(f.Streams) + " or " + later
+				}
+			} else if p.Year > 0 {
 				about += " from " + strconv.Itoa(p.Year)
 			}
-			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Ready: row.Ready})
+			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Ready: row.Ready, ToCome: toCome, Add: add})
 			v.Addable = v.Addable || !row.Ready && !f.NotLive[p.Key]
 		}
 		v.Rows = append(v.Rows, s)
 	}
 	h.render(w, http.StatusOK, "foryou", v)
+}
+
+// outOn says when a suggested title comes out. The last day of a year stands for a date that isn't known.
+func outOn(at time.Time) string {
+	if at.Month() == time.December && at.Day() == 31 {
+		return "Out in " + strconv.Itoa(at.Year())
+	}
+	return "Out " + at.Format("2 January 2006")
 }
 
 // forYouPath is the address of the page with only one genre, after an answer. Either can be "".
@@ -106,7 +123,7 @@ func forYouPath(genre, done string) string {
 func answered(done string) string {
 	switch done {
 	case "add":
-		return "Added to your Plex watchlist. It's fetched in the next check."
+		return "Added to your Plex watchlist. It's fetched in the next check, or once it's out."
 	case "dry":
 		return "This is a dry run, so it wasn't added to your watchlist."
 	case "seen":
