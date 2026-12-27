@@ -1,10 +1,12 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -281,6 +283,11 @@ func (m *mover) part(ctx context.Context, p *store.Part) error {
 	if err != nil {
 		return err
 	}
+	if p.Hash == "" && !p.Grabbed.IsZero() {
+		// The answer to its grab was lost, or the indexer didn't say its hash. Before the look below, as the
+		// app may have imported it by now.
+		p.Hash = m.grabbedAs(p, o)
+	}
 	for i := range p.Moving {
 		if err := m.look(ctx, p, &p.Moving[i], o); err != nil {
 			return err
@@ -298,7 +305,8 @@ func (m *mover) part(ctx context.Context, p *store.Part) error {
 	case p.Grabbed.IsZero():
 		return m.get(ctx, p)
 	case p.Hash == "":
-		return m.confirm(p, o)
+		m.confirm(p)
+		return nil
 	}
 	if err := m.dropLate(ctx, p, o); err != nil {
 		return err
@@ -404,6 +412,8 @@ func (m *mover) get(ctx context.Context, p *store.Part) error {
 	case errors.Is(err, errTurnedDown):
 		p.Hash = p.Release.Hash
 		p.Why = "it had the wrong files"
+	case err != nil && mayHaveGrabbed(err):
+		m.log.Warn("no answer to a grab, looking for its download", "title", m.swap.Title, "err", err)
 	case err != nil:
 		p.Grabbed, p.Tried = time.Time{}, m.now()
 		if p.Tries++; p.Tries >= grabTries {
@@ -455,16 +465,31 @@ func (s *Supervisor) searchFor(ctx context.Context, kind string, id, season, epi
 	return s.sonarr.SearchSeason(ctx, id, season)
 }
 
-// confirm finds the download of a grab whose answer was lost, or whose hash the indexer didn't say.
-func (m *mover) confirm(p *store.Part, o copies) error {
-	if p.Hash = o.past.GrabbedAs(p.Release.Title, p.Grabbed.Add(-10*time.Minute)); p.Hash != "" || m.now().Sub(p.Grabbed) < tryAgain {
-		return nil
+// mayHaveGrabbed reports whether an app could have grabbed a release all the same. It only hasn't for sure
+// when it says so, or was never reached.
+func mayHaveGrabbed(err error) bool {
+	var status *arr.StatusError
+	if errors.As(err, &status) {
+		return status.Code == http.StatusBadGateway || status.Code == http.StatusGatewayTimeout // from a proxy
+	}
+	var op *net.OpError
+	return !errors.As(err, &op) || op.Op != "dial"
+}
+
+// grabbedAs returns the ID of the download that the app has a grab on record as, or "".
+func (m *mover) grabbedAs(p *store.Part, o copies) string {
+	return o.past.GrabbedAs(p.Release.Title, p.Grabbed.Add(-10*time.Minute))
+}
+
+// confirm grabs a release again once there has been no sign of its download for a while.
+func (m *mover) confirm(p *store.Part) {
+	if m.now().Sub(p.Grabbed) < tryAgain {
+		return
 	}
 	p.Grabbed, p.Tried = time.Time{}, m.now()
 	if p.Tries++; p.Tries >= grabTries {
 		p.Why = "it could not be sent to your client"
 	}
-	return nil
 }
 
 // dropLate drops the old copies that are still on their way, now that something takes their place. One
@@ -626,7 +651,8 @@ func (m *mover) dropNew(ctx context.Context, p *store.Part, o copies) error {
 	}
 	d := m.grabbed(p)
 	if d.hash == "" {
-		if d.hash = o.past.GrabbedAs(p.Release.Title, p.Grabbed.Add(-10*time.Minute)); d.hash == "" {
+		// The app may still be at it, with nothing on record yet.
+		if d.hash = cmp.Or(m.grabbedAs(p, o), p.Release.Hash); d.hash == "" {
 			return nil
 		}
 	}
