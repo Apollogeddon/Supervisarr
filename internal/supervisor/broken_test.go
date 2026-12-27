@@ -250,6 +250,7 @@ var swapTables = []string{"searches", "against", "replacing", "swapped", "packs"
 var passTables = []string{"searches", "against", "replacing", "swapped", "packs", "decisions", "asks", "grabs"}
 
 func TestPassesSurviveAnythingThatGoesWrong(t *testing.T) {
+	t.Parallel()
 	for name, set := range map[string]func(t *testing.T) (h *harness, check func(*testing.T, *wrong)){
 		"films from a collection": func(t *testing.T) (*harness, func(*testing.T, *wrong)) {
 			torrents, names := twoFilms()
@@ -354,6 +355,7 @@ func TestPassesSurviveAnythingThatGoesWrong(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			everyWay(t, passTables, func(t *testing.T, w *wrong) bool {
 				h, check := set(t)
 				h.through(t, w)
@@ -403,6 +405,7 @@ type swapOf struct {
 }
 
 func TestSwapsSurviveAnythingThatGoesWrong(t *testing.T) {
+	t.Parallel()
 	swaps := func(ctx context.Context, l *living, then func(*living)) {
 		for i := range 6 {
 			l.Swaps(ctx)
@@ -489,6 +492,7 @@ func TestSwapsSurviveAnythingThatGoesWrong(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			everyWay(t, swapTables, func(t *testing.T, w *wrong) bool {
 				l, key := c.set(t)
 				l.through(t, w)

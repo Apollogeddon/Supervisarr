@@ -91,6 +91,7 @@ func TestSwapsWhatANewCopyHas(t *testing.T) {
 }
 
 func TestGivesUpOnWhatCantBeTaken(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		client bool
 		do     func(*living)
@@ -103,6 +104,7 @@ func TestGivesUpOnWhatCantBeTaken(t *testing.T) {
 		"no space":                   {true, func(l *living) { l.against = []obj{{"reason": "Not enough free space"}} }, "Not enough free space"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			l, key := twoOfOld(t, c.client, "new/101.mkv", "new/102.mkv")
 			l.Swaps(t.Context()) // grabs it, and the app doesn't have a path yet
 			c.do(l)

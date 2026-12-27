@@ -552,12 +552,12 @@ func TestUsesTheRatingsThatWerePicked(t *testing.T) {
 
 func TestNewTitleTidiesWhatPlexSends(t *testing.T) {
 	var a plex.About
-	body := `{"title": "Clone High (2023)", "year": 2023, "Genre": [{"tag": "Fantasy"}, {"tag": "Sci-Fi & Fantasy"}, {"tag": "Science Fiction"}]}`
+	body := `{"title": "Some Show (2023)", "year": 2023, "Genre": [{"tag": "Fantasy"}, {"tag": "Sci-Fi & Fantasy"}, {"tag": "Science Fiction"}]}`
 	if err := json.Unmarshal([]byte(body), &a); err != nil {
 		t.Fatal(err)
 	}
 	got := newTitle(feed.Key{}, a)
-	if got.Name != "Clone High" || !slices.Equal(got.Genres, []string{"Fantasy", "Science Fiction"}) {
+	if got.Name != "Some Show" || !slices.Equal(got.Genres, []string{"Fantasy", "Science Fiction"}) {
 		t.Errorf("got %q with %q", got.Name, got.Genres)
 	}
 }
