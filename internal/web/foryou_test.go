@@ -14,8 +14,8 @@ import (
 
 func suggestions() *supervisor.ForYou {
 	return &supervisor.ForYou{At: time.Now().Add(-3 * time.Hour), Rows: []feed.Row{{Heading: "Films for you", Picks: []feed.Pick{
-		{Title: feed.Title{Key: feed.Key{Kind: "movie", ID: "abc"}, Name: "Heat <1>", Year: 1995}, Reason: "From Michael Mann"},
-		{Title: feed.Title{Key: feed.Key{Kind: "series", ID: "def"}, Name: "Dark"}, Reason: "Popular right now"},
+		{Title: feed.Title{Key: feed.Key{Kind: "movie", ID: "abc"}, Name: "Haze <1>", Year: 1995}, Reason: "From Michael Marsh"},
+		{Title: feed.Title{Key: feed.Key{Kind: "series", ID: "def"}, Name: "Dusk"}, Reason: "Popular right now"},
 	}}}}
 }
 
@@ -30,12 +30,12 @@ func TestForYouPage(t *testing.T) {
 	}{
 		"rows": {
 			suggestions(),
-			[]string{"Films for you", "Heat &lt;1&gt;", "Film from 1995", "From Michael Mann", ">Show<", "/for-you/poster/movie/abc", "Updated 3 hours ago", `value="add"`, `value="seen"`, `value="no"`},
+			[]string{"Films for you", "Haze &lt;1&gt;", "Film from 1995", "From Michael Marsh", ">Show<", "/for-you/poster/movie/abc", "Updated 3 hours ago", `value="add"`, `value="seen"`, `value="no"`},
 			"This is a dry run",
 		},
 		"the first is being made":   {&supervisor.ForYou{}, []string{"first suggestions are being made"}, "Updated"},
 		"nothing to suggest":        {&supervisor.ForYou{At: time.Now()}, []string{"Nothing to suggest"}, "being made"},
-		"the last good one is kept": {failed, []string{"plex: 503", "Heat", "This is a dry run"}, "Nothing to suggest"},
+		"the last good one is kept": {failed, []string{"plex: 503", "Haze", "This is a dry run"}, "Nothing to suggest"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			res, body, _ := send(t, &fakeSource{forYou: tc.feed}, get("/for-you"))
@@ -57,7 +57,7 @@ func TestForYouButtons(t *testing.T) {
 		feed := suggestions()
 		feed.Streams = streams
 		_, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you"))
-		for _, want := range []string{`aria-label="` + word + ` Dark"`, ">" + word + "</button>", word + " puts it on your Plex watchlist", `href="#after-row-0"`, `id="after-row-0"`} {
+		for _, want := range []string{`aria-label="` + word + ` Dusk"`, ">" + word + "</button>", word + " puts it on your Plex watchlist", `href="#after-row-0"`, `id="after-row-0"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q on the page", want)
 			}
