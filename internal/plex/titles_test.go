@@ -1,11 +1,14 @@
 package plex
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -121,5 +124,47 @@ func TestHistoryIsTheOwners(t *testing.T) {
 	want := []Watched{{Type: "episode", RatingKey: "77", Title: "Dusk", Season: 1, Number: 2, At: at}, {Type: Movie, RatingKey: "5", Title: "Haze", Year: 1995, At: at}}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("got %+v and %v", got, err)
+	}
+}
+
+// Plex refuses more than about 100 at a time, and says how many there are.
+func TestEpisodes(t *testing.T) {
+	const total = 230
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		start, _ := strconv.Atoi(q.Get("X-Plex-Container-Start"))
+		size, _ := strconv.Atoi(q.Get("X-Plex-Container-Size"))
+		if size > 100 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		asked = append(asked, r.URL.Path+" "+q.Get("X-Plex-Container-Start"))
+		var items []string
+		for i := start; i < min(start+size, total); i++ {
+			items = append(items, fmt.Sprintf(`{"parentIndex": 1, "index": %d, "title": "Part", "originallyAvailableAt": "2020-02-03"}`, i+1))
+		}
+		_, _ = fmt.Fprintf(w, `{"MediaContainer": {"totalSize": %d, "Metadata": [%s]}}`, total, strings.Join(items, ","))
+	}))
+	t.Cleanup(srv.Close)
+	got, err := New(srv.URL, "secret").Episodes(t.Context(), "a/b")
+	if err != nil || len(got) != total || len(asked) != 3 || got[229].Number != 230 || got[0].Season != 1 || got[0].Date().Format(time.DateOnly) != "2020-02-03" {
+		t.Errorf("got %d episodes, %v, by %v", len(got), err, asked)
+	}
+	if !(Episode{Released: "soon"}).Date().IsZero() {
+		t.Error("a date from nothing")
+	}
+	if got, err := answer(t, `{"MediaContainer": {"totalSize": 9}}`).Episodes(t.Context(), "x"); err != nil || len(got) != 0 {
+		t.Errorf("got %v and %v", got, err)
+	}
+}
+
+func TestAnyScore(t *testing.T) {
+	a := About{}
+	if err := json.Unmarshal([]byte(`{"Rating": [{"image": "rottentomatoes://image.rating.ripe", "value": 9}, {"image": "imdb://image.rating", "value": 6.5}]}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.AnyScore() != 6.5 || (About{}).AnyScore() != 0 {
+		t.Errorf("got %v", a.AnyScore())
 	}
 }

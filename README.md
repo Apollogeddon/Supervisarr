@@ -166,6 +166,8 @@ A row with too little to show is left out, and a title is in one row at most. On
 
 Pick a genre at the top to see only that one. There are ten: action, anime, comedy, crime, drama, fantasy, horror, romance, sci-fi and thriller. Each has its own picks: supervisarr also looks through what Plex lists for that genre, what is popular, new or coming soon in it, and ranks that by what you like.
 
+Pick a title to read about it first: what it's about, its genres, TMDB's rating, and for a show a map of its episodes with the ones that aren't out yet. What a search for something new finds has the same page, and so do the titles you have.
+
 Each title says why it's there, and has three buttons. **Seen it** is the eye, and **Not interested** the thumb.
 
 - **Stream** puts it on your Plex watchlist, and supervisarr fetches it like any other. A title that is ready to watch doesn't have this button. If you download rather than stream, the button says **Add**.

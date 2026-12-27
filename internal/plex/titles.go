@@ -42,10 +42,15 @@ type About struct {
 	Year     int    `json:"year"`
 	Released string `json:"originallyAvailableAt"`
 	Thumb    string `json:"thumb"`
-	Genres   []Tag  `json:"Genre"`
-	Makers   []Tag  `json:"Director"`
-	Cast     []Tag  `json:"Role"`
-	Ratings  []struct {
+	Summary  string `json:"summary"`
+	Duration int64  `json:"duration"` // in milliseconds, of an episode for a show
+	// Certification is who it's suitable for, such as M or TV-14.
+	Certification string `json:"contentRating"`
+
+	Genres  []Tag `json:"Genre"`
+	Makers  []Tag `json:"Director"`
+	Cast    []Tag `json:"Role"`
+	Ratings []struct {
 		Image string  `json:"image"` // names whose it is
 		Value float64 `json:"value"`
 	} `json:"Rating"`
@@ -70,6 +75,15 @@ func (a About) Date() time.Time {
 	return at
 }
 
+// GenreNames returns the names of the title's genres.
+func (a About) GenreNames() []string {
+	var out []string
+	for _, g := range a.Genres {
+		out = append(out, g.Name)
+	}
+	return out
+}
+
 // TMDBScore returns TMDB's rating out of 10, or 0.
 func (a About) TMDBScore() float64 {
 	for _, r := range a.Ratings {
@@ -78,6 +92,17 @@ func (a About) TMDBScore() float64 {
 		}
 	}
 	return 0
+}
+
+// AnyScore returns TMDB's rating, or else IMDb's.
+func (a About) AnyScore() float64 {
+	score := a.TMDBScore()
+	for _, r := range a.Ratings {
+		if score == 0 && strings.HasPrefix(r.Image, "imdb://") {
+			score = r.Value
+		}
+	}
+	return score
 }
 
 // IDs returns the title's TMDB and TVDB IDs, each 0 when Plex has none.
@@ -102,6 +127,49 @@ func (c *Client) About(ctx context.Context, id string) (About, error) {
 		return About{}, err
 	}
 	return page.MediaContainer.Metadata[0], nil
+}
+
+// Episode is an episode of a show, as plex.tv lists it.
+type Episode struct {
+	Season   int    `json:"parentIndex"` // 0 for a special
+	Number   int    `json:"index"`
+	Title    string `json:"title"`
+	Released string `json:"originallyAvailableAt"`
+}
+
+// Date returns when the episode aired or will, or the zero time when that isn't known.
+func (e Episode) Date() time.Time {
+	at, _ := time.Parse(time.DateOnly, e.Released)
+	return at
+}
+
+// episodePage is how many episodes are asked for at a time, as Plex refuses 200, and maxEpisodes how
+// many are read of a show.
+const (
+	episodePage = 100
+	maxEpisodes = 3000
+)
+
+// Episodes returns the episodes of a show, by the ID that plex.tv has it by.
+func (c *Client) Episodes(ctx context.Context, id string) ([]Episode, error) {
+	var out []Episode
+	for len(out) < maxEpisodes {
+		var page struct {
+			MediaContainer struct {
+				Total    int       `json:"totalSize"`
+				Metadata []Episode `json:"Metadata"`
+			} `json:"MediaContainer"`
+		}
+		query := url.Values{"X-Plex-Container-Start": {strconv.Itoa(len(out))}, "X-Plex-Container-Size": {strconv.Itoa(episodePage)}}
+		if err := c.read(ctx, "/library/metadata/"+url.PathEscape(id)+"/grandchildren", query, &page); err != nil {
+			return nil, err
+		}
+		got := page.MediaContainer.Metadata
+		if out = append(out, got...); len(got) == 0 || len(out) >= page.MediaContainer.Total {
+			break
+		}
+	}
+	return out, nil
 }
 
 // Shelf is a row of titles that Plex shows on its Discover page.

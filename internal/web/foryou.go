@@ -42,6 +42,7 @@ type pick struct {
 	Ready           bool // it can be played already
 	ToCome          bool // it isn't out yet
 	Add             string
+	Path            string // of its own page
 }
 
 func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +89,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 			} else if p.Year > 0 {
 				about += " from " + strconv.Itoa(p.Year)
 			}
-			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Ready: row.Ready, ToCome: toCome, Add: add})
+			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Ready: row.Ready, ToCome: toCome, Add: add, Path: suggestionPath(p.Kind, p.ID, f.Genre)})
 			v.Addable = v.Addable || !row.Ready && !f.NotLive[p.Key]
 		}
 		v.Rows = append(v.Rows, s)
@@ -117,6 +118,15 @@ func forYouPath(genre, done string) string {
 		return "/for-you"
 	}
 	return "/for-you?" + q.Encode()
+}
+
+// suggestionPath is the page of a suggestion, which leads back to the genre it was picked from.
+func suggestionPath(kind, id, genre string) string {
+	path := "/for-you/" + url.PathEscape(kind) + "/" + url.PathEscape(id)
+	if genre != "" {
+		path += "?" + url.Values{"genre": {strings.ToLower(genre)}}.Encode()
+	}
+	return path
 }
 
 // answered says what the button that was just pressed did.
@@ -157,7 +167,7 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusConflict, notLive)
 		return
 	case errors.Is(err, supervisor.ErrUnknownTitle):
-		refuse(http.StatusNotFound, failure{What: "That title isn't suggested any more", Instead: "There are newer suggestions to pick from."})
+		refuse(http.StatusNotFound, notSuggested)
 		return
 	case err != nil:
 		h.log.Error("could not answer a suggestion", "answer", done, "err", err)

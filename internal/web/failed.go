@@ -57,6 +57,11 @@ func gone(tab string) failure {
 	return failure{tab, "This title isn't here any more", "It may have left your watchlist.", "/titles", "See all titles"}
 }
 
+var (
+	notSuggested = failure{What: "That title isn't suggested any more", Instead: "There are newer suggestions to pick from."}
+	oldSearch    = failure{What: "That search is too old", Instead: "Search again, and then pick the title."}
+)
+
 var nowhereToKeep = failure{What: "There is no permanent library to keep it in", Instead: "Add one to libraries.permanent in the settings. If you just did, wait for the next check to finish."}
 
 // at is a failure with a link back to the page it's about.

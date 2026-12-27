@@ -67,22 +67,28 @@ func (s *Supervisor) Offer(ctx context.Context, term string) (Offers, error) {
 		if f.TMDB == 0 {
 			continue // nothing to ask for it by
 		}
-		id, files, ours := kept.find(f)
+		o, ours := s.offerOf(ctx, kept, keeps, f)
 		if ours {
 			continue
 		}
-		ctx := s.forTitle(ctx, f.Kind, f.Details)
-		o := Offer{Found: f, ID: id, There: id != 0, NotLive: s.leftOut(ctx), KeepsIn: s.keepsIn(f.Kind, f.Details)}
-		o.Keeping = o.There && s.keeping(ctx, keeps, f.Kind, id, files)
-		o.Room = kept.room(f.Kind, f.Details, s.folderOf(o.KeepsIn))
-		s.mu.Lock()
-		o.Asked = s.now().Sub(s.asked[titleKey{f.Kind, f.TMDB}]) < askedFor && !o.There
-		s.mu.Unlock()
 		if out.Titles = append(out.Titles, o); len(out.Titles) == maxOffers {
 			break
 		}
 	}
 	return out, err
+}
+
+// offerOf says where a title that was found is, and whether it's supervisarr's already.
+func (s *Supervisor) offerOf(ctx context.Context, kept shelved, keeps map[string]store.Keep, f Found) (o Offer, ours bool) {
+	id, files, ours := kept.find(f)
+	ctx = s.forTitle(ctx, f.Kind, f.Details)
+	o = Offer{Found: f, ID: id, There: id != 0, NotLive: s.leftOut(ctx), KeepsIn: s.keepsIn(f.Kind, f.Details)}
+	o.Keeping = o.There && s.keeping(ctx, keeps, f.Kind, id, files)
+	o.Room = kept.room(f.Kind, f.Details, s.folderOf(o.KeepsIn))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o.Asked = s.now().Sub(s.asked[titleKey{f.Kind, f.TMDB}]) < askedFor && !o.There
+	return o, ours
 }
 
 // Stream puts a title that a search turned up on the Plex watchlist, for the next pass to add.

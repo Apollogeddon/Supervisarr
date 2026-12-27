@@ -33,7 +33,7 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "forYou": func() bool { return false }}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "forYou": func() bool { return false }}).Parse(pagesHTML))
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
@@ -85,6 +85,8 @@ type Source interface {
 	AddSuggested(ctx context.Context, kind, id string) error
 	Dismiss(ctx context.Context, kind, id string, why store.Mark) error
 	SuggestedPoster(ctx context.Context, kind, id string) ([]byte, error)
+	Suggestion(ctx context.Context, kind, id string) (supervisor.Suggestion, error)
+	Result(ctx context.Context, kind string, tmdb int) (supervisor.Result, error)
 }
 
 type handler struct {
@@ -106,6 +108,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
 	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
 	mux.HandleFunc("GET /new", h.guard.protect(h.offers))
+	mux.HandleFunc("GET /new/{kind}/{id}", h.guard.protect(h.result))
 	mux.HandleFunc("GET /new/poster/{kind}/{id}", h.guard.protect(h.foundPoster))
 	mux.HandleFunc("POST /new", h.guard.protect(h.pickOffer))
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
@@ -123,6 +126,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
+		mux.HandleFunc("GET /for-you/{kind}/{id}", h.guard.protect(h.suggestion))
 		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
 		mux.HandleFunc("POST /for-you", h.guard.protect(h.answer))
 	}

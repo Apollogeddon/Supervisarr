@@ -23,6 +23,7 @@ type titlePage struct {
 	row
 	notices
 	Initials string
+	Info     info
 	Facts    []fact
 	Seasons  []season
 	Key      []episodeState // the states that its episodes are in
@@ -125,7 +126,7 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	p := titlePage{
 		row: newRow(d.TitleStatus, "", now), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
-		Initials: initials(d.Title), Facts: newFacts(d, now),
+		Initials: initials(d.Title), Info: infoOf(d.About), Facts: newFacts(d, now),
 	}
 	if d.NotLive {
 		p.Trial = &notLiveYet
@@ -148,7 +149,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 			out.Rest = several(n, "episode")
 		}
 		for _, e := range s.Episodes {
-			square := newEpisode(e, now)
+			square := newEpisode(e, episodeStates, now)
 			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
 			if canStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
@@ -259,13 +260,13 @@ func newKeep(d supervisor.Details) (*pill, string) {
 	return nil, ""
 }
 
-func newEpisode(e supervisor.Episode, now time.Time) episode {
-	i := slices.IndexFunc(episodeStates, func(s episodeState) bool { return s.State == e.State })
+func newEpisode(e supervisor.Episode, states []episodeState, now time.Time) episode {
+	i := slices.IndexFunc(states, func(s episodeState) bool { return s.State == e.State })
 	parts := []string{fmt.Sprintf("Episode %d", e.Number)}
 	if e.Title != "" {
 		parts[0] += ": " + e.Title
 	}
-	parts = append(parts, episodeStates[i].Name)
+	parts = append(parts, states[i].Name)
 	if e.Aired != nil {
 		verb := "aired"
 		if e.Aired.After(now) {

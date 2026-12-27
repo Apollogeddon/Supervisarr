@@ -34,6 +34,7 @@ type fakeCatalogue struct {
 	held      []obj
 	history   []obj
 	pages     map[string][]string // the titles on the page of each genre
+	episodes  map[string][]obj    // of each show
 	broken    string              // the start of the paths that fail
 	added     []string
 	asked     []string
@@ -116,6 +117,10 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 				reply(obj{"Hub": hubs})
 				return
 			}
+			if id, all := strings.CutSuffix(id, "/grandchildren"); all {
+				reply(obj{"totalSize": len(f.episodes[id]), "Metadata": f.episodes[id]})
+				return
+			}
 			if !ok || id == "f404" {
 				http.NotFound(w, r)
 				return
@@ -133,7 +138,7 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 				similar = append(similar, obj{"guid": "plex://" + kind(x) + "/" + x, "tag": "Title " + x})
 			}
 			reply(obj{"Metadata": []obj{with(item(id), obj{
-				"imdbRatingCount": 5000, "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
+				"summary": "About " + id + ".", "contentRating": "M", "duration": 3_000_000, "imdbRatingCount": 5000, "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
 				"Genre": []obj{{"tag": cmp.Or(f.genres[id], "Drama")}}, "Director": []obj{{"tag": "Maker of " + id}}, "Similar": similar,
 				"Rating":                []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
 				"Guid":                  []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},

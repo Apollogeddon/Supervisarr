@@ -221,6 +221,7 @@ type Details struct {
 	Runtime       int      `json:"runtime"` // in minutes
 	Genres        []string `json:"genres"`
 	Certification string   `json:"certification"`
+	Score         Score    `json:"ratings"`
 	Language      struct {
 		Name string `json:"name"`
 	} `json:"originalLanguage"`
@@ -242,6 +243,24 @@ type Details struct {
 			Size     int64 `json:"sizeOnDisk"`
 		} `json:"statistics"`
 	} `json:"seasons"`
+}
+
+// Score is how a title is rated, out of 10, or 0 when it isn't.
+type Score float64
+
+// UnmarshalJSON reads the one rating that Sonarr has, or TMDB's or else IMDb's of those that Radarr has.
+func (s *Score) UnmarshalJSON(b []byte) error {
+	type rating struct {
+		Value float64 `json:"value"`
+	}
+	var from struct {
+		rating
+		TMDB rating `json:"tmdb"`
+		IMDB rating `json:"imdb"`
+	}
+	err := json.Unmarshal(b, &from)
+	*s = Score(cmp.Or(from.Value, from.TMDB.Value, from.IMDB.Value))
+	return err
 }
 
 // tmdbImages is where TMDB serves its images, each by a path of one part.

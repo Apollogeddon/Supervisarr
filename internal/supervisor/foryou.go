@@ -1139,14 +1139,7 @@ func newTitle(key feed.Key, a plex.About) feed.Title {
 	if strings.HasPrefix(t.Poster, tmdbPosters) {
 		t.Poster = smallPosters + t.Poster[strings.LastIndex(t.Poster, "/"):]
 	}
-	for _, g := range a.Genres {
-		for _, name := range genreNames(g.Name) {
-			// Plex gives a show both Fantasy and Sci-Fi & Fantasy.
-			if !slices.Contains(t.Genres, name) {
-				t.Genres = append(t.Genres, name)
-			}
-		}
-	}
+	t.Genres = sameNames(a.GenreNames())
 	// For a show Plex lists the director of every episode, whom few people know it for.
 	if key.Kind == kindFilm {
 		for _, p := range a.Makers {
