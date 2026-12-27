@@ -48,10 +48,11 @@ const (
 	TurnedDown How = "turned down"
 )
 
-// Lead is a title that Plex lists as similar to another.
+// Lead is a title that Plex lists as similar to another, or as by the same people.
 type Lead struct {
 	Key
 	Strength float64 // up to 1
+	Credits  bool    // whether it's only by the same people
 }
 
 // Taste is a title that says something about what to suggest.
@@ -198,8 +199,9 @@ type ranker struct {
 
 // link is a taste that leads to a title.
 type link struct {
-	from   *Taste
-	weight float64
+	from    *Taste
+	weight  float64
+	credits bool // whether it's only by the same people, which says little about how alike they are
 }
 
 // list is what a row is made from.
@@ -288,7 +290,11 @@ func (r *ranker) build(n int, genre string) []Row {
 				l.keys, l.more = slices.DeleteFunc(l.keys, other), slices.DeleteFunc(l.more, other)
 			}
 			if g.kept > 0 {
-				for _, p := range r.pick(*l, nil, g.kept) {
+				picks := r.pick(*l, nil, g.kept)
+				if len(picks) < cmp.Or(l.fewest, leastPicks) {
+					continue // there won't be a row to keep them for
+				}
+				for _, p := range picks {
 					if _, ok := kept[p.Key]; !ok {
 						kept[p.Key] = i
 					}
@@ -445,7 +451,7 @@ func (r *ranker) becauseWatched() []list {
 	for _, taste := range r.favourites() {
 		l := list{about: taste.Name, score: r.score, reason: func(t Title) string { return r.reason(t, taste) }}
 		for _, x := range taste.Leads {
-			if r.like(r.Titles[x.Key], taste) {
+			if t := r.Titles[x.Key]; !x.Credits && r.like(t, taste) || x.Credits && sameFormat(t, taste) && r.shared(t, taste) >= alike {
 				l.keys = append(l.keys, x.Key)
 			}
 		}
@@ -476,6 +482,12 @@ func (r *ranker) closeTo(t Title, to *Taste) bool {
 	if t.Kind != to.Kind || !sameFormat(t, to) || rating(t) <= average(t) {
 		return false
 	}
+	shared := r.shared(t, to)
+	return shared >= alike || shared > 0 && slices.ContainsFunc(t.People, to.with)
+}
+
+// shared is how much of their genres two titles share, up to 1. Rarer ones count for more.
+func (r *ranker) shared(t Title, to *Taste) float64 {
 	shared, all := 0.0, 0.0
 	for _, g := range t.Genres {
 		says := r.common[g]
@@ -489,7 +501,7 @@ func (r *ranker) closeTo(t Title, to *Taste) bool {
 			all += cmp.Or(r.common[g], 1)
 		}
 	}
-	return shared > 0 && (shared/all >= alike || slices.ContainsFunc(t.People, to.with))
+	return shared / max(all, math.SmallestNonzeroFloat64)
 }
 
 // with reports whether a person had a part in a title.
@@ -538,7 +550,7 @@ func newRanker(in Input) *ranker {
 			}
 		}
 		for _, l := range t.Leads {
-			r.leads[l.Key] = append(r.leads[l.Key], link{t, w * l.Strength})
+			r.leads[l.Key] = append(r.leads[l.Key], link{t, w * l.Strength, l.Credits})
 		}
 		if t.played() && t.Year > 0 {
 			r.years[t.film()] = append(r.years[t.film()], t.Year)
@@ -635,7 +647,7 @@ func (r *ranker) linked(t Title) bool { return r.liked(t) > 0 }
 func (r *ranker) liked(t Title) int {
 	n := 0
 	for _, l := range r.leads[t.Key] {
-		if l.from.played() {
+		if l.from.played() && !l.credits {
 			n++
 		}
 	}
@@ -813,7 +825,7 @@ func (r *ranker) reason(t Title, row *Taste) string {
 }
 
 func (r *ranker) because(t Title) string {
-	links := r.leads[t.Key]
+	links := slices.DeleteFunc(slices.Clone(r.leads[t.Key]), func(l link) bool { return l.credits })
 	if len(links) == 0 || links[0].weight <= 0 {
 		return ""
 	}

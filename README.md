@@ -142,7 +142,7 @@ Each title says why it's there, and has three buttons. **Seen it** is the eye, a
 - **Seen it** hides it.
 - **Not interested** hides it for good, and counts against titles like it.
 
-Suggestions start from the titles Plex lists as similar to the ones you liked, and from what is popular on Plex. They are ranked by simple rules: how many titles you liked lead to one, then the genres and people they share, TMDB's rating, which counts for less when few people voted, and a little for how widely one is known.
+Suggestions start from the titles Plex lists as similar to the ones you liked or as by the same people, and from what is popular on Plex. They are ranked by simple rules: how many titles you liked lead to one, then the genres and people they share, TMDB's rating, which counts for less when few people voted, and a little for how widely one is known.
 
 - **What counts most** is what you played, more so the more of a show you watched and the more recently. Ratings in Plex say the most. Your watchlist counts for a little, and so does a title you only ticked as watched. A show you left after three episodes or fewer doesn't count.
 - **What is left out** is what you've seen, have, had, or have on your watchlist, even after you delete it. So are titles with low ratings, unless several you liked lead there and the rating isn't terrible. Those from years you never watch come later. Of a series of films it suggests the first you haven't seen.

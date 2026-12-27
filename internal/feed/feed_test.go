@@ -20,7 +20,7 @@ func title(id, genre string) Title {
 func watched(id, genre string, daysAgo int, leads ...string) Taste {
 	t := Taste{Title: title(id, genre), How: Watched, Like: 1, At: now.AddDate(0, 0, -daysAgo)}
 	for _, l := range leads {
-		t.Leads = append(t.Leads, Lead{key(l), 1})
+		t.Leads = append(t.Leads, Lead{Key: key(l), Strength: 1})
 	}
 	return t
 }
@@ -94,7 +94,7 @@ func TestRanks(t *testing.T) {
 			[]string{"c", "b", "a"},
 		},
 		"like one that was turned down": {
-			[]Taste{watched("x", "Drama", 1, "a", "b", "c", "d"), {Title: title("no", "Horror"), How: TurnedDown, Like: -1, At: now, Leads: []Lead{{key("a"), 1}}}},
+			[]Taste{watched("x", "Drama", 1, "a", "b", "c", "d"), {Title: title("no", "Horror"), How: TurnedDown, Like: -1, At: now, Leads: []Lead{{Key: key("a"), Strength: 1}}}},
 			[]Title{title("a", "Horror"), title("b", "Drama"), title("c", "Drama"), title("d", "Drama")},
 			[]string{"b", "c", "d"},
 		},
@@ -164,7 +164,7 @@ func TestTopPicksLeaveSomeForOtherRows(t *testing.T) {
 	for i := range 20 {
 		x := title(fmt.Sprintf("t%02d", i), "Drama")
 		in.Titles[x.Key] = x
-		in.Tastes[0].Leads = append(in.Tastes[0].Leads, Lead{x.Key, 1})
+		in.Tastes[0].Leads = append(in.Tastes[0].Leads, Lead{Key: x.Key, Strength: 1})
 		in.Tastes[1].Leads = in.Tastes[0].Leads
 	}
 	rows := Build(in, 20)
@@ -178,7 +178,7 @@ func TestOneTitleDoesNotFillARow(t *testing.T) {
 	for i := range 40 {
 		x := title(fmt.Sprintf("t%02d", i), "Drama")
 		in.Titles[x.Key] = x
-		in.Tastes[i/20].Leads = append(in.Tastes[i/20].Leads, Lead{x.Key, 1})
+		in.Tastes[i/20].Leads = append(in.Tastes[i/20].Leads, Lead{Key: x.Key, Strength: 1})
 	}
 	from := map[string]int{}
 	for _, p := range Build(in, 10)[0].Picks {
@@ -197,7 +197,7 @@ func TestDifferentMayShareALesserGenre(t *testing.T) {
 		x.Genres, x.Score = genres, 8.5-float64(i)/10
 		titles = append(titles, x)
 		if i < 5 { // nothing leads to the last
-			tastes[0].Leads = append(tastes[0].Leads, Lead{x.Key, 1})
+			tastes[0].Leads = append(tastes[0].Leads, Lead{Key: x.Key, Strength: 1})
 		}
 	}
 	different := func(in Input) []string {
@@ -239,7 +239,7 @@ func TestLeavesOutWhatDoesNotFit(t *testing.T) {
 	tastes = append(tastes, watched("z", "Drama", 1))
 	order(t, build(tastes, nil, all...), top, "a", "b", "c", "d")
 	// Enough liked titles lead to it.
-	tastes[2].Leads = []Lead{{key("bad"), 1}}
+	tastes[2].Leads = []Lead{{Key: key("bad"), Strength: 1}}
 	order(t, build(tastes, nil, a, b, bad), top, "bad", "a", "b")
 	// Nothing makes up for this.
 	bad.Score = 5.9
@@ -562,4 +562,39 @@ func TestFavouritesAreFilledInOrder(t *testing.T) {
 	if want := []string{"similar", "near0", "near1", "near2", "near3", "near4"}; l.about != "First" || !slices.Equal(got[:min(len(got), 6)], want) || slices.Contains(got, "talk") || slices.Contains(got, "far") {
 		t.Errorf("%s: got %v, want %v first", l.about, got, want)
 	}
+}
+
+func TestTheSamePeopleIsAWeakerLead(t *testing.T) {
+	x := by("Mann", watched("x", "Drama", 1, "similar"))
+	x.Genres = append(x.Genres, "Crime")
+	for _, id := range []string{"his", "crew", "other"} {
+		x.Leads = append(x.Leads, Lead{Key: key(id), Strength: 0.5, Credits: true})
+	}
+	same := func(id string, genres ...string) Title {
+		t := title(id, "")
+		t.Genres = genres
+		return t
+	}
+	his := same("his", "Drama", "Crime")
+	his.People = x.People
+	r := newRanker(input([]Taste{x}, same("similar", "Drama", "Crime"), his, same("crew", "Drama", "Crime"), same("other", "Drama", "Romance", "Music")))
+	for id, want := range map[string]string{"similar": "Because you watched x", "his": "From Mann", "crew": "For your taste in crime"} {
+		if got := r.why(r.Titles[key(id)]); got != want {
+			t.Errorf("%s: %s", id, got)
+		}
+	}
+	if similar, crew := r.lead(r.Titles[key("similar")]), r.lead(r.Titles[key("crew")]); crew <= 0 || crew >= similar || r.linked(r.Titles[key("crew")]) {
+		t.Errorf("counts for %v, and similar for %v", crew, similar)
+	}
+	// Those by the same people have to share the genres too.
+	if got := r.becauseWatched()[0].keys; !slices.Equal(got, []Key{key("similar"), key("his"), key("crew")}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestKeepsNothingForARowThatIsTooShort(t *testing.T) {
+	x := watched("x", "Drama", 1, "a", "b")
+	x.Like = 0.3 // so that no genre is a usual one, and what x leads to could be a bit different
+	rows := build([]Taste{x}, nil, title("a", "Drama"), title("b", "Drama"), title("c", "Drama"))
+	order(t, rows, top, "a", "b", "c")
 }
