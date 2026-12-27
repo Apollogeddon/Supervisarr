@@ -142,7 +142,7 @@ Each title says why it's there, and has three buttons. **Seen it** is the eye, a
 - **Seen it** hides it.
 - **Not interested** hides it for good, and counts against titles like it.
 
-A title that isn't out yet says when it is. **Stream** puts it on your watchlist too, and supervisarr looks for it once it's out: a film when Radarr says it can be had at home, which can be months after cinemas, and a show from its first episode. As nobody has rated these yet, they go by what you like alone.
+A title that isn't out yet says when it is. **Add** puts it on your watchlist too, and supervisarr looks for it once it's out: a film when Radarr says it can be had at home, which can be months after cinemas, and a show from its first episode. As nobody has rated these yet, they go by what you like alone.
 
 Suggestions start from the titles Plex lists as similar to the ones you liked or as by the same people, and from what is popular, new or coming soon on Plex. They are ranked by simple rules: how many titles you liked lead to one, then the genres and people they share, TMDB's rating, which counts for less when few people voted, and a little for how widely one is known.
 
