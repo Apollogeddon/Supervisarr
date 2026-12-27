@@ -577,7 +577,9 @@ func TestTheSamePeopleIsAWeakerLead(t *testing.T) {
 	}
 	his := same("his", "Drama", "Crime")
 	his.People = x.People
-	r := newRanker(input([]Taste{x}, same("similar", "Drama", "Crime"), his, same("crew", "Drama", "Crime"), same("other", "Drama", "Romance", "Music")))
+	// Someone in one liked title may be there by chance, so it takes two for that to say it's alike.
+	also := by("Mann", watched("y", "War", 900))
+	r := newRanker(input([]Taste{x, also}, same("similar", "Drama", "Crime"), his, same("crew", "Drama", "Crime"), same("other", "Drama", "Romance", "Music")))
 	for id, want := range map[string]string{"similar": "Because you watched x", "his": "From Mann", "crew": "For your taste in crime"} {
 		if got := r.why(r.Titles[key(id)]); got != want {
 			t.Errorf("%s: %s", id, got)
@@ -586,8 +588,8 @@ func TestTheSamePeopleIsAWeakerLead(t *testing.T) {
 	if similar, crew := r.lead(r.Titles[key("similar")]), r.lead(r.Titles[key("crew")]); crew <= 0 || crew >= similar || r.linked(r.Titles[key("crew")]) {
 		t.Errorf("counts for %v, and similar for %v", crew, similar)
 	}
-	// Those by the same people have to share the genres too.
-	if got := r.becauseWatched()[0].keys; !slices.Equal(got, []Key{key("similar"), key("his"), key("crew")}) {
+	// Those by the same people have to share the genres too, and somebody the user follows.
+	if got := r.becauseWatched()[0].keys; !slices.Contains(got, key("his")) || slices.Contains(got, key("crew")) || slices.Contains(got, key("other")) {
 		t.Errorf("got %v", got)
 	}
 }
@@ -597,4 +599,97 @@ func TestKeepsNothingForARowThatIsTooShort(t *testing.T) {
 	x.Like = 0.3 // so that no genre is a usual one, and what x leads to could be a bit different
 	rows := build([]Taste{x}, nil, title("a", "Drama"), title("b", "Drama"), title("c", "Drama"))
 	order(t, rows, top, "a", "b", "c")
+}
+
+func with(x Title, people ...Person) Title {
+	x.People = people
+	return x
+}
+
+func TestFollowedPeopleKeepTheirTitles(t *testing.T) {
+	mann, moss := Person{Name: "Mann", Maker: true}, Person{Name: "Moss"}
+	x, y := watched("x", "Drama", 1), watched("y", "Drama", 2)
+	x.People, y.People = []Person{mann, moss}, []Person{mann, moss}
+	var titles []Title
+	for _, id := range names(4, "m") {
+		titles = append(titles, with(title(id, "Drama"), mann))
+	}
+	for _, id := range names(4, "o") {
+		best := with(title(id, "Drama"), moss)
+		best.Votes = 1e6
+		titles = append(titles, best)
+	}
+	for _, id := range names(4, "z") {
+		titles = append(titles, title(id, "Drama"))
+	}
+	in := input([]Taste{x, y}, titles...)
+	rows := made(in, 12)
+	order(t, rows, "More from Mann", names(4, "m")...)
+	order(t, rows, "More from Moss", names(4, "o")...)
+	order(t, rows, top, names(4, "z")...)
+	var headings []string
+	for _, row := range Build(in, 12) {
+		headings = append(headings, row.Heading)
+	}
+	if want := []string{top, "More from Mann", "More from Moss"}; !slices.Equal(headings, want) {
+		t.Errorf("got %q, want %q", headings, want)
+	}
+	// With two there is no row, so nothing is kept.
+	in = input([]Taste{x, y}, append(titles[:2:2], titles[8:]...)...)
+	if rows := made(in, 12); len(rows[top]) != 6 {
+		t.Errorf("got %v", rows[top])
+	}
+}
+
+func TestNobodyFillsAnotherRow(t *testing.T) {
+	x := watched("x", "Drama", 1, names(5, "a")...)
+	x.People = []Person{{Name: "Moss"}}
+	var titles []Title
+	for i, id := range names(5, "a") {
+		titles = append(titles, with(title(id, "Drama"), Person{Name: "Moss", Minor: i > 2}))
+	}
+	// Two with a leading role, and those with a small part as before.
+	order(t, made(input([]Taste{x}, titles...), 12), top, "a0", "a1", "a3", "a4")
+}
+
+func TestOnlyNamesLeadingRoles(t *testing.T) {
+	x := watched("x", "Drama", 1)
+	x.People = []Person{{Name: "Moss"}, {Name: "Extra", Minor: true}}
+	r := newRanker(input([]Taste{x}, with(title("lead", "Drama"), Person{Name: "Moss"}),
+		with(title("small", "Drama"), Person{Name: "Moss", Minor: true}), with(title("extra", "Drama"), Person{Name: "Extra"})))
+	for id, want := range map[string]string{"lead": "With Moss", "small": "For your taste in drama", "extra": "For your taste in drama"} {
+		if got := r.why(r.Titles[key(id)]); got != want {
+			t.Errorf("%s: got %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestOneAlikeTitleIsNotFilledUp(t *testing.T) {
+	x := watched("x", "Comedy", 1, "one")
+	y := watched("y", "War", 2, "w0", "w1")
+	var titles []Title
+	for id, genres := range map[string][]string{"one": {"Comedy", "Crime"}, "w0": {"War", "Crime"}, "w1": {"War", "Crime"}} {
+		full := title(id, "")
+		full.Genres = genres
+		titles = append(titles, full)
+	}
+	x.Genres, y.Genres = []string{"Comedy", "Crime"}, []string{"War", "Crime"}
+	for _, id := range names(30, "c") {
+		near := title(id, "")
+		near.Genres, near.Score = []string{"Comedy", "Crime"}, 8
+		titles = append(titles, near)
+	}
+	for _, id := range names(30, "v") {
+		near := title(id, "")
+		near.Genres, near.Score = []string{"War", "Crime"}, 8
+		titles = append(titles, near)
+	}
+	r := newRanker(input([]Taste{x, y}, titles...))
+	saved := groups
+	defer func() { groups = saved }()
+	groups = slices.DeleteFunc(slices.Clone(groups), func(g group) bool { return g.heading != "More like %s" })
+	rows := r.build(12, "")
+	if len(rows) != 1 || rows[0].Heading != "More like y" || len(rows[0].Picks) != leastLike {
+		t.Errorf("got %+v", rows)
+	}
 }

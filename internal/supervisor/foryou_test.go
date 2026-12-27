@@ -117,7 +117,7 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 			}
 			reply(obj{"Metadata": []obj{with(item(id), obj{
 				"imdbRatingCount": 5000, "thumb": "https://image.tmdb.org/t/p/original/" + id + ".jpg",
-				"Genre": []obj{{"tag": cmp.Or(f.genres[id], "Drama")}}, "Director": []obj{{"tag": "Someone"}}, "Similar": similar,
+				"Genre": []obj{{"tag": cmp.Or(f.genres[id], "Drama")}}, "Director": []obj{{"tag": "Maker of " + id}}, "Similar": similar,
 				"Rating":                []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
 				"Guid":                  []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},
 				"originallyAvailableAt": fmt.Sprintf("2020-01-%02d", 1+len(f.series[id])*(int(id[len(id)-1])-'0')), "Collection": collections,
