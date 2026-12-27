@@ -59,6 +59,17 @@ tasks:
       SUPERVISARR_INTEGRATION: "1"
     cmds:
       - go test -count=1 -timeout 20m -v ./internal/integration
+  test:clients:
+    desc: Run the Seerr API against the client library that Home Assistant uses, which this installs into bin/clients (needs Python 3.13 or later)
+    env:
+      SUPERVISARR_CLIENTS: "1"
+      SUPERVISARR_PYTHON: '{{.ROOT_DIR}}/bin/clients/bin/python'
+    cmds:
+      - python3 -m venv bin/clients
+      - >-
+        bin/clients/bin/python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all:
+        -r internal/web/testdata/seerr/requirements.txt
+      - go test -count=1 -v -run '^TestSeerrClient$' ./internal/web
   commit-msg:
     desc: Check a commit message file against Conventional Commits
     cmds:

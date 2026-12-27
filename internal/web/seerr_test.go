@@ -55,9 +55,9 @@ func newSeerr(t *testing.T) *seerr {
 				}}},
 			},
 			{Kind: "movie", ID: 1, Title: "Film", State: supervisor.Ready, About: film, Added: at(-5), Grab: &store.Grab{At: at(0)}},
-			{Kind: "movie", ID: 2, Title: "Lost", State: supervisor.Looking, About: about(t, `{"tmdbId":11}`), Added: at(-6), Since: at(-6), Reason: "nothing usable"},
-			{Kind: "movie", ID: 3, Title: "Soon", State: supervisor.Unaired, About: about(t, `{"tmdbId":12}`), Added: at(-7)},
-			{Kind: "movie", ID: 4, Title: "Gone", State: supervisor.Deleted, About: about(t, `{"tmdbId":13}`), Added: at(-8)},
+			{Kind: "movie", ID: 2, Title: "Lost", State: supervisor.Looking, About: about(t, `{"tmdbId":11,"year":2022}`), Added: at(-6), Since: at(-6), Reason: "nothing usable"},
+			{Kind: "movie", ID: 3, Title: "Soon", State: supervisor.Unaired, About: about(t, `{"tmdbId":12,"year":2022}`), Added: at(-7)},
+			{Kind: "movie", ID: 4, Title: "Gone", State: supervisor.Deleted, About: about(t, `{"tmdbId":13,"year":2022}`), Added: at(-8)},
 		},
 	}}}
 	s.found = []supervisor.Found{

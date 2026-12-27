@@ -11,7 +11,7 @@ go tool -modfile=.forgego/task/go.mod task lint type test
 ```
 
 `task test:integration` runs supervisarr against real Radarr and Sonarr servers. It downloads both, about 230 MB, and needs
-Linux on x86-64.
+Linux on x86-64. `task test:clients` runs the API against the library that Home Assistant uses, and needs Python 3.13.
 
 To run a single pass with a config file of your own:
 
