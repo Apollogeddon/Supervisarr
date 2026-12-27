@@ -110,7 +110,27 @@ func (c *Client) Promote(ctx context.Context, l Library, collection string) erro
 
 // PutFirst moves a collection that was promoted before the library's other rows.
 func (c *Client) PutFirst(ctx context.Context, l Library, collection string) error {
-	return c.put(ctx, "/hubs/sections/"+url.PathEscape(l.Key)+"/manage/custom.collection."+url.PathEscape(l.Key)+"."+url.PathEscape(collection)+"/move", nil)
+	return c.put(ctx, row(l, collection, true)+"/move", nil)
+}
+
+// PutAfter moves a collection that was promoted to right after another one, or before the library's other
+// rows if that isn't among them.
+func (c *Client) PutAfter(ctx context.Context, l Library, collection, other string) error {
+	err := c.put(ctx, row(l, collection, true)+"/move", url.Values{"after": {row(l, other, false)}})
+	var status *StatusError
+	if errors.As(err, &status) && status.Code >= 400 && status.Code < 500 {
+		return c.PutFirst(ctx, l, collection)
+	}
+	return err
+}
+
+// row is what a collection is called among the rows of a library, or its address there.
+func row(l Library, collection string, address bool) string {
+	name := "custom.collection." + url.PathEscape(l.Key) + "." + url.PathEscape(collection)
+	if !address {
+		return name
+	}
+	return "/hubs/sections/" + url.PathEscape(l.Key) + "/manage/" + name
 }
 
 // Started reports whether the owner played any episode of a show, even a part of one.

@@ -165,3 +165,20 @@ func TestForYouGenres(t *testing.T) {
 		t.Error("doesn't say that there are none left, or loses the chips")
 	}
 }
+
+func TestSaysWhenATitleComesOut(t *testing.T) {
+	at := time.Now().AddDate(1, 0, 0)
+	pick := func(id string, at time.Time) feed.Pick {
+		return feed.Pick{Title: feed.Title{Key: feed.Key{Kind: "movie", ID: id}, Name: id, Year: at.Year(), Released: at}}
+	}
+	exact, vague := time.Date(at.Year(), 1, 28, 0, 0, 0, 0, time.UTC), time.Date(at.Year(), 12, 31, 0, 0, 0, 0, time.UTC)
+	source := &fakeSource{forYou: &supervisor.ForYou{At: time.Now(), Streams: true, Genre: "Drama", Genres: []string{"Drama"}, Rows: []feed.Row{
+		{Heading: feed.FilmsToCome, Picks: []feed.Pick{pick("one", exact), pick("two", vague), pick("three", time.Date(1995, 5, 5, 0, 0, 0, 0, time.UTC))}},
+	}}}
+	_, body, _ := send(t, source, get("/for-you?genre=drama"))
+	for _, want := range []string{"Films to come", ">" + exact.Format("Out 2 January 2006") + "<", ">" + vague.Format("Out in 2006") + "<", ">Film from 1995<", `aria-label="Stream one"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q on the page", want)
+		}
+	}
+}

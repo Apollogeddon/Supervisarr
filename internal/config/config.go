@@ -56,12 +56,15 @@ type Web struct {
 	APIKey string `yaml:"api_key"`
 }
 
-// ForYouRows is a row of suggestions on Plex's Home for films and one for shows.
+// ForYouRows is the rows of suggestions on Plex's Home.
 type ForYouRows struct {
 	Enabled bool `yaml:"enabled"`
 	// Films and Shows are how many titles each row has, or 0 for no new ones.
 	Films int `yaml:"films"`
 	Shows int `yaml:"shows"`
+	// FilmsOutNow and ShowsOutNow are the same for the rows of what came out lately.
+	FilmsOutNow int `yaml:"films_out_now"`
+	ShowsOutNow int `yaml:"shows_out_now"`
 	// PerDay is how many titles are fetched for the rows in a day, as each takes a few searches.
 	PerDay int `yaml:"per_day"`
 	// Tag marks these titles in Radarr and Sonarr, to tell them from those on the watchlist.
@@ -239,7 +242,7 @@ func isServer(address string) bool {
 // The most of each that for_you_rows takes: more would fill Home, or have indexers block the address.
 const (
 	maxRow    = 50
-	maxPerDay = 10
+	maxPerDay = 20
 )
 
 func (c Config) validate() error {
@@ -274,6 +277,8 @@ func (c Config) validate() error {
 		check(c.TorrentClient.URL != "", "for_you_rows needs torrent_client.url, to remove the torrents of what you didn't play")
 		check(r.Films >= 0 && r.Films <= maxRow, "for_you_rows.films is %d, outside 0 to %d", r.Films, maxRow)
 		check(r.Shows >= 0 && r.Shows <= maxRow, "for_you_rows.shows is %d, outside 0 to %d", r.Shows, maxRow)
+		check(r.FilmsOutNow >= 0 && r.FilmsOutNow <= maxRow, "for_you_rows.films_out_now is %d, outside 0 to %d", r.FilmsOutNow, maxRow)
+		check(r.ShowsOutNow >= 0 && r.ShowsOutNow <= maxRow, "for_you_rows.shows_out_now is %d, outside 0 to %d", r.ShowsOutNow, maxRow)
 		check(r.PerDay >= 1 && r.PerDay <= maxPerDay, "for_you_rows.per_day is %d, outside 1 to %d", r.PerDay, maxPerDay)
 		check(tagName.MatchString(r.Tag), "for_you_rows.tag is %q, not lower-case letters, digits and hyphens", r.Tag)
 		check(!strings.EqualFold(r.Tag, c.Watchlist.Tag), "for_you_rows.tag is the same as watchlist.tag, which would make every suggestion one of your titles")

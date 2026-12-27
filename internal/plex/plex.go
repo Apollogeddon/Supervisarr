@@ -47,6 +47,14 @@ type Item struct {
 	Title string `json:"title"`
 	Type  string `json:"type"`
 	Year  int    `json:"year"`
+	// Released is a date, or "". The watchlist has none.
+	Released string `json:"originallyAvailableAt"`
+}
+
+// Date returns when the title came out or will, or the zero time.
+func (i Item) Date() time.Time {
+	at, _ := time.Parse(time.DateOnly, i.Released)
+	return at
 }
 
 // New returns a client for the account that owns token.

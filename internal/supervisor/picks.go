@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -264,7 +265,7 @@ func (s *Supervisor) keepRows(ctx context.Context, lib *library, deadline time.T
 		}
 	}
 	if err := r.show(ctx); err != nil {
-		s.log.Warn("could not see to the For You rows in Plex, trying again soon", "err", err)
+		s.log.Warn("could not see to the rows in Plex, trying again soon", "err", err)
 	}
 	r.dropLeft(ctx)
 	return errors.Join(r.start(ctx), ctx.Err())
@@ -591,14 +592,33 @@ func (r *rows) passOver(ctx context.Context, p *store.Pick, queued []arr.Downloa
 	return r.over(ctx, p, why)
 }
 
-// slots is how many more titles the row of a kind takes.
-func (r *rows) slots(kind string) int {
-	n := r.cfg.ForYouRows.Films
-	if kind == kindShow {
-		n = r.cfg.ForYouRows.Shows
-	}
+// plexRow is one of the rows that Plex has, by the kind of its titles and as a pick has it.
+type plexRow struct{ kind, row string }
+
+var plexRows = []plexRow{{kindFilm, ""}, {kindShow, ""}, {kindFilm, store.RowOutNow}, {kindShow, store.RowOutNow}}
+
+// leastNew is how many titles a row of new ones gets before the one for the user goes first.
+const leastNew = 6
+
+func (w plexRow) heading() string {
+	return map[plexRow]string{
+		{kindFilm, ""}: feed.FilmsForYou, {kindShow, ""}: feed.ShowsForYou, {kindFilm, store.RowOutNow}: feed.FilmsOutNow, {kindShow, store.RowOutNow}: feed.ShowsOutNow,
+	}[w]
+}
+
+// size is how many titles a row has once it's full.
+func (r *rows) size(w plexRow) int {
+	c := r.cfg.ForYouRows
+	return map[plexRow]int{
+		{kindFilm, ""}: c.Films, {kindShow, ""}: c.Shows, {kindFilm, store.RowOutNow}: c.FilmsOutNow, {kindShow, store.RowOutNow}: c.ShowsOutNow,
+	}[w]
+}
+
+// slots is how many more titles a row takes.
+func (r *rows) slots(w plexRow) int {
+	n := r.size(w)
 	for _, p := range r.picks {
-		if p.Kind != kind || !p.Live() || !p.Played.IsZero() || turnedDown(r.marks[feed.Key{Kind: p.Kind, ID: p.ID}]) {
+		if (plexRow{p.Kind, p.Row}) != w || !p.Live() || !p.Played.IsZero() || turnedDown(r.marks[feed.Key{Kind: p.Kind, ID: p.ID}]) {
 			continue
 		}
 		// One that Plex never shows can't be looked after, and mustn't take a place for good.
@@ -632,24 +652,42 @@ func (r *rows) start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	kinds := []string{kindFilm, kindShow}
-	if r.slots(kindShow) > r.slots(kindFilm) {
-		slices.Reverse(kinds)
-	}
-	for _, kind := range kinds {
-		if _, ok := r.titles[kind]; !ok || r.placeOf(kind).full || r.slots(kind) <= 0 {
+	// The emptiest row for its size goes first.
+	order := slices.DeleteFunc(slices.Clone(plexRows), func(w plexRow) bool { return r.slots(w) <= 0 })
+	empty := func(w plexRow) float64 { return float64(r.slots(w)) / float64(r.size(w)) }
+	slices.SortStableFunc(order, func(a, b plexRow) int { return cmp.Compare(empty(b), empty(a)) })
+	for _, w := range order {
+		if _, ok := r.titles[w.kind]; !ok || r.placeOf(w.kind).full {
 			continue
 		}
-		if ok, err := r.sameClients(ctx, kind); err != nil {
+		if ok, err := r.sameClients(ctx, w.kind); err != nil {
 			return err
 		} else if !ok {
 			continue
 		}
-		if done, err := r.startOne(ctx, kind, saved); err != nil || done {
+		if done, err := r.startOne(ctx, w, r.nextFor(w, saved)); err != nil || done {
 			return err
 		}
 	}
 	return nil
+}
+
+// nextFor returns the titles that can be picked for a row, the best first. The other row of the same kind of
+// title gets its share of those that both could have.
+func (r *rows) nextFor(w plexRow, saved savedFeed) []feed.Pick {
+	you, lately := plexRow{w.kind, ""}, plexRow{w.kind, store.RowOutNow}
+	open := func(w plexRow) []feed.Pick {
+		return slices.DeleteFunc(slices.Clone(saved.forPlex(w.heading())), func(p feed.Pick) bool { return !r.open(p.Title) })
+	}
+	if r.slots(lately) <= 0 {
+		return open(you)
+	}
+	size := r.size(lately)
+	forYou, fresh := feed.Share(open(you), open(lately), r.slots(you), min(leastNew, size)-(size-r.slots(lately)))
+	if w == lately {
+		return fresh
+	}
+	return forYou
 }
 
 // sameClients reports whether picks go to the download client that the user's titles go to.
@@ -675,47 +713,47 @@ func (r *rows) sameClients(ctx context.Context, kind string) (bool, error) {
 	return false, nil
 }
 
-func (r *rows) startOne(ctx context.Context, kind string, saved savedFeed) (done bool, err error) {
-	heading := feed.FilmsForYou
-	if kind == kindShow {
-		heading = feed.ShowsForYou
-	}
-	left := r.slots(kind)
-	for _, row := range saved.Rows {
-		if row.Heading != heading {
+func (r *rows) startOne(ctx context.Context, w plexRow, from []feed.Pick) (done bool, err error) {
+	left := r.slots(w)
+	for _, c := range from {
+		if left == 0 {
+			return false, nil
+		}
+		if w.row != "" {
+			c.Reason += ", for " + w.heading()
+		}
+		known, err := r.fresh(ctx, c.Title)
+		if err != nil {
+			return false, err
+		}
+		if known == 0 {
 			continue
 		}
-		for _, c := range row.Picks {
-			if left == 0 {
-				return false, nil
-			}
-			known, err := r.fresh(ctx, c.Title)
-			if err != nil {
+		ctx := r.forID(ctx, w.kind, known, c.Name)
+		if r.dry(ctx) {
+			if err := r.act(ctx, "pick", w.kind, c.Name, c.Reason, nil); err != nil {
 				return false, err
 			}
-			if known == 0 {
-				continue
+			if r.cfg.DryRun {
+				left--
 			}
-			ctx := r.forID(ctx, kind, known, c.Name)
-			if r.dry(ctx) {
-				if err := r.act(ctx, "pick", kind, c.Name, c.Reason, nil); err != nil {
-					return false, err
-				}
-				if r.cfg.DryRun {
-					left--
-				}
-				continue
-			}
-			return true, r.begin(ctx, c, known)
+			continue
 		}
+		return true, r.begin(ctx, w, c, known)
 	}
 	return false, nil
 }
 
+// open reports whether a title is out, and neither answered nor picked lately.
+func (r *rows) open(t feed.Title) bool {
+	_, answered := r.marks[t.Key]
+	return !answered && !t.Released.After(r.now()) &&
+		!slices.ContainsFunc(r.picks, func(p *store.Pick) bool { return p.Kind == t.Kind && p.ID == t.ID })
+}
+
 // fresh returns TMDB's or TVDB's ID of a title that can be picked, and 0 for another.
 func (r *rows) fresh(ctx context.Context, t feed.Title) (int, error) {
-	if _, ok := r.marks[t.Key]; ok || t.Released.After(r.now()) ||
-		slices.ContainsFunc(r.picks, func(p *store.Pick) bool { return p.Kind == t.Kind && p.ID == t.ID }) {
+	if !r.open(t) {
 		return 0, nil
 	}
 	known, tvdb, err := r.plexIDs(ctx, t.ID)
@@ -729,15 +767,37 @@ func (r *rows) fresh(ctx context.Context, t feed.Title) (int, error) {
 		return 0, err
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.watchlist[titleKey{t.Kind, known}] {
+	wanted := r.watchlist[titleKey{t.Kind, known}]
+	r.mu.Unlock()
+	if wanted {
 		return 0, nil // on its way as one of the user's
+	}
+	if t.Kind == kindFilm && r.now().Sub(t.Released) < inCinemas {
+		if home, err := r.atHome(ctx, known); err != nil || !home {
+			return 0, err
+		}
 	}
 	return known, nil
 }
 
+// inCinemas is how long after its release a film may only be in cinemas.
+const inCinemas = 365 * 24 * time.Hour
+
+// atHome reports whether a film can be had outside cinemas, before it's added and searched for in vain. Plex
+// only knows when it was released. Radarr is asked once a day about each.
+func (s *Supervisor) atHome(ctx context.Context, tmdb int) (bool, error) {
+	return cachedFor(ctx, s, fmt.Sprint("at home ", tmdb), 24*time.Hour, func() (bool, error) {
+		d, err := s.radarr.LookUp(ctx, tmdb)
+		var status *arr.StatusError
+		if errors.As(err, &status) && status.Code >= 400 && status.Code < 500 && status.Code != http.StatusUnauthorized {
+			return false, nil // it doesn't know the film
+		}
+		return d.AtHome(s.now()), err
+	})
+}
+
 // begin adds a title to its app and searches for it.
-func (r *rows) begin(ctx context.Context, c feed.Pick, known int) error {
+func (r *rows) begin(ctx context.Context, w plexRow, c feed.Pick, known int) error {
 	to := r.placeOf(c.Kind).Placement
 	on, ok, err := r.choose(ctx, title{Item: plex.Item{RatingKey: c.ID, Title: c.Name, Type: plexTypeOf(c.Kind), Year: c.Year}, id: known})
 	if err != nil {
@@ -746,7 +806,7 @@ func (r *rows) begin(ctx context.Context, c feed.Pick, known int) error {
 	if ok {
 		to.Root = on.root
 	}
-	p := &store.Pick{Kind: c.Kind, ID: c.ID, Title: c.Name, Year: c.Year, Known: known, Root: to.Root, At: r.now()}
+	p := &store.Pick{Kind: c.Kind, Row: w.row, ID: c.ID, Title: c.Name, Year: c.Year, Known: known, Root: to.Root, At: r.now()}
 	// First, so that it's known to be a pick whatever happens next.
 	if err := r.save(ctx, p); err != nil {
 		return err

@@ -16,7 +16,7 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
-// show looks at the picks in Plex, one library at a time, and brings each library's row up to date.
+// show looks at the picks in Plex, one library at a time, and brings each library's rows up to date.
 func (r *rows) show(ctx context.Context) error {
 	made, err := r.store.PickRows(ctx)
 	if err != nil {
@@ -50,7 +50,9 @@ func (r *rows) show(ctx context.Context) error {
 				here, taken[p] = append(here, p), true
 			}
 		}
-		if _, ok := made[l.Key]; len(here) == 0 && !ok {
+		_, you := made[store.RowKey{Library: l.Key}]
+		_, lately := made[store.RowKey{Library: l.Key, Row: store.RowOutNow}]
+		if len(here) == 0 && !you && !lately {
 			continue
 		}
 		held, err := r.server.Contents(ctx, l)
@@ -70,14 +72,22 @@ func (r *rows) show(ctx context.Context) error {
 		shelves = append(shelves, shelf{l, here, held})
 	}
 	for _, l := range shelves {
-		wanted := map[string]bool{}
+		wanted := map[string]map[string]bool{"": {}, store.RowOutNow: {}}
 		for _, p := range l.picks {
 			on, err := r.look(r.about(ctx, p), p, l.Library, l.held)
-			if r.warn(p, err); on {
-				wanted[p.Key] = true
+			if r.warn(p, err); on && wanted[p.Row] != nil {
+				wanted[p.Row][p.Key] = true
 			}
 		}
-		errs = append(errs, r.sync(serverWide(ctx), l.Library, made[l.Key], wanted))
+		// In this order, as the second goes after the first.
+		for _, row := range []string{"", store.RowOutNow} {
+			key := store.RowKey{Library: l.Key, Row: row}
+			has := made[key]
+			has.RowKey = key
+			now, err := r.sync(serverWide(ctx), l.Library, has, made[store.RowKey{Library: l.Key}], wanted[row])
+			made[key] = now
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -129,7 +139,7 @@ func (r *rows) look(ctx context.Context, p *store.Pick, l plex.Library, held []p
 		return true, err
 	}
 	if played {
-		if err := r.act(ctx, "request", p.Kind, p.Title, "you started it from your For You row", func() error { return r.plex.AddToWatchlist(ctx, p.ID) }); err != nil {
+		if err := r.act(ctx, "request", p.Kind, p.Title, "you started it from "+plexRow{p.Kind, p.Row}.heading()+" in Plex", func() error { return r.plex.AddToWatchlist(ctx, p.ID) }); err != nil {
 			return false, err
 		}
 		p.Played = r.now()
@@ -528,65 +538,71 @@ func (r *rows) unplayed(ctx context.Context, p *store.Pick, l plex.Library) (str
 	return "", nil
 }
 
-// sync has a library's collection hold the picks that are wanted, by their rating keys. It only touches the
-// one that supervisarr made.
-func (r *rows) sync(ctx context.Context, l plex.Library, row store.PickRow, wanted map[string]bool) error {
-	name := feed.FilmsForYou
-	if l.Type == plex.Show {
-		name = feed.ShowsForYou
+// sync has a library's collection for a row hold the picks that are wanted, by their rating keys, and returns
+// it as it is then. It only touches the one that supervisarr made. A row other than the first goes after that.
+func (r *rows) sync(ctx context.Context, l plex.Library, row, first store.PickRow, wanted map[string]bool) (store.PickRow, error) {
+	none := store.PickRow{RowKey: row.RowKey}
+	if row.Collection == "" && len(wanted) == 0 {
+		return none, nil
 	}
+	name := plexRow{kindOf(l.Type), row.Row}.heading()
 	there, err := r.server.Collections(ctx, l)
 	if err != nil {
-		return err
+		return row, err
 	}
 	if row.Collection != "" && !slices.Contains(there, plex.Collection{RatingKey: row.Collection, Title: row.Title}) {
 		// It was deleted, or renamed and so the user's now.
-		if row = (store.PickRow{}); !r.cfg.DryRun {
-			if err := r.store.ForgetPickRow(ctx, l.Key); err != nil {
-				return err
+		if row = none; !r.cfg.DryRun {
+			if err := r.store.ForgetPickRow(ctx, row.RowKey); err != nil {
+				return row, err
 			}
 		}
 	}
 	if len(wanted) == 0 {
 		if row.Collection == "" {
-			return nil
+			return row, nil
 		}
 		err := r.act(ctx, "remove row", "", row.Title, "it has nothing in it", func() error { return r.server.DeleteCollection(ctx, row.Collection) })
 		if err != nil || r.cfg.DryRun {
-			return err
+			return row, err
 		}
-		return r.store.ForgetPickRow(ctx, l.Key)
+		return none, r.store.ForgetPickRow(ctx, row.RowKey)
 	}
 	if row.Collection == "" {
 		if slices.ContainsFunc(there, func(c plex.Collection) bool { return sameName(c.Title, name) }) {
 			r.warnOnce("Plex has a collection called "+name+" already, which supervisarr didn't make, so there is no such row until you rename or delete it", "library", l.Title)
-			return nil
+			return row, nil
 		}
 		keys := r.inOrder(wanted)
-		row = store.PickRow{Library: l.Key, Title: name}
+		row.Title = name
 		err := r.act(ctx, "create row", "", name, "in "+l.Title, func() (err error) {
 			row.Collection, err = r.server.CreateCollection(ctx, l, name, keys)
 			return err
 		})
 		if err != nil || r.cfg.DryRun {
-			return err
+			return none, err
 		}
 		if err := r.store.SavePickRow(ctx, row); err != nil {
-			return err
+			return row, err
 		}
 	} else if err := r.fill(ctx, row, wanted); err != nil {
-		return err
+		return row, err
 	}
 	if row.Placed || r.cfg.DryRun {
-		return nil
+		return row, nil
 	}
 	// Once, so that the user can move or hide it. It can only be moved once it's promoted.
 	promoted := r.server.Promote(ctx, l, row.Collection)
-	if err := r.server.PutFirst(ctx, l, row.Collection); err != nil {
-		return errors.Join(promoted, err)
+	if row.Row != first.Row && first.Collection != "" {
+		err = r.server.PutAfter(ctx, l, row.Collection, first.Collection)
+	} else {
+		err = r.server.PutFirst(ctx, l, row.Collection)
+	}
+	if err != nil {
+		return row, errors.Join(promoted, err)
 	}
 	row.Placed = true
-	return r.store.SavePickRow(ctx, row)
+	return row, r.store.SavePickRow(ctx, row)
 }
 
 // inOrder returns rating keys in the order that the titles were picked in.

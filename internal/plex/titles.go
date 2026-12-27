@@ -139,7 +139,9 @@ func (c *Client) OnShelf(ctx context.Context, s Shelf, most int) ([]Item, error)
 		return nil, fmt.Errorf("plex: the shelf %q has no usable address", s.Title)
 	}
 	query := at.Query()
-	query.Set("limit", strconv.Itoa(most))
+	// Without a start Plex redirects some of them.
+	query.Set("X-Plex-Container-Start", "0")
+	query.Set("X-Plex-Container-Size", strconv.Itoa(most))
 	var page struct {
 		MediaContainer struct {
 			Metadata []Item `json:"Metadata"`

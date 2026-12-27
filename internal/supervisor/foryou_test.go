@@ -29,6 +29,7 @@ type fakeCatalogue struct {
 	shelf     []string
 	credits   map[string][]string // what is by the same people as each title
 	genres    map[string]string   // of each title that isn't a drama
+	released  map[string]string   // when each title came out that isn't from 2020
 	series    map[string]string   // the collection of each film that is in one
 	held      []obj
 	history   []obj
@@ -120,7 +121,7 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 				"Genre": []obj{{"tag": cmp.Or(f.genres[id], "Drama")}}, "Director": []obj{{"tag": "Maker of " + id}}, "Similar": similar,
 				"Rating":                []obj{{"image": "imdb://image.rating", "value": 1.0}, {"image": "themoviedb://image.rating", "value": 7.9}},
 				"Guid":                  []obj{{"id": "imdb://tt1"}, {"id": scheme + id[1:]}},
-				"originallyAvailableAt": fmt.Sprintf("2020-01-%02d", 1+len(f.series[id])*(int(id[len(id)-1])-'0')), "Collection": collections,
+				"originallyAvailableAt": cmp.Or(f.released[id], fmt.Sprintf("2020-01-%02d", 1+len(f.series[id])*(int(id[len(id)-1])-'0'))), "Collection": collections,
 			})}})
 		}
 	}))
@@ -582,7 +583,7 @@ func TestReadsTrendingShelvesFirstAndPastBrokenOnes(t *testing.T) {
 	defer srv.Close()
 	h := newHarness(t, &fakeArr{}, nil, nil, nil)
 	h.plex = plex.New(srv.URL, "token")
-	got := h.popular(t.Context(), nil)
+	got := h.popular(t.Context(), h.discover(t.Context()), nil)
 	// The festive one takes the place of the one that failed.
 	if len(got) != maxShelves || got[0].ID != "trend-1" || got[len(got)-1].ID != "festive" {
 		t.Errorf("got %v", got)

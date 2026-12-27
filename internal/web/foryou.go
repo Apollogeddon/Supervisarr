@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/store"
@@ -76,7 +77,9 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 			if p.Kind != "movie" {
 				about = "Show"
 			}
-			if p.Year > 0 {
+			if p.Released.After(h.now()) {
+				about = outOn(p.Released)
+			} else if p.Year > 0 {
 				about += " from " + strconv.Itoa(p.Year)
 			}
 			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Ready: row.Ready})
@@ -85,6 +88,14 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 		v.Rows = append(v.Rows, s)
 	}
 	h.render(w, http.StatusOK, "foryou", v)
+}
+
+// outOn says when a suggested title comes out. The last day of a year stands for a date that isn't known.
+func outOn(at time.Time) string {
+	if at.Month() == time.December && at.Day() == 31 {
+		return "Out in " + strconv.Itoa(at.Year())
+	}
+	return "Out " + at.Format("2 January 2006")
 }
 
 // forYouPath is the address of the page with only one genre, after an answer. Either can be "".
@@ -106,7 +117,7 @@ func forYouPath(genre, done string) string {
 func answered(done string) string {
 	switch done {
 	case "add":
-		return "Added to your Plex watchlist. It's fetched in the next check."
+		return "Added to your Plex watchlist. It's fetched in the next check, or once it's out."
 	case "dry":
 		return "This is a dry run, so it wasn't added to your watchlist."
 	case "seen":

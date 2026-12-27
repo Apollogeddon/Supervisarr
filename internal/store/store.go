@@ -66,15 +66,23 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-// upgrade adds the columns that a database from an older version lacks.
+// upgrade changes the tables of a database from an older version.
 func upgrade(ctx context.Context, db *sql.DB) error {
-	var there bool
-	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('decisions') WHERE name = 'kind'`).Scan(&there)
-	if err != nil || there {
+	there, err := hasColumn(ctx, db, "decisions", "kind")
+	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `ALTER TABLE decisions ADD COLUMN kind TEXT NOT NULL DEFAULT ''`)
-	return err
+	if !there {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE decisions ADD COLUMN kind TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	return upgradePickRows(ctx, db)
+}
+
+func hasColumn(ctx context.Context, db *sql.DB, table, column string) (there bool, err error) {
+	err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&there)
+	return there, err
 }
 
 // Close closes the database.
