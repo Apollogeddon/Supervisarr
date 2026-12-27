@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS decisions (
 	title   TEXT NOT NULL,
 	reason  TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);` + metricsSchema + swapsSchema + eventsSchema + feedSchema + placesSchema + packsSchema + keepsSchema + asksSchema + replacingSchema + picksSchema
+CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);` + metricsSchema + swapsSchema + eventsSchema + feedSchema + placesSchema + packsSchema + keepsSchema + asksSchema + replacingSchema
 
 // Store is a SQLite database.
 type Store struct{ db *sql.DB }
@@ -77,7 +77,9 @@ func upgrade(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	return upgradePickRows(ctx, db)
+	// Until 0.20 these had suggestions that were fetched for rows in Plex.
+	_, err = db.ExecContext(ctx, `DROP TABLE IF EXISTS picks; DROP TABLE IF EXISTS pick_rows`)
+	return err
 }
 
 func hasColumn(ctx context.Context, db *sql.DB, table, column string) (there bool, err error) {

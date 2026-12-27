@@ -268,9 +268,6 @@ func TestReasonsToKeepATorrent(t *testing.T) {
 		if len(h.radarr.writes) != 1 || !strings.Contains(h.radarr.writes[0], "removeFromClient=true") {
 			t.Errorf("wrote %v", h.radarr.writes)
 		}
-		if at, err := h.store.LastSearch(ctx, droppedKey("abc")); err != nil || at.IsZero() {
-			t.Errorf("no note of it: %v, %v", at, err)
-		}
 		h.cfg.DryRun = true
 		left := leftover{kind: kindFilm, title: "M", hash: "abc", name: "abc", key: "x"}
 		no := func(time.Time) (bool, error) { return false, nil }
@@ -291,9 +288,6 @@ func TestRemovesOnlyWhatItBrought(t *testing.T) {
 		"brought by supervisarr":    {func(h *harness) error { return h.noteTorrent(ctx, "abc", false) }, true},
 		"in the client before":      {func(h *harness) error { return h.noteTorrent(ctx, "abc", true) }, false},
 		"nothing is known about it": {func(h *harness) error { return h.store.ForgetSearches(ctx, newKey("abc"), hadKey("abc")) }, false},
-		"only that it was once gone": {func(h *harness) error {
-			return errors.Join(h.store.ForgetSearches(ctx, newKey("abc")), h.store.SetSearched(ctx, droppedKey("abc"), testNow))
-		}, false},
 	} {
 		h, client := both(t, kindFilm)
 		if err := c.note(h); err != nil {

@@ -114,10 +114,6 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	default:
 		return out, ErrUnknownTitle
 	}
-	picks, err := s.picks(ctx)
-	if _, ok := picks[titleKey{kind, appID(kind, out.About)}]; ok || err != nil {
-		return Details{DryRun: s.cfg.DryRun, Kept: true}, cmp.Or(err, ErrUnknownTitle)
-	}
 	out.Kind, out.ID, out.Title = kind, id, out.About.Title
 	out.Keeping = s.keeping(s.forTitle(ctx, kind, out.About), keeps, kind, id, files)
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
@@ -158,20 +154,7 @@ func (s *Supervisor) Pages(ctx context.Context) []Page {
 		})
 	}
 	both.Wait()
-	pages := slices.Concat(films, shows)
-	picks, err := s.picks(ctx)
-	if err != nil {
-		s.log.Debug("could not list the suggestions in Plex", "err", err)
-	}
-	// One that is only a suggestion so far has nothing to do there.
-	return slices.DeleteFunc(pages, func(p Page) bool {
-		for key, pick := range picks {
-			if key.kind == p.Kind && pick.App == p.ID {
-				return true
-			}
-		}
-		return false
-	})
+	return append(films, shows...)
 }
 
 // kept is a title that is to be kept, as either app has it.

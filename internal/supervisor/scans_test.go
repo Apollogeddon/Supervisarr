@@ -7,10 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // fakeScans is a Plex server whose settings can be changed.
@@ -163,6 +165,52 @@ func TestStopsEmptyingTheTrashWhenAsked(t *testing.T) {
 	}
 }
 
+func TestAllowsDeletingWhenAsked(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		change func(*config.Config)
+		deaf   bool
+		want   any
+		tries  int
+	}{
+		"in stream mode": {want: "1", tries: 1},
+		// It matters as much for a client that downloads, and without libraries.
+		"in download mode": {change: func(c *config.Config) { c.Watchlist.Mode, c.Libraries = config.Download, config.Libraries{} }, want: "1", tries: 1},
+		"in a dry run":     {change: func(c *config.Config) { c.DryRun = true }, want: false},
+		// It's tried again, and never recorded as done.
+		"when Plex doesn't listen": {deaf: true, want: false, tries: 2},
+	} {
+		f := newFakeScans()
+		for _, path := range []string{"/library/sections/1", "/library/sections/2"} {
+			for id := range f.settings[path] {
+				f.settings[path][id] = false
+			}
+		}
+		f.deaf = tc.deaf
+		h := f.harness(t, func(c *config.Config) {
+			c.Plex.AllowDeleting = true
+			if tc.change != nil {
+				tc.change(c)
+			}
+		})
+		h.pass(t)
+		h.pass(t)
+		if got := f.settings["/:"]["allowMediaDeletion"]; got != tc.want || len(f.changes) != tc.tries {
+			t.Errorf("%s: it's %v after %v", name, got, f.changes)
+		}
+		if f.settings["/:"]["autoEmptyTrash"] != true {
+			t.Errorf("%s: changed more than was asked for", name)
+		}
+		said, err := h.store.Decisions(t.Context(), 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if told := slices.ContainsFunc(said, func(d store.Decision) bool { return d.Action == "allow deleting" }); told == tc.deaf {
+			t.Errorf("%s: recorded is %v", name, told)
+		}
+	}
+}
+
 func TestWarnsOnceAboutServerSettings(t *testing.T) {
 	t.Parallel()
 	f := newFakeScans()
@@ -171,7 +219,7 @@ func TestWarnsOnceAboutServerSettings(t *testing.T) {
 	h.log = slog.New(slog.NewTextHandler(&log, nil))
 	h.pass(t)
 	h.pass(t)
-	for _, want := range []string{"plex.turn_off_analysis", "plex.turn_off_auto_trash", "Allow media deletion"} {
+	for _, want := range []string{"plex.turn_off_analysis", "plex.turn_off_auto_trash", "plex.allow_deleting"} {
 		if n := strings.Count(log.String(), want); n != 1 {
 			t.Errorf("mentioned %s %d times", want, n)
 		}

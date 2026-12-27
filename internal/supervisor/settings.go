@@ -23,6 +23,10 @@ func (s *Supervisor) checkSettings(ctx context.Context) {
 	if s.cfg.Plex.Language != "" && s.cfg.Plex.URL != "" && !s.cfg.Libraries.Empty() {
 		s.useLanguage(ctx, plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token))
 	}
+	if s.cfg.Plex.AllowDeleting {
+		s.allowDeleting(ctx, plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token))
+	}
+	s.checkAccount(ctx)
 	if s.cfg.Watchlist.Mode != config.Stream {
 		return
 	}
@@ -156,9 +160,9 @@ func (s *Supervisor) checkServer(ctx context.Context, server *plex.Client) {
 			s.warnOnce("Plex empties its trash after every scan, so one while the streams are offline drops them all; set plex.turn_off_auto_trash to stop that")
 		}
 	}
-	// Only a warning, as it's a permission.
-	if slices.ContainsFunc(settings, func(x plex.Setting) bool { return x.ID == mediaDeletion && !x.On() }) {
-		s.warnOnce("Plex doesn't allow deleting media, so you can't delete titles there; turn on \"Allow media deletion\" in its library settings")
+	// Only a warning unless it was asked for, as it's a permission.
+	if !s.cfg.Plex.AllowDeleting && noDeleting(settings) {
+		s.warnOnce("Plex doesn't allow deleting media, so you can't delete titles there; set plex.allow_deleting to turn that on")
 	}
 }
 

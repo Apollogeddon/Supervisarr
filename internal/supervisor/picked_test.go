@@ -64,13 +64,13 @@ func TestSaysWhenAPickGoesWrong(t *testing.T) {
 		do     func(ctx context.Context, h *harness) error
 		tables []string
 	}{
-		"keep a film": {do: func(ctx context.Context, h *harness) error { return h.KeepNew(ctx, kindFilm, 2) }, tables: []string{"keeps", "picks"}},
+		"keep a film": {do: func(ctx context.Context, h *harness) error { return h.KeepNew(ctx, kindFilm, 2) }, tables: []string{"keeps"}},
 		"keep a show": {do: func(ctx context.Context, h *harness) error { return h.KeepNew(ctx, kindShow, 20) }},
-		"undo":        {do: func(ctx context.Context, h *harness) error { return h.Undo(ctx, kindFilm, 2) }, tables: []string{"picks"}},
+		"undo":        {do: func(ctx context.Context, h *harness) error { return h.Undo(ctx, kindFilm, 2) }},
 		"offer": {do: func(ctx context.Context, h *harness) error {
 			_, err := h.Offer(ctx, "x")
 			return err
-		}, tables: []string{"keeps", "picks"}},
+		}, tables: []string{"keeps"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			set := func(t *testing.T) *harness {

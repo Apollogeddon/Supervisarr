@@ -50,7 +50,8 @@ sonarr:
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
 #
 # Give a library a folder and it's created when Plex doesn't have it. supervisarr never renames
-# or deletes a library. It changes how Plex scans the temporary ones, and what you set below.
+# or deletes a library. It changes how Plex scans the temporary ones, and what you set below. The README
+# has a table of those.
 #
 # A title goes to the first library of its type whose match fits, so the last one of each type has
 # no match and takes the rest. A match can use genre, language and rating (such as PG), each one
@@ -58,6 +59,22 @@ sonarr:
 #
 # plex:
 #   url: http://plex:32400
+#   # Set Plex up for you: this turns on discover, allow_deleting, turn_off_analysis and
+#   # turn_off_auto_trash below. Set one of those to false to leave it as it is in Plex.
+#   set_up: true
+#   # Turn on Discover, and titles from anywhere in search, to add to your watchlist from there.
+#   # discover: true
+#   # Allow deleting titles in Plex, with their files. It's for the entire server.
+#   # allow_deleting: true
+#   # Turn off what reads whole files on the entire server: chapter thumbnails, loudness analysis
+#   # and extensive media analysis. Plex can't do that for the temporary libraries alone.
+#   # turn_off_analysis: true
+#   # Stop Plex emptying its trash after every scan, on the entire server. Otherwise a scan while
+#   # the streams are offline drops them all. The cost is that a title whose file is gone stays, marked
+#   # unavailable, until you empty the trash.
+#   # turn_off_auto_trash: true
+#   # Hide the free films and shows and the live channels that Plex streams itself.
+#   hide_channels: false
 #   # Whose ratings every film library shows and sorts by: tmdb, imdb or rotten_tomatoes. Left alone if
 #   # not set. Shows always have TMDB's. Refresh a library's metadata in Plex to see them on old titles.
 #   ratings: tmdb
@@ -65,13 +82,6 @@ sonarr:
 #   # set those are left alone, and one that it creates gets en-US. Refresh a library's metadata in Plex
 #   # to see it on old titles.
 #   language: en-US
-#   # Also turn off what reads whole files on the entire server: chapter thumbnails, loudness analysis
-#   # and extensive media analysis. Plex can't do that for the temporary libraries alone.
-#   turn_off_analysis: false
-#   # Also stop Plex emptying its trash after every scan, on the entire server. Otherwise a scan while
-#   # the streams are offline drops them all. The cost is that a title whose file is gone stays, marked
-#   # unavailable, until you empty the trash.
-#   turn_off_auto_trash: false
 # libraries:
 #   # Where titles from the watchlist go.
 #   temporary:
@@ -97,28 +107,6 @@ sonarr:
 # Suggest films and shows on a For You page, once a day. It needs a password for the web page, and no
 # other key. Set plex.url too, or it only knows what is on your watchlist, not what you've watched.
 for_you: false
-
-# Have the best suggestions ready to play, in rows on Plex's Home: Films for you, Shows for you, Films out
-# now and Shows out now. It needs for_you, plex.url and torrent_client.url.
-#
-# A title that nobody plays is removed after two weeks, with its files and its torrent. That is the only
-# time supervisarr deletes files of its own accord, and never those of a title that you played, put on your
-# watchlist or kept.
-for_you_rows:
-  enabled: false
-  # How many titles each row has, up to 50. Set all of them to 0 to get no new ones, before you turn the rows
-  # off. Those out now came out in the last year and a half, and films only once they can be had at home.
-  films: 10
-  shows: 10
-  films_out_now: 0
-  shows_out_now: 0
-  # How many titles are fetched for the rows in a day, up to 20. Each takes a search or a few, and too many
-  # can get you blocked by an indexer. As a title stays for two weeks, rows need a fourteenth of their titles
-  # a day to stay full: 2 for these 20, and 8 for four rows of 25.
-  per_day: 3
-  # Marks these titles in Radarr and Sonarr, and has to differ from watchlist.tag. Give it to whatever has
-  # that tag there too: the download client, indexers and delay profile.
-  tag: supervisarr-picks
 
 watchlist:
   # download, for a client such as qBittorrent: stops when disk space runs low.

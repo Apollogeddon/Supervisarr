@@ -93,14 +93,18 @@ var said = map[string][2]string{
 	"stop scans":          {"Stopped Plex reading whole files for %s", "Would stop Plex reading whole files for %s"},
 	"use ratings":         {"Changed whose ratings Plex uses in %s", "Would change whose ratings Plex uses in %s"},
 	"use language":        {"Changed the language of %s in Plex", "Would change the language of %s in Plex"},
-	"pick":                {"Added %s to your rows in Plex", "Would add %s to your rows in Plex"},
-	"pass over":           {"Passed over %s for your rows in Plex", "Would pass over %s for your rows in Plex"},
-	"take over":           {"Made %s one of your titles", "Would make %s one of your titles"},
-	"drop pick":           {"Removed %s, as you didn't play it", "Would remove %s, as you didn't play it"},
-	"stop suggesting":     {"Stopped suggesting %s, as you deleted it", "Would stop suggesting %s, as you deleted it"},
-	"create row":          {"Added the row %s to Plex", "Would add the row %s to Plex"},
-	"remove row":          {"Removed the empty row %s from Plex", "Would remove the empty row %s from Plex"},
 	"create library":      {"Created the library %s in Plex", "Would create the library %s in Plex"},
+	"allow deleting":      {"Let you delete titles in Plex, on %s", "Would let you delete titles in Plex, on %s"},
+	"show discover":       {"Turned on Discover and its search for %s", "Would turn on Discover and its search for %s"},
+	"hide channels":       {"Hid Plex's own films, shows and channels for %s", "Would hide Plex's own films, shows and channels for %s"},
+	// These are no longer done, but the log still has them for a while.
+	"pick":            {"Added %s to your rows in Plex", "Would add %s to your rows in Plex"},
+	"pass over":       {"Passed over %s for your rows in Plex", "Would pass over %s for your rows in Plex"},
+	"take over":       {"Made %s one of your titles", "Would make %s one of your titles"},
+	"drop pick":       {"Removed %s, as you didn't play it", "Would remove %s, as you didn't play it"},
+	"stop suggesting": {"Stopped suggesting %s, as you deleted it", "Would stop suggesting %s, as you deleted it"},
+	"create row":      {"Added the row %s to Plex", "Would add the row %s to Plex"},
+	"remove row":      {"Removed the empty row %s from Plex", "Would remove the empty row %s from Plex"},
 }
 
 // newEvents puts decisions in the user's words. Those about episodes of one show on one day are one
