@@ -47,7 +47,7 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	s.mu.Lock()
-	out := make([]Connection, 0, 5) // room for every app, so that adding one moves none
+	out := make([]Connection, 0, 6) // room for every app, so that adding one moves none
 	out = append(out, Connection{Name: "Plex", At: s.plexHeard.at, Err: s.plexHeard.err})
 	home := Connection{Name: "Home Assistant", At: s.homeHeard.at, Err: s.homeHeard.err}
 	s.mu.Unlock()
@@ -66,9 +66,9 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 		})
 	}
 	// In the order that pages list them.
-	if s.torrents != nil {
-		ask("Torrent", func(ctx context.Context) (string, error) {
-			version, err := s.torrents.Version(ctx)
+	askClient := func(name string, client *qbit.Client) {
+		ask(name, func(ctx context.Context) (string, error) {
+			version, err := client.Version(ctx)
 			if errors.Is(err, qbit.ErrLogin) {
 				err = ErrWrongKey
 			} else if errors.Is(err, qbit.ErrNotFound) {
@@ -76,6 +76,12 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 			}
 			return version, err
 		})
+	}
+	if s.torrents != nil {
+		askClient("Torrent", s.torrents)
+	}
+	if s.keepsFrom != s.torrents {
+		askClient("Downloads", s.keepsFrom)
 	}
 	if s.radarr != nil {
 		ask("Radarr", s.radarr.Version)

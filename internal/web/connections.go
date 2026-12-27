@@ -13,12 +13,16 @@ import (
 // client is what the torrent client is called.
 const client = "Torrent"
 
+// permanent is what the one for the titles that are kept is called, if it's another.
+const permanent = "Downloads"
+
 // stops is what each app is for.
 var stops = map[string]string{
 	"Plex":           "New titles on your watchlist aren't picked up until it answers.",
 	"Radarr":         "New films can't start, and your films are missing from this page, until it answers.",
 	"Sonarr":         "New episodes can't start, and your shows are missing from this page, until it answers.",
 	client:           "New downloads can't start until it answers.",
+	permanent:        "Titles you keep can't be downloaded until it answers.",
 	"Home Assistant": "It isn't told about titles that are ready.",
 }
 
@@ -42,6 +46,8 @@ func newServices(st supervisor.Status, now time.Time) (all []indicator, broken [
 		name := c.Name
 		if name == client {
 			name = "The torrent client"
+		} else if name == permanent {
+			name = "The torrent client for downloads"
 		}
 		one.Mark, one.Says = markWarn, "Not answering"
 		t := trouble{Key: c.Name, Says: name + " isn't answering", Stops: stops[c.Name], Details: []string{"Problem: " + cause(c.Err) + "."}}

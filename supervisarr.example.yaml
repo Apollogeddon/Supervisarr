@@ -46,6 +46,12 @@ sonarr:
 # torrent_client:
 #   url: http://qbittorrent:8080
 
+# Optional: the client that the titles you keep come from, if it's another one than above. supervisarr
+# removes a download there once you've swapped it for another copy. Its login can be set with
+# SUPERVISARR_PERMANENT_TORRENT_USERNAME and SUPERVISARR_PERMANENT_TORRENT_PASSWORD.
+# permanent_torrent_client:
+#   url: http://qbittorrent:8080
+
 # Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
 #
