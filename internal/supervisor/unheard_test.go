@@ -82,6 +82,7 @@ func TestTellsAGrabThatFailedFromOneThatMayNotHave(t *testing.T) {
 		&url.Error{Op: "Post", Err: dial}:                                  false,
 		&url.Error{Op: "Post", Err: context.DeadlineExceeded}:              true,
 		&url.Error{Op: "Post", Err: &net.OpError{Op: "read", Err: io.EOF}}: true,
+		errors.New("the database is locked"):                               false,
 	} {
 		if got := mayHaveGrabbed(err); got != want {
 			t.Errorf("%v: %v", err, got)

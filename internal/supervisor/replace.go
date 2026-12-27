@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -465,15 +466,15 @@ func (s *Supervisor) searchFor(ctx context.Context, kind string, id, season, epi
 	return s.sonarr.SearchSeason(ctx, id, season)
 }
 
-// mayHaveGrabbed reports whether an app could have grabbed a release all the same. It only hasn't for sure
-// when it says so, or was never reached.
+// mayHaveGrabbed reports whether an app could have grabbed a release all the same, as its answer was lost.
 func mayHaveGrabbed(err error) bool {
 	var status *arr.StatusError
 	if errors.As(err, &status) {
 		return status.Code == http.StatusBadGateway || status.Code == http.StatusGatewayTimeout // from a proxy
 	}
+	var sent *url.Error
 	var op *net.OpError
-	return !errors.As(err, &op) || op.Op != "dial"
+	return errors.As(err, &sent) && (!errors.As(err, &op) || op.Op != "dial")
 }
 
 // grabbedAs returns the ID of the download that the app has a grab on record as, or "".
@@ -486,7 +487,7 @@ func (m *mover) confirm(p *store.Part) {
 	if m.now().Sub(p.Grabbed) < tryAgain {
 		return
 	}
-	p.Grabbed, p.Tried = time.Time{}, m.now()
+	p.Grabbed, p.Tried = time.Time{}, p.Grabbed // so the next try doesn't wait any longer
 	if p.Tries++; p.Tries >= grabTries {
 		p.Why = "it could not be sent to your client"
 	}

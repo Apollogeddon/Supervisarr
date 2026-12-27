@@ -507,9 +507,6 @@ func TestSwapsSurviveAnythingThatGoesWrong(t *testing.T) {
 						t.Errorf("%d is from %q, not %q: %+v, told %q", id, got, from, r, l.told(t))
 					}
 				}
-				if name == "that the user stops" && w.how != refused && w.where == "POST /api/v3/release" {
-					return true // it doesn't know that the grab worked, and leaves it to the user
-				}
 				for _, hash := range c.gone {
 					// One that it can't be sure of having brought stays, as when the client didn't say what it had.
 					if ours, err := l.store.LastSearch(t.Context(), newKey(hash)); err != nil || !ours.IsZero() && l.client.more[hash] != nil {
