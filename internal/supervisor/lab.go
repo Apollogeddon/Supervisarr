@@ -108,6 +108,7 @@ func (s *Supervisor) Lab(ctx context.Context, w io.Writer) error {
 		}
 	}
 	p.sources(in)
+	p.fromCredits(in, rows, genres)
 	if err := l.withoutFile(ctx, p); err != nil {
 		return err
 	}
@@ -212,17 +213,61 @@ func (p *printer) rows(heading string, rows []labRow) {
 	}
 }
 
+// fromCredits prints the candidates that nothing but the people in them leads to, and where the page
+// shows them.
+func (p *printer) fromCredits(in feed.Input, rows []feed.Row, genres []feed.Genre) {
+	only, asked := map[feed.Key]bool{}, 0
+	for _, t := range in.Tastes {
+		some := false
+		for _, x := range t.Leads {
+			if _, ok := in.Titles[x.Key]; ok && x.Credits {
+				only[x.Key] = true
+			}
+			some = some || x.Credits
+		}
+		if some {
+			asked++
+		}
+	}
+	for _, t := range in.Tastes {
+		for _, x := range t.Leads {
+			if !x.Credits {
+				delete(only, x.Key)
+			}
+		}
+	}
+	for _, key := range in.Popular {
+		delete(only, key)
+	}
+	p.line("\n# By the same people\n\n%d titles led to others by the same people. %d of the %d candidates came only from there. On the page:\n", asked, len(only), len(in.Titles))
+	shown := func(where string, rows []feed.Row) {
+		for _, row := range rows {
+			for _, x := range row.Picks[:min(len(row.Picks), feedShown)] {
+				if only[x.Key] && !row.Ready {
+					p.line("- %s%s: %s (%s)", where, row.Heading, x.Name, x.Reason)
+				}
+			}
+		}
+	}
+	shown("", rows)
+	for _, g := range genres {
+		shown("Only "+g.Name+", ", g.Rows)
+	}
+}
+
 // sources prints how many candidates come from each taste.
 func (p *printer) sources(in feed.Input) {
-	p.line("\n# Where the candidates come from\n\n| Title | Its first genres | Similar titles | Of those, candidates |\n| :-- | :-- | --: | --: |")
+	p.line("\n# Where the candidates come from\n\n| Title | Its first genres | Similar titles | Of those, candidates | By the same people |\n| :-- | :-- | --: | --: | --: |")
 	for _, t := range in.Tastes {
-		found := 0
+		found, credits := 0, 0
 		for _, x := range t.Leads {
-			if _, ok := in.Titles[x.Key]; ok {
+			if x.Credits {
+				credits++
+			} else if _, ok := in.Titles[x.Key]; ok {
 				found++
 			}
 		}
-		p.line("| %s | %s | %d | %d |", strings.ReplaceAll(t.Name, "|", "/"), strings.Join(t.Genres[:min(len(t.Genres), 3)], ", "), len(t.Leads), found)
+		p.line("| %s | %s | %d | %d | %d |", strings.ReplaceAll(t.Name, "|", "/"), strings.Join(t.Genres[:min(len(t.Genres), 3)], ", "), len(t.Leads)-credits, found, credits)
 	}
 }
 
@@ -265,6 +310,9 @@ func (p *printer) hideOne(old feedold.Input, in feed.Input, titles map[feedold.K
 	leads := map[feedold.Key][]feedold.Lead{}
 	for _, t := range in.Tastes {
 		for _, x := range t.Leads {
+			if x.Credits {
+				continue // the old rules had none
+			}
 			leads[feedold.Key(t.Key)] = append(leads[feedold.Key(t.Key)], feedold.Lead{Key: feedold.Key(x.Key), Strength: x.Strength})
 		}
 	}
