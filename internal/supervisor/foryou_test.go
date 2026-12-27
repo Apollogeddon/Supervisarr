@@ -573,7 +573,7 @@ func TestReadsTrendingShelvesFirstAndPastBrokenOnes(t *testing.T) {
 			}
 			c = obj{"Hub": append(hubs, obj{"key": "/hubs/theme"})}
 		case "/hubs/trend-0":
-			http.Redirect(w, r, "/elsewhere", http.StatusFound)
+			http.Redirect(w, r, "http://elsewhere.example/", http.StatusFound)
 			return
 		default:
 			c = obj{"Metadata": []obj{{"ratingKey": strings.TrimPrefix(path, "/hubs/"), "type": "movie"}}}
