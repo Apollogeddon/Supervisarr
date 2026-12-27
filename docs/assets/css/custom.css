@@ -97,6 +97,6 @@ html .home-hero .shot-wide .screenshot { box-shadow: 0 32px 64px -32px rgba(143,
   .home-feature-flip > div { order: 2; }
 }
 
-/* the names of commands in code, which the theme has too faint */
-html .chroma .nb { color: #17618f !important; }
-html.dark .chroma .nb { color: #8fd4ff !important; }
+/* the names of commands and the numbers in code, which the theme has too faint */
+html .chroma :is(.nb, .m, .mi) { color: #17618f !important; }
+html.dark .chroma :is(.nb, .m, .mi) { color: #8fd4ff !important; }
