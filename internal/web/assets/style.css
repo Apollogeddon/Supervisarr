@@ -350,7 +350,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .chips a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 36px; padding: 0 0.85rem; border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 0.9375rem; font-weight: 500; white-space: nowrap; }
 .chips a:hover { color: var(--text); text-decoration: none; }
 .chips a[aria-current] { background: var(--accent); color: var(--on-accent); }
-.chips a:not(.kind) + .kind { margin-left: 0.75rem; }
+.kinds { display: flex; gap: inherit; } /* these wrap together */
 
 .troubles { margin: 0; padding: 0; border-left: 4px solid var(--warn); list-style: none; }
 .troubles li + li { border-top: 1px solid var(--border); }
@@ -470,7 +470,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 @media (scripting: none) {
   .btn[data-opens], .modal .modal-close, .needs-script { display: none; }
   .season button { pointer-events: none; }
-  :is(#start-from, #get-show) { display: block; position: static; margin: 0; box-shadow: none; }
+  :is(#start-from, #get-show, .alone) { display: block; position: static; margin: 0; box-shadow: none; }
 }
 .modal::backdrop { background: var(--backdrop); }
 /* A finger can't scroll the page behind. With a mouse it can, as hiding the scrollbar would shift the page. */
@@ -491,6 +491,45 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .modal p { color: var(--text-2); }
 .modal label { font-weight: 550; }
 .modal select { width: 100%; min-height: 40px; padding: 0 0.6rem; border: 1px solid var(--text-3); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+
+#ask .end { display: grid; gap: 0.6rem; }
+
+/* ---- Sections of Titles ---- */
+
+.switch { display: flex; gap: 4px; width: fit-content; max-width: 100%; margin-top: 1rem; padding: 4px; border-radius: var(--radius); background: var(--surface-2); }
+.switch a { display: flex; flex: 1; align-items: center; justify-content: center; gap: 0.4rem; min-height: 40px; padding: 0 1.1rem; border-radius: var(--radius-sm); color: var(--text-2); font-weight: 600; white-space: nowrap; }
+.switch a:hover { color: var(--text); text-decoration: none; }
+.switch a[aria-current] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.switch span, .count { color: var(--text-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.titles-part + .titles-part { padding-top: 1.75rem; border-top: 1px solid var(--border); }
+.see-all { margin-top: 1.25rem; }
+.see-all a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
+
+/* ---- Downloads and fixing them ---- */
+
+.waiting { margin: 0; padding: 0; list-style: none; }
+.waiting > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; padding: 1rem 1.25rem; }
+.waiting > li + li { border-top: 1px solid var(--border); }
+.waiting > li > div:first-child { flex: 1; min-width: min(18rem, 100%); }
+.waiting h3 { font-size: 1rem; font-weight: 600; }
+.waiting .meter { max-width: 24rem; margin-block: 0.5rem; }
+.waiting .name { margin-top: 0.25rem; font-size: 0.875rem; overflow-wrap: anywhere; }
+.short { color: var(--warn); }
+.fix-facts { flex-direction: column; max-width: 70ch; margin-top: 1rem; }
+.fix-part { max-width: 60rem; padding: 1.25rem; }
+.fix-part h2 { font-size: 1.1rem; }
+.fix-part > p { max-width: 70ch; margin-top: 0.35rem; color: var(--text-2); }
+.fix-part > .title-actions { margin-top: 0.9rem; }
+.fix-part > form { display: grid; gap: 1rem; justify-items: start; margin-top: 0.9rem; }
+.fix-part .pick { display: flex; flex-wrap: wrap; gap: 0.6rem; width: 100%; }
+.fix-part select { min-width: 0; min-height: 44px; padding: 0 0.6rem; border: 1px solid var(--text-3); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+.fix-part .pick select { flex: 1; max-width: 26rem; }
+.files { width: 100%; margin: 0; padding: 0; border-block: 1px solid var(--border); list-style: none; }
+.files li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 22rem); align-items: center; gap: 0.4rem 1.25rem; padding: 0.6rem 0; }
+.files li + li { border-top: 1px solid var(--border); }
+.files label { overflow-wrap: anywhere; font-size: 0.9375rem; }
+.files small { color: var(--text-2); white-space: nowrap; }
+.files select { width: 100%; }
 
 /* ---- Swap ---- */
 
@@ -513,7 +552,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #swap .copies label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.15rem 0.8rem; padding: 0.8rem 1.25rem; font-weight: 400; cursor: pointer; }
 #swap .copies label:hover { background: var(--surface-2); }
 #swap :is(.copies label, .scope li):has(input:checked) { background: var(--accent-soft); }
-#swap input:is([type=radio], [type=checkbox]) { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.2rem 0 0; accent-color: var(--accent); }
+.modal input:is([type=radio], [type=checkbox]) { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.2rem 0 0; accent-color: var(--accent); }
 #swap .size { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #swap label small { grid-column: 2 / -1; overflow-wrap: anywhere; }
 #swap .copies .why { color: var(--warn); }
@@ -531,7 +570,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #swap .scope small { display: block; }
 #swap .scope select { width: auto; min-width: 9rem; margin-right: 1.25rem; }
 #swap .end { display: grid; gap: 0.85rem; padding: 1rem 1.25rem 1.25rem; }
-#swap .tick { display: flex; gap: 0.7rem; align-items: flex-start; font-weight: 400; }
+.modal .tick { display: flex; gap: 0.7rem; align-items: flex-start; font-weight: 400; }
+.tick small { display: block; margin-top: 0.15rem; color: var(--text-2); font-size: 0.875rem; }
 #swap .wait { display: grid; place-items: center; gap: 1rem; padding: 2.5rem 1.25rem 3rem; text-align: center; }
 #swap .wait .meter { width: 12rem; height: 6px; margin: 0; }
 #swap .wait .meter:indeterminate { background: linear-gradient(90deg, var(--data) 40%, var(--data-soft) 0); }
@@ -570,6 +610,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 :is(.season li, .key i).ready { border-color: transparent; background: color-mix(in srgb, var(--data) 82%, #000); color: var(--surface); }
 :is(.season li, .key i).coming { border-color: var(--data); background: var(--data-soft); color: var(--text); }
 :is(.season li, .key i).looking { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+:is(.season li, .key i).stuck { border-color: var(--warn); border-width: 2px; background: none; color: var(--warn); }
+:is(.season li, .key i).skipped { border-color: transparent; background: var(--idle-soft); color: var(--text-2); }
 :is(.season li, .key i).later { border-color: var(--text-3); background: none; color: var(--text-2); }
 :is(.season li, .key i):is(.deleted, .past) { border-color: var(--text-3); background-color: var(--gone); color: var(--text); }
 :is(.season li, .key i).deleted { background-image: linear-gradient(to top left, transparent calc(50% - 0.8px), var(--text-3) 0 calc(50% + 0.8px), transparent 0); }
@@ -631,9 +673,12 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .hero-text > .title-actions > * { flex: 1 0 calc(50% - 0.2rem); }
   .hero-text form { display: grid; }
   .btn { min-height: 44px; }
+  .switch { width: 100%; }
+  .switch a { padding: 0 0.4rem; font-size: 0.9375rem; }
+  .files li { grid-template-columns: minmax(0, 1fr); }
+  .waiting > li > .title-actions { width: 100%; }
   .chips { gap: 0.4rem; }
   .chips a { min-height: 40px; padding: 0 0.7rem; }
-  .chips a:not(.kind) + .kind { margin-left: 0; }
   .shelf, .shelf.wraps { grid-auto-flow: column; grid-auto-columns: 148px; grid-template-columns: none; gap: 0.9rem; margin-inline: -1rem; padding-inline: 1rem; overflow-x: auto; scroll-padding: 1rem; }
   .shelf:not(.wraps) { grid-auto-columns: 172px; }
   .dates > li { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.5rem; }

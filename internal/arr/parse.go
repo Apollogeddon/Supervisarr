@@ -84,11 +84,11 @@ func (c *Client) importFile(ctx context.Context, file map[string]any) error {
 
 // startImport is importFile, and returns the ID of the command that does it. The app replaces the file
 // that is there, whatever it thinks of either, once it has opened the new one.
-func (c *Client) startImport(ctx context.Context, file map[string]any) (int, error) {
+func (c *Client) startImport(ctx context.Context, files ...map[string]any) (int, error) {
 	var started struct {
 		ID int `json:"id"`
 	}
-	err := c.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "ManualImport", "importMode": "copy", "files": []any{file}}, &started)
+	err := c.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "ManualImport", "importMode": "copy", "files": files}, &started)
 	return started.ID, err
 }
 

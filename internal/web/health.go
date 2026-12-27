@@ -16,7 +16,11 @@ type trouble struct {
 	Key, Says, Stops string
 	Path, Title      string // of the title that it's about, if it has a page
 	Details          []string
+	Fixes            []fixLink
 }
+
+// fixLink leads to where something can be fixed.
+type fixLink struct{ Path, Name string }
 
 // check is how one thing is doing, in a line. Mark is the icon in front, which only repeats the words.
 type check struct{ Mark, Text string }
@@ -185,14 +189,14 @@ func refusals(in []supervisor.Refused) *trouble {
 		}
 		t.Details = append(t.Details, cmp.Or(r.Title, r.Name)+": "+reasons(r))
 	}
-	t.Says = sentence(several(len(in), "download")) + " weren't imported"
-	t.Stops = "They can't be watched yet. Import or remove them under Activity in " + and(apps) + "."
+	for _, r := range in {
+		t.Fixes = append(t.Fixes, fixLink{fixPath(r.Kind, r.Hash), "Fix " + cmp.Or(r.Title, r.Name)})
+	}
+	t.Says = sentence(several(len(in), "download")) + " couldn't be added"
+	t.Stops = "They finished downloading, but " + and(apps) + " can't add them without you. They can't be watched until you fix them."
 	if r := in[0]; len(in) == 1 {
-		t.Says, t.Stops = cmp.Or(r.Title, r.Name)+" wasn't imported", "It can't be watched yet. Import or remove it under Activity in "+r.App+"."
+		t.Says, t.Stops = cmp.Or(r.Title, r.Name)+" couldn't be added", "It finished downloading, but "+r.App+" can't add it without you. It can't be watched until you fix it."
 		t.Details = []string{r.App + " says: " + reasons(r)}
-		if r.ID != 0 {
-			t.Path, t.Title = titlePath(r.Kind, r.ID), r.Title
-		}
 	}
 	return &t
 }

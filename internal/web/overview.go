@@ -91,6 +91,9 @@ func (o *overview) redact(hide func(string) string) {
 	for i := range o.Troubles {
 		t := &o.Troubles[i]
 		t.Says, t.Stops, t.Title = hide(t.Says), hide(t.Stops), hide(t.Title)
+		for j := range t.Fixes {
+			t.Fixes[j].Name = hide(t.Fixes[j].Name)
+		}
 		for j := range t.Details {
 			t.Details[j] = hide(t.Details[j])
 		}

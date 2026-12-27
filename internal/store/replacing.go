@@ -44,6 +44,8 @@ type Replacing struct {
 	Looking bool
 	Scope   string
 	Around  int // the episode that it started from
+	// Fix is the download that couldn't be imported, for a title that its app looks after, and "" otherwise.
+	Fix string
 }
 
 // Part is one release that takes the place of some episodes, or of a film.

@@ -33,7 +33,7 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "forYou": func() bool { return false }}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "forYou": func() bool { return false }}).Parse(pagesHTML))
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
@@ -73,6 +73,12 @@ type Source interface {
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
 	Kept(ctx context.Context, kind string, id int) (supervisor.Details, error)
+	Fix(ctx context.Context, kind, hash string, title int) (supervisor.Fix, error)
+	MatchFiles(ctx context.Context, kind, hash string, title int, picks map[string][]int) error
+	OfferFix(ctx context.Context, kind, hash string) (supervisor.Offered, error)
+	FixWith(ctx context.Context, kind, hash string, pick supervisor.Picked) error
+	KeepFixing(ctx context.Context, kind, hash string, pick supervisor.Picked) error
+	RemoveDownload(ctx context.Context, kind, hash string, never bool) error
 	KeptTitles(ctx context.Context) ([]supervisor.KeptTitle, error)
 	Pages(ctx context.Context) []supervisor.Page
 	Offer(ctx context.Context, term string) (supervisor.Offers, error)
@@ -121,6 +127,9 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /swap/look", h.guard.protect(h.act(picked(source.KeepLooking), "look")))
 	mux.HandleFunc("POST /swap/stop", h.guard.protect(h.act(whole(source.StopSwap), "stop")))
 	mux.HandleFunc("GET /swap/{kind}/{id}", h.guard.protect(h.offerSwap))
+	mux.HandleFunc("GET /fix/{kind}/{hash}", h.guard.protect(h.fix))
+	mux.HandleFunc("GET /fix/{kind}/{hash}/copies", h.guard.protect(h.offerFix))
+	mux.HandleFunc("POST /fix/{do}", h.guard.protect(h.doFix))
 	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(oneOf(source.StartFrom), "start")))
 	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
@@ -353,6 +362,14 @@ func doneNotice(done string) string {
 		return "Getting them all. Episodes are looked for in the next check, which can take a few minutes."
 	case "keep":
 		return "Keeping it. It moves in the next check, and then downloads for good."
+	case "match":
+		return "Importing the files as you matched them. That can take a few minutes."
+	case "copy":
+		return "Getting the copy you picked. It takes the place of the download that didn't work."
+	case "looking":
+		return "Looking for another copy. The download stays until there is one."
+	case "remove":
+		return "Removed the download."
 	case "again":
 		return "Getting it again. This page changes once something is found, which can take a few minutes."
 	}

@@ -37,6 +37,7 @@ supervisarr is a Plex companion for Radarr and Sonarr. It follows your Plex watc
 - **Gets the next episodes,** and more as you watch, rather than the whole show at once.
 - **Suggests what to watch** on a For You page, from what you watched and rated.
 - **Swaps and keeps.** Pick another copy of what you have, or move a favourite to your permanent library.
+- **Shows everything you have,** and fixes downloads that Radarr or Sonarr finished but couldn't add.
 - **Sets Plex up for you,** with one setting.
 
 It never deletes a file you have, except when you swap it for another copy.

@@ -483,6 +483,13 @@ func (c *Client) DropDownload(ctx context.Context, queueID int) error {
 		url.Values{"removeFromClient": {"true"}, "blocklist": {"false"}, "skipRedownload": {"true"}}, nil, nil)
 }
 
+// RemoveDownload is DropDownload for a title that the app looks after, which picks its releases itself: with
+// never it leaves this one alone from now on.
+func (c *Client) RemoveDownload(ctx context.Context, queueID int, never bool) error {
+	return c.do(ctx, callTimeout, http.MethodDelete, "queue/"+strconv.Itoa(queueID),
+		url.Values{"removeFromClient": {"true"}, "blocklist": {strconv.FormatBool(never)}, "skipRedownload": {"true"}}, nil, nil)
+}
+
 // ClearDownload has the app stop watching a finished download, which stays in the download client.
 func (c *Client) ClearDownload(ctx context.Context, queueID int) error {
 	return c.do(ctx, callTimeout, http.MethodDelete, "queue/"+strconv.Itoa(queueID),

@@ -95,6 +95,7 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 		return out, err
 	}
 	var files bool
+	var episodes []arr.Episode
 	switch {
 	case kind == kindFilm && s.radarr != nil:
 		movies, err := s.radarr.Movies(ctx)
@@ -103,21 +104,87 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 			return out, cmp.Or(err, ErrUnknownTitle)
 		}
 		m := movies[i]
-		files, out.About, out.Runtime, out.Quality = m.HasFile, m.Details, m.Runtime, m.File.Quality.Quality.Name
+		files, out.About, out.Runtime, out.Quality, out.Size, out.Idle = m.HasFile, m.Details, m.Runtime, m.File.Quality.Quality.Name, m.Size, !m.Monitored
+		switch out.State = Looking; {
+		case m.HasFile:
+			out.State = Ready
+		case !m.IsAvailable:
+			out.State, out.Upcoming = Unaired, s.release(m)
+		}
 	case kind == kindShow && s.sonarr != nil:
 		shows, err := s.sonarr.Series(ctx)
 		i := slices.IndexFunc(shows, func(sh arr.Series) bool { return sh.ID == id })
 		if err != nil || i < 0 {
 			return out, cmp.Or(err, ErrUnknownTitle)
 		}
-		files, out.About = shows[i].Statistics.Files > 0, shows[i].Details
+		files, out.About, out.Size, out.Idle = shows[i].Statistics.Files > 0, shows[i].Details, shows[i].Statistics.Size, !shows[i].Monitored
+		if episodes, err = s.sonarr.Episodes(ctx, id); err != nil {
+			return out, err
+		}
 	default:
 		return out, ErrUnknownTitle
 	}
 	out.Kind, out.ID, out.Title = kind, id, out.About.Title
-	out.Keeping = s.keeping(s.forTitle(ctx, kind, out.About), keeps, kind, id, files)
+	ctx = s.forTitle(ctx, kind, out.About)
+	out.Keeping = s.keeping(ctx, keeps, kind, id, files)
+	if out.Waiting, err = s.waitingFor(ctx, kind, id, episodes); err != nil {
+		return out, err
+	}
+	if kind == kindShow {
+		s.mapKept(&out, episodes)
+	} else if len(out.Waiting) > 0 && !files {
+		out.State = Coming
+	}
+	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
+		return out, err
+	}
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
+}
+
+// mapKept fills in the seasons of a show that Sonarr looks after.
+func (s *Supervisor) mapKept(out *Details, episodes []arr.Episode) {
+	coming := map[int]State{}
+	for _, w := range out.Waiting {
+		for _, e := range w.Episodes {
+			if coming[e.ID] = Coming; w.Refused {
+				coming[e.ID] = Stuck
+			}
+		}
+	}
+	slices.SortFunc(episodes, inOrder)
+	for _, e := range episodes {
+		if e.Season == 0 {
+			continue
+		}
+		aired := e.Aired != nil && !e.Aired.After(s.now())
+		if e.Aired != nil && !aired && (out.Upcoming == nil || e.Aired.Before(out.Upcoming.At)) {
+			out.Upcoming = &Upcoming{At: *e.Aired, Season: e.Season, Episode: e.Number}
+		}
+		state := Skipped
+		switch {
+		case e.HasFile:
+			state = Ready
+		case coming[e.ID] != "":
+			state = coming[e.ID]
+		case !aired:
+			state = Unaired
+		case e.Monitored && !out.Idle:
+			state = Looking
+		}
+		if n := len(out.Seasons); n == 0 || out.Seasons[n-1].Number != e.Season {
+			out.Seasons = append(out.Seasons, Season{Number: e.Season})
+		}
+		last := &out.Seasons[len(out.Seasons)-1]
+		last.Episodes = append(last.Episodes, Episode{e.ID, e.Number, e.Title, state, e.Aired})
+	}
+	out.State = Unaired
+	for _, state := range []State{Stuck, Coming, Ready, Looking, Skipped} {
+		if out.Count(state) > 0 {
+			out.State = state
+			break
+		}
+	}
 }
 
 // Page is a title that Details or Kept has something to say about.

@@ -86,8 +86,10 @@ type Supervisor struct {
 	found map[titleKey]arr.Details
 	asked map[titleKey]time.Time
 	hunts map[titleKey]*hunt
-	// watchlist is what is on it, by the IDs that TMDB and TVDB have the titles under.
-	watchlist map[titleKey]bool
+	// fixes is what the user did about downloads, by kind and hash.
+	fixes map[string]fixing
+	// onServer is what Plex had at the latest look.
+	onServer inPlex
 	// feedErr is why the latest try at a new feed failed.
 	feedErr error
 	// named holds which titles the names in watchlist.only turned out to be, and live how many are on the watchlist.
@@ -101,7 +103,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 		s.radarr.Allow = s.mayWrite
@@ -143,7 +145,6 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	s.checkSettings(serverWide(ctx))
 	titles := s.resolve(ctx, items)
 	s.log.Info("read the watchlist", "titles", len(titles))
-	s.noteWatchlist(titles)
 	lib, err := s.library(ctx)
 	if err != nil {
 		return false, err

@@ -43,6 +43,11 @@
 {{define "bottom"}}</main>
 </div>
 </div>
+<dialog class="modal" id="ask" aria-labelledby="ask-title"><div class="modal-body">
+<header><h2 id="ask-title"></h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p></p>
+<div class="end"><button type="button" class="btn btn-primary"></button><button type="button" class="btn btn-secondary modal-close-too">Cancel</button></div>
+</div></dialog>
 <nav class="tabs" aria-label="Main"><ul class="nav">{{template "nav" .}}</ul></nav>
 </body>
 </html>
@@ -83,9 +88,9 @@
 <p class="quiet">{{.About}}</p>
 <p class="quiet">{{.Reason}}</p>
 <form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
-{{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add" aria-label="{{.Add}} {{.Name}}">{{.Add}}</button>{{end}}
-{{if not .ToCome}}<button class="btn-icon" name="answer" value="seen" aria-label="Seen it: {{.Name}}" title="Seen it">{{icon "eye"}}</button>{{end}}
-<button class="btn-icon" name="answer" value="no" aria-label="Not interested in {{.Name}}" title="Not interested">{{icon "thumbs-down"}}</button>
+{{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add" aria-label="{{.Add}} {{.Name}}"{{with asks (or (and .ToCome "wait") "add") .Name (eq .Add "Stream")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{.Add}}</button>{{end}}
+{{if not .ToCome}}<button class="btn-icon" name="answer" value="seen" aria-label="Seen it: {{.Name}}" title="Seen it"{{with asks "seen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}</button>{{end}}
+<button class="btn-icon" name="answer" value="no" aria-label="Not interested in {{.Name}}" title="Not interested"{{with asks "no" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}</button>
 </form>
 </li>
 {{end}}</ul>
@@ -109,7 +114,7 @@
 <header class="section-top"><h2>Needs a look</h2></header>
 <ul class="card troubles">
 {{range .Troubles}}<li><details data-key="trouble {{.Key}}"><summary>{{icon "triangle-alert"}}<span>{{.Says}}</span></summary>
-<p>{{.Stops}}</p>{{range .Details}}<p>{{.}}</p>{{end}}{{if .Path}}<p><a href="{{.Path}}">Open {{.Title}}</a></p>{{end}}</details></li>
+<p>{{.Stops}}</p>{{range .Details}}<p>{{.}}</p>{{end}}{{if .Path}}<p><a href="{{.Path}}">Open {{.Title}}</a></p>{{end}}{{range .Fixes}}<p><a href="{{.Path}}">{{.Name}}</a></p>{{end}}</details></li>
 {{end}}</ul>
 </section>{{end}}
 {{if .Any}}<section>
@@ -146,7 +151,7 @@
 <header class="section-top"><h2>Can't be found yet</h2></header>
 {{range .Needs}}<div class="card need">
 <h3>{{.What}} <a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3><p>{{.Why}}</p>
-{{if not .NotLive}}<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
+{{if not .NotLive}}<form method="post" action="/search"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="Search now for {{.Title}}"{{with asks "search" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "search"}}Search now</button></form>{{end}}
 </div>
 {{end}}{{if .Stuck}}<p><a href="/titles?show=looking">{{.Stuck}} more can't be found</a></p>{{end}}
 </section>{{end}}
@@ -168,25 +173,32 @@
 <h1>Titles</h1>
 {{template "notices" .}}
 <form class="find-box" method="get" action="/titles" role="search">{{icon "search"}}<label class="sr-only" for="find">Find a title</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Find a title, or something new" enterkeyhint="search">
-{{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}{{with .Filter.Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}</form>
-{{if .Any}}<nav class="chips" aria-label="Show">
-{{range .States}}{{if or .Titles .On}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}} <span>{{.Titles}}</span></a>
-{{end}}{{end}}{{range .Kinds}}<a class="kind" href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
+{{with .Filter.In}}<input type="hidden" name="in" value="{{.}}">{{end}}{{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}{{with .Filter.Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}</form>
+{{if .Any}}<nav class="switch" aria-label="Section">
+{{range .Ins}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}} <span>{{.Titles}}</span></a>
 {{end}}</nav>
-<section>
-<header class="{{if .Filter.Find}}section-top{{else}}sr-only{{end}}"><h2>{{.Heading}}</h2></header>
+<nav class="chips" aria-label="Show">
+{{range .States}}{{if or .Titles .On}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}} <span>{{.Titles}}</span></a>
+{{end}}{{end}}<span class="kinds">{{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
+{{end}}</span></nav>
+{{range .Parts}}<section class="titles-part" id="{{.In}}">
+<header class="section-top"><h2>{{.Name}} <span class="count">{{.Titles}}</span></h2><span class="quiet">{{.About}}</span></header>
 {{if .List}}<ul class="rows wide">
 {{range .List}}<li>
-{{template "poster" .}}
+{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span></div>{{else}}{{template "poster" .}}{{end}}
 <div>
-<h3><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
+<h3>{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</h3>
 <p class="status {{.Tone}}">{{.Where}}</p>
-{{if .Useful}}<form method="post" action="/search"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="Search now for {{.Title}}">{{icon "search"}}Search now</button></form>{{end}}
-{{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
+{{with .About}}<p class="quiet">{{.}}</p>{{end}}
+{{with .Fix}}<p class="title-actions"><a class="btn btn-secondary" href="{{.}}">{{icon "wrench"}}Fix<span class="sr-only"> this download</span></a></p>{{end}}
+{{if .Useful}}<form method="post" action="/search"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="Search now for {{.Title}}"{{with asks "search" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "search"}}Search now</button></form>{{end}}
+{{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}"{{with asks "again" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 </div>
 </li>
-{{end}}</ul>{{else}}<p>No titles match. <a href="{{.Wider}}">Show all titles</a></p>{{end}}
+{{end}}</ul>
+{{if .All}}<p class="see-all"><a href="{{.All}}">See all {{.Titles}}</a></p>{{end}}{{else}}<p class="quiet">No titles here{{if or $.Filter.Show $.Filter.Kind $.Filter.Find}} match. <a href="{{$.Wider}}">Show all</a>{{else}} yet.{{end}}</p>{{end}}
 </section>
+{{end}}
 {{else if not .New}}{{template "none"}}{{end}}
 {{with .New}}<section id="new" data-from="{{.}}"><header class="section-top"><h2>Add something new</h2><span class="quiet" role="status"></span></header><p class="none"><a href="{{.}}">Search beyond your titles</a></p></section>{{end}}
 {{with .Checked}}<p class="foot">{{.}}</p>{{end}}
@@ -214,7 +226,7 @@
 
 {{/* The buttons that add a title that a search turned up. */}}
 {{define "take"}}
-<form method="post" action="/new"><input type="hidden" name="kind" value="{{.Offer.Kind}}"><input type="hidden" name="id" value="{{.Offer.TMDB}}"><input type="hidden" name="filter" value="{{$.Query}}"><button class="btn btn-primary" name="do" value="stream" aria-label="{{$.Add}} {{.Offer.Title}}">{{if $.Streams}}{{icon "play"}}{{else}}{{icon "plus"}}{{end}}{{$.Add}}</button></form>
+<form method="post" action="/new"><input type="hidden" name="kind" value="{{.Offer.Kind}}"><input type="hidden" name="id" value="{{.Offer.TMDB}}"><input type="hidden" name="filter" value="{{$.Query}}"><button class="btn btn-primary" name="do" value="stream" aria-label="{{$.Add}} {{.Offer.Title}}"{{with asks "add" .Offer.Title $.Streams}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{if $.Streams}}{{icon "play"}}{{else}}{{icon "plus"}}{{end}}{{$.Add}}</button></form>
 {{with .Offer}}{{if .KeepsIn}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep-{{$.N}}" aria-label="Keep {{.Title}}">{{icon "heart"}}Keep</button>
 <dialog class="modal" id="keep-{{$.N}}" aria-labelledby="keep-title-{{$.N}}"><div class="modal-body">
 <header><h2 id="keep-title-{{$.N}}">Keep {{.Title}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
@@ -241,9 +253,9 @@
 {{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
 {{with .Reason}}<p class="quiet">{{.}}</p>{{end}}
 {{with .Pick}}<form method="post" action="/for-you" class="title-actions"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
-{{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add">{{.Add}}</button>{{end}}
-{{if not .ToCome}}<button class="btn btn-secondary" name="answer" value="seen">{{icon "eye"}}Seen it</button>{{end}}
-<button class="btn btn-secondary" name="answer" value="no">{{icon "thumbs-down"}}Not interested</button></form>{{end}}
+{{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add"{{with asks (or (and .ToCome "wait") "add") .Name (eq .Add "Stream")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{.Add}}</button>{{end}}
+{{if not .ToCome}}<button class="btn btn-secondary" name="answer" value="seen"{{with asks "seen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}Seen it</button>{{end}}
+<button class="btn btn-secondary" name="answer" value="no"{{with asks "no" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}Not interested</button></form>{{end}}
 {{with .Offer}}{{if not (or .Asked .NotLive)}}<div class="title-actions">{{template "take" (offered . $.Filter.Query $.Add $.Streams 0)}}</div>{{end}}{{end}}
 </div>
 </section>
@@ -275,11 +287,11 @@
 {{template "info" .Info}}
 {{with .Keep}}<p class="status {{.Tone}}">{{.Text}}</p><p class="quiet">{{$.KeepSays}}</p>{{end}}
 {{range .More}}<p class="quiet">{{.}}</p>{{end}}
-{{if and .Known (not .Swap)}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
+{{if and .Known (not .Swap) (not .IsKept)}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
 {{with .Swap}}{{with .Text}}<p class="status {{$.Swap.Tone}}">{{.}}</p>{{end}}{{with .Rows}}<ul class="swapping" aria-label="The swap">{{range .}}<li><span>{{.Name}}</span><span class="status {{.Tone}}">{{.Text}}</span></li>{{end}}</ul>{{end}}{{end}}
-{{if and (not .NotLive) (or .CanSearch .Again .CanSwap .Swap .Starts .Rest .KeepsIn)}}<div class="title-actions">
-{{if .CanSearch}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary">{{icon "search"}}Search now</button></form>{{end}}
-{{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary">{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
+{{if and (not .NotLive) (or (and (not .IsKept) (or .CanSearch .Again)) .CanSwap .Swap .Starts .Rest .KeepsIn)}}<div class="title-actions">
+{{if and .CanSearch (not .IsKept)}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary"{{with asks "search" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "search"}}Search now</button></form>{{end}}
+{{if and .Again (not .IsKept)}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary"{{with asks "again" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 {{if .Starts}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="start-from">{{icon "play"}}Start from</button>
 <dialog class="modal" id="start-from" aria-labelledby="start-from-title"><div class="modal-body">
 <header><h2 id="start-from-title">Start from</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
@@ -305,7 +317,7 @@
 {{if .Streams}}<p>You can go on watching the stream until you delete it in Plex.</p>{{end}}
 {{template "space" .Space}}
 <button class="btn btn-primary">Keep in {{.KeepsIn}}</button></form></div></dialog>{{end}}
-{{with .Swap}}{{if and .Button (not $.NotLive)}}<form method="post" action="/swap/stop"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}"><button class="btn btn-secondary">{{icon "x"}}{{.Button}}</button></form>{{end}}{{end}}
+{{with .Swap}}{{if and .Button (not $.NotLive)}}<form method="post" action="/swap/stop"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}"><button class="btn btn-secondary"{{with asks .Asks $.Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "x"}}{{.Button}}</button></form>{{end}}{{end}}
 {{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap">{{icon "repeat-2"}}Swap</button>
 <dialog class="modal" id="swap" aria-labelledby="swap-title" data-from="/swap/{{.Kind}}/{{.ID}}"><div class="modal-body">
 <header><h2 id="swap-title">{{if .Seasons}}Swap for a better copy{{else}}Swap for another copy{{end}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
@@ -316,6 +328,18 @@
 {{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
 </div>
 </section>
+{{if .Waiting}}<section>
+<header class="section-top"><h2>{{if eq (len .Waiting) 1}}Download{{else}}Downloads{{end}}</h2></header>
+<ul class="card waiting">
+{{range $i, $w := .Waiting}}<li>
+<div><h3>{{or .Of $.Title}}</h3><p class="status {{.Tone}}">{{.Text}}</p>
+{{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
+{{with .Failed}}<p class="short">{{.}}</p>{{end}}<p class="quiet name">{{.Name}}</p></div>
+<div class="title-actions">{{with .Fix}}<a class="btn btn-primary" href="{{.}}">{{icon "wrench"}}Fix</a>{{else}}{{if .CanCancel}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="remove-{{$i}}" aria-label="Cancel the download of {{or .Of $.Title}}">{{icon "x"}}Cancel</button>
+{{template "remove" (removal $w $.ID "title" $i)}}{{end}}{{end}}</div>
+</li>
+{{end}}</ul>
+</section>{{end}}
 {{if .Seasons}}<section>
 <header class="section-top"><h2>Episodes</h2>{{if .Starts}}<span class="quiet needs-script">Pick one to start from it</span>{{end}}</header>
 <div class="episodes{{if .Rest}} more-to-get{{end}}">
@@ -346,18 +370,18 @@
 {{define "swap"}}<div class="offer" data-title="{{.Title}}"{{if .Looking}} data-looking{{end}}>
 {{if .Looking}}<div class="wait"><progress class="meter"{{if gt .Of 1}} value="{{.Done}}" max="{{.Of}}"{{end}} aria-label="Searching"></progress><p class="says">{{.Wait}}</p><p>You can close this and come back.</p></div>
 {{else if .Problem}}<div class="wait"><p class="says" role="alert">{{.Problem}}</p></div>
-{{else}}<form class="picks" method="post" action="/swap"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="scope" value="{{.Scope}}"><input type="hidden" name="episode" value="{{.Around}}">
+{{else}}<form class="picks" method="post" action="{{if .Fix}}/fix/copy{{else}}/swap{{end}}">{{if .Fix}}<input type="hidden" name="hash" value="{{.Fix}}">{{else}}<input type="hidden" name="from" value="title">{{end}}<input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="scope" value="{{.Scope}}"><input type="hidden" name="episode" value="{{.Around}}">
 <div class="intro">{{if .Seasons}}<div class="does"><p><b>{{.Does}}</b><small>{{.Says}}</small></p><button type="button" class="link" data-scopes>Change</button></div>{{else}}<p>{{.Have}}</p>{{end}}
-{{with .Warning}}<p class="short">{{.}}</p>{{end}}{{if .DryRun}}<p>This is a dry run, so nothing is swapped.</p>{{end}}</div>
+{{with .Warning}}<p class="short">{{.}}</p>{{end}}{{if .DryRun}}<p>This is a dry run, so nothing is {{if .Fix}}downloaded{{else}}swapped{{end}}.</p>{{end}}</div>
 {{if .Copies}}<ul class="copies">
 {{range $i, $c := .Copies}}{{if .Heading}}<li><h3>Your rules turn these down</h3></li>{{end}}
 <li><label><input type="radio" name="choice" value="{{.ID}}" data-does="{{.Does}}" data-says="{{.Says}}"{{if .Best}} checked{{end}} required><span><b>{{.Name}}</b>{{if .Best}}<span class="best">Best match</span>{{end}}</span><span class="size">{{.Size}}</span><small>{{.About}}</small>{{with .Against}}<small class="why">{{.}}</small>{{end}}<small>{{.Release}}</small></label>
 {{if .Parts}}<ul class="parts">{{range .Parts}}<li><span>{{.Name}}<small>{{.About}}</small></span><span class="size" data-bytes="{{.Bytes}}">{{.Size}}</span>{{if .Others}}<button type="button" class="link" aria-label="Change {{.Name}}">Change</button><select name="season-{{.Season}}" aria-label="Pack for {{.Name}}" hidden>{{range .Others}}<option value="{{.ID}}" data-bytes="{{.Bytes}}">{{.Name}}</option>{{end}}</select>{{end}}</li>{{end}}</ul>{{end}}</li>
 {{end}}</ul>
-<div class="end"><label class="tick"><input type="checkbox" name="never" value="yes"><span>Never pick my current copy again</span></label>
-<button class="btn btn-primary">{{if .Seasons}}Swap{{else}}Swap to this copy{{end}}</button>
-{{if .NoneGood}}<button class="btn btn-secondary" formaction="/swap/look" formnovalidate>Keep looking for a better one</button>{{end}}</div>
-{{else}}<div class="wait"><p class="says"><b>There's no other copy right now</b></p><p>Yours stays where it is. supervisarr can keep looking, and swap it when one turns up.</p><button class="btn btn-primary" formaction="/swap/look">Keep looking</button></div>{{end}}
+<div class="end"><label class="tick"><input type="checkbox" name="never" value="yes"><span>Never pick {{if .Fix}}the copy that didn't work{{else}}my current copy{{end}} again</span></label>
+<button class="btn btn-primary">{{if .Fix}}Get this copy{{else if .Seasons}}Swap{{else}}Swap to this copy{{end}}</button>
+{{if .NoneGood}}<button class="btn btn-secondary" formaction="{{if .Fix}}/fix/looking{{else}}/swap/look{{end}}" formnovalidate>Keep looking for a better one</button>{{end}}</div>
+{{else}}<div class="wait"><p class="says"><b>There's no other copy right now</b></p><p>{{if .Fix}}supervisarr can keep looking, and get one when it turns up. The download stays until then.{{else}}Yours stays where it is. supervisarr can keep looking, and swap it when one turns up.{{end}}</p><button class="btn btn-primary" formaction="{{if .Fix}}/fix/looking{{else}}/swap/look{{end}}">Keep looking</button></div>{{end}}
 </form>{{end}}
 {{if and .Seasons (not .Problem)}}<form class="scopes" method="get" hidden data-title="What should it replace?"><input type="hidden" name="episode" value="{{.Around}}">
 <ul class="scope">
@@ -368,6 +392,57 @@
 </ul>
 <div class="end"><button class="btn btn-primary">Show copies</button></div></form>{{end}}
 </div>{{end}}
+
+{{/* Asks before a download is removed. */}}
+{{define "remove"}}<dialog class="modal alone" id="remove-{{.N}}" aria-labelledby="remove-title-{{.N}}"><div class="modal-body">
+<header><h2 id="remove-title-{{.N}}">{{if .Refused}}Remove this download?{{else}}Cancel this download?{{end}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p>{{if .Refused}}Its files are deleted.{{else}}It stops, and what's there of it is deleted.{{end}} Nothing you can watch now is touched, and no new search starts.</p>
+<form method="post" action="/fix/remove">{{with .From}}<input type="hidden" name="from" value="{{.}}">{{end}}<input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="hash" value="{{.Hash}}"><input type="hidden" name="id" value="{{.ID}}">
+<label class="tick"><input type="checkbox" name="never" value="yes"><span>Never pick this copy again<small>Without this, {{.App}} may download the same copy again later if it still wants it.</small></span></label>
+<button class="btn btn-danger">{{if .Refused}}Remove download{{else}}Cancel download{{end}}</button></form>
+</div></dialog>{{end}}
+
+{{define "fix"}}{{template "head" .Heading}}{{template "frame" "Titles"}}
+<p class="back"><a href="{{.Back}}">{{icon "arrow-left"}}{{.BackTo}}</a></p>
+{{template "notices" .}}
+<h1>{{.Heading}}</h1>
+{{if .Working}}<p class="lead">{{.App}} is adding the files as you matched them. That can take a few minutes.</p>
+{{else if not .Refused}}<p class="lead">This download is still on its way, so there is nothing to fix.</p>
+{{else}}<p class="lead">This finished downloading, but {{.App}} couldn't add it.</p>
+{{with .Failed}}<p class="short" role="alert">{{.}}</p>{{end}}
+<dl class="facts fix-facts"><div><dt>{{.App}} says</dt><dd>{{.Says}}</dd></div>{{with .Of}}<div><dt>Meant to be</dt><dd>{{.}}</dd></div>{{end}}<div><dt>Download</dt><dd>{{.Name}}</dd></div></dl>
+{{if .Titles}}<section class="card fix-part">
+<h2>Which title is it?</h2>
+<form method="get" action="/fix/{{.Kind}}/{{.Hash}}"><label for="which">{{.App}} can't tell, so pick it here first. If it isn't in the list, add it to {{.App}} before you go on.</label>
+<div class="pick"><select id="which" name="title" required><option value="">Pick a {{if .Film}}film{{else}}show{{end}}</option>{{range .Titles}}<option value="{{.ID}}"{{if eq .ID $.ID}} selected{{end}}>{{.Title}}</option>{{end}}</select><button class="btn {{if .Chosen}}btn-secondary{{else}}btn-primary{{end}}">Use this title</button></div></form>
+</section>{{end}}
+{{if .ID}}<section class="card fix-part">
+<h2>Match the files</h2>
+{{if .Problem}}<p>{{.Problem}}</p>{{else}}<p>{{if .Film}}Pick the file that is the film.{{else if .Unsure}}{{if .Matched}}supervisarr could match {{.Matched}} of the {{len .Files}} files. Pick an episode for the rest, or leave them out.{{else}}supervisarr can't tell which episode each file is. Pick them here.{{end}}{{else}}This is what supervisarr thinks each file is. Change any that are wrong.{{end}}</p>
+<form method="post" action="/fix/match"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="hash" value="{{.Hash}}"><input type="hidden" name="id" value="{{.ID}}">
+<ol class="files">
+{{range $f := .Files}}<li><label for="{{.Field}}">{{.Name}}{{with .Size}} <small>{{.}}</small>{{end}}</label>
+<select id="{{.Field}}" name="{{.Field}}"><option value="">Leave out</option>{{if $.Film}}<option value="0"{{if .For}} selected{{end}}>This is the film</option>{{else}}{{with .Pair}}<option value="{{.ID}}" selected>{{.Name}}</option>{{end}}{{range $.Choices}}<option value="{{.ID}}"{{if eq (print .ID) $f.For}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select></li>
+{{end}}</ol>
+<button class="btn btn-primary" data-asks="Add these files to {{.Title}}?" data-tells="{{.App}} puts them in your library as you matched them. If you already have one of them, this copy takes its place. Files you left out aren't added.">Add to {{.Title}}</button></form>{{end}}
+</section>{{end}}
+{{if .CanReplace}}<section class="card fix-part">
+<h2>Try another copy</h2>
+<p>{{if .Looking}}supervisarr is looking for another copy already. You can also pick one yourself.{{else}}See what else there is, and pick one to download in place of this.{{end}}</p>
+<div class="title-actions"><button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap">{{icon "repeat-2"}}See other copies</button></div>
+<dialog class="modal" id="swap" aria-labelledby="swap-title" data-from="/fix/{{.Kind}}/{{.Hash}}/copies"><div class="modal-body">
+<header><h2 id="swap-title">Try another copy</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p class="sr-only" role="status"></p>
+<div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Asking your indexers. This can take up to a minute.</p></div></div>
+</div></dialog>
+</section>{{end}}
+<section class="card fix-part">
+<h2>Remove the download</h2>
+<p>Deletes the files, and doesn't look for anything else.</p>
+<div class="title-actions"><button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="remove-0">{{icon "trash-2"}}Remove</button></div>
+{{template "remove" (removal .Down .RemoveID "" 0)}}
+</section>{{end}}
+{{template "bottom" "Titles"}}{{end}}
 
 {{define "failed"}}{{template "top" .Tab}}
 <div class="card empty" id="failed">{{icon "triangle-alert"}}<h1>{{.What}}</h1><p>{{template "words" .Instead}}</p><a class="btn btn-secondary" href="{{.Path}}">{{.Link}}</a></div>

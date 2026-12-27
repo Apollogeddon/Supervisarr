@@ -248,6 +248,8 @@ func where(t supervisor.TitleStatus, only supervisor.State, now time.Time) strin
 func whereKept(t supervisor.KeptTitle, now time.Time) (text, colour string) {
 	show := t.Kind == "series"
 	switch {
+	case t.OnlyPlex:
+		return "Only in Plex", "tone-wait"
 	case t.Keeping:
 		return keepingPill.Text, keepingPill.Tone
 	case t.State == supervisor.Coming:

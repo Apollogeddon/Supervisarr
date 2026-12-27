@@ -1,7 +1,7 @@
 // Keeps the page current. It waits while the page is hidden or something on it has the focus, so
 // nothing moves under the reader's hands. What a reader just opened keeps the focus, and is let through.
 const main = document.getElementById("main");
-const busy = () => document.hidden || main.querySelector("dialog[open]") || main.contains(document.activeElement) && !document.activeElement.matches("summary") || !getSelection().isCollapsed;
+const busy = () => document.hidden || document.querySelector("dialog[open]") || main.contains(document.activeElement) && !document.activeElement.matches("summary") || !getSelection().isCollapsed;
 
 // Shows a page's new content, with each shelf still scrolled to where it was.
 function show(next) {
@@ -92,6 +92,30 @@ main.addEventListener("click", (event) => {
     return dialog.showModal();
   }
   if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();
+});
+
+// Asks before a button does something. The answer sends the form as if nothing had come in between.
+const ask = document.getElementById("ask");
+let sure;
+document.addEventListener("submit", (event) => {
+  const button = event.submitter;
+  if (!button?.dataset.asks || button === sure) return;
+  event.preventDefault();
+  event.stopPropagation();
+  ask.querySelector("h2").textContent = button.dataset.asks;
+  ask.querySelector("p").textContent = button.dataset.tells;
+  const yes = ask.querySelector(".btn-primary");
+  yes.textContent = button.title || button.textContent.trim();
+  yes.onclick = () => {
+    ask.close();
+    sure = button;
+    button.form.requestSubmit(button);
+    sure = undefined;
+  };
+  ask.showModal();
+}, true);
+ask.addEventListener("click", (event) => {
+  if (event.target === ask || event.target.closest(".modal-close, .modal-close-too")) ask.close();
 });
 
 // Fills the swap dialog with other copies, asking again for as long as they're searched for. Only the last

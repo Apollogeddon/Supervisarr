@@ -278,7 +278,7 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 		return err
 	}
 	for _, d := range downloads {
-		if !d.stalled || d.id == 0 || offline && !d.refused {
+		if !d.stalled || d.id == 0 || offline && !d.refused || s.fixState(d.kind, d.hash).working {
 			continue
 		}
 		ctx := s.forTitle(ctx, d.kind, d.about)

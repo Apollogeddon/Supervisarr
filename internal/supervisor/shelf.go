@@ -1,10 +1,13 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
@@ -12,10 +15,10 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
-// KeptTitle is a title of the user's that Radarr or Sonarr looks after, and not supervisarr.
+// KeptTitle is a title that supervisarr doesn't manage: one that Radarr or Sonarr looks after, or that is only in Plex.
 type KeptTitle struct {
 	Kind  string
-	ID    int
+	ID    int // 0 for one that is only in Plex
 	Title string
 	Added time.Time
 	// State is Ready with a file, Coming with a download, Unaired before it's out, and Looking otherwise.
@@ -24,105 +27,83 @@ type KeptTitle struct {
 	Next *time.Time
 	// Missing is how many episodes a show lacks of those that Sonarr is to have.
 	Missing int
-	Keeping bool // the user asked to keep it, and nothing has been downloaded for good yet
-	Idle    bool // its app doesn't look for it
+	Files   int // episodes that are here
+	Size    int64
+	Quality string // of a film
+	Keeping bool   // the user asked to keep it, and nothing has been downloaded for good yet
+	Idle    bool   // its app doesn't look for it
+	// OnlyPlex means that neither app has it.
+	OnlyPlex bool
 }
 
-// noteWatchlist remembers what is on the watchlist, by the IDs that TMDB and TVDB have it under.
-func (s *Supervisor) noteWatchlist(titles []title) {
-	on := map[titleKey]bool{}
-	for _, t := range titles {
-		kind := kindFilm
-		if t.Type == plex.Show {
-			kind = kindShow
-		}
-		if t.id != 0 {
-			on[titleKey{kind, t.id}] = true
-		}
+// Has reports whether the title, or any episode of it, is in a state.
+func (t KeptTitle) Has(state State) bool {
+	switch state {
+	case Ready:
+		return t.State == Ready || t.Files > 0
+	case Looking:
+		return t.State == Looking || t.Missing > 0 && t.State != Coming
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.watchlist = on
+	return t.State == state
 }
 
-// KeptTitles returns the titles on the watchlist, or that the user asked to keep, that aren't
-// supervisarr's. Until the first pass has read the watchlist it knows only the second. It may return
-// some along with an error, as when only one of the apps answers.
+// KeptTitles returns every title that isn't one of supervisarr's, with those that are only in Plex last. It may
+// return some along with an error, as when only one of the apps answers.
 func (s *Supervisor) KeptTitles(ctx context.Context) ([]KeptTitle, error) {
-	s.mu.Lock()
-	on := s.watchlist
-	s.mu.Unlock()
 	keeps, err := s.store.Keeps(ctx)
 	if err != nil {
 		return nil, err
 	}
-	decisions, err := s.Decisions(ctx, recentDecisions)
-	if err != nil {
-		return nil, err
-	}
-	asked := map[about]bool{}
-	for _, d := range decisions {
-		if d.Action == "keep" && !d.DryRun {
-			asked[about{d.Kind, d.Title}] = true
-		}
-	}
-	// wanted reports whether a title is one of the user's, and isn't supervisarr's.
-	wanted := func(kind string, d arr.Details, ours bool) bool {
-		known := d.TMDB
-		if kind == kindShow {
-			known = d.TVDB
-		}
-		return !ours && (on[titleKey{kind, known}] || asked[about{kind, d.Title}])
-	}
-	var out []KeptTitle
-	var errs []error
+	var films, shows []KeptTitle
+	var allFilms, allShows []arr.Details
+	var filmsErr, showsErr error
+	var both sync.WaitGroup
 	if s.radarr != nil {
-		films, err := s.keptFilms(ctx, wanted, keeps)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("radarr: %w", err))
-		}
-		out = append(out, films...)
+		both.Go(func() { films, allFilms, filmsErr = s.keptFilms(ctx, keeps) })
 	}
 	if s.sonarr != nil {
-		shows, err := s.keptShows(ctx, wanted, keeps)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("sonarr: %w", err))
-		}
-		out = append(out, shows...)
+		both.Go(func() { shows, allShows, showsErr = s.keptShows(ctx, keeps) })
 	}
+	both.Wait()
+	out := slices.Concat(films, shows)
 	slices.SortStableFunc(out, func(a, b KeptTitle) int { return b.Added.Compare(a.Added) })
-	return out, errors.Join(errs...)
+	only := s.onlyInPlex(ctx, map[string][]arr.Details{kindFilm: allFilms, kindShow: allShows}, map[string]bool{kindFilm: filmsErr == nil, kindShow: showsErr == nil})
+	if filmsErr != nil {
+		filmsErr = fmt.Errorf("radarr: %w", filmsErr)
+	}
+	if showsErr != nil {
+		showsErr = fmt.Errorf("sonarr: %w", showsErr)
+	}
+	return append(out, only...), errors.Join(filmsErr, showsErr)
 }
 
-type wants func(kind string, d arr.Details, ours bool) bool
-
-func (s *Supervisor) keptFilms(ctx context.Context, wanted wants, keeps map[string]store.Keep) ([]KeptTitle, error) {
+func (s *Supervisor) keptFilms(ctx context.Context, keeps map[string]store.Keep) (out []KeptTitle, all []arr.Details, err error) {
 	tag, err := s.radarr.Tag(ctx, s.cfg.Watchlist.Tag)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	movies, err := s.radarr.Movies(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	movies = slices.DeleteFunc(movies, func(m arr.Movie) bool {
-		return !wanted(kindFilm, m.Details, managed(m.Tags, tag))
-	})
+	for _, m := range movies {
+		all = append(all, m.Details)
+	}
+	movies = slices.DeleteFunc(movies, func(m arr.Movie) bool { return managed(m.Tags, tag) })
 	var queued arr.Queue
 	if slices.ContainsFunc(movies, func(m arr.Movie) bool { return !m.HasFile }) {
 		if queued, err = s.radarr.QueuedMovies(ctx); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	var out []KeptTitle
 	for _, m := range movies {
-		t := KeptTitle{Kind: kindFilm, ID: m.ID, Title: m.Title, Added: m.Added, State: Looking, Idle: !m.Monitored}
+		t := KeptTitle{Kind: kindFilm, ID: m.ID, Title: m.Title, Added: m.Added, State: Looking, Idle: !m.Monitored, Size: m.Size, Quality: m.File.Quality.Quality.Name}
 		// Until it's handed over, any file is its stream.
 		_, t.Keeping = keeps[s.key(s.forTitle(ctx, kindFilm, m.Details), kindFilm, m.ID)]
 		switch {
 		case m.HasFile:
 			t.State = Ready
-		case queued.Has(m.ID):
+		case s.onItsWay(kindFilm, queued, m.ID):
 			t.State = Coming
 		case !m.IsAvailable:
 			t.State = Unaired
@@ -132,35 +113,41 @@ func (s *Supervisor) keptFilms(ctx context.Context, wanted wants, keeps map[stri
 		}
 		out = append(out, t)
 	}
-	return out, nil
+	return out, all, nil
 }
 
-func (s *Supervisor) keptShows(ctx context.Context, wanted wants, keeps map[string]store.Keep) ([]KeptTitle, error) {
+// onItsWay reports whether something is, that the user didn't just remove.
+func (s *Supervisor) onItsWay(kind string, queued arr.Queue, id int) bool {
+	d, ok := queued[id]
+	return ok && !s.dealtWith(kind, d.Hash, s.now())
+}
+
+func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep) (out []KeptTitle, all []arr.Details, err error) {
 	tag, err := s.sonarr.Tag(ctx, s.cfg.Watchlist.Tag)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	shows, err := s.sonarr.Series(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	shows = slices.DeleteFunc(shows, func(sh arr.Series) bool {
-		return !wanted(kindShow, sh.Details, managed(sh.Tags, tag))
-	})
+	for _, sh := range shows {
+		all = append(all, sh.Details)
+	}
+	shows = slices.DeleteFunc(shows, func(sh arr.Series) bool { return managed(sh.Tags, tag) })
 	missing := func(sh arr.Series) int { return max(sh.Statistics.Wanted-sh.Statistics.Files, 0) }
 	coming := map[int]bool{}
 	if slices.ContainsFunc(shows, func(sh arr.Series) bool { return missing(sh) > 0 }) {
 		queued, err := s.sonarr.QueuedEpisodes(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		for _, d := range queued {
-			coming[d.Series] = true
+		for id, d := range queued {
+			coming[d.Series] = coming[d.Series] || s.onItsWay(kindShow, queued, id)
 		}
 	}
-	var out []KeptTitle
 	for _, sh := range shows {
-		t := KeptTitle{Kind: kindShow, ID: sh.ID, Title: sh.Title, Added: sh.Added, State: Unaired, Missing: missing(sh), Idle: !sh.Monitored}
+		t := KeptTitle{Kind: kindShow, ID: sh.ID, Title: sh.Title, Added: sh.Added, State: Unaired, Missing: missing(sh), Files: sh.Statistics.Files, Size: sh.Statistics.Size, Idle: !sh.Monitored}
 		_, t.Keeping = keeps[s.key(s.forTitle(ctx, kindShow, sh.Details), kindShow, sh.ID)]
 		if at := sh.NextAiring; at != nil && at.After(s.now()) {
 			t.Next = at
@@ -175,5 +162,79 @@ func (s *Supervisor) keptShows(ctx context.Context, wanted wants, keeps map[stri
 		}
 		out = append(out, t)
 	}
-	return out, nil
+	return out, all, nil
+}
+
+const (
+	// plexEvery is how often Plex is asked for everything it has, which can be a lot.
+	plexEvery = 10 * time.Minute
+	// plexTakes is how long the page waits for that.
+	plexTakes = 5 * time.Second
+)
+
+// inPlex is what the server had at some time, by kind.
+type inPlex struct {
+	at  time.Time
+	has map[string][]plex.Held
+}
+
+// contents returns everything on the Plex server, or what there was at the last look when it doesn't answer.
+func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
+	s.mu.Lock()
+	last := s.onServer
+	s.mu.Unlock()
+	if !last.at.IsZero() && s.now().Sub(last.at) < plexEvery {
+		return last.has
+	}
+	ctx, cancel := context.WithTimeout(ctx, plexTakes)
+	defer cancel()
+	now := inPlex{at: s.now(), has: map[string][]plex.Held{}}
+	libraries, err := s.plex.Libraries(ctx)
+	for _, l := range libraries {
+		kind := map[string]string{plex.Movie: kindFilm, plex.Show: kindShow}[l.Type]
+		if kind == "" || err != nil {
+			continue
+		}
+		var held []plex.Held
+		held, err = s.plex.Contents(ctx, l)
+		now.has[kind] = append(now.has[kind], held...)
+	}
+	if err != nil {
+		s.log.Debug("could not list what Plex has", "err", err)
+		now.has = last.has // and it isn't asked again right away
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onServer = now
+	return now.has
+}
+
+// onlyInPlex returns what Plex has of the kinds that are known, and the apps don't.
+func (s *Supervisor) onlyInPlex(ctx context.Context, theirs map[string][]arr.Details, known map[string]bool) []KeptTitle {
+	has := s.contents(ctx)
+	var out []KeptTitle
+	for _, kind := range []string{kindFilm, kindShow} {
+		if !known[kind] {
+			continue
+		}
+		ids, names, seen := map[int]bool{}, map[string]bool{}, map[string]bool{}
+		for _, d := range theirs[kind] {
+			ids[appID(kind, d)], names[plain(d.Title)] = true, true
+		}
+		for _, h := range has[kind] {
+			tmdb, tvdb := h.IDs()
+			id := tmdb
+			if kind == kindShow {
+				id = tvdb
+			}
+			name := fmt.Sprintf("%s %d", plain(h.Title), h.Year)
+			if !h.Playable() || seen[name] || id != 0 && ids[id] || id == 0 && names[plain(h.Title)] {
+				continue
+			}
+			seen[name] = true
+			out = append(out, KeptTitle{Kind: kind, Title: h.Title, State: Ready, OnlyPlex: true})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b KeptTitle) int { return cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)) })
+	return out
 }
