@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.19.0...v0.19.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* never lose a copy when a swap goes wrong, and find downloads whose answer was lost ([#55](https://github.com/Apollogeddon/Supervisarr/issues/55)) ([50d7bc8](https://github.com/Apollogeddon/Supervisarr/commit/50d7bc84855eb15854e384816ebdd44749bef693))
+
 ## [0.19.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.18.0...v0.19.0) (2026-12-27)
 
 
