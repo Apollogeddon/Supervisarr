@@ -369,6 +369,7 @@ func TestGoesOnPastASwapThatCantBeRead(t *testing.T) {
 		"cut short":  {`{"Kind": "series", "Par`, true}, // so nobody knows
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			l := newLiving(t, false, true, map[int]string{101: "old"})
 			l.named(101)
 			l.sends("new", 1, []int{101}, "new/101.mkv")

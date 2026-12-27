@@ -45,4 +45,4 @@ Home Assistant can also hear when a title is ready to watch, or stuck for two da
 
 ## Health check
 
-`GET /healthz` on port 8787 needs no login. It returns 503 once the last good pass is too long ago.
+`GET /healthz` on port 8787 needs no login. It returns 503 once the last good pass is too long ago. The image checks it for Docker by itself, with `supervisarr -healthcheck`.
