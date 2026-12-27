@@ -32,7 +32,13 @@ const (
 	maxLiked    = 60
 	maxListed   = 30
 	maxDisliked = 20
-	maxLibrary  = 150
+	// Titles by the same people are asked for by fewer, as each takes two requests more. They come on
+	// top of maxLikely, and count half as much as similar ones.
+	maxAsked       = 25
+	maxFromCredits = 100
+	creditStrength = 0.5
+	creditPause    = 250 * time.Millisecond
+	maxLibrary     = 150
 	// episodesLiked is how many episodes of a show someone watches once they like it. More say more,
 	// but ever less, up to likedMost.
 	episodesLiked = 6
@@ -720,6 +726,7 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 		t.Leads = leads(a)
 		in.Tastes = append(in.Tastes, t)
 	}
+	l.fromCredits(ctx, in.Tastes)
 	in.Popular = l.popular(ctx, hidden)
 	for _, key := range slices.Concat(l.likely(in, hidden), in.Popular) {
 		if _, ok := in.Titles[key]; ok {
@@ -736,7 +743,7 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 	return in, l.library(ctx, &in)
 }
 
-// leads returns the titles that one leads to. Another way to find some belongs here.
+// leads returns the titles that one leads to as they are alike.
 func leads(a plex.About) []feed.Lead {
 	var out []feed.Lead
 	for _, key := range similar(a) {
@@ -745,25 +752,69 @@ func leads(a plex.About) []feed.Lead {
 	return out
 }
 
+// fromCredits adds the titles by the same people to the leads of the strongest tastes. The feed can
+// do without, so a failure is only logged.
+func (l *learner) fromCredits(ctx context.Context, tastes []feed.Taste) {
+	kinds := map[string][]feed.Key{}
+	at := map[feed.Key]int{}
+	for i, t := range tastes { // the strongest come first
+		if t.How != feed.Listed && t.Like > 0 {
+			kinds[t.Kind] = append(kinds[t.Kind], t.Key)
+			at[t.Key] = i
+		}
+	}
+	ask := takeTurns([][]feed.Key{kinds[kindFilm], kinds[kindShow]})
+	for _, key := range ask[:min(len(ask), maxAsked)] {
+		found, err := cached(ctx, l.Supervisor, "credits "+key.ID, func() ([]feed.Key, error) {
+			if err := l.sleep(ctx, creditPause); err != nil {
+				return nil, err
+			}
+			items, err := l.plex.FromCredits(ctx, key.ID)
+			out := []feed.Key{}
+			for _, item := range items {
+				if kind := kindOf(item.Type); kind != "" {
+					out = append(out, feed.Key{Kind: kind, ID: item.RatingKey})
+				}
+			}
+			return out, err
+		})
+		if err != nil {
+			// The others would most likely fail too, after a long wait for each.
+			l.log.Warn("could not read what else is by the same people", "err", err)
+			return
+		}
+		t := &tastes[at[key]]
+		for _, x := range found {
+			if x != key && !slices.ContainsFunc(t.Leads, func(o feed.Lead) bool { return o.Key == x }) {
+				t.Leads = append(t.Leads, feed.Lead{Key: x, Strength: creditStrength, Credits: true})
+			}
+		}
+	}
+}
+
 // likely returns which of the titles that the tastes lead to are worth reading about.
 func (l *learner) likely(in feed.Input, hidden map[feed.Key]bool) []feed.Key {
 	led := map[feed.Key]float64{}
 	liked := map[feed.Key]int{} // how many titles that were watched and liked lead to each
-	var lists [][]feed.Key
+	var lists, credits [][]feed.Key
 	for _, t := range in.Tastes {
-		var keys []feed.Key
+		var keys, others []feed.Key
 		for _, x := range t.Leads {
 			if !l.has(x.Kind) || hidden[x.Key] {
 				continue
 			}
-			keys = append(keys, x.Key)
 			led[x.Key] += t.Weight(in.Now) * x.Strength
+			if x.Credits {
+				others = append(others, x.Key)
+				continue
+			}
+			keys = append(keys, x.Key)
 			if t.How != feed.Listed && t.Like > 0 {
 				liked[x.Key]++
 			}
 		}
 		if t.Like > 0 {
-			lists = append(lists, keys)
+			lists, credits = append(lists, keys), append(credits, others)
 		}
 	}
 	maps.DeleteFunc(liked, func(_ feed.Key, n int) bool { return n < 2 })
@@ -773,8 +824,11 @@ func (l *learner) likely(in feed.Input, hidden map[feed.Key]bool) []feed.Key {
 	// Half are for what several liked titles lead to. The tastes take turns for the rest, as the few
 	// that count the most would otherwise leave out every title like the others.
 	likely = takeTurns([][]feed.Key{slices.Concat(likely[:min(len(likely), maxLikely/2)], takeTurns(lists))})
-	likely = slices.DeleteFunc(likely, func(key feed.Key) bool { return led[key] <= 0 })
-	return likely[:min(len(likely), maxLikely)]
+	unliked := func(key feed.Key) bool { return led[key] <= 0 }
+	likely = slices.DeleteFunc(likely, unliked)
+	likely = likely[:min(len(likely), maxLikely)]
+	others := slices.DeleteFunc(takeTurns(credits), func(key feed.Key) bool { return unliked(key) || slices.Contains(likely, key) })
+	return append(likely, others[:min(len(others), maxFromCredits)]...)
 }
 
 // similar returns the titles that Plex lists as similar.
