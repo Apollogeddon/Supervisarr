@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.22.0...v0.22.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* read titles from Plex again, for For You and their pages ([#63](https://github.com/Apollogeddon/Supervisarr/issues/63)) ([567e85f](https://github.com/Apollogeddon/Supervisarr/commit/567e85f816802df8cd89b7912f3b6cba29c1bffd))
+
 ## [0.22.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.21.0...v0.22.0) (2026-12-27)
 
 
