@@ -89,6 +89,10 @@ func (f *fakeArr) serve(t *testing.T) string {
 	titles := func(*http.Request) any { return f.titles }
 	reply("movie", titles)
 	reply("series", titles)
+	reply("series/{id}", func(r *http.Request) any {
+		i := slices.IndexFunc(f.titles, func(o obj) bool { return fmt.Sprint(o["id"]) == r.PathValue("id") })
+		return with(obj{"seasons": []obj{{"seasonNumber": 1}, {"seasonNumber": 2}}}, f.titles[max(i, 0)])
+	})
 	reply("series/lookup", func(r *http.Request) any {
 		f.lookups++
 		if f.unknown {

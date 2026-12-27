@@ -121,6 +121,8 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 		if episodes, err = s.sonarr.Episodes(ctx, id); err != nil {
 			return out, err
 		}
+		w := s.wants(shows[i], episodes)
+		out.Wants = &w
 	default:
 		return out, ErrUnknownTitle
 	}

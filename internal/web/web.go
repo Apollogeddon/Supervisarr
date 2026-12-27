@@ -79,6 +79,7 @@ type Source interface {
 	FixWith(ctx context.Context, kind, hash string, pick supervisor.Picked) error
 	KeepFixing(ctx context.Context, kind, hash string, pick supervisor.Picked) error
 	RemoveDownload(ctx context.Context, kind, hash string, never bool) error
+	SetWants(ctx context.Context, id int, seasons []int, fresh bool) error
 	KeptTitles(ctx context.Context) ([]supervisor.KeptTitle, error)
 	Pages(ctx context.Context) []supervisor.Page
 	Offer(ctx context.Context, term string) (supervisor.Offers, error)
@@ -132,6 +133,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /fix/{do}", h.guard.protect(h.doFix))
 	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(oneOf(source.StartFrom), "start")))
+	mux.HandleFunc("POST /seasons", h.guard.protect(h.act(chosenSeasons(source.SetWants), "seasons")))
 	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
@@ -202,6 +204,24 @@ func whole(do func(context.Context, string, int) error) action {
 	return func(r *http.Request, kind string, id, _ int) error { return do(r.Context(), kind, id) }
 }
 
+// chosenSeasons is an action with the seasons that were ticked.
+func chosenSeasons(do func(ctx context.Context, id int, seasons []int, fresh bool) error) action {
+	return func(r *http.Request, kind string, id, _ int) error {
+		if kind != "series" {
+			return supervisor.ErrUnknownTitle
+		}
+		var seasons []int
+		for _, s := range r.PostForm["wanted"] {
+			n, err := strconv.Atoi(s)
+			if err != nil {
+				return supervisor.ErrNoSeason
+			}
+			seasons = append(seasons, n)
+		}
+		return do(r.Context(), id, seasons, r.PostFormValue("new") != "")
+	}
+}
+
 func (h *handler) act(do action, name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<13)
@@ -237,6 +257,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			return
 		case errors.Is(err, supervisor.ErrSwapping):
 			refuse(http.StatusConflict, failure{What: "A swap is on its way already", Instead: "Stop that one first to pick another copy."})
+			return
+		case errors.Is(err, supervisor.ErrNoSeason):
+			refuse(http.StatusConflict, failure{What: "The show has no such season any more", Instead: "Nothing was changed. Open its page again to see what there is now."})
 			return
 		case errors.Is(err, supervisor.ErrNothingToGet):
 			refuse(http.StatusConflict, failure{What: "There is nothing more to get", Instead: "Every episode that is out is here or on its way already."})
@@ -368,6 +391,8 @@ func doneNotice(done string) string {
 		return "Getting the copy you picked. It takes the place of the download that didn't work."
 	case "looking":
 		return "Looking for another copy. The download stays until there is one."
+	case "seasons":
+		return "Saved. Sonarr now gets the seasons you picked."
 	case "remove":
 		return "Removed the download."
 	case "again":

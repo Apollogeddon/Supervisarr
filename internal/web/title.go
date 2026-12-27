@@ -44,7 +44,41 @@ type titlePage struct {
 	KeepSays   string
 	IsKept     bool // it's its app's, so the buttons for a stream don't apply
 	Waiting    []waiting
-	Space      *space // what keeping it takes, or nil when that isn't known
+	Wants      *seasonPick // what Sonarr gets of a show that is kept, or nil when that can't be chosen here
+	Space      *space      // what keeping it takes, or nil when that isn't known
+}
+
+// seasonPick is the choice of what Sonarr gets of a show.
+type seasonPick struct {
+	Seasons []wantedSeason
+	New     bool
+}
+
+type wantedSeason struct {
+	Number int
+	Has    string
+	On     bool
+}
+
+func newWants(d supervisor.Details) *seasonPick {
+	if d.Wants == nil || d.NotLive {
+		return nil
+	}
+	out := &seasonPick{New: d.Wants.New}
+	for _, s := range d.Wants.Seasons {
+		has := fmt.Sprintf("You have %d of %s", s.Here, plural(s.Out, "episode"))
+		switch s.Here {
+		case s.Out:
+			has = "You have all " + strconv.Itoa(s.Out)
+			if s.Out == 1 {
+				has = "You have it"
+			}
+		case 0:
+			has = plural(s.Out, "episode") + ", none here"
+		}
+		out.Seasons = append(out.Seasons, wantedSeason{s.Number, has, s.On})
+	}
+	return out
 }
 
 // latestFew is how many episodes the latest few are.
@@ -151,6 +185,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	for _, w := range d.Waiting {
 		p.Waiting = append(p.Waiting, newWaiting(w, d.NotLive))
 	}
+	p.Wants = newWants(d)
 	p.Swap = newSwapping(d, now)
 	p.CanSwap = d.CanSwap() && !d.Kept && !d.NotLive && (p.Swap == nil || p.Swap.Over)
 	canStart := d.CanStart && !d.NotLive

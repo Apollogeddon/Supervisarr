@@ -44,9 +44,10 @@ func newServices(st supervisor.Status, now time.Time) (all []indicator, broken [
 			continue
 		}
 		name := c.Name
-		if name == client {
+		switch name {
+		case client:
 			name = "The torrent client"
-		} else if name == permanent {
+		case permanent:
 			name = "The torrent client for downloads"
 		}
 		one.Mark, one.Says = markWarn, "Not answering"

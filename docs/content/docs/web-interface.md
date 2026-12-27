@@ -61,6 +61,10 @@ The page of a title you download has every episode too, and lists what is on its
 
 Radarr or Sonarr may get the same copy again after the last two. Tick **Never pick this copy again** to stop that.
 
+## Choose seasons
+
+**Choose seasons** is on the page of a show in **Downloads**. Tick the seasons that Sonarr should download, and **New episodes** for those still to come and later seasons. A season you tick is searched for at once. Unticking one deletes nothing, and downloads that are on their way go on until you cancel them.
+
 ## Swap
 
 {{< screenshot name="swap" alt="Picking another copy of a film, best first" >}}

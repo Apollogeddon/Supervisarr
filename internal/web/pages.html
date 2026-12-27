@@ -289,7 +289,7 @@
 {{range .More}}<p class="quiet">{{.}}</p>{{end}}
 {{if and .Known (not .Swap) (not .IsKept)}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
 {{with .Swap}}{{with .Text}}<p class="status {{$.Swap.Tone}}">{{.}}</p>{{end}}{{with .Rows}}<ul class="swapping" aria-label="The swap">{{range .}}<li><span>{{.Name}}</span><span class="status {{.Tone}}">{{.Text}}</span></li>{{end}}</ul>{{end}}{{end}}
-{{if and (not .NotLive) (or (and (not .IsKept) (or .CanSearch .Again)) .CanSwap .Swap .Starts .Rest .KeepsIn)}}<div class="title-actions">
+{{if and (not .NotLive) (or (and (not .IsKept) (or .CanSearch .Again)) .CanSwap .Swap .Starts .Rest .KeepsIn .Wants)}}<div class="title-actions">
 {{if and .CanSearch (not .IsKept)}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary"{{with asks "search" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "search"}}Search now</button></form>{{end}}
 {{if and .Again (not .IsKept)}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary"{{with asks "again" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 {{if .Starts}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="start-from">{{icon "play"}}Start from</button>
@@ -317,6 +317,15 @@
 {{if .Streams}}<p>You can go on watching the stream until you delete it in Plex.</p>{{end}}
 {{template "space" .Space}}
 <button class="btn btn-primary">Keep in {{.KeepsIn}}</button></form></div></dialog>{{end}}
+{{with .Wants}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="seasons">{{icon "list-checks"}}Choose seasons</button>
+<dialog class="modal" id="seasons" aria-labelledby="seasons-title"><div class="modal-body">
+<header><h2 id="seasons-title">Which seasons do you want?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p>Sonarr downloads what you tick, and better copies when it finds them. Unticking a season keeps what you have of it.</p>
+<form method="post" action="/seasons"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}">
+<ul class="scope">{{range .Seasons}}<li><label><input type="checkbox" name="wanted" value="{{.Number}}"{{if .On}} checked{{end}}><span>Season {{.Number}}<small>{{.Has}}</small></span></label></li>
+{{end}}<li><label><input type="checkbox" name="new" value="yes"{{if .New}} checked{{end}}><span>New episodes<small>As they come out, and later seasons too</small></span></label></li></ul>
+<div class="end"><button class="btn btn-primary">Save seasons</button></div></form>
+</div></dialog>{{end}}
 {{with .Swap}}{{if and .Button (not $.NotLive)}}<form method="post" action="/swap/stop"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}"><button class="btn btn-secondary"{{with asks .Asks $.Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "x"}}{{.Button}}</button></form>{{end}}{{end}}
 {{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap">{{icon "repeat-2"}}Swap</button>
 <dialog class="modal" id="swap" aria-labelledby="swap-title" data-from="/swap/{{.Kind}}/{{.ID}}"><div class="modal-body">

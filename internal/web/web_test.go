@@ -49,6 +49,11 @@ func (f *fakeSource) Offer(_ context.Context, term string) (supervisor.Offers, e
 	return f.offers, f.err
 }
 
+func (f *fakeSource) SetWants(_ context.Context, id int, seasons []int, fresh bool) error {
+	f.calls = append(f.calls, fmt.Sprintf("seasons %d %v %t", id, seasons, fresh))
+	return f.refuse
+}
+
 func (f *fakeSource) Stream(_ context.Context, kind string, tmdb int) error {
 	f.calls = append(f.calls, fmt.Sprintf("stream %s %d", kind, tmdb))
 	return f.refuse

@@ -216,6 +216,7 @@ type Details struct {
 	Size    int64            // of the files of a title that is kept
 	Idle    bool             // its app doesn't look for it
 	Waiting []Waiting        // its downloads that are on their way, or can't be imported
+	Wants   *Wants           // what Sonarr is to have of a show that it looks after
 }
 
 // Details reads where one title is up to and what was done about it.
