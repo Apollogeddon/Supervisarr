@@ -1,2 +1,5 @@
 * text=auto eol=lf
 assets/forgego/** -text
+
+# forgego keeps these byte for byte
+docs/assets/forgego/** -text
