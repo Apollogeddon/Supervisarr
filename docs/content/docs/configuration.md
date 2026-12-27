@@ -4,7 +4,7 @@ weight: 6
 ---
 
 supervisarr reads `/config/supervisarr.yaml`, or the file that `-config` names. The secrets can come from the environment, which wins
-over the file. [`supervisarr.example.yaml`](https://github.com/Apollogeddon/Supervisarr/blob/main/supervisarr.example.yaml)
+over the file. [`supervisarr.example.yaml`](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml)
 has every setting with a comment.
 
 To check a file without connecting to anything, add `-check`. It needs no secrets, and ends with an error if there is a mistake.

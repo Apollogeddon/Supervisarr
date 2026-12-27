@@ -1,7 +1,7 @@
 
 <br />
 <div align="center">
-  <a href="https://apollogeddon.github.io/Supervisarr/">
+  <a href="https://apollogeddon.github.io/supervisarr/">
     <img src="docs/static/images/logo.svg" alt="supervisarr logo" width="96">
   </a>
 
@@ -10,14 +10,14 @@
   <p align="center">
     Put it on your Plex watchlist. Come back when it's ready.
     <br />
-    <a href="https://apollogeddon.github.io/Supervisarr/docs/"><strong>Read the docs</strong></a>
+    <a href="https://apollogeddon.github.io/supervisarr/docs/"><strong>Read the docs</strong></a>
     <br />
     <br />
-    <a href="https://apollogeddon.github.io/Supervisarr/docs/plex/">Setting up Plex</a>
+    <a href="https://apollogeddon.github.io/supervisarr/docs/plex/">Setting up Plex</a>
     &middot;
-    <a href="https://apollogeddon.github.io/Supervisarr/docs/configuration/">Configuration</a>
+    <a href="https://apollogeddon.github.io/supervisarr/docs/configuration/">Configuration</a>
     &middot;
-    <a href="https://apollogeddon.github.io/Supervisarr/docs/development/">Development</a>
+    <a href="https://apollogeddon.github.io/supervisarr/docs/development/">Development</a>
   </p>
 </div>
 
@@ -59,7 +59,7 @@ You need a Plex account, Radarr or Sonarr with a torrent client, and Docker.
 
 4. Open `http://localhost:8787`. It only logs what it would do until you set `dry_run: false`.
 
-[Getting started](https://apollogeddon.github.io/Supervisarr/docs/) goes through it in more detail.
+[Getting started](https://apollogeddon.github.io/supervisarr/docs/) goes through it in more detail.
 
 ## Licence
 
