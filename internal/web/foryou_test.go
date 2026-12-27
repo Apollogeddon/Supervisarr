@@ -176,9 +176,15 @@ func TestSaysWhenATitleComesOut(t *testing.T) {
 		{Heading: feed.FilmsToCome, Picks: []feed.Pick{pick("one", exact), pick("two", vague), pick("three", time.Date(1995, 5, 5, 0, 0, 0, 0, time.UTC))}},
 	}}}
 	_, body, _ := send(t, source, get("/for-you?genre=drama"))
-	for _, want := range []string{"Films to come", ">" + exact.Format("Out 2 January 2006") + "<", ">" + vague.Format("Out in 2006") + "<", ">Film from 1995<", `aria-label="Stream one"`} {
+	for _, want := range []string{
+		"Films to come", ">" + exact.Format("Out 2 January 2006") + "<", ">" + vague.Format("Out in 2006") + "<", ">Film from 1995<",
+		`aria-label="Add one"`, `aria-label="Stream three"`, "Stream or Add puts it on your Plex watchlist", `aria-label="Seen it: three"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q on the page", want)
 		}
+	}
+	if strings.Contains(body, `aria-label="Seen it: one"`) {
+		t.Error("asks whether a title was seen that isn't out")
 	}
 }
