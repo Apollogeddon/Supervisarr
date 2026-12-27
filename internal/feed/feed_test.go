@@ -693,3 +693,45 @@ func TestOneAlikeTitleIsNotFilledUp(t *testing.T) {
 		t.Errorf("got %+v", rows)
 	}
 }
+
+func TestFavouritesKeepWhatIsLikeThem(t *testing.T) {
+	like := names(6, "like")
+	other := names(plenty, "z")
+	titles := make([]Title, 0, plenty+len(like))
+	for _, id := range slices.Concat(like, other) {
+		both := title(id, "Drama")
+		both.Genres = []string{"Drama", "War"} // two in common make them really alike
+		titles = append(titles, both)
+	}
+	x := watched("x", "Drama", 1, like...)
+	x.Genres = []string{"Drama", "War"}
+	in := input([]Taste{x}, titles...)
+	rows := made(in, 3)
+	order(t, rows, "More like x", like[:3]...)
+	order(t, rows, top, like[3:]...)
+
+	// With few candidates the first rows come first.
+	in = input([]Taste{x}, titles[:6]...)
+	order(t, made(in, 3), top, like[:3]...)
+}
+
+func TestThreePeopleHaveRows(t *testing.T) {
+	var people []Person
+	var titles []Title
+	for _, name := range []string{"Ames", "Bell", "Cole", "Dunn"} {
+		p := Person{Name: name, Maker: true}
+		people = append(people, p)
+		for _, id := range names(3, name) {
+			titles = append(titles, with(title(id, "Drama"), p))
+		}
+	}
+	x, y := watched("x", "Drama", 1), watched("y", "Drama", 2)
+	x.People, y.People = people, people
+	rows := made(input([]Taste{x, y}, titles...), 12)
+	for _, name := range []string{"Ames", "Bell", "Cole"} {
+		order(t, rows, "More from "+name, names(3, name)...)
+	}
+	if got := rows["More from Dunn"]; got != nil {
+		t.Errorf("a fourth person has a row: %v", got)
+	}
+}
