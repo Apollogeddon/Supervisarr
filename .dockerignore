@@ -1,5 +1,6 @@
 .git
 .github
+docs
 dist
 public
 resources/_gen

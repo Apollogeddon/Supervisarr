@@ -50,8 +50,8 @@ sonarr:
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
 #
 # Give a library a folder and it's created when Plex doesn't have it. supervisarr never renames
-# or deletes a library. It changes how Plex scans the temporary ones, and what you set below. The README
-# has a table of those.
+# or deletes a library. It changes how Plex scans the temporary ones, and what you set below. The page
+# https://apollogeddon.github.io/Supervisarr/docs/plex/ has a table of those.
 #
 # A title goes to the first library of its type whose match fits, so the last one of each type has
 # no match and takes the rest. A match can use genre, language and rating (such as PG), each one

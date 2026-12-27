@@ -1,0 +1,50 @@
+baseURL = "https://apollogeddon.github.io/Supervisarr/"
+title = "supervisarr"
+locale = "en-AU"
+enableGitInfo = false
+
+[module]
+  [[module.imports]]
+    path = "github.com/imfing/hextra"
+
+[markup.goldmark.renderer]
+  unsafe = false
+
+# the theme's own colours for code, light and dark
+[markup.highlight]
+  noClasses = false
+
+[menu]
+  [[menu.main]]
+    name = "Docs"
+    pageRef = "/docs"
+    weight = 1
+  [[menu.main]]
+    name = "Search"
+    weight = 2
+    [menu.main.params]
+      type = "search"
+  [[menu.main]]
+    name = "GitHub"
+    url = "https://github.com/Apollogeddon/Supervisarr"
+    weight = 3
+    [menu.main.params]
+      icon = "github"
+
+[params]
+  description = "A Plex companion for Radarr and Sonarr that decides what to fetch."
+
+[params.navbar]
+  displayTitle = true
+  displayLogo = true
+  [params.navbar.logo]
+    path = "images/logo.svg"
+    width = "28"
+    height = "28"
+
+[params.footer]
+  displayPoweredBy = false
+
+# FlexSearch from the site's assets, so the site builds without network access
+[params.search.flexsearch]
+  js = "forgego/flexsearch/flexsearch.bundle.min.js"

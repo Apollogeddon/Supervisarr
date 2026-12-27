@@ -1,0 +1,69 @@
+{{- /* The front page. The rest of the site is Hextra's; the styles are in assets/css/custom.css. */ -}}
+{{ define "main" }}
+<main id="content" class="home">
+  <section class="home-hero">
+    <h1>Put it on your Plex watchlist. Come back when it’s ready.</h1>
+    <p class="home-lead">supervisarr is a Plex companion for Radarr and Sonarr. It adds what you want to watch and picks a release that will actually download.</p>
+    <p class="home-actions">
+      <a class="home-button" href="{{ "docs/" | relURL }}">Get started</a>
+      <a class="home-button home-button-quiet" href="https://github.com/Apollogeddon/Supervisarr">View on GitHub</a>
+    </p>
+    <div class="shot-wide">{{ partial "shot.html" (dict "name" "overview" "alt" "The overview: what is ready to watch, whether the services and indexers work, and what is on its way" "eager" true) }}</div>
+    <div class="shot-phone">{{ partial "shot.html" (dict "name" "mobile" "alt" "The overview and For You on a phone" "eager" true) }}</div>
+  </section>
+
+  <section class="home-steps" aria-labelledby="how">
+    <h2 id="how">You stay in Plex</h2>
+    <ol>
+      <li><h3>Add it</h3><p>Find a film or show in Plex and put it on your watchlist.</p></li>
+      <li><h3>Watch it</h3><p>supervisarr has Radarr or Sonarr fetch it into your library. As you watch a show, it gets the next episodes.</p></li>
+      <li><h3>Delete it</h3><p>Delete it in Plex when you’re done. It never comes back unless you ask for it.</p></li>
+    </ol>
+  </section>
+
+  <section class="home-feature">
+    <div>
+      <h2>Something to watch tonight</h2>
+      <p>For You suggests films and shows from what you watched and rated, and says why. Pick a genre, or open a title to read about it first.</p>
+      <p><a href="{{ "docs/for-you/" | relURL }}">How For You works</a></p>
+    </div>
+    {{ partial "shot.html" (dict "name" "for-you" "alt" "For You, with ten genres to pick from and a row of suggested shows") }}
+  </section>
+
+  <section class="home-feature home-feature-flip">
+    <div>
+      <h2>The next episodes, not the whole show</h2>
+      <p>It has the next three ready from where you’re up to. Start from any other episode, get a season, or get all of it.</p>
+      <p><a href="{{ "docs/how-it-picks/" | relURL }}">How it picks</a></p>
+    </div>
+    {{ partial "shot.html" (dict "name" "show" "alt" "A show's page, with where you're up to and the state of every episode") }}
+  </section>
+
+  <section class="home-feature">
+    <div>
+      <h2>A better copy, when you want one</h2>
+      <p>If a copy won’t play, or you want a better one, swap it for another from the list. Yours stays until the new one is in place.</p>
+      <p><a href="{{ "docs/web-interface/" | relURL }}">See the web page</a></p>
+    </div>
+    {{ partial "shot.html" (dict "name" "swap" "alt" "Picking another copy of a film, best first, with the ones your rules turn down below") }}
+  </section>
+
+  <section class="home-more" aria-labelledby="more">
+    <h2 id="more">Also in it</h2>
+    <dl>
+      <div><dt>Keep</dt><dd>Move a favourite to your permanent library, and get the best quality for good.</dd></div>
+      <div><dt>Plex setup</dt><dd>One setting changes what Plex needs for this, and changes it back if something else does.</dd></div>
+      <div><dt>Your quality profiles</dt><dd>Radarr and Sonarr still decide what is acceptable. supervisarr adds seeders to the choice.</dd></div>
+      <div><dt>Health at a glance</dt><dd>See whether Plex, your torrent client, Radarr, Sonarr and each indexer work.</dd></div>
+      <div><dt>Homepage and Home Assistant</dt><dd>Both connect to it as they do to Seerr.</dd></div>
+      <div><dt>Dry run</dt><dd>It starts by logging what it would do, and changes nothing until you say so.</dd></div>
+    </dl>
+  </section>
+
+  <section class="home-start">
+    <h2>Try it</h2>
+    <p>You need a Plex account, Radarr or Sonarr with a torrent client, and Docker. It takes one short config file.</p>
+    <p class="home-actions"><a class="home-button" href="{{ "docs/" | relURL }}">Get started</a></p>
+  </section>
+</main>
+{{ end }}
