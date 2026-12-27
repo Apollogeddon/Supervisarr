@@ -21,6 +21,7 @@ type Key struct {
 type Person struct {
 	Name  string
 	Maker bool // a film's director, rather than one of the cast
+	Minor bool // one of the cast, but not of its leading roles
 }
 
 // Title is a film or show.
@@ -170,6 +171,12 @@ const (
 	classic    = 8
 	// A person has a row once this many liked titles have them, as one may be a coincidence.
 	leastWith = 2
+	// keptFrom is how many of a person's titles the other rows leave for that.
+	keptFrom = 5
+	// mostBy is how many titles by one person any other row has.
+	mostBy = 2
+	// leastAlike is how many titles have to be really like a favourite before others fill up its row.
+	leastAlike = 2
 	// strong is how much a genre is liked, at least, to be among the usual ones.
 	strong = 0.4
 	// alike is how much of its genres a title shares with a favourite to be like it.
@@ -186,7 +193,9 @@ type ranker struct {
 	Input
 	genres  map[string]float64 // 1 for the favourite, under 0 for the disliked
 	people  map[string]float64
-	follows map[string]bool // the people in several titles that were liked
+	follows map[string]bool // who made or led several titles that were liked
+	directs map[string]bool // who made several of them
+	leading map[string]bool // who made or led any of them
 	leads   map[Key][]link  // strongest first
 	popular map[Key]float64
 	usual   []string             // the favourite genres
@@ -208,7 +217,8 @@ type link struct {
 type list struct {
 	about  string // for the heading
 	keys   []Key
-	more   []Key // to fill it up to leastLike with
+	more   []Key  // to fill it up to leastLike with
+	had    []Pick // that are in the row already
 	score  func(Title) float64
 	reason func(Title) string
 	fewest int  // how many titles it needs, or 0 for the usual number
@@ -216,20 +226,25 @@ type list struct {
 	ready  bool // whether it's from the library, and not from the candidates
 	series bool // whether it's of series that the user has started
 	leaves bool // whether it leaves some for the other rows when there are few
+	person bool // whether it's of titles by one person
+	holds  int  // the number that titles are kept for it under, or 0
+}
+
+// group is a kind of row.
+type group struct {
+	heading string // %s is what the row is about
+	most    int    // rows
+	kept    int    // how many of the best titles of each row the others leave alone
+	lists   func(*ranker) []list
 }
 
 // groups are the kinds of row, in the order of the page. One that comes first also chooses first.
-var groups = []struct {
-	heading string // %s is what the row is about
-	most    int    // rows
-	kept    int    // how many of its best titles the rows before it leave alone
-	lists   func(*ranker) []list
-}{
+var groups = []group{
 	{"Shows for you", 1, 0, one((*ranker).shows)},
 	{"Films for you", 1, 0, one((*ranker).films)},
 	{"New and popular", 1, leastNew, one((*ranker).newAndPopular)},
 	{"More like %s", 3, 0, (*ranker).becauseWatched},
-	{"More from %s", 2, 0, (*ranker).moreFrom},
+	{"More from %s", 2, keptFrom, (*ranker).moreFrom},
 	{"Next in a series", 1, 0, one((*ranker).series)},
 	{"Ready to watch", 1, 0, one((*ranker).ready)},
 	{"Hidden gems", 1, 0, one((*ranker).gems)},
@@ -277,9 +292,11 @@ func Genres(in Input, n int) []Genre {
 func (r *ranker) build(n int, genre string) []Row {
 	used := map[Key]bool{}
 	lists := make([][]list, len(groups))
-	kept := map[Key]int{} // the group that a title is kept for
+	kept := map[Key]int{} // the list that a title is kept for
+	keeps, holds := map[Key]bool{}, 0
 	for i, g := range groups {
 		lists[i] = g.lists(r)
+		made := 0
 		for j := range lists[i] {
 			l := &lists[i][j]
 			if genre != "" {
@@ -289,18 +306,26 @@ func (r *ranker) build(n int, genre string) []Row {
 				}
 				l.keys, l.more = slices.DeleteFunc(l.keys, other), slices.DeleteFunc(l.more, other)
 			}
-			if g.kept > 0 {
-				picks := r.pick(*l, nil, g.kept)
-				if len(picks) < cmp.Or(l.fewest, leastPicks) {
-					continue // there won't be a row to keep them for
-				}
-				for _, p := range picks {
-					if _, ok := kept[p.Key]; !ok {
-						kept[p.Key] = i
-					}
-				}
+			if g.kept == 0 || made == g.most {
+				continue
+			}
+			least := cmp.Or(l.fewest, leastPicks)
+			if l.person {
+				least = leastPicks // for a genre too, as most people have one title in it
+			}
+			picks := r.pick(*l, keeps, g.kept)
+			if len(picks) < least {
+				continue // there won't be a row to keep them for
+			}
+			made++
+			holds++
+			l.holds = holds
+			for _, p := range picks {
+				kept[p.Key], keeps[p.Key] = holds, true
 			}
 		}
+		// The rows that titles are kept for come before those that may have too few.
+		slices.SortStableFunc(lists[i], func(a, b list) int { return cmp.Compare(min(b.holds, 1), min(a.holds, 1)) })
 	}
 	var rows []Row
 	for i, g := range groups {
@@ -311,7 +336,7 @@ func (r *ranker) build(n int, genre string) []Row {
 			}
 			others := func(k Key) bool {
 				at, ok := kept[k]
-				return ok && at != i
+				return ok && at != l.holds
 			}
 			l.keys, l.more = slices.DeleteFunc(l.keys, others), slices.DeleteFunc(l.more, others)
 			most := n
@@ -319,7 +344,7 @@ func (r *ranker) build(n int, genre string) []Row {
 				most = min(n, max(len(l.keys)/3, fewestTop))
 			}
 			picks := r.pick(l, used, most)
-			if short := min(leastLike, most) - len(picks); short > 0 && len(l.more) > 0 {
+			if short := min(leastLike, most) - len(picks); short > 0 && len(l.more) > 0 && len(picks) >= leastAlike {
 				picks = r.fill(l, picks, used, short)
 			}
 			if len(picks) < cmp.Or(l.fewest, leastPicks) {
@@ -342,6 +367,7 @@ func (r *ranker) fill(l list, picks []Pick, used map[Key]bool, n int) []Pick {
 			return p.Key == k || p.Franchise != "" && p.Franchise == r.Titles[k].Franchise
 		})
 	})
+	l.had = picks
 	return append(picks, r.pick(l, used, n)...)
 }
 
@@ -425,7 +451,7 @@ func (p Person) role() string {
 	return "With " + p.Name
 }
 
-// moreFrom is a list for each person in what was liked, the most liked first.
+// moreFrom is a list for each person in what was liked, directors first and then the most liked.
 func (r *ranker) moreFrom() []list {
 	var names []string
 	for name, liked := range r.people {
@@ -433,12 +459,20 @@ func (r *ranker) moreFrom() []list {
 			names = append(names, name)
 		}
 	}
-	slices.SortFunc(names, func(a, b string) int { return cmp.Or(cmp.Compare(r.people[b], r.people[a]), cmp.Compare(a, b)) })
+	slices.SortFunc(names, func(a, b string) int {
+		if r.directs[a] != r.directs[b] {
+			if r.directs[a] {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(r.people[b], r.people[a]), cmp.Compare(a, b))
+	})
 	var out []list
 	for _, name := range names {
-		has := func(p Person) bool { return p.Name == name }
+		has := func(p Person) bool { return p.Name == name && !p.Minor }
 		out = append(out, list{
-			about: name, score: r.score, keys: r.all(func(t Title) bool { return slices.ContainsFunc(t.People, has) }),
+			about: name, person: true, score: r.score, keys: r.all(func(t Title) bool { return slices.ContainsFunc(t.People, has) }),
 			reason: func(t Title) string { return t.People[slices.IndexFunc(t.People, has)].role() },
 		})
 	}
@@ -451,11 +485,20 @@ func (r *ranker) becauseWatched() []list {
 	for _, taste := range r.favourites() {
 		l := list{about: taste.Name, score: r.score, reason: func(t Title) string { return r.reason(t, taste) }}
 		for _, x := range taste.Leads {
-			if t := r.Titles[x.Key]; !x.Credits && r.like(t, taste) || x.Credits && sameFormat(t, taste) && r.shared(t, taste) >= alike {
+			switch t := r.Titles[x.Key]; {
+			case !x.Credits && r.like(t, taste):
 				l.keys = append(l.keys, x.Key)
+			case x.Credits && sameFormat(t, taste) && r.shared(t, taste) >= alike:
+				l.more = append(l.more, x.Key)
 			}
 		}
-		l.more = r.all(func(t Title) bool { return r.closeTo(t, taste) })
+		l.more = append(l.more, r.all(func(t Title) bool { return r.closeTo(t, taste) })...)
+		// Of those that Plex doesn't call similar, only the ones by somebody the user follows surely are.
+		for _, k := range l.more {
+			if t := r.Titles[k]; r.shared(t, taste) >= alike && slices.ContainsFunc(t.People, func(p Person) bool { return r.follows[p.Name] && !p.Minor && taste.led(p) }) {
+				l.keys = append(l.keys, k)
+			}
+		}
 		out = append(out, l)
 	}
 	return out
@@ -509,6 +552,11 @@ func (t Title) with(p Person) bool {
 	return slices.ContainsFunc(t.People, func(o Person) bool { return o.Name == p.Name })
 }
 
+// led reports whether a person made a title or had a leading role in it.
+func (t Title) led(p Person) bool {
+	return slices.ContainsFunc(t.People, func(o Person) bool { return o.Name == p.Name && !o.Minor })
+}
+
 // newAndPopular is the half of what is new and popular that suits the user the most.
 func (r *ranker) newAndPopular() list {
 	l := list{reason: r.why, score: func(t Title) float64 { return r.score(t) + r.popular[t.Key] }}
@@ -531,8 +579,16 @@ func (r *ranker) different() list {
 }
 
 func newRanker(in Input) *ranker {
-	r := &ranker{Input: in, genres: map[string]float64{}, people: map[string]float64{}, follows: map[string]bool{}, share: map[string]float64{}, common: map[string]float64{}, years: map[bool][]int{}, started: map[string]*Taste{}, first: map[string]time.Time{}, leads: map[Key][]link{}, popular: map[Key]float64{}}
-	with := map[string]map[string]bool{} // the names of the liked titles that each person is in
+	r := &ranker{Input: in, genres: map[string]float64{}, people: map[string]float64{}, follows: map[string]bool{}, directs: map[string]bool{}, leading: map[string]bool{}, share: map[string]float64{}, common: map[string]float64{}, years: map[bool][]int{}, started: map[string]*Taste{}, first: map[string]time.Time{}, leads: map[Key][]link{}, popular: map[Key]float64{}}
+	// The names of the liked titles that each person led or made. A remake with the same name says nothing more.
+	led, directed := map[string]map[string]bool{}, map[string]map[string]bool{}
+	add := func(to map[string]map[string]bool, person, title string) int {
+		if to[person] == nil {
+			to[person] = map[string]bool{}
+		}
+		to[person][title] = true
+		return len(to[person])
+	}
 	for i := range in.Tastes {
 		t := &in.Tastes[i]
 		w := t.Weight(in.Now)
@@ -541,12 +597,14 @@ func newRanker(in Input) *ranker {
 		}
 		for _, p := range t.People {
 			r.people[p.Name] += w
-			if t.played() {
-				if with[p.Name] == nil {
-					with[p.Name] = map[string]bool{}
+			if w > 0 && !p.Minor {
+				r.leading[p.Name] = true
+			}
+			if t.played() && !p.Minor {
+				r.follows[p.Name] = add(led, p.Name, t.Name) >= leastWith
+				if p.Maker {
+					r.directs[p.Name] = add(directed, p.Name, t.Name) >= leastWith
 				}
-				with[p.Name][t.Name] = true // a remake with the same name says nothing more
-				r.follows[p.Name] = len(with[p.Name]) >= leastWith
 			}
 		}
 		for _, l := range t.Leads {
@@ -751,6 +809,21 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 	}
 	genres := map[string]int{}
 	leads := map[*Taste]int{}
+	by := map[string]int{}
+	count := func(t Title) {
+		for _, p := range t.People {
+			if !p.Minor {
+				by[p.Name]++
+			}
+		}
+	}
+	for _, p := range l.had {
+		count(p.Title)
+	}
+	enoughBy := func(t Title) bool {
+		return !l.person && slices.ContainsFunc(t.People, func(p Person) bool { return !p.Minor && by[p.Name] >= mostBy })
+	}
+	left = slices.DeleteFunc(left, func(s scored) bool { return enoughBy(s.Title) })
 	var out []Pick
 	for len(out) < n && len(left) > 0 {
 		value := func(s scored) float64 {
@@ -771,8 +844,9 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 		if from := r.mainLead(t); from != nil {
 			leads[from]++
 		}
+		count(t)
 		left = slices.DeleteFunc(left, func(s scored) bool {
-			return s.Key == t.Key || t.Franchise != "" && s.Franchise == t.Franchise
+			return s.Key == t.Key || enoughBy(s.Title) || t.Franchise != "" && s.Franchise == t.Franchise
 		})
 	}
 	return out
@@ -844,12 +918,16 @@ func (r *ranker) because(t Title) string {
 	return "Because you watched " + and(names)
 }
 
-// knownFor names the person in it who the user has liked most, or anyone who made or was in row.
+// knownFor names the person in it who the user has liked most, or anyone who made or was in row. It
+// leaves out the small parts, as few people know who had those.
 func (r *ranker) knownFor(t Title, row *Taste) string {
 	var best Person
 	for _, p := range t.People {
+		if p.Minor || !r.leading[p.Name] {
+			continue
+		}
 		if row != nil {
-			if best.Name == "" && row.with(p) {
+			if best.Name == "" && row.led(p) {
 				best = p
 			}
 		} else if r.people[p.Name] > max(r.people[best.Name], 0) {

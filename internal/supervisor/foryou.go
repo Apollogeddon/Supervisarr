@@ -1023,6 +1023,8 @@ const (
 	tmdbPosters  = "https://image.tmdb.org/"
 	// maxCast is how many of the cast people know a title for. Shows have many leading parts.
 	maxCast = 10
+	// leadCast is how many of those have the leading roles.
+	leadCast = 5
 )
 
 func newTitle(key feed.Key, a plex.About) feed.Title {
@@ -1047,9 +1049,9 @@ func newTitle(key feed.Key, a plex.About) feed.Title {
 			t.People = append(t.People, feed.Person{Name: p.Name, Maker: true})
 		}
 	}
-	for _, p := range a.Cast[:min(len(a.Cast), maxCast)] {
+	for i, p := range a.Cast[:min(len(a.Cast), maxCast)] {
 		if !slices.ContainsFunc(t.People, func(x feed.Person) bool { return x.Name == p.Name }) {
-			t.People = append(t.People, feed.Person{Name: p.Name})
+			t.People = append(t.People, feed.Person{Name: p.Name, Minor: i >= leadCast})
 		}
 	}
 	return t
