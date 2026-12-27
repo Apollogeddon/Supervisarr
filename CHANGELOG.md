@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.20.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.19.1...v0.20.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* for_you_rows is gone, as a row in Plex could only have titles that were fetched before anyone asked for them. Remove it from the config file, or supervisarr won't start. Titles that it fetched and nobody played stay where they are, with their tag, for you to remove. The For You page is as it was.
+
+### Features
+
+* set up Plex, and stop putting suggestions in its rows ([#57](https://github.com/Apollogeddon/Supervisarr/issues/57)) ([06aea83](https://github.com/Apollogeddon/Supervisarr/commit/06aea83d1f2cc74d6007fdbfe577635353dd83d7))
+
 ## [0.19.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.19.0...v0.19.1) (2026-12-27)
 
 
