@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.17.0...v0.18.0) (2026-12-27)
+
+
+### Features
+
+* better suggestions, ready to play in Plex ([#51](https://github.com/Apollogeddon/Supervisarr/issues/51)) ([c091f06](https://github.com/Apollogeddon/Supervisarr/commit/c091f06d45b9163ff3b4c37a4520e12db119eb99))
+
 ## [0.17.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.16.0...v0.17.0) (2026-12-26)
 
 
