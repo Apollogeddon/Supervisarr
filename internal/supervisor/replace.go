@@ -796,13 +796,13 @@ func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(o
 		}
 	}
 	if used, err := s.playsFrom(ctx, hash); err != nil || used {
-		return used, err
+		return err == nil, err
 	}
 	if maybe, err := mayUse(ours); err != nil || maybe {
-		return maybe, err
+		return err == nil, err
 	}
 	if elsewhere, err := s.store.PackElsewhere(ctx, hash, old.key); err != nil || elsewhere {
-		return elsewhere, err
+		return err == nil, err
 	}
 	if _, err := s.torrents.Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
 		return true, s.store.ForgetPack(ctx, hash)

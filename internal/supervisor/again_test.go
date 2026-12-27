@@ -36,3 +36,18 @@ func TestPutsTheOldCopyBackAfterAnError(t *testing.T) {
 		})
 	}
 }
+
+// An old download isn't settled while nobody can say whether something plays from it.
+func TestRemovesAnOldDownloadAfterAnError(t *testing.T) {
+	l := newLiving(t, true, true, map[int]string{0: "old"})
+	l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
+	l.sends("new", 1, []int{0}, "new/new.mkv")
+	put := l.onImport
+	l.onImport = func(f obj) { put(f); l.broken = map[string]bool{"GET history": true} }
+	l.swapTo(t, partOf("new", 0))
+	l.goOn(time.Minute)
+	equal(t, "deleted", l.client.deleted, nil)
+	l.broken = nil
+	l.goOn(time.Minute)
+	equal(t, "deleted", l.client.deleted, []string{"old"})
+}
