@@ -1,4 +1,4 @@
-baseURL = "https://apollogeddon.github.io/Supervisarr/"
+baseURL = "https://apollogeddon.github.io/supervisarr/"
 title = "supervisarr"
 locale = "en-AU"
 enableGitInfo = false
@@ -26,7 +26,7 @@ enableGitInfo = false
       type = "search"
   [[menu.main]]
     name = "GitHub"
-    url = "https://github.com/Apollogeddon/Supervisarr"
+    url = "https://github.com/Apollogeddon/supervisarr"
     weight = 3
     [menu.main.params]
       icon = "github"
