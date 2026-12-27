@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.23.0](https://github.com/Apollogeddon/supervisarr/compare/v0.22.1...v0.23.0) (2026-12-27)
+
+
+### Features
+
+* show the whole library, fix failed imports, and confirm every action ([#69](https://github.com/Apollogeddon/supervisarr/issues/69)) ([88c5579](https://github.com/Apollogeddon/supervisarr/commit/88c5579d69f443c8721a7cc81a324e05e656ed6c))
+
+
+### Bug Fixes
+
+* say who changed a request, which Home Assistant needs to list them ([88c5579](https://github.com/Apollogeddon/supervisarr/commit/88c5579d69f443c8721a7cc81a324e05e656ed6c))
+
 ## [0.22.1](https://github.com/Apollogeddon/Supervisarr/compare/v0.22.0...v0.22.1) (2026-12-27)
 
 
