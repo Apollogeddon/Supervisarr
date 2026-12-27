@@ -49,7 +49,7 @@ func TestSuggestionPage(t *testing.T) {
 	if res.Code != http.StatusOK {
 		t.Fatalf("status %d", res.Code)
 	}
-	has(t, body, true, "<h1>Low Tide</h1>", "Show from 2024, 1 season, 50 min an episode", "Drama, Sci-Fi and mystery, rated 8.3 out of 10, M",
+	has(t, body, true, "<h1>Low Tide</h1>", "Show from 2024, 1 season, 50 min an episode", "Drama, Sci-Fi and mystery, rated 8.3, M",
 		"Two &lt;sisters&gt;.", "Because you liked Dunes", "Season 1", `<li class="later"`, `<li class="unaired"`, "Out</li>", "Not out yet</li>",
 		`src="/for-you/poster/series/abc"`, `name="genre" value="drama"`, `value="add">Stream<`, `value="seen"`, `value="no"`, `href="/for-you?genre=drama"`)
 
@@ -76,7 +76,7 @@ func TestResultPage(t *testing.T) {
 	}}
 	f := &fakeSource{result: d}
 	_, body, _ := send(t, f, get("/new/series/5?find=tide"))
-	has(t, body, true, "<h1>Low Tide</h1>", "rated 8.3 out of 10", "Season 1", `src="/new/poster/series/5"`, `value="stream"`, `value="keep"`,
+	has(t, body, true, "<h1>Low Tide</h1>", "rated 8.3", "Season 1", `src="/new/poster/series/5"`, `value="stream"`, `value="keep"`,
 		`href="/titles?find=tide"`, `name="filter" value="find=tide"`, `data-opens="keep-0"`)
 
 	f.result.Seasons, f.result.Seasons, f.result.Asked = nil, nil, true
@@ -116,7 +116,7 @@ func TestInfo(t *testing.T) {
 		cert   string
 		want   string
 	}{
-		{nil, 0, "", ""}, {nil, 7, "", "Rated 7.0 out of 10"}, {nil, 0, "MA15+", "MA15+"}, {[]string{"Sci-Fi"}, 0, "", "Sci-Fi"}, {[]string{"Horror", "Comedy"}, 6.05, "M", "Horror and comedy, rated 6.0 out of 10, M"},
+		{nil, 0, "", ""}, {nil, 7, "", "Rated 7.0"}, {nil, 0, "MA15+", "MA15+"}, {[]string{"Sci-Fi"}, 0, "", "Sci-Fi"}, {[]string{"Horror", "Comedy"}, 6.05, "M", "Horror and comedy, rated 6.0, M"},
 	} {
 		if got := newInfo(c.genres, c.score, c.cert, "").Line; got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)

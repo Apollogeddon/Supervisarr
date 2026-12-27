@@ -55,7 +55,7 @@ func newInfo(genres []string, score float64, certification, overview string) inf
 		parts = append(parts, sentence(and(names)))
 	}
 	if score > 0 {
-		parts = append(parts, fmt.Sprintf("rated %.1f out of 10", score))
+		parts = append(parts, fmt.Sprintf("rated %.1f", score))
 	}
 	if certification != "" {
 		parts = append(parts, certification)
