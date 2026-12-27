@@ -66,7 +66,7 @@ func TestShelvesStayOnPlex(t *testing.T) {
 	}
 }
 
-// Without a start plex.tv answers for some of them with a redirect, which isn't followed.
+// Without a start plex.tv answers for some of them with a redirect.
 func TestAsksForAsManyAsItNeeds(t *testing.T) {
 	c := New("http://unused", "secret")
 	c.http.Transport = transport(func(r *http.Request) (*http.Response, error) {

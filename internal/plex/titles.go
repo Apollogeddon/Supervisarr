@@ -139,7 +139,7 @@ func (c *Client) OnShelf(ctx context.Context, s Shelf, most int) ([]Item, error)
 		return nil, fmt.Errorf("plex: the shelf %q has no usable address", s.Title)
 	}
 	query := at.Query()
-	// Without a start Plex redirects some of them.
+	// Plex redirects a request for some of them that has no start.
 	query.Set("X-Plex-Container-Start", "0")
 	query.Set("X-Plex-Container-Size", strconv.Itoa(most))
 	var page struct {
