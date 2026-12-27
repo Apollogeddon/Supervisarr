@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -62,6 +63,9 @@ func readNames(files []qbit.File, parse func(name string) (arr.Parsed, error)) (
 		video := slices.Contains(videos, ext)
 		if !video && !slices.Contains(subtitles, ext) || sampleName.MatchString(f.Name) {
 			continue
+		}
+		if !filepath.IsLocal(f.Name) {
+			continue // the app would be sent outside the download for it
 		}
 		name := strings.TrimSuffix(path.Base(f.Name), path.Ext(f.Name))
 		p, err := parse(name)

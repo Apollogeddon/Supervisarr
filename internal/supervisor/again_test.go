@@ -4,6 +4,9 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/qbit"
 )
 
 // Its app once took the old copy, which mustn't pass for having put it back.
@@ -68,5 +71,14 @@ func TestTakesAFilmFromACollectionAfterAnError(t *testing.T) {
 	h.pass(t)
 	if !slices.Contains(r.writes, "POST command") {
 		t.Errorf("wrote %v", r.writes)
+	}
+}
+
+// A torrent says what its files are called, and mustn't have the app import one from elsewhere.
+func TestStaysInTheDownload(t *testing.T) {
+	files := []qbit.File{{Name: "../../etc/x.mkv"}, {Name: "/etc/x.mkv"}, {Name: "Pack/../../x.mkv"}, {Name: "Pack/a.mkv"}}
+	got, err := readNames(files, func(string) (arr.Parsed, error) { return arr.Parsed{}, nil })
+	if err != nil || len(got) != 1 || got[0].at("/downloads/Pack") != "/downloads/Pack/a.mkv" {
+		t.Errorf("took %+v, %v", got, err)
 	}
 }
