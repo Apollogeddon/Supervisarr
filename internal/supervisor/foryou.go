@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -31,7 +32,13 @@ const (
 	maxLiked    = 60
 	maxListed   = 30
 	maxDisliked = 20
-	maxLibrary  = 150
+	// Titles by the same people are asked for by fewer, as each takes two requests more. They come on
+	// top of maxLikely, and count half as much as similar ones.
+	maxAsked       = 25
+	maxFromCredits = 100
+	creditStrength = 0.5
+	creditPause    = 250 * time.Millisecond
+	maxLibrary     = 150
 	// episodesLiked is how many episodes of a show someone watches once they like it. More say more,
 	// but ever less, up to likedMost.
 	episodesLiked = 6
@@ -378,6 +385,21 @@ func kindOf(plexType string) string {
 }
 
 // cached returns what was read under key in the last month, or reads it.
+// retried reads something again after a moment if it fails. A feed takes hundreds of reads, and one
+// that fails would lose them all.
+func retried[T any](ctx context.Context, s *Supervisor, read func() (T, error)) (T, error) {
+	out, err := read()
+	for _, wait := range []time.Duration{2 * time.Second, 5 * time.Second} {
+		var status *plex.StatusError
+		refused := errors.As(err, &status) && status.Code < http.StatusInternalServerError && status.Code != http.StatusTooManyRequests
+		if err == nil || refused || errors.Is(err, plex.ErrUnknown) || ctx.Err() != nil || s.sleep(ctx, wait) != nil {
+			break
+		}
+		out, err = read()
+	}
+	return out, err
+}
+
 func cached[T any](ctx context.Context, s *Supervisor, key string, read func() (T, error)) (T, error) {
 	var out T
 	body, err := s.store.Cached(ctx, key, s.now().Add(-readAgain))
@@ -387,7 +409,7 @@ func cached[T any](ctx context.Context, s *Supervisor, key string, read func() (
 	if body != nil && json.Unmarshal(body, &out) == nil {
 		return out, nil
 	}
-	if out, err = read(); err != nil {
+	if out, err = retried(ctx, s, read); err != nil {
 		return out, err
 	}
 	if body, err = json.Marshal(out); err != nil {
@@ -485,7 +507,7 @@ func (l *learner) learn(ctx context.Context) error {
 			return fmt.Errorf("read what was watched from Plex: %w", err)
 		}
 	}
-	items, err := l.plex.Watchlist(ctx)
+	items, err := retried(ctx, l.Supervisor, func() ([]plex.Item, error) { return l.plex.Watchlist(ctx) })
 	if err != nil {
 		return fmt.Errorf("read the watchlist: %w", err)
 	}
@@ -527,7 +549,7 @@ func (l *learner) view(kind, id, name string, year int) *viewing {
 
 func (l *learner) fromServer(ctx context.Context) error {
 	server := plex.New(l.cfg.Plex.URL, l.cfg.Plex.Token)
-	libraries, err := server.Libraries(ctx)
+	libraries, err := retried(ctx, l.Supervisor, func() ([]plex.Library, error) { return server.Libraries(ctx) })
 	if err != nil {
 		return err
 	}
@@ -537,7 +559,7 @@ func (l *learner) fromServer(ctx context.Context) error {
 		if kind == "" {
 			continue
 		}
-		held, err := server.Contents(ctx, lib)
+		held, err := retried(ctx, l.Supervisor, func() ([]plex.Held, error) { return server.Contents(ctx, lib) })
 		if err != nil {
 			return err
 		}
@@ -571,7 +593,7 @@ func (l *learner) fromServer(ctx context.Context) error {
 			}
 		}
 	}
-	history, err := server.History(ctx, l.now().Add(-learnFrom))
+	history, err := retried(ctx, l.Supervisor, func() ([]plex.Watched, error) { return server.History(ctx, l.now().Add(-learnFrom)) })
 	if err != nil {
 		return err
 	}
@@ -703,9 +725,6 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 		Waiting: map[string]time.Time{}, Library: map[feed.Key]feed.Title{}, Listed: map[feed.Key]bool{},
 	}
 	hidden := l.hidden()
-	led := map[feed.Key]float64{}
-	liked := map[feed.Key]int{} // how many titles that were watched and liked lead to each
-	var lists [][]feed.Key
 	for _, t := range l.tastes() {
 		a, err := l.about(ctx, t.ID)
 		if err != nil {
@@ -715,32 +734,12 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 			continue
 		}
 		t.Title = newTitle(t.Key, a)
-		var leads []feed.Key
-		for _, key := range similar(a) {
-			t.Leads = append(t.Leads, feed.Lead{Key: key, Strength: 1})
-			if l.has(key.Kind) && !hidden[key] {
-				leads = append(leads, key)
-				led[key] += t.Weight(in.Now)
-				if t.How != feed.Listed && t.Like > 0 {
-					liked[key]++
-				}
-			}
-		}
-		if t.Like > 0 {
-			lists = append(lists, leads)
-		}
+		t.Leads = leads(a)
 		in.Tastes = append(in.Tastes, t)
 	}
-	maps.DeleteFunc(liked, func(_ feed.Key, n int) bool { return n < 2 })
-	likely := slices.SortedFunc(maps.Keys(liked), func(a, b feed.Key) int {
-		return cmp.Or(cmp.Compare(led[b], led[a]), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID))
-	})
-	// Half are for what several liked titles lead to. The tastes take turns for the rest, as the few
-	// that count the most would otherwise leave out every title like the others.
-	likely = takeTurns([][]feed.Key{slices.Concat(likely[:min(len(likely), maxLikely/2)], takeTurns(lists))})
-	likely = slices.DeleteFunc(likely, func(key feed.Key) bool { return led[key] <= 0 })
+	l.fromCredits(ctx, in.Tastes)
 	in.Popular = l.popular(ctx, hidden)
-	for _, key := range slices.Concat(likely[:min(len(likely), maxLikely)], in.Popular) {
+	for _, key := range slices.Concat(l.likely(in, hidden), in.Popular) {
 		if _, ok := in.Titles[key]; ok {
 			continue
 		}
@@ -753,6 +752,94 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 		}
 	}
 	return in, l.library(ctx, &in)
+}
+
+// leads returns the titles that one leads to as they are alike.
+func leads(a plex.About) []feed.Lead {
+	var out []feed.Lead
+	for _, key := range similar(a) {
+		out = append(out, feed.Lead{Key: key, Strength: 1})
+	}
+	return out
+}
+
+// fromCredits adds the titles by the same people to the leads of the strongest tastes. The feed can
+// do without, so a failure is only logged.
+func (l *learner) fromCredits(ctx context.Context, tastes []feed.Taste) {
+	kinds := map[string][]feed.Key{}
+	at := map[feed.Key]int{}
+	for i, t := range tastes { // the strongest come first
+		if t.How != feed.Listed && t.Like > 0 {
+			kinds[t.Kind] = append(kinds[t.Kind], t.Key)
+			at[t.Key] = i
+		}
+	}
+	ask := takeTurns([][]feed.Key{kinds[kindFilm], kinds[kindShow]})
+	for _, key := range ask[:min(len(ask), maxAsked)] {
+		found, err := cached(ctx, l.Supervisor, "credits "+key.ID, func() ([]feed.Key, error) {
+			if err := l.sleep(ctx, creditPause); err != nil {
+				return nil, err
+			}
+			items, err := l.plex.FromCredits(ctx, key.ID)
+			out := []feed.Key{}
+			for _, item := range items {
+				if kind := kindOf(item.Type); kind != "" {
+					out = append(out, feed.Key{Kind: kind, ID: item.RatingKey})
+				}
+			}
+			return out, err
+		})
+		if err != nil {
+			// The others would most likely fail too, after a long wait for each.
+			l.log.Warn("could not read what else is by the same people", "err", err)
+			return
+		}
+		t := &tastes[at[key]]
+		for _, x := range found {
+			if x != key && !slices.ContainsFunc(t.Leads, func(o feed.Lead) bool { return o.Key == x }) {
+				t.Leads = append(t.Leads, feed.Lead{Key: x, Strength: creditStrength, Credits: true})
+			}
+		}
+	}
+}
+
+// likely returns which of the titles that the tastes lead to are worth reading about.
+func (l *learner) likely(in feed.Input, hidden map[feed.Key]bool) []feed.Key {
+	led := map[feed.Key]float64{}
+	liked := map[feed.Key]int{} // how many titles that were watched and liked lead to each
+	var lists, credits [][]feed.Key
+	for _, t := range in.Tastes {
+		var keys, others []feed.Key
+		for _, x := range t.Leads {
+			if !l.has(x.Kind) || hidden[x.Key] {
+				continue
+			}
+			led[x.Key] += t.Weight(in.Now) * x.Strength
+			if x.Credits {
+				others = append(others, x.Key)
+				continue
+			}
+			keys = append(keys, x.Key)
+			if t.How != feed.Listed && t.Like > 0 {
+				liked[x.Key]++
+			}
+		}
+		if t.Like > 0 {
+			lists, credits = append(lists, keys), append(credits, others)
+		}
+	}
+	maps.DeleteFunc(liked, func(_ feed.Key, n int) bool { return n < 2 })
+	likely := slices.SortedFunc(maps.Keys(liked), func(a, b feed.Key) int {
+		return cmp.Or(cmp.Compare(led[b], led[a]), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID))
+	})
+	// Half are for what several liked titles lead to. The tastes take turns for the rest, as the few
+	// that count the most would otherwise leave out every title like the others.
+	likely = takeTurns([][]feed.Key{slices.Concat(likely[:min(len(likely), maxLikely/2)], takeTurns(lists))})
+	unliked := func(key feed.Key) bool { return led[key] <= 0 }
+	likely = slices.DeleteFunc(likely, unliked)
+	likely = likely[:min(len(likely), maxLikely)]
+	others := slices.DeleteFunc(takeTurns(credits), func(key feed.Key) bool { return unliked(key) || slices.Contains(likely, key) })
+	return append(likely, others[:min(len(others), maxFromCredits)]...)
 }
 
 // similar returns the titles that Plex lists as similar.
@@ -890,7 +977,7 @@ func (l *learner) sameSeries(ctx context.Context, in *feed.Input, t feed.Title, 
 // popular returns what is on the shelves of Plex's own Discover page. The feed can do without, so
 // a failure is only logged.
 func (s *Supervisor) popular(ctx context.Context, hidden map[feed.Key]bool) []feed.Key {
-	shelves, err := s.plex.Shelves(ctx)
+	shelves, err := retried(ctx, s, func() ([]plex.Shelf, error) { return s.plex.Shelves(ctx) })
 	if err != nil {
 		s.log.Warn("could not read what is popular on Plex", "err", err)
 		return nil
@@ -903,7 +990,7 @@ func (s *Supervisor) popular(ctx context.Context, hidden map[feed.Key]bool) []fe
 		if len(lists) == maxShelves {
 			break
 		}
-		items, err := s.plex.OnShelf(ctx, shelf, perShelf)
+		items, err := retried(ctx, s, func() ([]plex.Item, error) { return s.plex.OnShelf(ctx, shelf, perShelf) })
 		if err != nil {
 			s.log.Warn("could not read what is popular on Plex", "shelf", shelf.Title, "err", err)
 			continue
@@ -945,8 +1032,8 @@ const (
 	// smallPosters is where TMDB serves posters at about the size of a card on a phone.
 	smallPosters = "https://image.tmdb.org/t/p/w342"
 	tmdbPosters  = "https://image.tmdb.org/"
-	// maxCast is how many of the cast people know a title for.
-	maxCast = 5
+	// maxCast is how many of the cast people know a title for. Shows have many leading parts.
+	maxCast = 10
 )
 
 func newTitle(key feed.Key, a plex.About) feed.Title {

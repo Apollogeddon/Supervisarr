@@ -3,6 +3,7 @@ package plex
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -103,5 +104,47 @@ func TestReadsBothKindsOfGUID(t *testing.T) {
 	}
 	if held, err := c.Contents(t.Context(), Library{Key: "1"}); err != nil || held[0].PlexID() != "abc" {
 		t.Errorf("contents: got %v and %v", held, err)
+	}
+}
+
+func TestFromCredits(t *testing.T) {
+	const hubs = `{"MediaContainer": {"Hub": [{"hubIdentifier": "similarTitles", "key": "/similar"}, {"hubIdentifier": "more-from-credits", "key": %q, "size": 0}]}}`
+	for name, tc := range map[string]struct {
+		id, key string
+		want    int
+		fails   bool
+	}{
+		"titles":          {"abc", "/hubs/credits?x=1", 1, false},
+		"unknown title":   {"gone", "", 0, false},
+		"no such header":  {"none", "", 0, false},
+		"another host":    {"abc", "https://elsewhere.example/hubs/credits", 0, true},
+		"a hidden host":   {"abc", "//elsewhere.example/hubs/credits", 0, true},
+		"not a path":      {"abc", "@elsewhere.example/hubs", 0, true},
+		"a failing shelf": {"abc", "/broken", 0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/library/metadata/abc/related":
+					_, _ = fmt.Fprintf(w, hubs, tc.key)
+				case "/library/metadata/none/related":
+					_, _ = fmt.Fprint(w, `{"MediaContainer": {"size": 0}}`)
+				case "/library/metadata/gone/related":
+					http.NotFound(w, r)
+				case "/hubs/credits":
+					if r.URL.Query().Get("x") != "1" {
+						t.Error("loses what is in the address")
+					}
+					_, _ = fmt.Fprint(w, `{"MediaContainer": {"Metadata": [{"ratingKey": "def", "type": "movie"}]}}`)
+				default:
+					w.WriteHeader(http.StatusBadGateway)
+				}
+			}))
+			defer srv.Close()
+			got, err := New(srv.URL, "token").FromCredits(t.Context(), tc.id)
+			if len(got) != tc.want || (err != nil) != tc.fails {
+				t.Errorf("got %v, error %v", got, err)
+			}
+		})
 	}
 }

@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,8 +27,9 @@ type fakeCatalogue struct {
 	similar   map[string][]string
 	watchlist []string
 	shelf     []string
-	genres    map[string]string // of each title that isn't a drama
-	series    map[string]string // the collection of each film that is in one
+	credits   map[string][]string // what is by the same people as each title
+	genres    map[string]string   // of each title that isn't a drama
+	series    map[string]string   // the collection of each film that is in one
 	held      []obj
 	history   []obj
 	broken    string // the start of the paths that fail
@@ -84,7 +86,19 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 		case "/actions/addToWatchlist":
 			f.added = append(f.added, r.URL.Query().Get("ratingKey"))
 		default:
+			if id, ok := strings.CutPrefix(r.URL.Path, "/hubs/credits/"); ok {
+				reply(obj{"Metadata": items(f.credits[id])})
+				return
+			}
 			id, ok := strings.CutPrefix(r.URL.Path, "/library/metadata/")
+			if id, related := strings.CutSuffix(id, "/related"); related {
+				hubs := []obj{{"hubIdentifier": "similarTitles", "key": "/hubs/filler"}}
+				if len(f.credits[id]) > 0 {
+					hubs = append(hubs, obj{"hubIdentifier": "more-from-credits", "key": "/hubs/credits/" + id})
+				}
+				reply(obj{"Hub": hubs})
+				return
+			}
 			if !ok || id == "f404" {
 				http.NotFound(w, r)
 				return
@@ -621,5 +635,96 @@ func TestAShowIsNotKnownForItsDirectors(t *testing.T) {
 	}
 	if got := newTitle(feed.Key{Kind: kindFilm}, a).People; !slices.Equal(got, []feed.Person{director, star}) {
 		t.Errorf("a film: %v", got)
+	}
+}
+
+func TestReadsAgainAfterAFailure(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	waits := 0
+	h.sleep = func(context.Context, time.Duration) error { waits++; return nil }
+	for name, tc := range map[string]struct {
+		err   error
+		fails int // before it answers
+		waits int
+		ok    bool
+	}{
+		"once":          {errors.New("timeout"), 1, 1, true},
+		"twice":         {&plex.StatusError{Code: http.StatusBadGateway}, 2, 2, true},
+		"always":        {errors.New("timeout"), 9, 2, false},
+		"too many":      {&plex.StatusError{Code: http.StatusTooManyRequests}, 1, 1, true},
+		"refused":       {&plex.StatusError{Code: http.StatusUnauthorized}, 9, 0, false},
+		"no such title": {plex.ErrUnknown, 9, 0, false},
+		"works at once": {nil, 0, 0, true},
+	} {
+		waits = 0
+		_, err := retried(t.Context(), h.Supervisor, func() (int, error) {
+			if tc.fails--; tc.fails >= 0 {
+				return 0, tc.err
+			}
+			return 1, nil
+		})
+		if (err == nil) != tc.ok || waits != tc.waits {
+			t.Errorf("%s: error %v after %d waits", name, err, waits)
+		}
+	}
+}
+
+func TestTitlesByTheSamePeople(t *testing.T) {
+	f := &fakeCatalogue{
+		held:    []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", nil)},
+		similar: map[string][]string{"f1": {"f11", "f12"}},
+		credits: map[string][]string{"f1": {"f12", "f1", "f2", "f13", "f14"}},
+		shelf:   []string{"f15"},
+	}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	equal(t, "suggested", h.suggested(t), []string{"f11", "f12", "f13", "f14", "f15"})
+	related := func() int {
+		return len(slices.DeleteFunc(slices.Clone(f.asked), func(path string) bool {
+			return !strings.Contains(path, "/related") && !strings.Contains(path, "/hubs/credits")
+		}))
+	}
+	if n := related(); n != 2 {
+		t.Errorf("took %d requests", n)
+	}
+	h.refresh(t)
+	if n := related(); n != 2 {
+		t.Errorf("asks again the next day: %d", n)
+	}
+
+	// The feed can do without.
+	f.broken = "/hubs/credits"
+	other := f.harness(t, &fakeArr{}, nil, nil)
+	other.refresh(t)
+	equal(t, "suggested", other.suggested(t), []string{"f11", "f12", "f15"})
+}
+
+func TestTitlesByTheSamePeopleComeOnTop(t *testing.T) {
+	h := newHarness(t, &fakeArr{}, &fakeArr{}, nil, nil)
+	l := &learner{Supervisor: h.Supervisor}
+	taste := feed.Taste{How: feed.Watched, Like: 1, At: testNow}
+	for i := range maxLikely + maxFromCredits + 50 {
+		similar, credit := feed.Key{Kind: kindFilm, ID: "s" + strconv.Itoa(i)}, feed.Key{Kind: kindFilm, ID: "c" + strconv.Itoa(i)}
+		taste.Leads = append(taste.Leads, feed.Lead{Key: similar, Strength: 1}, feed.Lead{Key: credit, Strength: creditStrength, Credits: true})
+	}
+	got := l.likely(feed.Input{Now: testNow, Tastes: []feed.Taste{taste}}, nil)
+	if len(got) != maxLikely+maxFromCredits || got[maxLikely-1].ID[0] != 's' || got[maxLikely].ID[0] != 'c' {
+		t.Errorf("got %d", len(got))
+	}
+}
+
+// Films and shows take turns, and what is only on the watchlist isn't asked about.
+func TestAsksForTheStrongestTastes(t *testing.T) {
+	f := &fakeCatalogue{}
+	h := f.harness(t, &fakeArr{}, &fakeArr{}, nil)
+	l := &learner{Supervisor: h.Supervisor}
+	tastes := []feed.Taste{{Title: feed.Title{Key: feed.Key{Kind: kindFilm, ID: "f1"}}, How: feed.Listed, Like: 1}}
+	for i := range 40 {
+		tastes = append(tastes, feed.Taste{Title: feed.Title{Key: feed.Key{Kind: kindShow, ID: "s" + strconv.Itoa(i)}}, How: feed.Watched, Like: 1})
+	}
+	tastes = append(tastes, feed.Taste{Title: feed.Title{Key: feed.Key{Kind: kindFilm, ID: "f2"}}, How: feed.Watched, Like: 1})
+	l.fromCredits(t.Context(), tastes)
+	if len(f.asked) != maxAsked || f.asked[0] != "/library/metadata/f2/related" || slices.Contains(f.asked, "/library/metadata/f1/related") {
+		t.Errorf("asked %d: %v", len(f.asked), f.asked)
 	}
 }
