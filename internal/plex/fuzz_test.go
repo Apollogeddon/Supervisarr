@@ -76,9 +76,9 @@ func FuzzAnswers(f *testing.F) {
 				t.Errorf("found %+v, %v", i, err)
 			}
 		}
-		_, _ = plexSays(body).AnyonesHistory(ctx, time.Time{})
+		_, _ = plexSays(body).History(ctx, time.Time{})
+		_, _, _ = plexSays(body).Sources(ctx)
 		_, _ = plexSays(body).Libraries(ctx)
-		_, _ = plexSays(body).Playing(ctx)
 		_, _, _ = plexSays(body).IDs(ctx, "x")
 	})
 }

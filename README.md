@@ -19,13 +19,14 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 - **Takes only the files you want.** Give it your torrent client as `torrent_client` and it chooses the files in a pack: the next episodes, or one film of a collection. qBittorrent doesn't download the others, and distribyted leaves them out of its folders. As you watch, it turns on the next file and has Sonarr import that, on into the pack's later seasons, without another search. Radarr and Sonarr still find, fetch and import everything. A collection is only taken when a film has no release of its own with enough seeders.
 - **Checks what it downloads.** With `torrent_client` set, it looks at a download's files as soon as the client knows them. One with a program or shortcut in it, no video, or clearly another film or other episodes is dropped before anything is imported, and the next best release taken. **Logs** says why. While the client doesn't answer it waits, and it never judges a download that you or another app started. It leaves one as it is if something was imported from it, or if the client already had it.
 - **Uses your Plex libraries.** Name the libraries for watchlist titles and it finds their folders itself, or creates them if you give it the folders, so they stay apart from the ones you keep for good. Sort titles between libraries by genre, language or age rating.
-- **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Stream**, unless you turn on [rows in Plex](#rows-in-plex) that have the best ones ready to play.
+- **Suggests what to watch next.** A For You page with films and shows picked from what you watched, rated and put on your watchlist. Nothing is added until you press **Stream**.
+- **Sets Plex up for you.** With `plex.set_up: true` it changes the settings in Plex that this way of watching relies on, and changes them back if something else does. See [Setting up Plex](#setting-up-plex).
 - **Uses the ratings you prefer.** Set `plex.ratings` to `tmdb` and every film library in Plex shows and sorts by TMDB's ratings, as shows already do.
 - **Uses the language you prefer.** Set `plex.language`, such as `en-AU`, and the Plex libraries you named in the config show their details in it, including those you had already. Others are left alone, and so are all of them if you don't set it.
 - **Keeps your favourites.** Press **Keep** on a title's page and it moves to your permanent library. Radarr or Sonarr then downloads it for good, the whole show and new episodes included, and goes on to a better release when one turns up. Set `keep_profile` to give these titles a quality profile of their own. A stream isn't copied: you can go on watching it until you delete it in Plex.
-- **Leaves deleting to you.** It never deletes a file you have, except to put the copy you picked with **Swap** in its place, or when you turned on [rows in Plex](#rows-in-plex) and nobody played one of its suggestions for two weeks. It never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
+- **Leaves deleting to you.** It never deletes a file you have, except to put the copy you picked with **Swap** in its place. It never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Keeps Plex from downloading your streams.** In `stream` mode it turns off what makes Plex read whole files in the libraries for watchlist titles: preview thumbnails, and the detection of intros, credits, ads and voices. Three more, for chapter thumbnails, loudness and extensive media analysis, are for the whole server, so they are only turned off if you set `plex.turn_off_analysis`.
-- **Checks the settings that streaming relies on.** In `stream` mode it turns on hard links in Radarr and Sonarr, as they would otherwise import a stream by copying, and so downloading, all of it. It warns when Plex doesn't allow deleting media, and when Plex empties its trash after every scan, which would drop every stream while your client is offline. Set `plex.turn_off_auto_trash` to have that turned off.
+- **Checks the settings that streaming relies on.** In `stream` mode it turns on hard links in Radarr and Sonarr, as they would otherwise import a stream by copying, and so downloading, all of it. It warns when Plex doesn't allow deleting media, and when Plex empties its trash after every scan, which would drop every stream while your client is offline. Set `plex.allow_deleting` and `plex.turn_off_auto_trash` to have it change those.
 - **Is the only one to pick releases for your watchlist.** It turns off monitoring in Radarr and Sonarr for the titles with its tag, so neither fetches one by itself. Titles you keep, and those without the tag, are left as they are.
 - **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release (without `torrent_client`, a torrent stays in your client for you to remove), unless every download has stopped, as that is more likely your connection. For a copy that won't play, or to get a better one, press **Swap** and pick another. The one you have stays until the new one has arrived, passed the same checks and been put in place.
 - **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
@@ -37,7 +38,7 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 | :--- | :--- |
 | **Built, tested against real Radarr and Sonarr** | Adding and removing titles, choosing and swapping releases, both client modes, getting only the next episodes, choosing files in packs and collections, keeping titles, leaving deleted titles alone, reading how the apps are doing, dry-run |
 | **Built, tested against stand-ins** | The web page |
-| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions and their rows (the titles are read from the real Plex, your history and libraries aren't yet) |
+| **Built, not yet tried with a real Plex** | Reading and adding to the watchlist, finding libraries, changing Plex's settings, suggestions (the titles are read from the real Plex, your history and libraries aren't yet) |
 
 ## What you need
 
@@ -61,7 +62,9 @@ Put a film or show on your Plex watchlist and supervisarr adds it to Radarr or S
 
 4. Read the log. Once you are happy with what it would do, set `dry_run: false` and restart it. To try it on a few titles first, list them in `watchlist.only`: it acts on those, and goes on only logging what it would do for the rest.
 
-To send these titles to their own download client, give that client the same tag as `watchlist.tag` in Radarr and Sonarr. If you use [rows in Plex](#rows-in-plex), give it the tag of `for_you_rows.tag` too.
+To send these titles to their own download client, give that client the same tag as `watchlist.tag` in Radarr and Sonarr.
+
+To have supervisarr set up Plex too, set `plex.url` and `plex.set_up: true`. The next part says what that does.
 
 To check a config file without connecting to anything, such as before you deploy it, add `-check`:
 
@@ -72,6 +75,33 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 It needs no secrets, and ends with an error if there is a mistake.
 
 `GET /healthz` on port 8787 returns 503 once the last good pass is too long ago.
+
+## Setting up Plex
+
+You can do all of it from Plex: find something in Discover, put it on your watchlist, watch it once it's in your library, and delete it there when you're done. With `plex.set_up: true`, supervisarr turns on these four. Set one of them to `false` to leave it out, or leave out `set_up` and turn on only those you want.
+
+| Setting | What it changes in Plex | For |
+| :--- | :--- | :--- |
+| `discover` | Turns on Discover, and titles from anywhere in search | your account |
+| `allow_deleting` | Allows deleting titles, with their files | the whole server |
+| `turn_off_auto_trash` | Stops emptying the trash after every scan. In `stream` mode only | the whole server |
+| `turn_off_analysis` | Stops chapter thumbnails, loudness analysis and extensive media analysis. In `stream` mode only | the whole server |
+
+The last two also need `libraries.temporary`.
+
+These are never changed unless you set them:
+
+- `libraries` creates the libraries that have a folder and turns off what reads whole files in the temporary ones, in `stream` mode.
+- `ratings` and `language` are what they show.
+- `hide_channels` hides the free films, shows and live channels that Plex streams itself, everywhere you use this Plex account.
+
+With `dry_run` on, the log and **Logs** say what it would change. The server's settings are checked with your watchlist, and the account's once a day.
+
+Plex has no way for supervisarr to do these, so they are up to you:
+
+- **Choose what is on Home,** in each Plex app, as each keeps its own.
+- **Pick your streaming services** in Discover. Plex's suggestions are from those, and you don't need to subscribe to any of them.
+- **Sync your watch state and ratings,** in your Plex account's settings, for suggestions that go by what you watched. It sends your watch history to Plex, so supervisarr only tells you when it's off.
 
 ## The web page
 
@@ -151,42 +181,6 @@ Suggestions start from the titles Plex lists as similar to the ones you liked or
 - **What changes** is that a title you don't answer for two weeks makes way for others, and one franchise or genre can't fill a row.
 
 The page is made once a day, which takes a few minutes the first time. If Plex, Radarr or Sonarr doesn't answer, the last one stays and it's tried again within an hour. It asks Plex about titles with your Plex token, as the watchlist does. Posters come from Plex and TMDB, without your token. It learns only from the server owner's viewing.
-
-### Rows in Plex
-
-Set `for_you_rows.enabled: true` to have the best suggestions ready to play in Plex, in rows on your Home and in each library's Recommended. Only the server owner's Home gets them. With `dry_run` on, supervisarr lists what it would pick and fetches nothing.
-
-| Row | Setting | Titles |
-| :--- | :--- | :--- |
-| **Films for you** | `films` | 10 |
-| **Shows for you** | `shows` | 10 |
-| **Films out now** | `films_out_now` | 0, so off |
-| **Shows out now** | `shows_out_now` | 0, so off |
-
-The last two are for what came out in the last year and a half and suits you, the best first. A film that is only in cinemas isn't picked. Plex has no list of new shows, so that row can stay short: older ones never fill it up. A title is in one row at most, and what both could have goes to the one for you, unless that leaves the other with next to nothing. In a library, the row for you comes first and what is out now right after. Move them in Plex if you like, as supervisarr only places them once.
-
-A row can have up to 50 titles. A title leaves after two weeks unless you play it, so the rows need about a fourteenth of their titles a day to stay full. `per_day` is how many are fetched, 3 unless you change it and 20 at most:
-
-| Rows | Titles | `per_day` to stay full |
-| :--- | :--- | :--- |
-| Two of 10 | 20 | 2 |
-| Four of 10 | 40 | 3 |
-| Two of 25 | 50 | 4 |
-| Four of 25 | 100 | 8 |
-
-A higher number fills them sooner, the emptiest first. Each title takes a search or a few, one title at a time, and an indexer may block you for too many, so go no higher than you need.
-
-A show starts with one episode. Your watchlist always goes first, and one without a well-seeded copy is passed over for the next best. What happens to a title is up to you:
-
-- **Play it**, or put it on your watchlist, and it's yours like any other: it leaves the row, and the next episodes of a show follow.
-- **Delete it** in Plex, and it's never suggested again. If more than two go within an hour, supervisarr takes it for a fault and leaves them alone: remove those in Radarr or Sonarr too.
-- **Leave it**, and after two weeks it makes way for another. It's removed with its files and its torrent.
-
-That last one is the only time supervisarr deletes files of its own accord. Right before, it checks again that the title isn't on your watchlist, that you didn't keep or rate it, that nobody on the server played it, and that its one file is the one supervisarr fetched. If any of that is in doubt, or something doesn't answer, the title stays. Plex doesn't say when somebody else has only started a title, so one that they left halfway can go.
-
-These titles have a tag of their own in Radarr and Sonarr, `supervisarr-picks`, and aren't counted or listed with your watchlist. Give that tag to whatever has `watchlist.tag` there: your download client, indexers and delay profile. None are fetched while they would go to another download client than your watchlist.
-
-supervisarr only changes the collections that it made. If you have one with the same name, rename it to get the row. In `download` mode each title takes its full size on disk until it's played or removed, so you may want shorter rows. To stop, set the size of every row to 0 first and wait for the rows to empty, as supervisarr leaves everything where it is once the rows are off.
 
 ### Records
 

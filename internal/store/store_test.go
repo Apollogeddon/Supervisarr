@@ -2,6 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"maps"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -99,6 +103,66 @@ func TestUpgradesAnOlderDatabase(t *testing.T) {
 	for kind, want := range map[string]int{"series": 2, "movie": 1} {
 		if d, err := s.DecisionsAbout(ctx, kind, "Old", 9); len(d) != want || err != nil {
 			t.Errorf("%s: %v %v", kind, d, err)
+		}
+	}
+}
+
+// The suggestions of a database from before 0.20 go, and nothing else does.
+func TestDropsTheRowsOfAnOlderVersion(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	old, err := os.ReadFile("testdata/0.18.0.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, "supervisarr.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables := func(db *sql.DB) (out map[string]int) {
+		out = map[string]int{}
+		rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, name)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			var n int
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+name).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			out[name] = n
+		}
+		return out
+	}
+	if _, err := db.ExecContext(ctx, string(old)); err != nil {
+		t.Fatal(err)
+	}
+	want := tables(db)
+	if want["picks"] == 0 || want["pick_rows"] == 0 {
+		t.Fatalf("the old database has %v", want)
+	}
+	delete(want, "picks")
+	delete(want, "pick_rows")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // and once more, with nothing left to change
+		s := open(t, dir)
+		if got := tables(s.db); !maps.Equal(got, want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

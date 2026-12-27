@@ -90,8 +90,6 @@ type Input struct {
 	// Library is what the user has and hasn't watched, and Listed is the watchlist.
 	Library map[Key]Title
 	Listed  map[Key]bool
-	// Passed is what a row in Plex had, or couldn't get, not long ago.
-	Passed map[Key]bool
 }
 
 // Pick is a suggested title.
@@ -121,9 +119,7 @@ const (
 	reviewWeight  = 2
 	popularWeight = 1
 	knownWeight   = 1
-	// newWeight is for a title that came out today, in the rows of new ones, and waitWeight is taken off for
-	// each year that one isn't out for.
-	newWeight  = 1
+	// waitWeight is taken off for each year that a title isn't out for.
 	waitWeight = 2
 	// yearsWeight is for each decade that a title is too far from the years that the user watches,
 	// up to mostYears.
@@ -140,8 +136,8 @@ const (
 // IgnoredAfter is how long a title is suggested for before others take its place.
 const IgnoredAfter = 14 * 24 * time.Hour
 
-// NewFor is how long a title is new.
-const NewFor = 18 * 30 * 24 * time.Hour
+// newFor is how long a title is new.
+const newFor = 18 * 30 * 24 * time.Hour
 
 // The votes are IMDb's, which has many times those of TMDB, and the scores TMDB's, as Plex has no
 // count for them. So they say how much a score is worth, and how widely a title is known.
@@ -238,7 +234,6 @@ type list struct {
 	any    bool // whether it may have titles that are rated low, or from another time
 	ready  bool // whether it's from the library, and not from the candidates
 	series bool // whether it's of series that the user has started
-	fresh  bool // whether it's of new titles, of such a series or not
 	soon   bool // whether it's of titles that aren't out yet, of such a series or not
 	leaves bool // whether it leaves some for the other rows when there are few
 	person bool // whether it's of titles by one person
@@ -262,8 +257,8 @@ const (
 
 // groups are the kinds of row, in the order of the page. One that comes first also chooses first.
 var groups = []group{
-	{ShowsForYou, 1, 0, 0, one((*ranker).shows)},
-	{FilmsForYou, 1, 0, 0, one((*ranker).films)},
+	{"Shows for you", 1, 0, 0, one((*ranker).shows)},
+	{"Films for you", 1, 0, 0, one((*ranker).films)},
 	{"New and popular", 1, leastNew, 0, one((*ranker).newAndPopular)},
 	{FilmsToCome, 1, 0, 0, one(func(r *ranker) list { return r.toCome(true) })},
 	{ShowsToCome, 1, 0, 0, one(func(r *ranker) list { return r.toCome(false) })},
@@ -592,7 +587,7 @@ func (t Title) led(p Person) bool {
 func (r *ranker) newAndPopular() list {
 	l := list{reason: r.why, score: func(t Title) float64 { return r.score(t) + r.popular[t.Key] }}
 	for _, k := range r.Popular {
-		if t := r.Titles[k]; r.out(t) && r.Now.Sub(t.Released) < NewFor && t.Votes >= minVotes && r.genre(t) >= 0 && r.fits(t) && !slices.Contains(l.keys, k) {
+		if t := r.Titles[k]; r.out(t) && r.Now.Sub(t.Released) < newFor && t.Votes >= minVotes && r.genre(t) >= 0 && r.fits(t) && !slices.Contains(l.keys, k) {
 			l.keys = append(l.keys, k)
 		}
 	}
@@ -815,7 +810,7 @@ func (r *ranker) inTurn(l list, t Title) bool {
 		_, behind := r.first[t.Franchise]
 		return t.Franchise == "" || !behind
 	}
-	return r.next(t) && (l.fresh || l.series == (r.started[t.Franchise] != nil))
+	return r.next(t) && l.series == (r.started[t.Franchise] != nil)
 }
 
 // next reports whether a title is the first of its franchise that the user hasn't seen.

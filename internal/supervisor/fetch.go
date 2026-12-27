@@ -14,7 +14,8 @@ import (
 )
 
 // fetch finds releases for managed titles that are missing files, newest title first.
-func (s *Supervisor) fetch(ctx context.Context, lib *library, deadline time.Time) error {
+func (s *Supervisor) fetch(ctx context.Context, lib *library) error {
+	deadline := s.now().Add(searchBudget)
 	// Those that are only tried out mustn't take the time of the rest.
 	groups := []bool{s.cfg.DryRun}
 	if s.limits().On {
@@ -175,8 +176,8 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if err != nil {
 		return err
 	}
-	missing := s.plan(ctx, episodes, nil, asked, from).missing
-	s.logProgress(ctx, sh.Title, from, missing)
+	missing := s.plan(episodes, nil, asked, from).missing
+	s.logProgress(sh.Title, from, missing)
 	// The history only matters when something is missing, which for most shows nothing is.
 	if len(missing) == 0 {
 		return nil
@@ -188,7 +189,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if asked, err = s.askedFor(ctx, sh.ID); err != nil {
 		return err
 	}
-	p := s.plan(ctx, episodes, had, asked, from)
+	p := s.plan(episodes, had, asked, from)
 
 	// By season, in the order they're watched.
 	var order []int
@@ -240,8 +241,8 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		}
 		want := season{
 			wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need, found: packs,
-			part:   s.ahead(ctx) > 0 && len(episodes) < p.aired[n],
-			choosy: s.ahead(ctx) > 0 && first[n],
+			part:   s.ahead() > 0 && len(episodes) < p.aired[n],
+			choosy: s.ahead() > 0 && first[n],
 			choose: s.torrents != nil, min: s.cfg.Releases.MinSeeders,
 			// A season that is still airing is hardly ever in a pack, and is searched every week.
 			whole:    len(episodes) > 1 || s.torrents != nil && p.aired[n] > 1 && !p.airing[n],
@@ -255,8 +256,8 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 }
 
 // logProgress notes where the user is up to in a show and what that leaves to get, once until it changes.
-func (s *Supervisor) logProgress(ctx context.Context, title string, from store.Place, missing []arr.Episode) {
-	if s.ahead(ctx) == 0 {
+func (s *Supervisor) logProgress(title string, from store.Place, missing []arr.Episode) {
+	if s.ahead() == 0 {
 		return
 	}
 	at := "the start"
@@ -277,8 +278,8 @@ func (s *Supervisor) logProgress(ctx context.Context, title string, from store.P
 	}
 }
 
-func (s *Supervisor) plan(ctx context.Context, episodes []arr.Episode, had map[int]bool, asked map[int]time.Time, from store.Place) plan {
-	return planEpisodes(episodes, had, asked, from, s.ahead(ctx), s.now())
+func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool, asked map[int]time.Time, from store.Place) plan {
+	return planEpisodes(episodes, had, asked, from, s.ahead(), s.now())
 }
 
 func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, episodes []arr.Episode, want season, deadline time.Time) error {
@@ -300,7 +301,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			return err
 		}
 		// A search for each episode is too much for a whole season that was asked for.
-		few := len(episodes) <= s.ahead(ctx)
+		few := len(episodes) <= s.ahead()
 		if few && (want.needsSpare(releases, left, s.cfg.Releases.MinSeeders) || want.disliked(releases, left, s.cfg.Releases.MinSeeders)) {
 			return s.fetchFew(ctx, target, episodes, want, left, releases)
 		}
@@ -360,9 +361,6 @@ func (s *Supervisor) waitForPack(ctx context.Context, title string, e arr.Episod
 	}
 	if err := s.searched(ctx, []arr.Episode{e}, failed); err != nil {
 		return err
-	}
-	if trialOf(ctx) != nil {
-		return nil // another show is tried instead
 	}
 	return s.act(ctx, "wait", kindShow, episodeName(title, e), why, nil)
 }
@@ -442,7 +440,7 @@ func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season
 		}
 		because := ""
 		switch {
-		case s.ahead(ctx) == 0 || !want.extra(r):
+		case s.ahead() == 0 || !want.extra(r):
 		case want.packOnly || want.chosen(r):
 			because = "best pack with enough seeders"
 		default:
@@ -503,9 +501,6 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 // tooNew is why a release that the app's delay profile holds back is turned down.
 const tooNew = "Posted too recently for your delay profile"
 
-// tooFew is why a release is turned down for a title that is only suggested.
-const tooFew = "Not enough seeders for a suggestion"
-
 // search runs a search of a pass.
 func (s *Supervisor) search(ctx context.Context, do func() ([]arr.Release, error)) ([]arr.Release, error) {
 	return s.searchWith(ctx, s.delay, do)
@@ -532,11 +527,6 @@ func (s *Supervisor) searchWith(ctx context.Context, delay arr.Delay, do func() 
 			releases[i].Approved = false
 			releases[i].Rejections = append([]string{tooNew}, r.Rejections...)
 		}
-		// There is always another title to suggest, so only a good copy will do.
-		if trialOf(ctx) != nil && r.Protocol != "usenet" && r.Seeders < s.cfg.Releases.MinSeeders {
-			releases[i].Approved = false
-			releases[i].Rejections = append([]string{tooFew}, releases[i].Rejections...)
-		}
 	}
 	return releases, err
 }
@@ -553,9 +543,6 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 // nothing records that a search came to nothing.
 func (s *Supervisor) nothing(ctx context.Context, kind, name string, found, failed int) error {
-	if trialOf(ctx) != nil {
-		return nil // another title is tried instead, and nobody waits for this one
-	}
 	reason := fmt.Sprintf("no usable release among %d found", found)
 	if failed > 0 {
 		reason = fmt.Sprintf("%d of the %d releases found could not be grabbed, or had the wrong files", failed, found)

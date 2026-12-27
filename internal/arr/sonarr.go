@@ -104,21 +104,6 @@ func (s *Sonarr) RemoveSeries(ctx context.Context, id int) error {
 	return s.do(ctx, callTimeout, http.MethodDelete, "series/"+strconv.Itoa(id), keepFiles, nil, nil)
 }
 
-// RemoveWithFiles removes a show and its folder.
-func (s *Sonarr) RemoveWithFiles(ctx context.Context, id int) error {
-	return s.do(ctx, callTimeout, http.MethodDelete, "series/"+strconv.Itoa(id), withFiles, nil, nil)
-}
-
-// AddTag adds a tag to a show.
-func (s *Sonarr) AddTag(ctx context.Context, id, tag int) error {
-	return s.do(ctx, callTimeout, http.MethodPut, "series/editor", nil, editTags("seriesIds", id, tag, "add"), nil)
-}
-
-// DropTag removes a tag from a show.
-func (s *Sonarr) DropTag(ctx context.Context, id, tag int) error {
-	return s.do(ctx, callTimeout, http.MethodPut, "series/editor", nil, editTags("seriesIds", id, tag, "remove"), nil)
-}
-
 // Move changes where a show goes, as Radarr's does for a movie.
 func (s *Sonarr) Move(ctx context.Context, id int, p Placement, files bool) error {
 	return s.do(ctx, callTimeout, http.MethodPut, "series/editor", nil, p.edit("seriesIds", id, files), nil)

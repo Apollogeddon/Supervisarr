@@ -104,17 +104,13 @@ func (c *Client) get(ctx context.Context, path string, query url.Values) (contai
 }
 
 func (c *Client) read(ctx context.Context, path string, query url.Values, out any) error {
-	return c.readFrom(ctx, http.MethodGet, path, query, out)
-}
-
-func (c *Client) readFrom(ctx context.Context, method, path string, query url.Values, out any) error {
-	res, err := c.do(ctx, method, path, query)
+	res, err := c.do(ctx, http.MethodGet, path, query)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
 	if err := json.NewDecoder(res.Body).Decode(out); err != nil {
-		return fmt.Errorf("plex: %s %s: %w", method, path, err)
+		return fmt.Errorf("plex: GET %s: %w", path, err)
 	}
 	return nil
 }

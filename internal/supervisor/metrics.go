@@ -17,13 +17,6 @@ func (s *Supervisor) logSearch(ctx context.Context, t store.Target, releases []a
 	if s.dry(ctx) || ctx.Err() != nil {
 		return
 	}
-	// These are about the user's own titles.
-	if try := trialOf(ctx); try != nil {
-		try.searched = true
-		try.grabbed += grabbed
-		try.trouble = try.trouble || err != nil || grabbed == 0 && failed > 0
-		return
-	}
 	e := store.Search{Target: t, At: s.now(), Found: len(releases)}
 	reasons := map[string]int{}
 	for _, r := range releases {

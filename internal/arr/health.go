@@ -153,35 +153,12 @@ func (c *Client) IsEmpty(ctx context.Context, path string) (bool, error) {
 	return len(in.Folders) == 0, err
 }
 
-// InUse reports whether there is anything in a folder of a root folder.
-func (c *Client) InUse(ctx context.Context, root, path string) (bool, error) {
-	type entry struct {
-		Path string `json:"path"`
-	}
-	look := func(at string) (folders, files []entry, err error) {
-		var in struct {
-			Folders []entry `json:"directories"`
-			Files   []entry `json:"files"`
-		}
-		err = c.get(ctx, "filesystem", url.Values{"path": {at}, "allowFoldersWithoutTrailingSlashes": {"true"}, "includeFiles": {"true"}}, &in)
-		return in.Folders, in.Files, err
-	}
-	// It answers with what is in the folder above for one that isn't there.
-	folders, _, err := look(root)
-	if err != nil || !slices.ContainsFunc(folders, func(f entry) bool { return strings.TrimRight(f.Path, "/") == strings.TrimRight(path, "/") }) {
-		return false, err
-	}
-	folders, files, err := look(path)
-	return len(folders)+len(files) > 0, err
-}
-
 // Shelved is a title with where the app keeps it.
 type Shelved struct {
 	Details
 	ID         int    `json:"id"`
 	Tags       []int  `json:"tags"`
 	Path       string `json:"path"`
-	Monitored  bool   `json:"monitored"`
 	HasFile    bool   `json:"hasFile"` // of a movie
 	Statistics struct {
 		Files int `json:"episodeFileCount"`

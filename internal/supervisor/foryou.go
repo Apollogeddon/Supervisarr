@@ -59,7 +59,7 @@ const (
 	maxLikely  = 300
 	maxShelves = 12
 	perShelf   = 15
-	// onList is how many are read of a shelf that goes by when titles come out.
+	// onList is how many are read of a shelf of titles that aren't out yet.
 	onList = 100
 	// readNew is when what was read about a title is out of date that came out within newlyOut, or hasn't yet.
 	readNew  = 7 * 24 * time.Hour
@@ -70,8 +70,6 @@ const (
 const (
 	feedShown = 12
 	feedKept  = 18
-	// plexKept is for the rows in Plex: a long row, and some for the titles that are passed over in a day.
-	plexKept = 40
 )
 
 // ForYou is the feed of suggestions.
@@ -90,8 +88,6 @@ type ForYou struct {
 type savedFeed struct {
 	Rows   []feed.Row
 	Genres []feed.Genre
-	// Plex is what its rows are filled from, which the page doesn't have. It's nil in one from before that.
-	Plex []feed.Row
 	// Shown is when each title was first suggested, by its kind and ID.
 	Shown map[string]time.Time
 }
@@ -189,20 +185,6 @@ func (f savedFeed) all() []feed.Row {
 	return out
 }
 
-// forPlex returns the titles for one of the rows that Plex has.
-func (f savedFeed) forPlex(heading string) []feed.Pick {
-	rows := f.Plex
-	if rows == nil {
-		rows = f.Rows
-	}
-	for _, row := range rows {
-		if row.Heading == heading {
-			return row.Picks
-		}
-	}
-	return nil
-}
-
 func (s *Supervisor) savedFeed(ctx context.Context) (savedFeed, time.Time, error) {
 	var saved savedFeed
 	body, at, err := s.store.Feed(ctx)
@@ -292,9 +274,9 @@ func (s *Supervisor) KeepForYou(ctx context.Context) {
 		return
 	}
 	for {
-		saved, at, err := s.savedFeed(ctx)
+		_, at, err := s.store.Feed(ctx)
 		wait := at.Add(feedEvery).Sub(s.now())
-		if err == nil && (wait <= 0 || saved.Plex == nil) {
+		if err == nil && wait <= 0 {
 			wait = feedEvery
 			err = s.RefreshForYou(ctx)
 		}
@@ -347,14 +329,7 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	if err != nil {
 		return out, err
 	}
-	picks, err := s.store.Picks(ctx)
-	if err != nil {
-		return out, err
-	}
-	l := &learner{Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}, picked: map[feed.Key]bool{}}
-	for _, p := range picks {
-		l.picked[feed.Key{Kind: p.Kind, ID: p.ID}] = !p.Yours
-	}
+	l := &learner{Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}}
 	if err := l.learn(ctx); err != nil {
 		return out, err
 	}
@@ -373,16 +348,12 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 			in.Shown[feed.Key{Kind: kind, ID: id}] = at
 		}
 	}
-	in.Passed = map[feed.Key]bool{}
-	for key, still := range l.picked {
-		in.Passed[key] = still
-	}
 	made, err := l.build(ctx, &in)
 	if err != nil {
 		return out, err
 	}
-	out.Rows, out.Genres, out.Plex = made.Rows, made.Genres, made.Plex
-	for _, row := range slices.Concat(out.all(), out.Plex) {
+	out.Rows, out.Genres = made.Rows, made.Genres
+	for _, row := range out.all() {
 		for i := range row.Picks {
 			row.Picks[i].People = nil // only the ranking needs them
 		}
@@ -538,7 +509,6 @@ type learner struct {
 	wanted map[feed.Key]int  // the place of each title on the watchlist
 	held   map[feed.Key]bool // what is in a library and can be played
 	owned  map[owned]bool
-	picked map[feed.Key]bool // what is or was in a library as a suggestion only
 }
 
 func (l *learner) learn(ctx context.Context) error {
@@ -698,9 +668,6 @@ func plexTypeOf(kind string) string {
 func (l *learner) had() []store.Marked {
 	var out []store.Marked
 	for key, v := range l.seen {
-		if _, wanted := l.wanted[key]; l.picked[key] && !v.watched && !wanted {
-			continue
-		}
 		out = append(out, store.Marked{Kind: key.Kind, ID: key.ID, Title: v.name, Year: v.year, Mark: store.Had, At: l.now()})
 	}
 	return out
@@ -780,7 +747,7 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 	l.fromCredits(ctx, in.Tastes)
 	shelves := l.discover(ctx)
 	in.Popular = l.popular(ctx, shelves, hidden)
-	for _, key := range slices.Concat(l.likely(in, hidden), in.Popular, l.byDate(ctx, shelves, hidden)) {
+	for _, key := range slices.Concat(l.likely(in, hidden), in.Popular, l.toCome(ctx, shelves, hidden)) {
 		if _, ok := in.Titles[key]; ok {
 			continue
 		}
@@ -913,7 +880,7 @@ func (l *learner) library(ctx context.Context, in *feed.Input) error {
 	}
 	var keys []feed.Key
 	for key := range l.held {
-		if !l.seen[key].watched && !unwanted[key] && !l.picked[key] {
+		if !l.seen[key].watched && !unwanted[key] {
 			keys = append(keys, key)
 		}
 	}
@@ -975,8 +942,7 @@ func (l *learner) build(ctx context.Context, in *feed.Input) (savedFeed, error) 
 			}
 		}
 		from = nil
-		made := rowsOf(*in)
-		for _, row := range slices.Concat(made.all(), made.Plex) {
+		for _, row := range rowsOf(*in).all() {
 			for _, p := range row.Picks {
 				from = append(from, p.Title)
 			}
@@ -986,8 +952,7 @@ func (l *learner) build(ctx context.Context, in *feed.Input) (savedFeed, error) 
 }
 
 func rowsOf(in feed.Input) savedFeed {
-	page := feed.Build(in, feedKept)
-	return savedFeed{Rows: page, Genres: feed.Genres(in, feedKept), Plex: feed.ForPlex(in, page, plexKept)}
+	return savedFeed{Rows: feed.Build(in, feedKept), Genres: feed.Genres(in, feedKept)}
 }
 
 // sameSeries adds the films of the series that t is in, from those that Plex lists as similar.
@@ -1030,34 +995,26 @@ func (s *Supervisor) discover(ctx context.Context) []plex.Shelf {
 	return shelves
 }
 
-// The shelves that go by when titles come out, by how the last part of their keys starts.
-var (
-	newShelves  = []string{"new-for-you", "recently-released-family", "best-movies-of-", "top_watchlisted", "trending-for-you"}
-	soonShelves = []string{"highly-anticipated-movies", "coming-soon"}
-)
+// soonShelves are those of what isn't out yet, by how the last part of their keys starts.
+var soonShelves = []string{"highly-anticipated-movies", "coming-soon"}
 
-// byDate returns titles from there that aren't out yet and, for the rows in Plex, that came out lately. Plex
-// has no shelf of new shows: those come from what else is read about.
-func (s *Supervisor) byDate(ctx context.Context, shelves []plex.Shelf, hidden map[feed.Key]bool) []feed.Key {
+// toCome returns titles from there that aren't out yet.
+func (s *Supervisor) toCome(ctx context.Context, shelves []plex.Shelf, hidden map[feed.Key]bool) []feed.Key {
 	var out []feed.Key
 	for _, shelf := range shelves {
-		on := func(names []string) bool {
-			at, _, _ := strings.Cut(shelf.Key, "?")
-			return slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(path.Base(at), name) })
-		}
-		soon := on(soonShelves)
-		if !soon && (!s.cfg.ForYouRows.Enabled || !on(newShelves)) {
+		at, _, _ := strings.Cut(shelf.Key, "?")
+		if !slices.ContainsFunc(soonShelves, func(name string) bool { return strings.HasPrefix(path.Base(at), name) }) {
 			continue
 		}
 		items, err := retried(ctx, s, func() ([]plex.Item, error) { return s.plex.OnShelf(ctx, shelf, onList) })
 		if err != nil {
-			s.log.Warn("could not read what is new on Plex", "shelf", shelf.Title, "err", err)
+			s.log.Warn("could not read what is coming to Plex", "shelf", shelf.Title, "err", err)
 			continue
 		}
 		for _, item := range items {
 			key, at := feed.Key{Kind: kindOf(item.Type), ID: item.RatingKey}, item.Date()
 			// A new season is no title of its own.
-			if s.has(key.Kind) && !hidden[key] && (at.IsZero() || at.After(s.now()) == soon && at.After(s.now().Add(-feed.NewFor))) {
+			if s.has(key.Kind) && !hidden[key] && (at.IsZero() || at.After(s.now())) {
 				out = append(out, key)
 			}
 		}

@@ -70,16 +70,6 @@ func TestRejectsMistakes(t *testing.T) {
 		ok + "for_you: true\n":                                                                        "SUPERVISARR_PASSWORD",
 		"plex: {token: p, url: http://p, ratings: metacritic}\nradarr: {url: http://r, api_key: k}\n": "plex.ratings",
 		"plex: {token: p, ratings: tmdb}\nradarr: {url: http://r, api_key: k}\n":                      "plex.url",
-		"plex: {token: p}\nradarr: {url: http://r, api_key: k}\nfor_you_rows: {enabled: true}\n":      "needs for_you,",
-		ok + "torrent_client: {url: http://q}\nfor_you_rows: {enabled: true}\n":                       "needs plex.url",
-		ok + "for_you: true\nfor_you_rows: {enabled: true}\n":                                         "needs torrent_client.url",
-		ok + "for_you_rows: {enabled: true, films: 51}\n":                                             "for_you_rows.films",
-		ok + "for_you_rows: {enabled: true, shows: -1}\n":                                             "for_you_rows.shows",
-		ok + "for_you_rows: {enabled: true, films_out_now: 51}\n":                                     "for_you_rows.films_out_now",
-		ok + "for_you_rows: {enabled: true, shows_out_now: -1}\n":                                     "for_you_rows.shows_out_now",
-		ok + "for_you_rows: {enabled: true, per_day: 21}\n":                                           "for_you_rows.per_day",
-		ok + "for_you_rows: {enabled: true, tag: My picks}\n":                                         "for_you_rows.tag",
-		ok + "for_you_rows: {enabled: true, tag: mine}\nwatchlist: {tag: Mine}\n":                     "same as watchlist.tag",
 		ok + "web: {api_key: short}\n":                                                                "web.api_key",
 	} {
 		if _, err := load(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
@@ -96,18 +86,8 @@ func TestCheckNeedsNoSecrets(t *testing.T) {
 		ok + "for_you: true\n":            "",
 		ok + "watchlst: {mode: stream}\n": "watchlst",
 		ok + "interval: 1s\n":             "interval",
-		"plex: {token: p}\nradarr: {url: http://r, api_key: k}\nfor_you_rows: {enabled: true}\n": "needs for_you,",
-		ok + "torrent_client: {url: http://q}\nfor_you_rows: {enabled: true}\n":                  "needs plex.url",
-		ok + "for_you: true\nfor_you_rows: {enabled: true}\n":                                    "needs torrent_client.url",
-		ok + "for_you_rows: {enabled: true, films: 51}\n":                                        "for_you_rows.films",
-		ok + "for_you_rows: {enabled: true, shows: -1}\n":                                        "for_you_rows.shows",
-		ok + "for_you_rows: {enabled: true, films_out_now: 51}\n":                                "for_you_rows.films_out_now",
-		ok + "for_you_rows: {enabled: true, shows_out_now: -1}\n":                                "for_you_rows.shows_out_now",
-		ok + "for_you_rows: {enabled: true, per_day: 21}\n":                                      "for_you_rows.per_day",
-		ok + "for_you_rows: {enabled: true, tag: My picks}\n":                                    "for_you_rows.tag",
-		ok + "for_you_rows: {enabled: true, tag: mine}\nwatchlist: {tag: Mine}\n":                "same as watchlist.tag",
-		ok + "web: {api_key: short}\n":                                                           "web.api_key",
-		"interval: 5m\n":                                                                         "radarr.url or sonarr.url",
+		ok + "web: {api_key: short}\n":    "web.api_key",
+		"interval: 5m\n":                  "radarr.url or sonarr.url",
 	} {
 		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 			t.Fatal(err)
@@ -156,14 +136,23 @@ func TestLibraryRules(t *testing.T) {
 	}
 }
 
-func TestLongRows(t *testing.T) {
-	c := Default().ForYouRows
-	if c.Films != 10 || c.Shows != 10 || c.FilmsOutNow != 0 || c.ShowsOutNow != 0 {
-		t.Errorf("starts with %+v", c)
+func TestSetsUpPlex(t *testing.T) {
+	const ok = "radarr: {url: http://r, api_key: k}\nplex: {url: http://p, token: p"
+	for yaml, want := range map[string]Plex{
+		"}\n":                 {},
+		", discover: true}\n": {Discover: true},
+		", set_up: true}\n":   {SetUp: true, TurnOffAnalysis: true, TurnOffAutoTrash: true, AllowDeleting: true, Discover: true},
+		// What the file says of one wins, and the rest of the file is still read.
+		", set_up: true, turn_off_analysis: false, discover: false, language: en-AU}\n": {SetUp: true, TurnOffAutoTrash: true, AllowDeleting: true, Language: "en-AU"},
+	} {
+		want.URL, want.Token = "http://p", "p"
+		if got, err := load(t, ok+yaml); err != nil || got.Plex != want || got.Radarr.APIKey != "k" || !got.DryRun {
+			t.Errorf("%s: got %+v and %v", yaml, got.Plex, err)
+		}
 	}
-	got, err := load(t, "radarr: {url: http://r, api_key: k}\ntorrent_client: {url: http://q}\nplex: {url: http://p, token: p}\nfor_you: true\nweb: {password: long enough for it}\n"+
-		"for_you_rows: {enabled: true, films: 25, shows: 25, films_out_now: 25, shows_out_now: 25, per_day: 20}\n")
-	if err != nil || got.ForYouRows.ShowsOutNow != 25 || got.ForYouRows.FilmsOutNow != 25 || got.ForYouRows.PerDay != 20 {
-		t.Errorf("got %+v and %v", got.ForYouRows, err)
+	for _, key := range []string{"set_up", "allow_deleting"} {
+		if _, err := load(t, "radarr: {url: http://r, api_key: k}\nplex: {token: p, "+key+": true}\n"); err == nil || !strings.Contains(err.Error(), "plex."+key+" needs plex.url") {
+			t.Errorf("%s without a server: %v", key, err)
+		}
 	}
 }

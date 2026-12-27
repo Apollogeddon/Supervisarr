@@ -14,12 +14,8 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
-// ahead is how many episodes of a show to have ready, or 0 for all of them. A show that is only a
-// suggestion starts with one.
-func (s *Supervisor) ahead(ctx context.Context) int {
-	if trialOf(ctx) != nil {
-		return 1
-	}
+// ahead is how many episodes of a show to have ready, or 0 for all of them.
+func (s *Supervisor) ahead() int {
 	if s.cfg.Watchlist.Mode == config.Download {
 		return s.cfg.Download.Ahead
 	}
@@ -35,7 +31,7 @@ func (s *Supervisor) upTo(ctx context.Context, series int) (store.Place, error) 
 // the furthest, so that watching a show again starts it over.
 func (s *Supervisor) followProgress(ctx context.Context, lib *library) error {
 	shows := slices.DeleteFunc(slices.Clone(lib.series), func(sh arr.Series) bool { return !managed(sh.Tags, lib.forTV.Tag) })
-	if s.cfg.Plex.URL == "" || s.ahead(ctx) == 0 || len(shows) == 0 {
+	if s.cfg.Plex.URL == "" || s.ahead() == 0 || len(shows) == 0 {
 		return nil
 	}
 	server := plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token)
@@ -161,7 +157,7 @@ func (s *Supervisor) GetAll(ctx context.Context, kind string, id, season int) er
 	episodes = slices.DeleteFunc(episodes, func(e arr.Episode) bool {
 		return e.Season == 0 || season != 0 && e.Season != season || e.HasFile || e.Aired == nil || e.Aired.After(s.now())
 	})
-	if len(episodes) == 0 || s.ahead(ctx) == 0 {
+	if len(episodes) == 0 || s.ahead() == 0 {
 		return ErrNothingToGet
 	}
 	for _, e := range episodes {
