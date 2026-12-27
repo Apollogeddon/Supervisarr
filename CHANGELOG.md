@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.21.0...v0.22.0) (2026-12-27)
+
+
+### Features
+
+* a page about each suggestion and search result ([#60](https://github.com/Apollogeddon/Supervisarr/issues/60)) ([2c03d50](https://github.com/Apollogeddon/Supervisarr/commit/2c03d50286fd31db5635b0a551b92b17234ea5c8))
+
 ## [0.21.0](https://github.com/Apollogeddon/Supervisarr/compare/v0.20.0...v0.21.0) (2026-12-27)
 
 
