@@ -22,23 +22,25 @@ import (
 const password = "correct horse battery"
 
 type fakeSource struct {
-	offered   supervisor.Offered
-	status    supervisor.Status
-	decisions []store.Decision
-	err       error
-	refuse    error // of a request
-	poster    []byte
-	kept      *supervisor.Details // what isn't supervisarr's any more
-	details   supervisor.Details
-	calls     []string
-	hook      store.Webhook
-	found     []supervisor.Found
-	forYou    *supervisor.ForYou // nil when it's off
-	offers    supervisor.Offers
-	pages     []supervisor.Page
-	keptOnes  []supervisor.KeptTitle
-	keptErr   error
-	lines     []logs.Line
+	suggestion supervisor.Suggestion
+	result     supervisor.Result
+	offered    supervisor.Offered
+	status     supervisor.Status
+	decisions  []store.Decision
+	err        error
+	refuse     error // of a request
+	poster     []byte
+	kept       *supervisor.Details // what isn't supervisarr's any more
+	details    supervisor.Details
+	calls      []string
+	hook       store.Webhook
+	found      []supervisor.Found
+	forYou     *supervisor.ForYou // nil when it's off
+	offers     supervisor.Offers
+	pages      []supervisor.Page
+	keptOnes   []supervisor.KeptTitle
+	keptErr    error
+	lines      []logs.Line
 }
 
 func (f *fakeSource) Offer(_ context.Context, term string) (supervisor.Offers, error) {
@@ -112,6 +114,16 @@ func (f *fakeSource) Dismiss(_ context.Context, kind, id string, why store.Mark)
 func (f *fakeSource) SuggestedPoster(_ context.Context, kind, id string) ([]byte, error) {
 	f.calls = append(f.calls, "poster "+kind+" "+id)
 	return f.poster, f.err
+}
+
+func (f *fakeSource) Suggestion(_ context.Context, kind, id string) (supervisor.Suggestion, error) {
+	f.calls = append(f.calls, "suggestion "+kind+" "+id)
+	return f.suggestion, f.err
+}
+
+func (f *fakeSource) Result(_ context.Context, kind string, tmdb int) (supervisor.Result, error) {
+	f.calls = append(f.calls, fmt.Sprintf("result %s %d", kind, tmdb))
+	return f.result, f.err
 }
 
 func (f *fakeSource) Find(_ context.Context, term string) ([]supervisor.Found, error) {

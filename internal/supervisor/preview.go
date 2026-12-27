@@ -1,0 +1,179 @@
+package supervisor
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/feed"
+	"github.com/Apollogeddon/supervisarr/internal/plex"
+	"github.com/Apollogeddon/supervisarr/internal/store"
+)
+
+// readPreview is when what a page about a title says is out of date.
+const readPreview = 24 * time.Hour
+
+// Preview is what there is to know about a title before it's added.
+type Preview struct {
+	Overview      string
+	Genres        []string
+	Score         float64 // out of 10, or 0 without one
+	Certification string
+	Runtime       int      // in minutes, or 0
+	Seasons       []Season // of a show, whose episodes are Unaired or Later. None when they can't be read.
+}
+
+// Suggestion is everything about a title of the feed.
+type Suggestion struct {
+	feed.Pick
+	Preview
+	Ready           bool       // it can be played already
+	NotLive         bool       // watchlist.only leaves it out
+	Mark            store.Mark // how it was answered, or ""
+	Streams, DryRun bool
+	Limits          Limits
+}
+
+// Suggestion returns what there is to know about a title of the latest feed.
+func (s *Supervisor) Suggestion(ctx context.Context, kind, id string) (Suggestion, error) {
+	out := Suggestion{Streams: s.cfg.Watchlist.Mode == config.Stream, DryRun: s.cfg.DryRun, Limits: s.limits()}
+	saved, _, err := s.savedFeed(ctx)
+	if err != nil {
+		return out, err
+	}
+	key := feed.Key{Kind: kind, ID: id}
+	for _, row := range saved.all() {
+		if i := slices.IndexFunc(row.Picks, func(p feed.Pick) bool { return p.Key == key }); i >= 0 {
+			out.Pick, out.Ready = row.Picks[i], row.Ready
+			break
+		}
+	}
+	if out.ID == "" {
+		return out, ErrUnknownTitle
+	}
+	marked, err := s.marked(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.Mark = marked[key]
+	if out.Limits.On && !out.Ready {
+		tmdb, tvdb, err := s.knownIDs(ctx, id)
+		if err != nil {
+			return out, err
+		}
+		out.NotLive = s.leftOut(s.forTitle(ctx, kind, arr.Details{Title: out.Name, TMDB: tmdb, TVDB: tvdb}))
+	}
+	out.Preview, err = s.preview(ctx, key)
+	return out, err
+}
+
+// Result is everything about a title that a search turned up.
+type Result struct {
+	Offer
+	Preview
+	Ours            bool // it's one of supervisarr's by now, by its ID
+	Streams, DryRun bool
+	Limits          Limits
+}
+
+// Result returns what there is to know about a title that a search turned up.
+func (s *Supervisor) Result(ctx context.Context, kind string, tmdb int) (Result, error) {
+	out := Result{Streams: s.cfg.Watchlist.Mode == config.Stream, DryRun: s.cfg.DryRun, Limits: s.limits()}
+	f, err := s.LookUp(ctx, kind, tmdb)
+	if err != nil {
+		return out, err
+	}
+	kept, err := s.readShelves(ctx, kind)
+	if err != nil {
+		return out, err
+	}
+	keeps, err := s.store.Keeps(ctx)
+	if err != nil {
+		return out, err
+	}
+	if out.Offer, out.Ours = s.offerOf(ctx, kept, keeps, f); out.Ours {
+		return out, nil
+	}
+	out.Preview = PreviewOf(f.Details)
+	if kind != kindShow {
+		return out, nil
+	}
+	// Sonarr only has the episodes of a show once it's added. The page does without them.
+	id, err := s.onPlex(ctx, f)
+	if err == nil {
+		var p Preview
+		p, err = s.preview(ctx, feed.Key{Kind: kind, ID: id})
+		out.Seasons = p.Seasons
+		out.Overview, out.Score = cmp.Or(out.Overview, p.Overview), cmp.Or(out.Score, p.Score)
+	}
+	if err != nil && !errors.Is(err, ErrNotOnPlex) {
+		s.log.Warn("could not read the episodes of a show from Plex", "title", f.Title, "err", err)
+	}
+	return out, nil
+}
+
+// PreviewOf is what Radarr or Sonarr knows about a title.
+func PreviewOf(d arr.Details) Preview {
+	return Preview{Overview: d.Overview, Genres: sameNames(d.Genres), Score: float64(d.Score), Certification: d.Certification, Runtime: d.Runtime}
+}
+
+// preview reads about a title on Plex.
+func (s *Supervisor) preview(ctx context.Context, key feed.Key) (Preview, error) {
+	// Apart from what the feed read, which may be a month old.
+	a, err := cachedFor(ctx, s, "page "+key.ID, readPreview, func() (plex.About, error) { return s.catalogue.About(ctx, key.ID) })
+	if err != nil {
+		return Preview{}, err
+	}
+	var episodes []plex.Episode
+	if key.Kind == kindShow {
+		episodes, err = cachedFor(ctx, s, "episodes "+key.ID, readPreview, func() ([]plex.Episode, error) { return s.catalogue.Episodes(ctx, key.ID) })
+		if err != nil { // the rest is worth showing without them
+			s.log.Warn("could not read the episodes of a show from Plex", "title", a.Title, "err", err)
+		}
+	}
+	return Preview{
+		Overview: a.Summary, Genres: sameNames(a.GenreNames()), Score: a.AnyScore(), Certification: a.Certification,
+		Runtime: int(time.Duration(a.Duration) * time.Millisecond / time.Minute), Seasons: seasonsOf(episodes, s.now()),
+	}, nil
+}
+
+// sameNames gives genres the names that For You has them by.
+func sameNames(genres []string) []string {
+	var out []string
+	for _, g := range genres {
+		for _, name := range genreNames(g) { // Plex gives a show both Fantasy and Sci-Fi & Fantasy
+			if !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+// seasonsOf puts episodes in their seasons, without the specials, which are never fetched.
+func seasonsOf(episodes []plex.Episode, now time.Time) []Season {
+	episodes = slices.DeleteFunc(slices.Clone(episodes), func(e plex.Episode) bool { return e.Season < 1 || e.Number < 1 })
+	slices.SortStableFunc(episodes, func(a, b plex.Episode) int {
+		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.Number, b.Number))
+	})
+	var out []Season
+	for _, e := range episodes {
+		if len(out) == 0 || out[len(out)-1].Number != e.Season {
+			out = append(out, Season{Number: e.Season})
+		}
+		one := Episode{Number: e.Number, Title: e.Title, State: Unaired}
+		if at := e.Date(); !at.IsZero() {
+			one.Aired = &at
+			if !at.After(now) {
+				one.State = Later
+			}
+		}
+		last := &out[len(out)-1]
+		last.Episodes = append(last.Episodes, one)
+	}
+	return out
+}

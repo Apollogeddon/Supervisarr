@@ -79,7 +79,7 @@
 <ul class="shelf">
 {{range .Picks}}<li>
 <div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/for-you/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
-<h3 class="poster-name">{{.Name}}</h3>
+<h3 class="poster-name"><a href="{{.Path}}">{{.Name}}</a></h3>
 <p class="quiet">{{.About}}</p>
 <p class="quiet">{{.Reason}}</p>
 <form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
@@ -203,25 +203,58 @@
 {{range $i, $t := .Titles}}<li>
 <div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/new/poster/{{.Kind}}/{{.TMDB}}" alt="" loading="lazy"></div>
 <div>
-<h3>{{if .ID}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
+<h3><a href="{{.Path}}">{{.Title}}</a></h3>
 <p class="quiet">{{.About}}</p>{{with .Pill}}<p class="status {{.Tone}}">{{.Text}}</p>{{end}}
-{{if not (or .There .Asked .NotLive)}}<div class="title-actions">
-<form method="post" action="/new"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.TMDB}}"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><button class="btn btn-primary" name="do" value="stream" aria-label="{{$.Add}} {{.Title}}">{{if $.Streams}}{{icon "play"}}{{else}}{{icon "plus"}}{{end}}{{$.Add}}</button></form>
-{{if .KeepsIn}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep-{{$i}}" aria-label="Keep {{.Title}}">{{icon "heart"}}Keep</button>
-<dialog class="modal" id="keep-{{$i}}" aria-labelledby="keep-title-{{$i}}"><div class="modal-body">
-<header><h2 id="keep-title-{{$i}}">Keep {{.Title}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
-<p>{{if eq .Kind "movie"}}Radarr downloads it to {{.KeepsIn}} for good, in the best quality it finds.{{else}}Sonarr downloads every episode to {{.KeepsIn}} for good, in the best quality it finds, and new ones as they air.{{end}}</p>
-{{template "space" .Space}}
-<form method="post" action="/new"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.TMDB}}"><input type="hidden" name="filter" value="{{$.Filter.Query}}">
-<button class="btn btn-primary" name="do" value="keep">{{icon "heart"}}{{if gt .Seasons 1}}Keep all {{.Seasons}} seasons{{else}}Keep in {{.KeepsIn}}{{end}}</button>
-<button class="btn btn-secondary" name="do" value="stream">{{if $.Streams}}{{icon "play"}}Stream it instead{{else}}{{icon "plus"}}Just add it instead{{end}}</button></form>
-</div></dialog>{{end}}
-</div>{{end}}
+{{if not (or .There .Asked .NotLive)}}<div class="title-actions">{{template "take" (offered . $.Filter.Query $.Add $.Streams $i)}}</div>{{end}}
 </div>
 </li>
 {{end}}</ul>{{else if not .Problem}}<p class="none">Nothing new by that name. Check the spelling, or try a shorter part of it.</p>{{end}}
 </section>
 {{template "bottom" "Titles"}}{{end}}
+
+{{/* The buttons that add a title that a search turned up. */}}
+{{define "take"}}
+<form method="post" action="/new"><input type="hidden" name="kind" value="{{.Offer.Kind}}"><input type="hidden" name="id" value="{{.Offer.TMDB}}"><input type="hidden" name="filter" value="{{$.Query}}"><button class="btn btn-primary" name="do" value="stream" aria-label="{{$.Add}} {{.Offer.Title}}">{{if $.Streams}}{{icon "play"}}{{else}}{{icon "plus"}}{{end}}{{$.Add}}</button></form>
+{{with .Offer}}{{if .KeepsIn}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep-{{$.N}}" aria-label="Keep {{.Title}}">{{icon "heart"}}Keep</button>
+<dialog class="modal" id="keep-{{$.N}}" aria-labelledby="keep-title-{{$.N}}"><div class="modal-body">
+<header><h2 id="keep-title-{{$.N}}">Keep {{.Title}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p>{{if eq .Kind "movie"}}Radarr downloads it to {{.KeepsIn}} for good, in the best quality it finds.{{else}}Sonarr downloads every episode to {{.KeepsIn}} for good, in the best quality it finds, and new ones as they air.{{end}}</p>
+{{template "space" .Space}}
+<form method="post" action="/new"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.TMDB}}"><input type="hidden" name="filter" value="{{$.Query}}">
+<button class="btn btn-primary" name="do" value="keep">{{icon "heart"}}{{if gt .Seasons 1}}Keep all {{.Seasons}} seasons{{else}}Keep in {{.KeepsIn}}{{end}}</button>
+<button class="btn btn-secondary" name="do" value="stream">{{if $.Streams}}{{icon "play"}}Stream it instead{{else}}{{icon "plus"}}Just add it instead{{end}}</button></form>
+</div></dialog>{{end}}{{end}}
+{{end}}
+
+{{define "info"}}{{with .Line}}<p class="quiet">{{.}}</p>{{end}}{{end}}
+
+{{define "preview"}}{{template "head" .Name}}{{template "frame" .Tab}}
+<p class="back"><a href="{{.Back}}">{{icon "arrow-left"}}{{.BackTo}}</a></p>
+{{template "notices" .}}
+<section class="hero">
+<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="{{.Poster}}" alt=""></div>
+<div class="hero-text">
+<h1>{{.Name}}</h1>
+<p class="lead">{{.About}}</p>
+{{template "info" .Info}}
+{{with .Pill}}<p class="status {{.Tone}}">{{.Text}}</p>{{end}}
+{{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
+{{with .Reason}}<p class="quiet">{{.}}</p>{{end}}
+{{with .Pick}}<form method="post" action="/for-you" class="title-actions"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
+{{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add">{{.Add}}</button>{{end}}
+{{if not .ToCome}}<button class="btn btn-secondary" name="answer" value="seen">{{icon "eye"}}Seen it</button>{{end}}
+<button class="btn btn-secondary" name="answer" value="no">{{icon "thumbs-down"}}Not interested</button></form>{{end}}
+{{with .Offer}}{{if not (or .Asked .NotLive)}}<div class="title-actions">{{template "take" (offered . $.Filter.Query $.Add $.Streams 0)}}</div>{{end}}{{end}}
+</div>
+</section>
+{{if .Seasons}}<section>
+<header class="section-top"><h2>Episodes</h2></header>
+<div class="episodes">
+{{range .Seasons}}<div class="season"><h3>Season {{.Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}"><span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span></li>{{end}}</ol></div>
+{{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
+</div>
+</section>{{else if .Missing}}<p class="quiet">Plex didn't list its episodes.</p>{{end}}
+{{template "bottom" .Tab}}{{end}}
 
 {{define "space"}}{{with .}}<div class="space">
 {{if and .Free .Needs}}<progress class="meter{{if .Short}} short{{end}}" value="{{.Percent}}" max="100" aria-hidden="true"></progress>{{end}}
@@ -239,6 +272,7 @@
 <div class="hero-text">
 <h1>{{.Title}}</h1>
 {{with .Lead}}<p class="lead">{{.}}</p>{{end}}
+{{template "info" .Info}}
 {{with .Keep}}<p class="status {{.Tone}}">{{.Text}}</p><p class="quiet">{{$.KeepSays}}</p>{{end}}
 {{range .More}}<p class="quiet">{{.}}</p>{{end}}
 {{if and .Known (not .Swap)}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
@@ -279,6 +313,7 @@
 <div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Asking your indexers. This can take up to a minute.</p></div></div>
 </div></dialog>{{end}}
 </div>{{end}}
+{{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
 </div>
 </section>
 {{if .Seasons}}<section>

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
@@ -43,6 +42,7 @@ type offer struct {
 	Initials, About string
 	Pill            *pill
 	Seasons         int
+	Path            string // of its own page
 	Space           *space
 }
 
@@ -118,7 +118,11 @@ func (h *handler) offers(w http.ResponseWriter, r *http.Request) {
 	p.Trial = trial(found.Limits)
 	for _, o := range found.Titles {
 		if f.Kind == "" || o.Kind == f.Kind {
-			p.Titles = append(p.Titles, newOffer(o))
+			one := newOffer(o)
+			if one.Path = titlePath(o.Kind, o.ID); o.ID == 0 {
+				one.Path = "/new/" + o.Kind + "/" + strconv.Itoa(o.TMDB) + "?" + f.Query()
+			}
+			p.Titles = append(p.Titles, one)
 		}
 	}
 	h.render(w, http.StatusOK, "new", p)
@@ -126,25 +130,16 @@ func (h *handler) offers(w http.ResponseWriter, r *http.Request) {
 
 func newOffer(o supervisor.Offer) offer {
 	out := offer{Offer: o, Initials: initials(o.Title), Space: newSpace(o.Room)}
-	parts := []string{"Film"}
+	runtime := o.Runtime
 	if o.Kind != "movie" {
-		parts[0] = "Show"
+		runtime = 0 // there is only room for its seasons
 		for _, s := range o.Seasons {
 			if s.Number > 0 {
 				out.Seasons++
 			}
 		}
 	}
-	if o.Year > 0 {
-		parts[0] += " from " + strconv.Itoa(o.Year)
-	}
-	switch {
-	case out.Seasons > 0:
-		parts = append(parts, plural(out.Seasons, "season"))
-	case o.Kind == "movie" && o.Runtime > 0:
-		parts = append(parts, short(time.Duration(o.Runtime)*time.Minute))
-	}
-	out.About = strings.Join(parts, ", ")
+	out.About = aboutTitle(o.Kind, o.Year, out.Seasons, runtime)
 	switch {
 	case o.Keeping:
 		out.Pill = &keepingPill
@@ -190,7 +185,7 @@ func (h *handler) pickOffer(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, supervisor.ErrHaveIt):
 		done = "there"
 	case errors.Is(err, supervisor.ErrUnknownTitle):
-		refuse(http.StatusNotFound, failure{What: "That search is too old", Instead: "Search again, and then pick the title."})
+		refuse(http.StatusNotFound, oldSearch)
 		return
 	case errors.Is(err, supervisor.ErrNotOnPlex):
 		refuse(http.StatusConflict, failure{What: "Plex doesn't know this title", Instead: "It can't go on your watchlist, but you can still keep it for good."})

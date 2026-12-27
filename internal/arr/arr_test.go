@@ -123,3 +123,15 @@ func TestReadsEveryPageOfTheQueue(t *testing.T) {
 		t.Errorf("got %d of %d, %v", len(queue), total, err)
 	}
 }
+
+func TestScore(t *testing.T) {
+	for body, want := range map[string]Score{
+		`{"votes": 9, "value": 7.6}`: 7.6, `{"imdb": {"value": 6.7}, "tmdb": {"value": 6.5}, "metacritic": {"value": 38}}`: 6.5,
+		`{"imdb": {"value": 6.7}, "tmdb": {"value": 0}}`: 6.7, `{"metacritic": {"value": 38}}`: 0, `null`: 0,
+	} {
+		var d Details
+		if err := json.Unmarshal([]byte(`{"ratings": `+body+`}`), &d); err != nil || d.Score != want {
+			t.Errorf("%s: got %v, %v", body, d.Score, err)
+		}
+	}
+}
