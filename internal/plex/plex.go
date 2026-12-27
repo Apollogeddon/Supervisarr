@@ -4,6 +4,7 @@ package plex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -60,6 +61,7 @@ func New(base, token string) *Client {
 
 type container struct {
 	MediaContainer struct {
+		Size      *int      `json:"size"`
 		TotalSize *int      `json:"totalSize"`
 		Directory []Library `json:"Directory"`
 		Setting   []Setting `json:"Setting"`
@@ -138,6 +140,8 @@ func (c *Client) Watchlist(ctx context.Context) ([]Item, error) {
 		}
 		total := page.MediaContainer.TotalSize
 		switch {
+		case total == nil && page.MediaContainer.Size == nil && len(items) == 0:
+			return nil, errors.New("plex: the answer has no watchlist in it") // rather than an empty one
 		case total != nil && len(items) >= *total:
 			return items, nil
 		case total != nil && len(got) == 0:
