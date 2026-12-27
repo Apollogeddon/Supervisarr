@@ -43,7 +43,10 @@ type About struct {
 	Released string `json:"originallyAvailableAt"`
 	Thumb    string `json:"thumb"`
 	Summary  string `json:"summary"`
-	Duration int64  `json:"duration"` // in milliseconds, of an episode for a show
+	// Films have a list by nearly the same name, which Go would read into the one above.
+	Summaries unread `json:"Summary"`
+
+	Duration int64 `json:"duration"` // in milliseconds, of an episode for a show
 	// Certification is who it's suitable for, such as M or TV-14.
 	Certification string `json:"contentRating"`
 
@@ -65,6 +68,12 @@ type About struct {
 		ID string `json:"id"`
 	} `json:"Guid"`
 }
+
+// unread is something that Plex sends and nothing here needs, whatever its shape.
+type unread struct{}
+
+// UnmarshalJSON leaves it.
+func (*unread) UnmarshalJSON([]byte) error { return nil }
 
 // Date returns when the title came out, or the zero time.
 func (a About) Date() time.Time {
