@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/Apollogeddon/supervisarr/compare/v0.29.1...v0.30.0) (2026-12-28)
+
+
+### Features
+
+* say why a stream is turned down, and find ones that Sonarr can't name ([#94](https://github.com/Apollogeddon/supervisarr/issues/94)) ([ec6c0bd](https://github.com/Apollogeddon/supervisarr/commit/ec6c0bdc9d2396b19b2366b78dcbd9ef5b4d29b1))
+
 ## [0.29.1](https://github.com/Apollogeddon/supervisarr/compare/v0.29.0...v0.29.1) (2026-12-28)
 
 
