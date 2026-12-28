@@ -28,9 +28,9 @@ type PackFile struct {
 	details map[string]json.RawMessage
 }
 
-// file is what an import needs of it.
+// file is what an import needs of it. The hash is as in Parsed.file.
 func (f PackFile) file(hash string) map[string]any {
-	file := map[string]any{"path": f.Path, "downloadId": hash}
+	file := map[string]any{"path": f.Path, "downloadId": strings.ToUpper(hash)}
 	for _, k := range []string{"quality", "languages", "releaseGroup", "indexerFlags", "releaseType"} {
 		if v, ok := f.details[k]; ok {
 			file[k] = v

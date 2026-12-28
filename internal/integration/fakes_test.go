@@ -18,12 +18,12 @@ import (
 
 // The info hashes of the releases that should win.
 const (
-	episode1   = "0000000000000000000000000000000000000003"
-	episode2   = "0000000000000000000000000000000000000004"
-	movieWeb   = "0000000000000000000000000000000000000006"
-	wholeShow  = "0000000000000000000000000000000000000007"
-	collection = "0000000000000000000000000000000000000010"
-	wrongPack  = "0000000000000000000000000000000000000011"
+	episode1   = "abcdef0000000000000000000000000000000003"
+	episode2   = "abcdef0000000000000000000000000000000004"
+	movieWeb   = "abcdef0000000000000000000000000000000006"
+	wholeShow  = "abcdef0000000000000000000000000000000007"
+	collection = "abcdef0000000000000000000000000000000010"
+	wrongPack  = "abcdef0000000000000000000000000000000011"
 )
 
 const caps = `<caps><server/><limits max="100" default="100"/><searching><search available="yes" supportedParams="q"/>` +
@@ -220,7 +220,8 @@ func result(title string, seeders int, id string, category int) string {
 		attr("category", category) + attr("seeders", seeders) + attr("peers", seeders+1) + attr("infohash", id) + `</item>`
 }
 
-func hash(n int) string { return fmt.Sprintf("%040x", n) }
+// hash has letters, as the apps write those as capitals and a torrent client doesn't.
+func hash(n int) string { return fmt.Sprintf("abcdef%034x", n) }
 
 func startFakes(t *testing.T) *fakes {
 	t.Helper()
