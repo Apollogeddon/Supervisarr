@@ -132,9 +132,6 @@ func (s *Supervisor) showCopies(ctx context.Context, id int) (copies, error) {
 		return copies{}, ErrUnknownTitle
 	}
 	o := copies{Details: shows[i].Details, kind: kindShow, id: id, theirs: !managed(shows[i].Tags, tag), folder: shows[i].Path, profile: shows[i].Profile}
-	if o.past, err = s.sonarr.Past(ctx, id); err != nil {
-		return o, err
-	}
 	files, err := s.sonarr.Files(ctx, id)
 	if err != nil {
 		return o, err
@@ -149,6 +146,10 @@ func (s *Supervisor) showCopies(ctx context.Context, id int) (copies, error) {
 	}
 	queued, err := s.sonarr.QueuedEpisodes(ctx)
 	if err != nil {
+		return o, err
+	}
+	// After the files, or it could lack where one is from that was imported in between.
+	if o.past, err = s.sonarr.Past(ctx, id); err != nil {
 		return o, err
 	}
 	had, err := s.had(ctx, id)

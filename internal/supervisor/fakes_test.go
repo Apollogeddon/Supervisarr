@@ -48,6 +48,8 @@ type fakeArr struct {
 	onSearch func()
 	onDelete func() // of a file or download
 	onGrab   func(guid string)
+	sweeps   bool            // it deletes the folders that it empties
+	labels   []obj           // what it was told of files
 	onSend   func(body obj)  // a release to grab
 	onImport func(file obj)  // by hand
 	onClear  func(id string) // of a queue entry, however it's removed
@@ -198,7 +200,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 		return out
 	})
 	reply("config/mediamanagement", func(*http.Request) any {
-		return obj{"id": 1, "copyUsingHardlinks": !f.copies, "recycleBin": "/bin"}
+		return obj{"id": 1, "copyUsingHardlinks": !f.copies, "deleteEmptyFolders": f.sweeps, "recycleBin": "/bin"}
 	})
 	mux.HandleFunc("PUT /api/v3/config/mediamanagement/1", func(_ http.ResponseWriter, r *http.Request) {
 		var body obj
@@ -206,8 +208,15 @@ func (f *fakeArr) serve(t *testing.T) string {
 		if body["recycleBin"] != "/bin" {
 			t.Errorf("lost the other settings: %v", body)
 		}
-		f.copies = body["copyUsingHardlinks"] != true
+		f.copies, f.sweeps = body["copyUsingHardlinks"] != true, body["deleteEmptyFolders"] == true
 	})
+	for _, kind := range []string{"moviefile", "episodefile"} {
+		mux.HandleFunc("PUT /api/v3/"+kind+"/bulk", func(_ http.ResponseWriter, r *http.Request) {
+			var body []obj
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.labels = append(f.labels, body...)
+		})
+	}
 	reply("tag", func(*http.Request) any {
 		if f.noTag {
 			return []obj{}

@@ -30,6 +30,8 @@ const (
 	undoTries = 120
 	// seenWithin is how long a title may take to show up on the watchlist that it was added to.
 	seenWithin = 24 * time.Hour
+	// trashFor is how long Plex gets to notice that files are gone, and trashEvery how often it's asked.
+	trashFor, trashEvery = 24 * time.Hour, 10 * time.Minute
 )
 
 // Why turning Keep off is refused.
@@ -69,6 +71,7 @@ type offApp interface {
 	RescanNow(ctx context.Context, id int) (int, error)
 	Files(ctx context.Context, id int) ([]arr.HeldFile, error)
 	DeleteFile(ctx context.Context, file int) error
+	Relabel(ctx context.Context, labels map[int]arr.Label) error
 	Unmonitor(ctx context.Context, ids []int) error
 	GoOn(ctx context.Context, id int) error
 }
@@ -416,6 +419,9 @@ func (o *turner) read(ctx context.Context) (err error) {
 }
 
 func (o *turner) step(ctx context.Context) error {
+	if err := o.sweep(ctx, false); err != nil { // after a restart halfway
+		return err
+	}
 	if !o.k.Ended.IsZero() {
 		if err := o.tidy(ctx, &o.k.Drop, false); err != nil {
 			return err
@@ -704,7 +710,11 @@ func (o *turner) noteOld(ctx context.Context) (bool, error) {
 		if f.Path == "" {
 			return false, errors.New("its app doesn't say where a file is")
 		}
-		o.k.Files = append(o.k.Files, store.LeftFile{Path: f.Path, Size: f.Size})
+		dropped := ""
+		if i := slices.IndexFunc(have.have, func(h held) bool { return h.file == f.ID }); i >= 0 {
+			dropped = have.have[i].from.Path
+		}
+		o.k.Files = append(o.k.Files, store.LeftFile{Path: f.Path, Size: f.Size, Label: f.Label(dropped)})
 	}
 	to, err := o.placeFor(ctx)
 	if err != nil {
@@ -924,6 +934,10 @@ func (o *turner) inPlace(ctx context.Context, r store.Replacing) ([]store.Moving
 	if err != nil {
 		return nil, err
 	}
+	files, err := o.app.Files(ctx, o.k.ID)
+	if err != nil {
+		return nil, err
+	}
 	var out []store.Moving
 	for _, p := range r.Parts {
 		for _, u := range p.Moving {
@@ -931,10 +945,75 @@ func (o *turner) inPlace(ctx context.Context, r store.Replacing) ([]store.Moving
 			if !ok || h.file == 0 || h.from.Hash == "" || !strings.EqualFold(h.from.Hash, p.Hash) || holds(o.k.Old, h.from.Hash) {
 				return nil, nil
 			}
-			out = append(out, h.moving())
+			stream := h.moving()
+			if i := slices.IndexFunc(files, func(f arr.HeldFile) bool { return f.ID == h.file }); i >= 0 {
+				stream.Label = files[i].Label(h.from.Path)
+			}
+			out = append(out, stream)
 		}
 	}
 	return out, nil
+}
+
+// relabel gives files back what the app knew of them. Pointing it elsewhere had it forget them, and it then guesses
+// from their short names. Without it they are only described wrongly, so it doesn't stop anything.
+func (o *turner) relabel(ctx context.Context, files []arr.HeldFile, labelOf func(arr.HeldFile) arr.Label) {
+	labels := map[int]arr.Label{}
+	for _, f := range files {
+		if l := labelOf(f); l.Lost(f) {
+			labels[f.ID] = l
+		}
+	}
+	if len(labels) == 0 {
+		return
+	}
+	if err := o.app.Relabel(ctx, labels); err != nil {
+		o.log.Warn("could not say again which release the files of a title are from", "title", o.k.Title, "err", err)
+	}
+}
+
+// relabelStreams does so for the streams.
+func (o *turner) relabelStreams(ctx context.Context) error {
+	now, err := o.copiesOf(ctx, o.k.Kind, o.k.ID)
+	if err != nil {
+		return err
+	}
+	files, err := o.app.Files(ctx, o.k.ID)
+	if err != nil {
+		return err
+	}
+	o.relabel(ctx, files, func(f arr.HeldFile) arr.Label {
+		for _, u := range o.k.Streams {
+			if h, ok := now.of(u.Episode); ok && h.file == f.ID {
+				return u.Label
+			}
+		}
+		return arr.Label{}
+	})
+	return nil
+}
+
+// sweep has the app delete the folders that it empties, or not again. Its setting is for every title, so it's
+// only changed for as long as it takes.
+func (o *turner) sweep(ctx context.Context, on bool) error {
+	if on == o.k.Sweeping {
+		return nil
+	}
+	if on {
+		if already, err := o.client.SweepsFolders(ctx); err != nil || already {
+			return err
+		}
+		o.k.Sweeping = true
+		if err := o.save(ctx); err != nil {
+			return err
+		}
+		return o.client.SweepFolders(ctx, true)
+	}
+	if err := o.client.SweepFolders(context.WithoutCancel(ctx), false); err != nil {
+		return err
+	}
+	o.k.Sweeping = false
+	return o.save(ctx)
 }
 
 // lacking returns the streams that the app doesn't have, or that the torrent client doesn't.
@@ -1004,6 +1083,11 @@ func (o *turner) clearing(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if len(files) > 0 {
+		if err := o.sweep(ctx, true); err != nil {
+			o.log.Warn("the empty folder of a title will stay", "title", o.k.Title, "folder", o.k.Folder, "err", err)
+		}
+	}
 	for i, f := range files {
 		o.k.Files[i].Going = true
 		if err := o.save(ctx); err != nil {
@@ -1012,6 +1096,9 @@ func (o *turner) clearing(ctx context.Context) error {
 		if err := o.app.DeleteFile(ctx, f.ID); err != nil {
 			o.log.Warn("could not delete an old file", "title", o.k.Title, "file", f.Path, "err", err)
 		}
+	}
+	if err := o.sweep(ctx, false); err != nil {
+		return err
 	}
 	if files, err = o.onDisk(ctx); err != nil {
 		return err
@@ -1049,6 +1136,9 @@ func (o *turner) returning(ctx context.Context) error {
 	if len(lacks) > 0 && o.k.Tries < 2*rescans {
 		// The app couldn't tell what they are from their names alone.
 		return o.importAgain(ctx, lacks)
+	}
+	if err := o.relabelStreams(ctx); err != nil {
+		return err
 	}
 	for _, u := range lacks {
 		if err := o.findAgain(ctx, u); err != nil {
@@ -1133,6 +1223,7 @@ func (o *turner) streaming(ctx context.Context) error {
 	why := "you turned Keep off, and it's a stream now"
 	if len(o.k.Files) > 0 && !o.k.Remains {
 		why += "; the copy on disk is gone"
+		o.k.Trash = o.cfg.Plex.URL != ""
 	}
 	if err := o.act(ctx, "stream again", o.k.Kind, o.k.Title, why, nil); err != nil {
 		return err
@@ -1146,10 +1237,61 @@ func (o *turner) tidying(ctx context.Context) error {
 		return err
 	}
 	age := o.now().Sub(o.k.Since)
-	if len(o.k.Old) == 0 && (o.k.Seen || age > seenWithin) && (o.k.Why == "" || age > tellFor) {
+	if o.k.Trash && o.now().Sub(o.k.Tried) >= trashEvery {
+		done, err := o.forgetFiles(serverWide(ctx))
+		if err != nil {
+			o.log.Warn("could not have Plex forget the old files of a title yet", "title", o.k.Title, "err", err)
+		}
+		o.k.Trash, o.k.Tried = !done && age < trashFor, o.now()
+	}
+	if len(o.k.Old) == 0 && !o.k.Trash && (o.k.Seen || age > seenWithin) && (o.k.Why == "" || age > tellFor) {
 		return o.forget(ctx)
 	}
 	return o.save(ctx)
+}
+
+// forgetFiles has Plex no longer list the files that were on disk, and reports whether that is over. It can only forget
+// everything that it misses in a library at once, so it's left alone when that is more than this title: a disk may just
+// be away.
+func (o *turner) forgetFiles(ctx context.Context) (bool, error) {
+	server := plex.New(o.cfg.Plex.URL, o.cfg.Plex.Token)
+	libraries, err := server.Libraries(ctx)
+	if err != nil {
+		return false, err
+	}
+	done := true
+	for _, l := range libraries {
+		if l.Type != plexTypeOf(o.k.Kind) || !l.Shows(o.k.Root) {
+			continue
+		}
+		gone, err := server.Trash(ctx, l)
+		if err != nil {
+			return false, err
+		}
+		ours := 0
+		for _, file := range gone {
+			if under(o.k.Folder, file) {
+				ours++
+			}
+		}
+		switch {
+		case ours == 0: // it hasn't noticed yet
+			done = false
+			if o.k.Tried.Equal(time.Time{}) {
+				if err := server.Scan(ctx, l, o.k.Folder); err != nil {
+					return false, err
+				}
+			}
+		case ours < len(gone):
+			o.log.Info("Plex goes on listing the old files of a title, as it misses files of others too. Empty the library's trash in Plex once those can go", "title", o.k.Title, "library", l.Title, "others", len(gone)-ours)
+		default:
+			if err := server.EmptyTrash(ctx, l); err != nil {
+				return false, err
+			}
+			o.log.Info("Plex no longer lists the old files of a title", "title", o.k.Title, "library", l.Title)
+		}
+	}
+	return done, nil
 }
 
 // tidy removes the torrents that nothing uses any more, and leaves those that may yet in hashes.
@@ -1272,6 +1414,12 @@ func (o *turner) pointBack(ctx context.Context) (bool, error) {
 	if err != nil || len(there) < len(o.k.Files) && o.k.Tries < undoTries {
 		return false, err // or its app would fetch what it doesn't see
 	}
+	var files []arr.HeldFile
+	labels := map[int]arr.Label{}
+	for i, f := range there {
+		files, labels[f.ID] = append(files, f), o.k.Files[i].Label
+	}
+	o.relabel(ctx, files, func(f arr.HeldFile) arr.Label { return labels[f.ID] })
 	if o.k.Monitored {
 		return true, o.app.GoOn(ctx, o.k.ID)
 	}

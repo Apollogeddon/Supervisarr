@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 )
 
 const keepOffsSchema = `
@@ -64,6 +66,8 @@ type KeepOff struct {
 	Ended                    time.Time
 	Why                      string // why it didn't work, or "" if it did
 	Remains                  bool   // some of the files on disk could not be deleted
+	Sweeping                 bool   // the app deletes empty folders only for now
+	Trash                    bool   // Plex may still list the files that were on disk
 }
 
 // LeftFile is a file on disk that goes once there's a stream in its place.
@@ -71,6 +75,7 @@ type LeftFile struct {
 	Path  string // within the title's folder
 	Size  int64
 	Going bool // its app was, or is about to be, told to delete it
+	Label arr.Label
 }
 
 // SetKeepOff saves one in the place of the one before.

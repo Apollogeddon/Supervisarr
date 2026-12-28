@@ -456,6 +456,29 @@ func TestPicksUpASwapAfterARestart(t *testing.T) {
 
 func (l *living) sonarrAllows(allow func(context.Context) error) { l.Supervisor.sonarr.Allow = allow }
 
+// An app that imports the new copy itself lists the file before its history says where that is from.
+func TestWaitsForTheAppToSayWhatAFileIsFrom(t *testing.T) {
+	t.Parallel()
+	now := arr.Origin{Hash: "NEW"}
+	p := &store.Part{Hash: "new"}
+	u := store.Moving{Episode: 101, File: 1}
+	at := func(file int, from arr.Origin) copies {
+		return copies{have: []held{{Episode: arr.Episode{ID: 101}, file: file, from: from}}}
+	}
+	for name, tt := range map[string]struct {
+		o    copies
+		u    store.Moving
+		want bool
+	}{
+		"the same file": {at(1, arr.Origin{Hash: "old"}), u, false}, "the new one": {at(2, now), u, false}, "nobody knows": {at(2, arr.Origin{}), u, true},
+		"another": {at(2, arr.Origin{Hash: "old"}), u, true}, "none": {copies{}, u, false}, "it's over": {at(2, arr.Origin{}), store.Moving{Episode: 101, File: 1, State: store.Moved}, false},
+	} {
+		if got := replacedOtherwise(p, tt.u, tt.o); got != tt.want {
+			t.Errorf("%s: %t", name, got)
+		}
+	}
+}
+
 func TestStopsASwap(t *testing.T) {
 	t.Parallel()
 	for _, had := range []bool{false, true} {

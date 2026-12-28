@@ -34,7 +34,8 @@ func TestReadsNamesThatSonarrCant(t *testing.T) {
 		},
 		"by the name of its folder": {
 			"[Grp] The_Old.Name S01 [1080p]", "The Old Name (2016) {tvdb-2}", "Unknown Series",
-			map[string]obj{"[Grp] The_Old.Name S01 [1080p]": unknown("The Old Name"), "[Grp] Signal Hill S01 [1080p]": is(1, 3, 0, 101, 102)}, true, "",
+			map[string]obj{"[Grp] The_Old.Name S01 [1080p]": unknown("The Old Name"), "[Grp] Signal Hill S01 [1080p]": is(1, 3, 0, 101, 102)},
+			true, "",
 		},
 		"by another name that it gives": {
 			"[Grp] Hugel S01 | Signal Hill", "", "Unknown Series", map[string]obj{"[Grp] Hugel S01": unknown("Hugel"), "[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)}, true, "",
@@ -47,11 +48,15 @@ func TestReadsNamesThatSonarrCant(t *testing.T) {
 		},
 		"still not": {"[Grp] Signal Hill Batch", "", unidentified, nil, false, whyNoStream},
 		"a bad quality": {
-			"[Grp] Signal Hill S01 | Hugel", "", unidentified, map[string]obj{"[Grp] Signal Hill S01": is(1, 1, 0, 101, 102)}, false,
+			"[Grp] Signal Hill S01 | Hugel", "", unidentified,
+			map[string]obj{"[Grp] Signal Hill S01": is(1, 1, 0, 101, 102)},
+			false,
 			"The best stream was turned down: not one of the qualities you use. Try again another day.",
 		},
 		"a bad score": {
-			"[Grp] Signal Hill S01 | Hugel", "", unidentified, map[string]obj{"[Grp] Signal Hill S01": is(1, 3, -1, 101, 102)}, false,
+			"[Grp] Signal Hill S01 | Hugel", "", unidentified,
+			map[string]obj{"[Grp] Signal Hill S01": is(1, 3, -1, 101, 102)},
+			false,
 			"The best stream was turned down: marked down by your profile: Odd. Try again another day.",
 		},
 	} {
