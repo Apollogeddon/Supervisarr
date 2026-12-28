@@ -57,15 +57,19 @@ type betterOf struct {
 	size   int64
 	arr.Details
 	goal    arr.Goal
-	managed bool // it's from the watchlist
+	rules   string // that the app compares by
+	managed bool   // it's from the watchlist
 }
 
 func (b betterOf) key() string { return fmt.Sprintf("%s/%d/%d", b.kind, b.id, b.season) }
 
+// holds reports whether a look still says something: neither the files nor the rules changed since.
+func (b betterOf) holds(last store.Better) bool { return last.Size == b.size && last.Rules == b.rules }
+
 // again is when it's due for another look, with the indexers that are off now.
 func (b betterOf) again(last store.Better, off []string) time.Time {
 	switch {
-	case last.Size != b.size:
+	case !b.holds(last):
 		return time.Time{}
 	case last.Failed:
 		return last.At.Add(retryFailed)
@@ -96,7 +100,7 @@ func (s *Supervisor) comparable(ctx context.Context) (out []betterOf, err error)
 		goals := profiles.Goals()
 		for _, m := range movies {
 			if m.HasFile {
-				out = append(out, betterOf{kindFilm, m.ID, 0, m.Size, m.Details, goals[m.Profile], managed(m.Tags, tag)})
+				out = append(out, betterOf{kindFilm, m.ID, 0, m.Size, m.Details, goals[m.Profile], s.betterRules(profiles, m.Profile), managed(m.Tags, tag)})
 			}
 		}
 	}
@@ -115,7 +119,7 @@ func (s *Supervisor) comparable(ctx context.Context) (out []betterOf, err error)
 		}
 		goals := profiles.Goals()
 		for _, sh := range shows {
-			first, ours := 1, managed(sh.Tags, tag)
+			first, ours, rules := 1, managed(sh.Tags, tag), s.betterRules(profiles, sh.Profile)
 			if ours {
 				at, err := s.upTo(s.forTitle(ctx, kindShow, sh.Details), sh.ID)
 				if err != nil {
@@ -125,7 +129,7 @@ func (s *Supervisor) comparable(ctx context.Context) (out []betterOf, err error)
 			}
 			for _, n := range sh.Seasons {
 				if n.Number >= first && n.Statistics.Files > 0 {
-					out = append(out, betterOf{kindShow, sh.ID, n.Number, n.Statistics.Size, sh.Details, goals[sh.Profile], ours})
+					out = append(out, betterOf{kindShow, sh.ID, n.Number, n.Statistics.Size, sh.Details, goals[sh.Profile], rules, ours})
 				}
 			}
 		}
@@ -150,7 +154,7 @@ func (s *Supervisor) BetterCopies(ctx context.Context) (BetterCopies, error) {
 	out := BetterCopies{Of: len(all)}
 	for _, b := range all {
 		look, ok := looks[b.key()]
-		if !ok || look.Size != b.size {
+		if !ok || !b.holds(look) {
 			continue
 		}
 		out.Looked++
@@ -225,7 +229,7 @@ func (s *Supervisor) lookForBetter(ctx context.Context) error {
 			s.log.Warn("could not look for a better copy", "title", b.Title, "season", b.season, "err", err)
 			look = store.Better{Failed: true}
 		}
-		look.At, look.Size = s.now(), b.size
+		look.At, look.Size, look.Rules = s.now(), b.size, b.rules
 		if searched {
 			look.Without = off[b.kind]
 			// The search itself can have an indexer switched off.
@@ -254,6 +258,11 @@ func (s *Supervisor) apps() map[string]*arr.Client {
 		out[kindShow] = &s.sonarr.Client
 	}
 	return out
+}
+
+// betterRules is what a copy is compared by: the profile, and the languages that are wanted.
+func (s *Supervisor) betterRules(p arr.Profiles, id int) string {
+	return fmt.Sprint(p.Rules(id), " ", s.cfg.Languages)
 }
 
 // betterThan searches for a copy that is better than each file that it would replace, unless they're all as
