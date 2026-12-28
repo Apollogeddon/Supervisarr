@@ -31,6 +31,9 @@ func several(n int, noun string) string {
 
 // sentence starts text with a capital.
 func sentence(text string) string {
+	if text == "" {
+		return ""
+	}
 	first, size := utf8.DecodeRuneInString(text)
 	return string(unicode.ToUpper(first)) + text[size:]
 }

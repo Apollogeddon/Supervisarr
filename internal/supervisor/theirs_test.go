@@ -23,7 +23,7 @@ func newKeptIn(t *testing.T, film bool, episodes map[int]string, ours *fakeTorre
 	t.Helper()
 	l := livingWith(t, film, ours == nil, episodes, obj{"tags": []int{}, "monitored": true, "path": "/tv/One"}, func(l *living, c *config.Config) {
 		if ours != nil {
-			c.TorrentClient.URL = ours.serve(t)
+			c.Torrent.URL = ours.serve(t)
 		}
 	})
 	l.client.apps = []*fakeArr{l.fakeArr}

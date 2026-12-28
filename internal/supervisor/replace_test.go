@@ -52,7 +52,7 @@ func livingWith(t *testing.T, film bool, client bool, episodes map[int]string, m
 	l := &living{more: more, fakeArr: &fakeArr{names: map[string]obj{}}, client: &fakeTorrents{more: map[string][]obj{}}, fileID: 100}
 	change := func(c *config.Config) {
 		if client {
-			c.TorrentClient.URL = l.client.serve(t)
+			c.Torrent.URL = l.client.serve(t)
 		}
 		also(l, c)
 	}

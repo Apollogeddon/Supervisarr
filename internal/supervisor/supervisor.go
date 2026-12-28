@@ -120,7 +120,7 @@ func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *
 		s.sonarr = arr.NewSonarr(cfg.Sonarr.URL, cfg.Sonarr.APIKey)
 		s.sonarr.Allow = s.mayWrite
 	}
-	if c := cfg.TorrentClient; c.URL != "" {
+	if c := cfg.Torrent; c.URL != "" {
 		s.torrents = qbit.New(c.URL, c.Username, c.Password)
 		s.torrents.Allow = s.mayWrite
 	}

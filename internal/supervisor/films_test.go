@@ -29,7 +29,7 @@ func twoFilms() (*fakeTorrents, map[string]obj) {
 }
 
 func withTorrents(url string) func(*config.Config) {
-	return func(c *config.Config) { c.TorrentClient = config.TorrentClient{URL: url} }
+	return func(c *config.Config) { c.Torrent = config.Torrent{URL: url} }
 }
 
 func TestTakesFilmsFromACollection(t *testing.T) {

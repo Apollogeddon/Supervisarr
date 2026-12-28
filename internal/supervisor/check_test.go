@@ -283,7 +283,7 @@ func TestChecksADownloadOnceItsFilesAreKnown(t *testing.T) {
 			s.history[0]["sourceTitle"] = "S.S01E01-Z"
 		}},
 		"not supervisarr's title": {files: []string{"setup.exe"}, change: func(_ *testing.T, _ *harness, _ *fakeTorrents, s *fakeArr) { s.titles[0]["tags"] = []int{} }},
-		"no torrent client":       {files: []string{"setup.exe"}, config: func(c *config.Config) { c.TorrentClient = config.TorrentClient{} }},
+		"no torrent client":       {files: []string{"setup.exe"}, config: func(c *config.Config) { c.Torrent = config.Torrent{} }},
 		"dry run":                 {files: []string{"S01E01.mkv", "setup.exe"}, config: func(c *config.Config) { c.DryRun = true }, want: []string{reason}},
 	} {
 		t.Run(name, func(t *testing.T) {

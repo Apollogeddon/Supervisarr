@@ -61,7 +61,7 @@ func TestSwapsWhatIsKeptInRealApps(t *testing.T) {
 		r.fakes.offer(t, hash(id), name, downloads, video, 1, fmt.Sprintf("Long.Show.S01E01.1080p.%s.x265-G%02d.mkv", quality, id), fmt.Sprintf("Long.Show.S01E02.1080p.%s.x265-G%02d.mkv", quality, id))
 	}
 	cfg := r.config(false, config.Stream)
-	cfg.TorrentClient = config.TorrentClient{URL: r.fakes.url}
+	cfg.Torrent = config.Torrent{URL: r.fakes.url}
 	r.fakes.setWatchlist()
 	s := r.start(t, cfg, t.TempDir())
 	at := shelf{t, arr.NewRadarr(r.radarr.url, apiKey), arr.NewSonarr(r.sonarr.url, apiKey)}

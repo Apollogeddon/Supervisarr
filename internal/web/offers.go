@@ -34,7 +34,7 @@ func addWord(streams bool) string {
 	if streams {
 		return "Stream"
 	}
-	return "Add"
+	return "Add it"
 }
 
 type offer struct {

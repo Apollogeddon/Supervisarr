@@ -313,7 +313,7 @@ func TestTorrentClientBack(t *testing.T) {
 		_, _ = w.Write([]byte("v5.3"))
 	}))
 	defer srv.Close()
-	h := newHealth(t, func(c *config.Config) { c.TorrentClient.URL = srv.URL })
+	h := newHealth(t, func(c *config.Config) { c.Torrent.URL = srv.URL })
 	h.radarr.set("health", []obj{says("DownloadClientCheck", "error", "Unable to communicate with it")})
 	if got, _ := h.after(t, 0); !h.down || len(got.Messages) != 1 {
 		t.Errorf("down %v, and what Radarr says is lost: %+v", h.down, got.Messages)

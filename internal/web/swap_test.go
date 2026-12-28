@@ -112,12 +112,12 @@ func TestOffersCopies(t *testing.T) {
 	f := &fakeSource{offered: aFilm()}
 	_, film, _ := send(t, f, get("/swap/movie/2"))
 	wants(t, "film", film,
-		`<p>Yours: 1080p web copy, 5.2 GB. It stays until the new one is ready.</p>`,
+		`<p>Pick a copy. Yours (1080p web copy, 5.2 GB) stays until the new one is ready.</p>`,
 		`value="r-1" data-does="" data-says="" checked required><span><b>1080p Blu-ray</b><span class="best">Best match</span></span><span class="size">6.1 GB</span><small class="marks"><span class="same">`, "<span>Tigole, English, 5.1 sound</span>", `142<span class="sr-only"> people share it</span>`, `Source<span class="sr-only"> better</span>`,
 		"<h3>Your rules turn these down</h3>", `<small class="why">Marked down by your profile: Dubbed</small>`, "Not one of the qualities you use",
-		`<input type="checkbox" name="never" value="yes">`, "Swap to this copy",
+		`<input type="checkbox" name="never" value="yes">`, "Swap it",
 	)
-	if strings.Contains(film, "data-scopes") || strings.Contains(film, "Keep looking") {
+	if strings.Contains(film, "data-scopes") || strings.Contains(film, "formaction") {
 		t.Error("a film has more to choose than it should")
 	}
 
@@ -139,7 +139,7 @@ func TestOffersCopies(t *testing.T) {
 	_, only, _ := send(t, f, get("/swap/series/4?episode=101"))
 	wants(t, "one pack", only,
 		"From season 1, episode 1, where you&#39;re up to. Your pack is removed once the last season has moved.",
-		`data-does="Replaces seasons 1 to 4" data-says="From season 1, episode 1, where you&#39;re up to. Your season 5 stays, as it&#39;s as good. Yours stay until the new ones are ready."`,
+		`data-does="Replaces seasons 1 to 4" data-says="From season 1, episode 1, where you&#39;re up to. Your season 5 stays, as it&#39;s as good. Your copies stay until the new ones are ready."`,
 	)
 
 	f.offered = aShow(true)
@@ -150,7 +150,7 @@ func TestOffersCopies(t *testing.T) {
 	f.offered = aFilm()
 	f.offered.Choices, f.offered.TurnedDown = nil, nil
 	_, none, _ := send(t, f, get("/swap/movie/2"))
-	wants(t, "nothing", none, "There's no other copy right now", `formaction="/swap/look">Keep looking</button>`)
+	wants(t, "nothing", none, "No other copy right now", `formaction="/swap/look">Search</button>`)
 	f.offered.Err = errors.New("no answer")
 	_, failed, _ := send(t, f, get("/swap/movie/2"))
 	wants(t, "failed", failed, "The search didn&#39;t work.")
@@ -208,15 +208,15 @@ func TestShowsASwap(t *testing.T) {
 		return body
 	}
 	body := film(supervisor.SwapState{Rows: []supervisor.SwapRow{row(0, 0, "", true, 62)}})
-	wants(t, "film", body, "1080p Blu-ray on its way, 62%", `value="62"`, `action="/swap/stop"`, "Cancel the swap")
+	wants(t, "film", body, "1080p Blu-ray on its way, 62%", `value="62"`, `action="/swap/stop"`, "Stop it")
 	if strings.Contains(body, `data-opens="swap"`) {
 		t.Error("offers a second swap")
 	}
 	failed := row(0, 0, store.Kept, false, 0)
 	failed.Why = "it had the wrong files"
 	wants(t, "failed film", film(supervisor.SwapState{Over: true, Rows: []supervisor.SwapRow{failed}}),
-		"The swap didn&#39;t work, as it had the wrong files. You still have yours.", "Hide this", `data-opens="swap"`)
-	wants(t, "looking", film(supervisor.SwapState{Looking: true, Next: time.Now().Add(5 * time.Hour)}), "Looking for another copy, again in 5 hours", "Stop looking")
+		"The swap didn&#39;t work, as it had the wrong files. You still have yours.", "Hide it", `data-opens="swap"`)
+	wants(t, "looking", film(supervisor.SwapState{Looking: true, Next: time.Now().Add(5 * time.Hour)}), "Looking for another copy, again in 5 hours", "Stop looking for ")
 	wants(t, "stopping", film(supervisor.SwapState{Stopping: true, Rows: []supervisor.SwapRow{row(0, 0, "", false, 0)}}), "Stopping the swap")
 
 	f.details = supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "series", ID: 4, Title: "S", State: supervisor.Ready, CanStart: true}}
@@ -238,11 +238,11 @@ func TestShowsASwap(t *testing.T) {
 	_, show, _ := send(t, f, get("/title/series/4"))
 	wants(t, "show", show,
 		`<li><span>Seasons 1 and 2</span><span class="status tone-ok">Swapped</span></li>`, `<li><span>Season 3</span><span class="status tone-data">On its way, 62%</span></li>`,
-		`<li><span>Season 4, episode 2</span><span class="status tone-warn">Didn&#39;t work, you still have yours</span></li>`, "Stop the swap",
+		`<li><span>Season 4, episode 2</span><span class="status tone-warn">Didn&#39;t work, you still have yours</span></li>`, "Stop it",
 	)
 	f.details.Swap = nil
 	_, plain, _ := send(t, f, get("/title/series/4"))
-	wants(t, "no swap", plain, `id="swap" aria-labelledby="swap-title" data-from="/swap/series/4"`, `data-episode="101" data-name="Episode 1" data-about="Season 1, episode 1" data-starts data-swaps`, "Swap its copy")
+	wants(t, "no swap", plain, `id="swap" aria-labelledby="swap-title" data-from="/swap/series/4"`, `data-episode="101" data-name="Episode 1" data-about="Season 1, episode 1" data-starts data-swaps`, "Swap it")
 	f.details.NotLive = true
 	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, `data-opens="swap"`) {
 		t.Error("offers a swap of a title that isn't live")

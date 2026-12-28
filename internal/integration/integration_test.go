@@ -71,7 +71,7 @@ func (r rig) config(dryRun bool, mode config.Mode) config.Config {
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
 	cfg.Sonarr = config.Arr{URL: r.sonarr.url, APIKey: apiKey}
 	if r.torrents {
-		cfg.TorrentClient = config.TorrentClient{URL: r.fakes.url}
+		cfg.Torrent = config.Torrent{URL: r.fakes.url}
 	}
 	if r.eager {
 		cfg.Releases.SearchGap = 0

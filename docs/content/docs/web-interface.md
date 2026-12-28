@@ -17,7 +17,7 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 - **A library's folder is missing or empty** while titles should be in it. It gets ten minutes first, also after your client comes back, as a stream's folder takes a while to fill. While the client is down, a folder that only has streams is part of the client's line, as that's the cause. Any other folder keeps its own.
 - **No indexer works.** Titles that wait for one aren't listed as well.
 - **A disk is almost full:** less than a tenth is free, or less than 100 GB on a disk of over 1 TB. If you download, also when downloads stop, at `download.min_free_space_gb`. Folders that don't report a real size, as with streams, are left out.
-- **A finished download couldn't be added.** Press **Fix** next to it. It's only there once supervisarr and the app had time to deal with it themselves: half an hour, or over six hours for streams and for packs that were imported in part. One that **Swap** is still busy with is never listed.
+- **A finished download couldn't be added.** Press **Fix it** next to it. It's only there once supervisarr and the app had time to deal with it themselves: half an hour, or over six hours for streams and for packs that were imported in part. One that a swap is still busy with is never listed.
 - **Radarr or Sonarr reports an error,** or, if you stream, that the client removes finished downloads.
 
 **Services** and **Indexers** come below what is ready to watch, with a mark for each app you've set up and for each indexer. **Torrent** is your torrent client. A tick means that it works. Indexers go by name, so one that both Radarr and Sonarr have is there once: **Off** when it's off everywhere, and **Off in Radarr** when it still works in Sonarr. Those that are off come first. That is no reason for a line under **Needs a look** while others work.
@@ -32,7 +32,7 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 **Titles** opens on what is going on. A title is on the first of these that fits, and an empty one isn't there:
 
-- **Needs you** has downloads that Radarr or Sonarr can't tell what is in, each with **Fix**.
+- **Needs you** has downloads that Radarr or Sonarr can't tell what is in, each with **Fix it**.
 - **Up next** is what to watch: streams that are ready, and shows you keep and watched some of in the last month.
 - **On its way** is being downloaded or searched for.
 - **Finished** has streams you've watched all of. They stay until you delete them.
@@ -47,11 +47,11 @@ What only Plex has is there to look at only. Radarr and Sonarr look after what y
 
 {{< screenshot name="show" alt="A show's page, with where you're up to and every episode" >}}
 
-Each title has a page of its own. The steps at the top show how far it is: on your watchlist, being found, ready, and which episode of a show you're up to. Below them is the state of every episode. The one or two buttons you're most likely to want are at the top, and **More** has the rest. A filled button is what the title waits for. Open **Details** there for what it's about and the release that was chosen, and **What happened** for what supervisarr did about it. There you can:
+Each title has a page of its own. The steps at the top show how far it is: on your watchlist, being found, ready, and which episode of a show you're up to. Below them is the state of every episode. The one or two buttons you're most likely to want are at the top, and **More** has the rest. A filled button is what the title waits for. Open **Details** there for its size and the release that was chosen, and **What happened** for what supervisarr did about it. There you can:
 
-- **Search now**, instead of waiting for the next search.
-- **Get again**, to bring back what you deleted. For a title you keep it's **Get missing episodes**, or **Search now** for a film, and Sonarr or Radarr does the looking.
-- **Swap for another copy**, under **More** on the title's own page, to pick another copy of what you have. It's at the top when there is little else to do.
+- **Search**, instead of waiting for the next search.
+- **Restore**, to bring back what you deleted. For a title you keep it's **Get all**, or **Search** for a film, and Sonarr or Radarr does the looking.
+- **Swap it**, under **More** on the title's own page, to pick another copy of what you have. It's at the top when there is little else to do.
 
 Those are for titles from your watchlist. Every button says what it will do and asks first, except for **Undo**.
 
@@ -67,33 +67,33 @@ If Radarr or Sonarr is busy or doesn't answer, the page says **Being removed** a
 
 ## Downloads
 
-The page of a title you download has every episode too, and lists what is on its way. **Cancel** stops a download and removes it from your torrent client.
+The page of a title you download has every episode too, and lists what is on its way. **Stop it** ends a download and removes it from your torrent client.
 
 {{< screenshot name="fix" alt="Matching the files of a download to episodes" >}}
 
-**Fix** is there when a download has finished, but Radarr or Sonarr can't tell what is in it. It's in **Titles**, on the title's page and under **Needs a look**, for any title that Radarr or Sonarr has. If they can't tell which title it is, pick that first. Then there are three ways out:
+**Fix it** is there when a download has finished, but Radarr or Sonarr can't tell what is in it. It's in **Titles**, on the title's page and under **Needs a look**, for any title that Radarr or Sonarr has. If they can't tell which title it is, pick that first. Then there are three ways out:
 
 - **Match the files.** supervisarr suggests which file is which episode, and asks only about those it can't tell. Open **matched** to check the others, change what's wrong and add them. Files for episodes that you have already are matched too, and take the place of the old ones, so leave out any that you'd rather keep. The download goes on seeding.
-- **Try another copy.** It lists other copies, as **Swap** does. The faulty download is only removed once the new one is on its way. If there is none, it can keep looking.
-- **Remove the download.** Nothing else is searched for.
+- **Swap it.** This lists other copies, as [Swap](#swap) does. The faulty download is only removed once the new one is on its way. If there is none, it can keep looking.
+- **Discard.** This deletes the download's files. Nothing else is searched for.
 
-Radarr or Sonarr may get the same copy again after the last two. Tick **Never pick this copy again** to stop that.
+Radarr or Sonarr may get the same copy again after the last two. Tick **Never use this copy again** to stop that.
 
-## Choose seasons
+## Seasons
 
-**Choose seasons** is on the page of a show in **Downloads**. Tick the seasons that Sonarr should download, and **New episodes** for those still to come and later seasons. A season you tick is searched for at once. Unticking one deletes nothing, and downloads that are on their way go on until you cancel them.
+**Seasons** is on the page of a show in **Downloads**. Tick the seasons that Sonarr should download, and **New episodes** for those still to come and later seasons. A season you tick is searched for at once. Unticking one deletes nothing, and downloads that are on their way go on until you stop them.
 
 ## Swap
 
 {{< screenshot name="swap" alt="Picking another copy of a film, best first" >}}
 
-**Swap for another copy** searches your indexers and lists the other copies, best first by the same rules as always. The ones your rules turn down come after that with the reason, and you can still pick them. For a show it suggests replacing everything that came from the same download, and other seasons only where the new copy is better than yours. Press **Change** to replace the whole show, one season or one episode instead. It can go from a pack for each season to one pack for all of them, or the other way around, and never gets episodes you don't have.
+**Swap it** searches your indexers and lists the other copies, best first by the same rules as always. The ones your rules turn down come after that with the reason, and you can still pick them. For a show it suggests replacing everything that came from the same download, and other seasons only where the new copy is better than yours. Press **Change** to replace the whole show, one season or one episode instead. It can go from a pack for each season to one pack for all of them, or the other way around, and never gets episodes you don't have.
 
-You can go on watching the old copy until the new one is ready. Old downloads that supervisarr started are removed once nothing uses them, which needs `torrent_client` set. One stays in your torrent client when supervisarr can't tell, such as after you removed its title. If a download fails, you keep the copy you have and the page says so. You can stop a swap until it's done: what hasn't moved yet stays as it was. If there is no other copy, it can keep looking and swap when one turns up. Tick **Never pick my current copy again** if there is something wrong with the one you have.
+You can go on watching the old copy until the new one is ready. Old downloads that supervisarr started are removed once nothing uses them, which needs `torrent` set. One stays in your torrent client when supervisarr can't tell, such as after you removed its title. If a download fails, you keep the copy you have and the page says so. You can stop a swap until it's done: what hasn't moved yet stays as it was. If there is no other copy, it can keep looking and swap when one turns up. Tick **Never use this copy again** if there is something wrong with the one you have.
 
 It works the same for the titles you keep. Radarr or Sonarr then leaves the copy you picked alone, even if it finds one that it likes better, and still gets new episodes. If the new copy turns out to be broken and the old one is gone, the app looks for another by itself. There has to be room for both copies until the new one is in place.
 
-A download of a title you keep that is slow or stuck has **Try another copy** next to it. The one that is on its way is removed once the new one has been sent to your client.
+A download of a title you keep that is slow or stuck has **Swap it** next to it. The one that is on its way is removed once the new one has been sent to your client.
 
 ## Keep
 
@@ -102,13 +102,13 @@ The heart is filled on the page of a title that is in your permanent library, or
 - **Nothing is there for good yet:** the title stays the stream that it was, and its download is called off.
 - **You have it on disk:** supervisarr looks for a stream of everything you have, by the same rules as always. It then puts the title on your Plex watchlist, gets the stream, and deletes the files on disk only once that is in place. If there is no good stream, or it doesn't work, everything goes back to how it was and the page says why.
 
-The page shows how far it is. Press **Keep** meanwhile to have it stay after all, until the old files are being deleted. Episodes you deleted or never had aren't fetched, unless you ask for them.
+The page shows how far it is. Press **Keep it** meanwhile to have it stay after all, until the old files are being deleted. Episodes you deleted or never had aren't fetched, unless you ask for them.
 
-It waits for you to deal with a few things first: a download of the title that is still on its way, a swap, and specials, which can't be streamed. A show is streamed as a whole, not by season. The old download is removed from your torrent client when supervisarr or your apps started it, and it's in the client you set as [`torrent_client`](../configuration/). Until it's gone, the space may not be free yet. A recycle bin in Radarr or Sonarr holds on to the files too.
+It waits for you to deal with a few things first: a download of the title that is still on its way, a swap, and specials, which can't be streamed. A show is streamed as a whole, not by season. The old download is removed from your torrent client when supervisarr or your apps started it, and it's in the client you set as [`torrent`](../configuration/). Until it's gone, the space may not be free yet. A recycle bin in Radarr or Sonarr holds on to the files too.
 
 ## Better copies
 
-With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Yours is beside the new one, with an arrow up where the picture or the source is better, and the space it takes on top. **Better version** means that only your rules tell them apart. **Details** has the scores and the name of the release. Nothing is downloaded or replaced until you press **Swap** and pick a copy.
+With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. **Better version** means that only your rules tell them apart. **Details** has the scores and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy.
 
 - **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
 - **A season counts only when every episode gets better,** so one good pack doesn't replace episodes that are better than it.
@@ -121,10 +121,10 @@ With `better_copies: true`, **Better copies** in **Titles** lists the seasons an
 
 Searching in **Titles** also finds films and shows you don't have, through Radarr and Sonarr. Each has two buttons:
 
-- **Stream** puts it on your Plex watchlist, and the next check adds it. **Undo** takes it off again. If you download rather than stream, the button says **Add**.
-- **Keep** adds it to your permanent library for good, without your watchlist. It first shows how much space the title is likely to need, how much is free and how much would be left. The estimate comes from what you keep already, so it needs at least three kept films, or three complete seasons for a show. The button is there once `libraries.permanent` is set.
+- **Stream** puts it on your Plex watchlist, and the next check adds it. **Undo** takes it off again. If you download rather than stream, the button says **Add it**.
+- **Keep it** adds it to your permanent library for good, without your watchlist. It first shows how much space the title is likely to need, how much is free and how much would be left. The estimate comes from what you keep already, so it needs at least three kept films, or three complete seasons for a show. The button is there once `libraries.permanent` is set.
 
-**Keep** on the page of a title from your watchlist shows the same figures.
+**Keep it** on the page of a title from your watchlist shows the same figures.
 
 ## Logs
 

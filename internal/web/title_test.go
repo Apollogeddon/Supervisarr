@@ -39,9 +39,9 @@ func TestShowPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<title>A &amp; B · supervisarr", `href="/titles" aria-current="page"`, "This is a dry run", "Searching now",
-		`<b>On its way</b><span class="sr-only">: now</span> <small>75%</small>`, "<small>1 of 4</small>", "<b>Not started</b>", "Nothing usable.", "1 ready, 1 on the way", "Bluray-1080p", ">54 people<", "A.and.B.S01", "12 min",
-		airs.Format("2 January 2006") + ", season 2 episode 1", "Episode 1: Pilot, Ready, aired 3 May 2020", "Episode 2, Still looking",
-		"Not out yet, airs " + airs.Format("2 January 2006"), "Get deleted episodes again", "Couldn&#39;t find season 1, episode 2 of A &amp; B yet",
+		`<b>On its way</b><span class="sr-only">: now</span> <small>75%</small>`, "<small>1 of 4</small>", "<b>Not started</b>", "No good copy has turned up yet.", `<p class="quiet">1080p Blu-ray</p>`, `<span class="release">A.and.B.S01</span>`, "shared by 54 people, took 12 min",
+		"Not out yet, next one out on " + airs.Format("2 January 2006"), "Episode 1: Pilot, Ready, aired 3 May 2020", "Episode 2, Still looking",
+		"Not out yet, airs " + airs.Format("2 January 2006"), "Restore", "Couldn&#39;t find season 1, episode 2 of A &amp; B yet",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -75,15 +75,29 @@ func TestDialogs(t *testing.T) {
 }
 
 func TestFilmPage(t *testing.T) {
-	f := &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, Runtime: 112, Quality: "WEBDL-1080p"}}}
+	f := &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, Runtime: 112, Quality: "1080p web copy"}}}
 	_, body, _ := send(t, f, get("/title/movie/2"))
-	for _, want := range []string{`aria-current="step"><i><svg`, "<b>Ready</b>", "1 h 52 min", "WEBDL-1080p", "Nothing in the last 90 days"} {
+	for _, want := range []string{`aria-current="step"><i><svg`, "<b>Ready</b>", "1 h 52 min", "1080p web copy", "Nothing in the last 90 days"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}
 	}
 	if strings.Contains(body, "Episodes") || strings.Contains(body, `action="/search"`) {
 		t.Error("shows something that isn't for a film that is ready")
+	}
+}
+
+// The size is there without the quality, the other way around, or neither.
+func TestSaysWhatCopyThereIs(t *testing.T) {
+	for want, d := range map[string]struct {
+		quality string
+		size    int64
+	}{
+		"": {}, "38 GB": {size: 38e9}, "1080p Blu-ray": {quality: "Bluray-1080p"}, "1080p Blu-ray, 38 GB": {"Bluray-1080p", 38e9},
+	} {
+		if got := newTitlePage(supervisor.Details{Size: d.size, TitleStatus: supervisor.TitleStatus{Quality: d.quality}}, "", time.Now()).Copy; got != want {
+			t.Errorf("%q, not %q", got, want)
+		}
 	}
 }
 
@@ -148,8 +162,8 @@ func TestStartFrom(t *testing.T) {
 	for _, want := range []string{
 		`data-opens="episode" data-episode="22" data-name="Episode 2" data-about="Season 2, episode 2" data-starts aria-label="Season 2, Episode 2, For later">2</button>`,
 		`data-episode="29" data-name="Episode 4" data-about="Season 2, episode 4" aria-label=`,
-		`name="episode" value="21"><button class="btn btn-primary">Start with the latest 3`, `<option value="23">Season 2, episode 3</option><option value="22">`,
-		"Last watched", "Season 1, episode 2", "Before where you&#39;re up to", "2 before where you are",
+		`name="episode" value="21"><button class="btn btn-primary">Latest 3`, `<option value="23">Season 2, episode 3</option><option value="22">`,
+		"Before where you&#39;re up to",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -193,14 +207,14 @@ func TestGetAll(t *testing.T) {
 		`data-season="3" data-name="season 3" data-adds="one episode" aria-label="Get all of season 3"`:  true,
 		// All that is out of these is here, or being fetched.
 		`data-season="2"`: false, `data-season="4"`: false,
-		"Gets three episodes now": true, "Streams take almost no space": true, "so they take disk space": false,
+		"Gets three episodes now": true, "They take disk space": false,
 	} {
 		if strings.Contains(body, want) != there {
 			t.Errorf("%q in the page: %v", want, !there)
 		}
 	}
 	f.details.Streams = false
-	if body := page(); !strings.Contains(body, "so they take disk space") || strings.Contains(body, "Streams take") {
+	if body := page(); !strings.Contains(body, "They take disk space") {
 		t.Error("doesn't say that all of it is downloaded")
 	}
 
@@ -252,7 +266,7 @@ func TestGetAll(t *testing.T) {
 func TestKeep(t *testing.T) {
 	f := &fakeSource{details: supervisor.Details{Streams: true, TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, KeepsIn: "Films"}}}
 	_, body, _ := send(t, f, get("/title/movie/2"))
-	for _, want := range []string{"Keep in Films", "Moves it to Films", "The stream stays until you delete it"} {
+	for _, want := range []string{">Keep it</button>", "Downloads it to Films for good", "The stream stays until you delete it"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}
@@ -325,10 +339,10 @@ func TestStopFollowingButton(t *testing.T) {
 	d.Kind, d.ID, d.Title = "series", 4, "A Show"
 	f := &fakeSource{details: d}
 	_, body, _ := send(t, f, get("/title/series/4"))
-	wants(t, "a followed show", body, `action="/unfollow"`, "Stop following A Show?", `</svg>Following</li>`, "Sonarr gets new episodes while it&#39;s on your watchlist")
+	wants(t, "a followed show", body, `action="/unfollow"`, "Unfollow A Show?", `</svg>Following</li>`)
 	f.details.Follow = &store.Follow{Finished: true}
 	_, body, _ = send(t, f, get("/title/series/4"))
-	wants(t, "one that was watched to the end", body, "so that goes on", `action="/unfollow"`)
+	wants(t, "one that was watched to the end", body, "so it stays followed", `action="/unfollow"`)
 	for name, change := range map[string]func(*supervisor.Details){
 		"not followed": func(d *supervisor.Details) { d.Follow = nil }, "not monitored": func(d *supervisor.Details) { d.Idle = true },
 	} {

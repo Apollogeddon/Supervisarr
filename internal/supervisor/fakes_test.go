@@ -401,7 +401,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 	if change != nil {
 		change(&cfg)
 	}
-	if f, ok := fakeClients.Load(cfg.TorrentClient.URL); ok {
+	if f, ok := fakeClients.Load(cfg.Torrent.URL); ok {
 		client, _ := f.(*fakeTorrents)
 		client.apps = slices.DeleteFunc([]*fakeArr{radarr, sonarr}, func(a *fakeArr) bool { return a == nil })
 	}

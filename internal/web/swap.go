@@ -140,7 +140,7 @@ func (h *handler) drawOffer(w http.ResponseWriter, kind, fix string, o superviso
 
 func newOfferPage(o supervisor.Offered) offerPage {
 	p := offerPage{
-		Title: "Swap for another copy", Kind: o.Kind, ID: strconv.Itoa(o.ID), Scope: string(o.Scope), Around: o.Around, DryRun: o.DryRun,
+		Title: "Swap " + or(o.Title, "this download") + "?", Kind: o.Kind, ID: strconv.Itoa(o.ID), Scope: string(o.Scope), Around: o.Around, DryRun: o.DryRun,
 		Looking: o.Searching, Done: o.Done, Of: o.Of,
 	}
 	film := o.Kind == "movie"
@@ -186,7 +186,7 @@ func newOfferPage(o supervisor.Offered) offerPage {
 		add(c).Heading = i == 0
 	}
 	p.NoneGood = len(o.Choices) == 0
-	p.Does, p.Says = "Replaces "+placeNames(o.About, o.Have), "Yours stays until another is ready."
+	p.Does, p.Says = "Replaces "+placeNames(o.About, o.Have), "Your copy stays until the new one is ready."
 	if !film && len(o.Choices) > 0 {
 		p.Does, p.Says = p.Copies[0].Does, p.Copies[0].Says
 		if o.Scope == "" && len(o.Choices[0].Parts) > 0 {
@@ -198,8 +198,8 @@ func newOfferPage(o supervisor.Offered) offerPage {
 
 // forFix has the dialog ask for a copy in place of a download, which is all that it's about.
 func (p *offerPage) forFix(hash string) {
-	p.Title, p.Fix, p.Scope, p.Seasons, p.Episodes = "Try another copy", hash, "", nil, nil
-	p.Have = "The copy you pick replaces this download."
+	p.Fix, p.Scope, p.Seasons, p.Episodes = hash, "", nil, nil
+	p.Have = "Pick a copy. This download stays until you do."
 }
 
 // searching says how the searches are going.
@@ -217,15 +217,15 @@ func searching(o supervisor.Offered) string {
 func haveNow(h supervisor.Held) string {
 	kind := qualityName(h.Quality)
 	if h.Download {
-		return "Replaces the download that is on its way."
-	}
-	if kind == "" {
-		kind = "a copy"
+		return "Pick a copy. It replaces the download on its way."
 	}
 	if h.Size > 0 {
-		kind += ", " + bytesOf(rounded(h.Size))
+		kind = strings.TrimPrefix(kind+", "+bytesOf(rounded(h.Size)), ", ")
 	}
-	return "Yours: " + kind + ". It stays until the new one is ready."
+	if kind == "" {
+		return "Pick a copy. Yours stays until the new one is ready."
+	}
+	return "Pick a copy. Yours (" + kind + ") stays until the new one is ready."
 }
 
 func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
@@ -303,11 +303,11 @@ func becomes(o supervisor.Offered, c supervisor.Choice) string {
 	torrents, goes := o.Old(c)
 	switch {
 	case !goes && len(replaces) == 1:
-		out = append(out, "Yours stays until the new one is ready.")
+		out = append(out, "Your copy stays until the new one is ready.")
 	case !goes:
-		out = append(out, "Yours stay until the new ones are ready.")
+		out = append(out, "Your copies stay until the new ones are ready.")
 	case len(replaces) == 1:
-		out = append(out, "Yours is removed once the new one is ready.")
+		out = append(out, "Your copy is removed once the new one is ready.")
 	case torrents == 1 && len(seasons) > 1:
 		out = append(out, "Your pack is removed once the last season has moved.")
 	case torrents == 1:
@@ -575,20 +575,17 @@ func newSwapping(d supervisor.Details, now time.Time) *swapping {
 		return nil
 	}
 	film := d.Kind == "movie"
-	out := &swapping{Over: s.Over, Tone: "tone-data", Button: "Stop the swap", Asks: "stop"}
-	if film {
-		out.Button = "Cancel the swap"
-	}
+	out := &swapping{Over: s.Over, Tone: "tone-data", Button: "Stop it", Asks: "stop"}
 	switch {
 	case s.Looking:
 		out.Text = "Looking for another copy"
 		if wait := s.Next.Sub(now); wait > 0 {
 			out.Text += ", again in " + span(wait)
 		}
-		out.Tone, out.Button, out.Asks = "tone-wait", "Stop looking", "stop-looking"
+		out.Tone, out.Button, out.Asks = "tone-wait", "Stop it", "stop-looking"
 		return out
 	case s.Over:
-		out.Button, out.Asks = "Hide this", "hide"
+		out.Button, out.Asks = "Hide it", "hide"
 	case s.Stopping:
 		out.Text, out.Button = "Stopping the swap", ""
 	}

@@ -24,7 +24,9 @@ type titlePage struct {
 	notices
 	Initials string
 	Info     info
-	Facts    []fact
+	Copy     string // the quality and size of what is there, or ""
+	Note     string // what isn't plain from the steps, or ""
+	Found    *found // the release it came from
 	Seasons  []season
 	Key      []episodeState // the states that its episodes are in
 	Badges   []badge
@@ -58,6 +60,9 @@ type titlePage struct {
 	OffWhy     string   // why that didn't work
 	Turning    bool     // whether it's going on
 }
+
+// found is the release that was chosen last, and how that went.
+type found struct{ Release, How string }
 
 // seasonPick is the choice of what Sonarr gets of a show.
 type seasonPick struct {
@@ -120,8 +125,6 @@ func newErase(d supervisor.Details) *erase {
 	}
 	return &erase{d.Kind, d.Title, d.ID, files}
 }
-
-type fact struct{ Name, Value string }
 
 type season struct {
 	Number   int
@@ -252,7 +255,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	p := titlePage{
 		Erase: erases,
 		row:   newRow(d.TitleStatus), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
-		Initials: initials(d.Title), Info: infoOf(d.About), Facts: newFacts(d, now), Badges: badges(d), Journey: journey(d, now),
+		Initials: initials(d.Title), Info: infoOf(d.About), Badges: badges(d), Journey: journey(d, now),
 	}
 	if trial {
 		p.Trial = &notLiveYet
@@ -283,8 +286,8 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		p.Waiting = append(p.Waiting, one)
 	}
 	if d.Kept && d.Missing > 0 && free {
-		if p.Missing = "Search now"; d.Kind != "movie" {
-			p.Missing = "Get missing episodes"
+		if p.Missing = "Search"; d.Kind != "movie" {
+			p.Missing = "Get all"
 		}
 	}
 	canStart := d.CanStart && !d.NotLive
@@ -323,6 +326,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 			p.Key = append(p.Key, s)
 		}
 	}
+	p.about(d, now)
 	p.Events = newEvents(d.History, now)
 	if d.Off != nil {
 		p.OffWhy = d.Off.Why
@@ -405,20 +409,6 @@ func rest(s supervisor.Season) int {
 }
 
 // followSays says what following a title does, and until when.
-func followSays(d supervisor.Details) string {
-	gets := "Sonarr gets new episodes"
-	if d.Kind == "movie" {
-		gets = "Radarr can get a better copy"
-	}
-	switch {
-	case d.Follow == nil:
-		return gets + ", once it's turned on"
-	case d.Follow.Finished:
-		return gets + ". You'd seen all of it when it left your watchlist, so that goes on"
-	}
-	return gets + " while it's on your watchlist"
-}
-
 func newEpisode(e supervisor.Episode, states []episodeState, now time.Time) episode {
 	i := slices.IndexFunc(states, func(s episodeState) bool { return s.State == e.State })
 	parts := []string{fmt.Sprintf("Episode %d", e.Number)}
@@ -445,84 +435,32 @@ func airs(e supervisor.Episode, now time.Time) string {
 	return verb + e.Aired.In(now.Location()).Format("2 January 2006")
 }
 
-// counts says how many episodes are in each state.
-func counts(t supervisor.TitleStatus) string {
-	var parts []string
-	for _, c := range []struct {
-		state supervisor.State
-		words string
-	}{
-		{supervisor.Ready, "ready"},
-		{supervisor.Stuck, "to fix"},
-		{supervisor.Coming, "on the way"},
-		{supervisor.Looking, "to find"},
-		{supervisor.Later, "for later"},
-		{supervisor.Deleted, "deleted"},
-		{supervisor.Past, "before where you are"},
-	} {
-		if n := t.Count(c.state); n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, c.words))
-		}
-	}
-	return strings.Join(parts, ", ")
-}
-
-func newFacts(d supervisor.Details, now time.Time) []fact {
-	var out []fact
-	add := func(name, value string) {
-		if value != "" {
-			out = append(out, fact{name, value})
-		}
-	}
-	if followed(d) || d.Previewed && !d.NotLive {
-		add("Following", followSays(d))
-	}
-	if d.Keeping {
-		add("Keeping", "Downloads for good, starting with the next check")
-	}
-	if words := counts(d.TitleStatus); words != "" {
-		add("Episodes", words)
-	}
+// about puts what there is to know about a title beside what it's about.
+func (p *titlePage) about(d supervisor.Details, now time.Time) {
 	if d.Runtime > 0 {
-		add("Length", short(time.Duration(d.Runtime)*time.Minute))
-	}
-	if w := d.Watched; w != nil {
-		add("Last watched", fmt.Sprintf("Season %d, episode %d", w.Season, w.Episode))
+		p.Info.Line = sentence(strings.TrimPrefix(p.Info.Line+", "+short(time.Duration(d.Runtime)*time.Minute), ", "))
 	}
 	quality := d.Quality
-	if d.Grab != nil && quality == "" {
-		quality = d.Grab.Quality
-	}
-	add("Quality", quality)
-	add("Size", sizeOf(d.Size))
-	if d.CanSearch() && !d.Kept {
-		add("Looking for", span(now.Sub(d.Since)))
-		if d.Reason != "" || d.NoIndexer {
-			add("Not found yet", problem(d.TitleStatus)+" "+looksAgain(d.TitleStatus, now))
-		}
-		if d.Reason != "" {
-			add("Last search", sentence(strings.TrimPrefix(lastSearch(d.TitleStatus), "Last search: ")))
-		}
-	}
 	if d.Grab != nil {
-		add("Chosen", ago(now.Sub(d.Grab.At)))
-		add("Shared by, when chosen", people(d.Grab.Seeders))
-	}
-	if d.Took > 0 {
-		add("Took to arrive", short(d.Took))
-	}
-	if u := d.Upcoming; u != nil {
-		when := day(u.At, now)
-		if u.At.Sub(now) > 300*24*time.Hour {
-			when = u.At.In(now.Location()).Format("2 January 2006")
+		quality = or(quality, d.Grab.Quality)
+		p.Found = &found{d.Grab.Release, "Chosen " + ago(now.Sub(d.Grab.At)) + ", shared by " + people(d.Grab.Seeders)}
+		if d.Took > 0 {
+			p.Found.How += ", took " + short(d.Took)
 		}
-		if u.Episode > 0 {
-			when += fmt.Sprintf(", season %d episode %d", u.Season, u.Episode)
+	}
+	p.Copy = strings.TrimPrefix(strings.TrimSuffix(sentence(qualityName(quality))+", "+sizeOf(d.Size), ", "), ", ")
+	switch {
+	case d.CanSearch() && !d.Kept && (d.Reason != "" || d.NoIndexer):
+		p.Note = problem(d.TitleStatus)
+		if d.Kind != "movie" { // the steps of a film say that
+			p.Note += " " + looksAgain(d.TitleStatus, now)
 		}
-		add("Next out", when)
+	case followed(d) && d.Follow.Finished:
+		p.Note = "You've seen all of it, so it stays followed."
 	}
-	if d.Grab != nil {
-		add("Latest release", d.Grab.Release)
+	for i, k := range p.Key {
+		if k.State == supervisor.Unaired && d.Upcoming != nil {
+			p.Key[i].Name += ", next one " + strings.Replace(comesOut(d.Upcoming, now), "Out", "out", 1)
+		}
 	}
-	return out
 }

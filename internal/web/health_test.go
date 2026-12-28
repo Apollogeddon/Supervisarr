@@ -203,10 +203,7 @@ func TestWaitsForAnIndexer(t *testing.T) {
 	if got := told(journey(supervisor.Details{TitleStatus: show}, now)); !strings.Contains(got, "[No indexer works warn (1 episode)]") {
 		t.Errorf("a show: %s", got)
 	}
-	for _, f := range newFacts(supervisor.Details{TitleStatus: film}, now) {
-		if strings.Contains(f.Value, "None of Radarr's indexers is working") {
-			return
-		}
+	if p := newTitlePage(supervisor.Details{TitleStatus: film}, "", now); !strings.HasPrefix(p.Note, "None of Radarr's indexers is working") {
+		t.Errorf("its page doesn't say why: %q", p.Note)
 	}
-	t.Error("its page doesn't say why")
 }

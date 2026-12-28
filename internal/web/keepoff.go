@@ -14,13 +14,12 @@ func newKeepOff(d supervisor.Details) *keepOff {
 		return nil
 	}
 	if d.Keeping {
-		return &keepOff{[]string{"It stays a stream, and its download is called off.", "Nothing is deleted, so this frees no space."}}
+		return &keepOff{[]string{"Stops its download. The stream stays."}}
 	}
-	size := cmp.Or(sizeOf(d.Size), "the space it takes")
 	if !d.Frees {
-		return &keepOff{[]string{"Finds a good stream first, then deletes the copy on disk.", "Removes " + size + " from your library. Its torrent stays in your torrent client."}}
+		return &keepOff{[]string{"Finds a stream first, then deletes your copy.", "Its torrent stays until you remove it yourself."}}
 	}
-	return &keepOff{[]string{"Finds a good stream first, then deletes the copy on disk.", "Frees " + size + ". It also goes on your Plex watchlist."}}
+	return &keepOff{[]string{"Finds a stream first, then deletes your copy.", "Frees " + cmp.Or(sizeOf(d.Size), "the space it takes") + "."}}
 }
 
 // turn shows how a title goes from being kept to being a stream, if it does, and leaves out what doesn't hold while
@@ -31,7 +30,7 @@ func (p *titlePage) turn(off *supervisor.Off) bool {
 	}
 	p.Turning, p.Known, p.Erase, p.Badges = true, false, nil, nil
 	p.CanSwap, p.OtherCopy, p.Waiting, p.Swap = false, false, nil, nil
-	p.Seasons, p.Key, p.Starts, p.Rest, p.Facts = nil, nil, nil, "", nil
+	p.Seasons, p.Key, p.Starts, p.Rest, p.Copy, p.Note = nil, nil, nil, "", "", ""
 	switch {
 	case off.Undoing:
 		p.Journey, p.Doing = nil, "Keeping it. You can go on watching it."

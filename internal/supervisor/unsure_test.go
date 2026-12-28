@@ -306,7 +306,7 @@ func TestRemovesOnlyWhatItBrought(t *testing.T) {
 // client is the torrent client of a harness.
 func (h *harness) client(t *testing.T) *fakeTorrents {
 	t.Helper()
-	f, _ := fakeClients.Load(h.cfg.TorrentClient.URL)
+	f, _ := fakeClients.Load(h.cfg.Torrent.URL)
 	client, ok := f.(*fakeTorrents)
 	if !ok {
 		t.Fatal("no torrent client")

@@ -466,10 +466,7 @@ func doneNotice(done string) string {
 func newRow(t supervisor.TitleStatus) row {
 	r := row{TitleStatus: t}
 	if t.CanGetAgain() && !t.NotLive {
-		r.Again = "Get again"
-		if len(t.Seasons) > 0 {
-			r.Again = "Get deleted episodes again"
-		}
+		r.Again = "Restore"
 	}
 	return r
 }

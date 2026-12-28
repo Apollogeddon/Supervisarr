@@ -313,12 +313,12 @@ func (h *handler) refuseFix(w http.ResponseWriter, kind, path, name string, err 
 // removal is what the dialog that removes a download needs to know.
 type removal struct {
 	supervisor.Waiting
-	App, From string
-	ID, N     int
+	Title, From string
+	ID, N       int
 }
 
-func newRemoval(w waiting, id int, from string, n int) removal {
-	return removal{w.Waiting, appOf(w.Kind), from, id, n}
+func newRemoval(w waiting, title string, id int, from string, n int) removal {
+	return removal{w.Waiting, title, from, id, n}
 }
 
 // Down is the download itself, for the template.
@@ -339,39 +339,39 @@ type ask struct{ Asks, Tells string }
 func newAsk(what, title string, streams bool) ask {
 	switch what {
 	case "search":
-		return ask{"Search for " + title + " now?", "Gets a good copy right away if there is one."}
+		return ask{"Search for " + title + "?", "Gets a good copy now if there is one."}
 	case "missing":
 		if streams {
-			return ask{"Search for " + title + " now?", "Radarr downloads it for good once it finds it."}
+			return ask{"Search for " + title + "?", "Downloads it for good once Radarr finds it."}
 		}
-		return ask{"Get the missing episodes of " + title + "?", "Sonarr downloads what is out for good, including any you deleted."}
+		return ask{"Get all of " + title + "?", "Downloads every missing episode, including any you deleted."}
 	case "again":
-		return ask{"Get " + title + " again?", "Gets back what you deleted."}
+		return ask{"Restore " + title + "?", "Gets back what you deleted."}
 	case "keep-on":
-		return ask{"Keep " + title + " after all?", "It stays a download, and nothing is deleted."}
+		return ask{"Keep " + title + "?", "Your copy stays. Nothing is deleted."}
 	case "unfollow":
-		what := "No new episodes"
+		what := "new episodes"
 		if streams {
-			what = "No better copy"
+			what = "better copies"
 		}
-		return ask{"Stop following " + title + "?", what + ". What you have stays, and so does your watchlist."}
+		return ask{"Unfollow " + title + "?", "Stops " + what + ". Your copy and watchlist stay."}
 	case "stop":
-		return ask{"Stop the swap?", "Yours stays. The new copy that is on its way is dropped."}
+		return ask{"Stop swapping " + title + "?", "Your copy stays. The new one is dropped."}
 	case "stop-looking":
-		return ask{"Stop looking for another copy?", "Yours stays."}
+		return ask{"Stop looking for " + title + "?", "Your copy stays."}
 	case "hide":
-		return ask{"Hide how the swap went?", "Logs still has it."}
+		return ask{"Hide the swap of " + title + "?", "Logs still has it."}
 	case "add":
 		if streams {
-			return ask{"Stream " + title + "?", "It goes on your Plex watchlist, and supervisarr gets it ready to stream. Nothing is stored for good."}
+			return ask{"Stream " + title + "?", "Adds it to your Plex watchlist and gets it ready. Nothing is stored for good."}
 		}
-		return ask{"Add " + title + "?", "It goes on your Plex watchlist, and supervisarr downloads it."}
+		return ask{"Add " + title + "?", "Adds it to your Plex watchlist and downloads it."}
 	case "wait":
-		return ask{"Add " + title + "?", "It goes on your Plex watchlist, and supervisarr gets it once it's out."}
+		return ask{"Add " + title + "?", "Adds it to your Plex watchlist and gets it once it's out."}
 	case "seen":
-		return ask{"Seen " + title + "?", "It isn't suggested any more. Nothing in Plex changes."}
+		return ask{"Seen " + title + "?", "Stops suggesting it. Nothing changes in Plex."}
 	case "no":
-		return ask{"Not interested in " + title + "?", "It isn't suggested again, and there will be less like it. This can't be taken back."}
+		return ask{"Skip " + title + "?", "Stops suggesting it, and shows less like it. This can't be undone."}
 	}
 	return ask{"Go ahead?", ""}
 }

@@ -143,7 +143,7 @@ func (h *harness) restarts() {
 // through has everything but Plex go through w, and checks that no download goes that a file is from.
 func (h *harness) through(t *testing.T, w *wrong) {
 	w.t, w.dir = t, h.dir
-	h.cfg.Radarr.URL, h.cfg.Sonarr.URL, h.cfg.TorrentClient.URL = w.before(h.cfg.Radarr.URL), w.before(h.cfg.Sonarr.URL), w.before(h.cfg.TorrentClient.URL)
+	h.cfg.Radarr.URL, h.cfg.Sonarr.URL, h.cfg.Torrent.URL = w.before(h.cfg.Radarr.URL), w.before(h.cfg.Sonarr.URL), w.before(h.cfg.Torrent.URL)
 	h.restarts()
 	w.see = func(r *http.Request) {
 		var hashes []string

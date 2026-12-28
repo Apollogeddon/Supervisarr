@@ -22,8 +22,8 @@ func TestBetterCopiesPage(t *testing.T) {
 	_, body, _ := send(t, f, get("/better"))
 	wants(t, "the page", body,
 		`value="40" max="320"`, "40 of 320 compared, about 25 hours left",
-		"Compared while an indexer was down: 3.", "Streaming", "Northbound.S01", "Searches that didn&#39;t work: 2.", `<dt>Yours</dt><dd><b>1080p</b> <span>Web copy</span> <small>12 GB</small>`, `the same</span></i></b> <span>Blu-ray<i class="better">`, "<span>18 GB</span> <span>(&#43;6 GB)</span>", "250 points, and yours 0", `data-from="/swap/series/4" data-whole="2"`,
-		"Can&#39;t be sure", "Being swapped")
+		"Compared while an indexer was down: 3.", "Streaming", "Northbound.S01", "Searches that didn&#39;t work: 2.", `<dt>Your copy</dt><dd><b>1080p</b> <span>Web copy</span> <small>12 GB</small>`, `the same</span></i></b> <span>Blu-ray<i class="better">`, "<span>18 GB</span> <span>(&#43;6 GB)</span>", "250 points, and yours 0", `data-from="/swap/series/4" data-whole="2"`,
+		"Can&#39;t be sure", "Swapping")
 	if strings.Contains(body, `data-from="/swap/movie/5"`) {
 		t.Error("offers to swap what is being swapped")
 	}

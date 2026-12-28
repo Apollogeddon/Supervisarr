@@ -167,7 +167,7 @@ func sixEpisodes(have ...int) []obj {
 func threeAhead(torrents string, mode config.Mode) func(*config.Config) {
 	return func(c *config.Config) {
 		c.Watchlist.Mode, c.Stream.Ahead, c.Download.Ahead, c.Download.MinFreeSpaceGB = mode, 3, 3, 0
-		c.TorrentClient = config.TorrentClient{URL: torrents}
+		c.Torrent = config.Torrent{URL: torrents}
 	}
 }
 
@@ -279,7 +279,7 @@ func TestPacksGoFirstWhenFilesCanBeChosen(t *testing.T) {
 			change := threeAhead(torrents.serve(t), config.Stream)
 			h := newHarness(t, nil, s, []string{"s1"}, func(c *config.Config) {
 				if change(c); !tc.client {
-					c.TorrentClient = config.TorrentClient{}
+					c.Torrent = config.Torrent{}
 				}
 			})
 			h.sleep = noSleep

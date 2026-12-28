@@ -74,7 +74,7 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 	}
 	sure := betterShelf{Name: "Downloads"}
 	streams := betterShelf{Name: "Streaming", About: "Swapping takes almost no space"}
-	guess := betterShelf{Name: "Can't be sure", About: "Yours may be just as good"}
+	guess := betterShelf{Name: "Can't be sure", About: "Your copy may be just as good"}
 	var more int64
 	for _, c := range found.Copies {
 		b := betterCopy{

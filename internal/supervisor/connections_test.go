@@ -15,7 +15,7 @@ func TestConnections(t *testing.T) {
 	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	defer refuses.Close()
 	h := newHarness(t, &fakeArr{}, &fakeArr{broken: map[string]bool{"GET system/status": true}}, nil, func(c *config.Config) {
-		c.HomeAssistant.URL, c.TorrentClient.URL = refuses.URL, refuses.URL
+		c.HomeAssistant.URL, c.Torrent.URL = refuses.URL, refuses.URL
 	})
 	look := func() map[string]Connection {
 		out := map[string]Connection{}
@@ -50,7 +50,7 @@ func TestConnections(t *testing.T) {
 
 	elsewhere := httptest.NewServer(http.NotFoundHandler())
 	defer elsewhere.Close()
-	h = newHarness(t, nil, nil, nil, func(c *config.Config) { c.TorrentClient.URL = elsewhere.URL })
+	h = newHarness(t, nil, nil, nil, func(c *config.Config) { c.Torrent.URL = elsewhere.URL })
 	if got := look()["Torrent"]; got.Err == nil || got.Err.Error() != "there is no client at its address" {
 		t.Errorf("at a wrong address: %+v", got)
 	}
@@ -68,7 +68,7 @@ func TestOrderOfConnections(t *testing.T) {
 	}
 	broken := &fakeArr{broken: map[string]bool{"GET system/status": true}}
 	for _, client := range []string{works.URL, "http://127.0.0.1:1"} {
-		all := func(c *config.Config) { c.TorrentClient.URL, c.HomeAssistant.URL = client, works.URL }
+		all := func(c *config.Config) { c.Torrent.URL, c.HomeAssistant.URL = client, works.URL }
 		for _, radarr := range []*fakeArr{{}, broken} {
 			if got := names(newHarness(t, radarr, &fakeArr{}, nil, all)); !slices.Equal(got, []string{"Plex", "Torrent", "Radarr", "Sonarr", "Home Assistant"}) {
 				t.Errorf("got %q", got)

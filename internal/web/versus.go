@@ -71,7 +71,7 @@ type mark struct{ Icon, Name, How string }
 func marksOf(quality, had string) []mark {
 	v := compare(quality, had, 0, 0)
 	var out []mark
-	for _, m := range []struct{ name, how string }{{"Picture", v.Sharper}, {"Source", v.Source}} {
+	for _, m := range []struct{ name, how string }{{"Quality", v.Sharper}, {"Source", v.Source}} {
 		if icon := markIcons[m.how]; icon != "" {
 			out = append(out, mark{icon, m.name, m.how})
 		}

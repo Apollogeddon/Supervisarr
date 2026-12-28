@@ -56,7 +56,7 @@ func aRemovable(t *testing.T, extra obj, change func(*config.Config)) (*harness,
 	client := &fakeTorrents{more: map[string][]obj{"own": {file(0, "x.mkv", 1)}}}
 	h := newHarness(t, f, nil, []string{"m1", "m2"}, func(c *config.Config) {
 		c.Watchlist.Mode, c.Download.MinFreeSpaceGB = config.Download, 0
-		c.TorrentClient = config.TorrentClient{URL: client.serve(t)}
+		c.Torrent = config.Torrent{URL: client.serve(t)}
 		if change != nil {
 			change(c)
 		}
