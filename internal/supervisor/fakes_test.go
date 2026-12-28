@@ -378,7 +378,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 		client.apps = slices.DeleteFunc([]*fakeArr{radarr, sonarr}, func(a *fakeArr) bool { return a == nil })
 	}
 	dir := t.TempDir()
-	st, err := store.Open(context.Background(), dir)
+	st, err := store.Open(context.Background(), dir, "synchronous(OFF)")
 	if err != nil {
 		t.Fatal(err)
 	}

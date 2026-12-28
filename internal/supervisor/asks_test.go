@@ -198,7 +198,7 @@ func TestRemembersWhatWasAskedForAfterARestart(t *testing.T) {
 	if err := h.store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(context.Background(), h.dir)
+	st, err := store.Open(context.Background(), h.dir, "synchronous(OFF)")
 	if err != nil {
 		t.Fatal(err)
 	}
