@@ -158,7 +158,7 @@ func (f *fakeCatalogue) harness(t *testing.T, r, s *fakeArr, change func(*config
 	t.Helper()
 	url := f.serve(t)
 	h := newHarness(t, r, s, nil, func(c *config.Config) {
-		c.ForYou, c.Plex = true, config.Plex{URL: url, Token: "token"}
+		c.ForYou.Enabled, c.Plex = true, config.Plex{URL: url, Token: "token"}
 		if change != nil {
 			change(c)
 		}
@@ -388,7 +388,7 @@ func TestRadarrDownKeepsTheLastFeed(t *testing.T) {
 func TestForYouOff(t *testing.T) {
 	t.Parallel()
 	f := &fakeCatalogue{}
-	h := f.harness(t, &fakeArr{}, nil, func(c *config.Config) { c.ForYou = false })
+	h := f.harness(t, &fakeArr{}, nil, func(c *config.Config) { c.ForYou.Enabled = false })
 	h.KeepForYou(t.Context()) // returns at once
 	equal(t, "requests", f.asked, nil)
 }
@@ -422,7 +422,7 @@ func TestLike(t *testing.T) {
 		"a show, all ticked":               {kindShow, viewing{at: recent, viewed: 100, all: true}, 0.3},
 		"a show, played and mostly ticked": {kindShow, viewing{played: true, at: recent, viewed: 100, episodes: episodes(6)}, 1},
 	} {
-		if got := tc.like(tc.kind, testNow); math.Abs(got-tc.want) > 0.001 {
+		if got := tc.like(tc.kind, testNow, config.Default().ForYou); math.Abs(got-tc.want) > 0.001 {
 			t.Errorf("%s: got %v, want %v", name, got, tc.want)
 		}
 	}
@@ -825,5 +825,32 @@ func TestAsksForTheStrongestTastes(t *testing.T) {
 	l.fromCredits(t.Context(), tastes)
 	if len(f.asked) != maxAsked || f.asked[0] != "/library/metadata/f2/related" || slices.Contains(f.asked, "/library/metadata/f1/related") {
 		t.Errorf("asked %d: %v", len(f.asked), f.asked)
+	}
+}
+
+func TestWhenAShowIsLikedOrDroppedCanBeSet(t *testing.T) {
+	t.Parallel()
+	left := func(days, episodes int) viewing {
+		v := viewing{played: true, at: testNow.AddDate(0, 0, -days), episodes: map[string]bool{}}
+		for i := range episodes {
+			v.episodes[strconv.Itoa(i)] = true
+		}
+		return v
+	}
+	for name, tc := range map[string]struct {
+		viewing
+		taste config.ForYou
+		want  float64
+	}{
+		"liked sooner":                 {left(1, 3), config.ForYou{LikedAfter: 3, DroppedAfterDays: 60}, 1},
+		"liked later":                  {left(1, 3), config.ForYou{LikedAfter: 12, DroppedAfterDays: 60}, 0.25},
+		"dropped sooner":               {left(20, 3), config.ForYou{LikedAfter: 6, DroppedAfterDays: 14}, 0},
+		"never dropped":                {left(400, 3), config.ForYou{LikedAfter: 6}, 0.5},
+		"liked by then, so it stays":   {left(400, 3), config.ForYou{LikedAfter: 3, DroppedAfterDays: 60}, 1},
+		"liked after one, and left it": {left(400, 1), config.ForYou{LikedAfter: 1, DroppedAfterDays: 60}, 1},
+	} {
+		if got := tc.like(kindShow, testNow, tc.taste); math.Abs(got-tc.want) > 0.001 {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
 	}
 }

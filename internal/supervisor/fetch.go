@@ -647,9 +647,9 @@ func (s *Supervisor) due(ctx context.Context, key string, aired *time.Time) (boo
 // wait is how long to leave between searches.
 func (s *Supervisor) wait(aired *time.Time) time.Duration {
 	if aired != nil && s.now().Sub(*aired) < newFor {
-		return retryNew
+		return s.cfg.Releases.RetryNew
 	}
-	return retryAfter
+	return s.cfg.Releases.RetryAfter
 }
 
 // retrySoon makes a search due again after retryFailed, because it went wrong rather than came

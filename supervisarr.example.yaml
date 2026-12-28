@@ -114,7 +114,12 @@ sonarr:
 
 # Suggest films and shows on a For You page, once a day. It needs a password for the web page, and no
 # other key. Set plex.url too, or it only knows what is on your watchlist, not what you've watched.
-for_you: false
+for_you:
+  enabled: false
+  # How many episodes you watch of a show once you like it.
+  liked_after: 6
+  # A show that you left for this long after an episode or three counts as dropped, or never with 0.
+  dropped_after_days: 60
 
 # List the downloads and streams that your indexers have a better copy of, on a page where you can swap them one by one.
 # It searches for one season or film every five minutes, and never replaces anything by itself.
@@ -157,6 +162,9 @@ releases:
   stalled_after: 6h
   # The least time between two searches, up to 1m. Some indexers block an address that asks too often.
   search_gap: 30s
+  # When to search again for what wasn't found, 1h or more, and for an episode of the past two days, 15m or more.
+  retry_after: 6h
+  retry_new: 1h
 
 # In download mode only.
 download:

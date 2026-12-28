@@ -22,13 +22,12 @@ const (
 	// searchBudget is how long a pass keeps starting searches, so a long backlog can't hold up
 	// the watchlist.
 	searchBudget = 4 * time.Minute
-	// A title without a release is searched for again after retryAfter, or after retryNew while
-	// the episode is younger than newFor and releases are still appearing.
+	// retryAfter is how long to leave something else than a search that came to nothing.
 	retryAfter = 6 * time.Hour
-	retryNew   = time.Hour
+	// newFor is how long after an episode aired releases of it still appear, so releases.retry_new goes for it.
+	newFor = 48 * time.Hour
 	// retryFailed is the wait after a search or grab that failed, as when an app is restarting.
 	retryFailed = 15 * time.Minute
-	newFor      = 48 * time.Hour
 	// maxFailedGrabs is how many releases may fail to grab before a title waits for its retry.
 	maxFailedGrabs = 3
 	// keepDecisions is how long decisions stay in the database.

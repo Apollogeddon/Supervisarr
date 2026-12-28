@@ -12,7 +12,7 @@ acceptable. supervisarr decides which release to take, and how much of a show.
 - **Waits as long as you do.** A release that is newer than the delay profile for these titles allows is left until the next search, unless it scores high enough to skip the wait.
 - **Checks what it downloads.** With `torrent` set, it looks at a download's files as soon as the client knows them. One with a program or shortcut in it, no video, or clearly another film or other episodes is dropped before anything is imported, and the next best release taken. **Logs** says why. While the client doesn't answer it waits, and it never judges a download that you or another app started. It leaves one as it is if something was imported from it, or if the client already had it.
 - **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release (without `torrent`, a torrent stays in your client for you to remove), unless every download has stopped, as that is more likely your connection. For a copy that won't play, or to get a better one, press **Swap it** and pick another. The one you have stays until the new one has arrived, passed the same checks and been put in place.
-- **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
+- **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired. [`releases`](../configuration/) has both.
 
 ## Downloading or streaming
 

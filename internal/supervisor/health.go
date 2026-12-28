@@ -519,7 +519,7 @@ func (c *checkup) patience(ctx context.Context, kind string, id int, hash string
 	}
 	if kind == kindShow {
 		if partly, err := c.sonarr.Imported(ctx, id, hash); err != nil || partly {
-			wait = max(wait, retryAfter+longPass)
+			wait = max(wait, c.cfg.Releases.RetryAfter+longPass)
 		}
 	}
 	return wait

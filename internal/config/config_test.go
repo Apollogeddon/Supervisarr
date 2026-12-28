@@ -75,6 +75,14 @@ func TestRejectsMistakes(t *testing.T) {
 		ok + "torrent: {save_folder: /saved}\n":                                                       "torrent needs a url",
 		ok + "web: {password: short}\n":                                                               "web.password",
 		ok + "for_you: true\n":                                                                        "SUPERVISARR_PASSWORD",
+		ok + "for_you: {enabled: true}\n":                                                             "SUPERVISARR_PASSWORD",
+		ok + "for_you: {liked_after: 0}\n":                                                            "for_you.liked_after",
+		ok + "for_you: {dropped_after_days: -1}\n":                                                    "for_you.dropped_after_days",
+		ok + "for_you: {liked: 3}\n":                                                                  "liked",
+		ok + "for_you: maybe\n":                                                                       "for_you",
+		ok + "releases: {retry_after: 30m}\n":                                                         "releases.retry_after",
+		ok + "releases: {retry_new: 5m}\n":                                                            "releases.retry_new",
+		ok + "releases: {retry_after: 2h, retry_new: 3h}\n":                                           "releases.retry_new",
 		ok + "languages: {audio: [original, Klingon]}\n":                                              `languages.audio: "Klingon"`,
 		ok + "languages: {subtitles: ' '}\n":                                                          "languages.subtitles",
 		ok + "languages: {sound: English}\n":                                                          "sound",
@@ -174,5 +182,21 @@ func TestFoldersForStreamsAndSavingCanBeSideBySide(t *testing.T) {
 	c.Torrent.SaveFolder, c.Torrent.StreamFolder = "/media/streams-saved", "/media/streams"
 	if err := c.validate(); err != nil && strings.Contains(err.Error(), "stream_folder") {
 		t.Error(err)
+	}
+}
+
+func TestForYouIsOnOrSetInFull(t *testing.T) {
+	const ok = "plex: {token: p}\nradarr: {url: http://r, api_key: k}\nweb: {password: 1234567890123456}\n"
+	for yaml, want := range map[string]ForYou{
+		"":                 {false, 6, 60},
+		"for_you: false\n": {false, 6, 60},
+		"for_you: true\n":  {true, 6, 60},
+		"for_you: {enabled: true, liked_after: 4}\n":        {true, 4, 60},
+		"for_you: {dropped_after_days: 0, enabled: true}\n": {true, 6, 0},
+	} {
+		c, err := load(t, ok+yaml)
+		if err != nil || c.ForYou != want {
+			t.Errorf("%q: got %+v, %v, want %+v", yaml, c.ForYou, err, want)
+		}
 	}
 }
