@@ -306,7 +306,7 @@ func TestDropsAPackWhoseFirstEpisodeIsThere(t *testing.T) {
 	h.startAtFour(t)
 	h.pass(t)
 	equal(t, "grabs", s.grabs, []string{"s1", "s2"})
-	equal(t, "turned down", h.turnedDown(t), []string{"S: going by their names, its files are other episodes: s1"})
+	equal(t, "turned down", h.turnedDown(t), []string{"S: going by their names, its files are other episodes, such as S01E01.mkv: s1"})
 	if len(s.writes) != 1 || !strings.HasPrefix(s.writes[0], "DELETE queue/10") || !strings.Contains(s.writes[0], "removeFromClient=true") {
 		t.Errorf("wrote %v", s.writes)
 	}

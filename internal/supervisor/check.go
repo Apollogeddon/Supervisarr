@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -82,10 +83,12 @@ func (s *Supervisor) episodesFault(ctx context.Context, series int, title, relea
 		if named, err = s.episodeFiles(ctx, series, title, files); err != nil || len(wanted) == 0 {
 			return "", err
 		}
+		first := ""
 		for _, n := range named {
 			if !n.video {
 				continue
 			}
+			first = cmp.Or(first, path.Base(n.Name))
 			// A name that can't be read proves nothing, nor does a number without its season, which the
 			// app takes for one of the first.
 			if !n.season || n.Series != series || len(n.Episodes) == 0 || n.hasAny(wanted) {
@@ -96,7 +99,7 @@ func (s *Supervisor) episodesFault(ctx context.Context, series int, title, relea
 		if videos > 0 {
 			return "", nil
 		}
-		return "going by their names, its files are other episodes", nil
+		return "going by their names, its files are other episodes, such as " + first, nil
 	})
 	return named, f, err
 }
@@ -370,8 +373,10 @@ func (s *Supervisor) turnDown(ctx context.Context, d grabbed, f fault, search bo
 	if err := s.act(ctx, "turn down", it.kind, it.title, fmt.Sprintf("%s: %s", f.why, d.name), func() error { return s.discard(ctx, it, names) }); err != nil || s.dry(ctx) {
 		return false, err
 	}
-	if err := s.noteFake(ctx, d); err != nil {
-		return true, err
+	if f.plain { // the user can still pick one that was only judged by its names
+		if err := s.noteFake(ctx, d); err != nil {
+			return true, err
+		}
 	}
 	if err := s.doubt(ctx, f); err != nil || !search {
 		return true, err
