@@ -423,7 +423,7 @@ func seedFinishedShow(t *testing.T, a *app, root string) (file string) {
 // waitFor refreshes the app's downloads until done.
 func waitFor(t *testing.T, a *app, what string, done func() bool) {
 	t.Helper()
-	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
 		a.call(t, http.MethodPost, "command", map[string]string{"name": "RefreshMonitoredDownloads"}, nil)
 		if done() {
 			return

@@ -84,7 +84,7 @@ func keepsStreams(t *testing.T, streams string) {
 		return out
 	}
 
-	r.fakes.streamsAll(t, hash(0x20), hash(0x21))
+	r.fakes.wasTold(t, true, hash(0x20), hash(0x21))
 	titles := map[string]int{"movie": 1, "series": 3}
 	for kind, id := range titles {
 		if err := s.Keep(t.Context(), kind, id); err != nil {

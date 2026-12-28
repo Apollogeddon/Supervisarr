@@ -70,7 +70,7 @@ type torrent struct {
 }
 
 // downloads is how long a torrent takes that nobody has streamed.
-const downloads = 40 * time.Second
+const downloads = 15 * time.Second
 
 // eachClient runs a test with a client that streams what it gets, and with one that has to be told to, by moving it
 // to a folder. Both are the only client of the apps, and have no tag.
@@ -83,14 +83,14 @@ func eachClient(t *testing.T, test func(t *testing.T, streams string)) {
 	t.Run("streams when told", func(t *testing.T) { test(t, t.TempDir()) })
 }
 
-// streamsAll checks that the client was told to stream each of these.
-func (f *fakes) streamsAll(t *testing.T, hashes ...string) {
+// wasTold checks that a client that waits for it was told to stream each of these, or none.
+func (f *fakes) wasTold(t *testing.T, want bool, hashes ...string) {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, h := range hashes {
-		if f.streams != "" && !f.told[h] {
-			t.Errorf("%s was never streamed", h)
+		if f.streams != "" && f.told[h] != want {
+			t.Errorf("%s was told to be streamed: %t", h, !want)
 		}
 	}
 }
