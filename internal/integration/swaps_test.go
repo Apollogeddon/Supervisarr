@@ -326,7 +326,8 @@ func swaps(t *testing.T, streams string) {
 		for n := 1; n <= 6; n++ {
 			pack(0x50+n, n, n, "HDTV", 1)
 		}
-		r.fakes.offer(t, hash(0x54), on[hash(0x54)], downloads, video, 1, "setup.exe")
+		// With only the program, Sonarr can be the first to drop it, and a download that is gone gets 15 minutes.
+		r.fakes.offer(t, hash(0x54), on[hash(0x54)], downloads, video, 1, "setup.exe", "readme.txt")
 		o := pick("series", 3, "", 0, 0x51)
 		if len(o.Choices) != 1 || !o.Choices[0].Each() || len(o.About) != 12 {
 			t.Errorf("offered %+v", o)
