@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The info hashes of the releases that should win.
@@ -52,6 +53,9 @@ type fakes struct {
 	known      map[string]bool  // the hashes that were ever added, as others aren't there yet
 	many       map[string]*torrent
 	results    func(query url.Values) string // what the indexer finds, if not the usual
+
+	streams string          // the folder that it streams from, for a client that downloads all else
+	told    map[string]bool // what was moved there, by hash
 }
 
 // torrent is one of many that the client gets when they're added, by hash.
@@ -62,6 +66,33 @@ type torrent struct {
 	category string
 	added    bool
 	to       string // the folder that it's being moved to
+	since    time.Time
+}
+
+// downloads is how long a torrent takes that nobody has streamed.
+const downloads = 40 * time.Second
+
+// eachClient runs a test with a client that streams what it gets, and with one that has to be told to, by moving it
+// to a folder. Both are the only client of the apps, and have no tag.
+func eachClient(t *testing.T, test func(t *testing.T, streams string)) {
+	t.Helper()
+	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
+		t.Skip("set SUPERVISARR_INTEGRATION to run")
+	}
+	t.Run("streams by itself", func(t *testing.T) { test(t, "") })
+	t.Run("streams when told", func(t *testing.T) { test(t, t.TempDir()) })
+}
+
+// streamsAll checks that the client was told to stream each of these.
+func (f *fakes) streamsAll(t *testing.T, hashes ...string) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, h := range hashes {
+		if f.streams != "" && !f.told[h] {
+			t.Errorf("%s was never streamed", h)
+		}
+	}
 }
 
 // offer has a torrent with those files ready for when it's added. done is how far it then is.
@@ -131,26 +162,35 @@ func (f *fakes) has() (out []string) {
 	return out
 }
 
-// info is what the client says of a torrent.
-func (x *torrent) info(hash string) map[string]any {
+// info is what the client says of a torrent. One that waits to be told what to stream downloads the rest.
+func (f *fakes) info(x *torrent, hash string) map[string]any {
+	most := 1.0
+	if f.streams != "" && !f.told[hash] {
+		most = min(1, time.Since(x.since).Seconds()/downloads.Seconds())
+	}
 	size, got := 0.0, 0.0
 	for _, f := range x.files {
 		n, _ := f["size"].(int)
 		p, _ := f["progress"].(float64)
+		p = min(p, most)
 		if f["priority"] != 0 {
 			size, got = size+float64(n), got+float64(n)*p
 		}
 	}
 	state := "downloading"
 	if got == size {
-		state = "uploading"
+		state = "stalledUP"
 	}
 	if x.to != "" {
 		state = "moving"
 	}
+	content := filepath.Join(x.folder, x.name)
+	if len(x.files) == 1 { // as qBittorrent does, also with a folder around it
+		content = filepath.Join(x.folder, x.files[0]["name"].(string))
+	}
 	return map[string]any{
 		"hash": hash, "name": x.name, "category": x.category, "state": state, "size": size, "progress": got / max(size, 1), "eta": 60,
-		"save_path": x.folder, "content_path": filepath.Join(x.folder, x.name), "ratio": 0, "seeding_time": 0,
+		"save_path": x.folder, "content_path": content, "ratio": 0, "seeding_time": 0,
 	}
 }
 
@@ -225,7 +265,7 @@ func hash(n int) string { return fmt.Sprintf("abcdef%034x", n) }
 
 func startFakes(t *testing.T) *fakes {
 	t.Helper()
-	f := &fakes{categories: map[string]map[string]string{}, known: map[string]bool{}}
+	f := &fakes{told: map[string]bool{}, categories: map[string]map[string]string{}, known: map[string]bool{}}
 	mux := http.NewServeMux()
 	write := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
 
@@ -354,7 +394,7 @@ func startFakes(t *testing.T) *fakes {
 		}
 		for hash, x := range f.many {
 			if want := r.FormValue("category"); x.added && (want == "" || want == x.category) {
-				out = append(out, x.info(hash))
+				out = append(out, f.info(x, hash))
 				if x.to != "" { // so it has by the next time
 					if err := errors.Join(os.MkdirAll(x.to, 0o755), os.Rename(filepath.Join(x.folder, x.name), filepath.Join(x.to, x.name))); err != nil {
 						t.Error(err)
@@ -403,7 +443,9 @@ func startFakes(t *testing.T) *fakes {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if x := f.many[r.FormValue("hashes")]; x != nil && x.folder != r.FormValue("location") {
-			x.to = r.FormValue("location")
+			if x.to = r.FormValue("location"); f.streams != "" && x.to == f.streams {
+				f.told[r.FormValue("hashes")] = true
+			}
 		}
 		_, _ = w.Write([]byte("Ok."))
 	})
@@ -443,9 +485,14 @@ func startFakes(t *testing.T) *fakes {
 			return
 		}
 		hash := strings.ToLower(strings.TrimPrefix(magnet.Query().Get("xt"), "urn:btih:"))
+		if x := f.many[hash]; x != nil && x.added { // qBittorrent 5 says this, and 4 "Fails."
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
 		f.grabs, f.known[hash] = append(f.grabs, hash), true
 		if x := f.many[hash]; x != nil {
-			x.added, x.category = true, r.FormValue("category")
+			x.added, x.category, x.since = true, r.FormValue("category"), time.Now()
+			delete(f.told, hash)
 		}
 		_, _ = w.Write([]byte("Ok."))
 	})

@@ -359,6 +359,11 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 	return nil
 }
 
+// progressKey is where it's kept how far a download was. The apps have hashes in capitals.
+func (s *Supervisor) progressKey(ctx context.Context, kind, hash string) string {
+	return s.key(ctx, kind, 0) + "/" + hash
+}
+
 // watchDownloads returns every download that should be moving or can't be imported, once each. Those that aren't
 // supervisarr's have no ID: they only help to tell a dead release from a dead connection.
 func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after time.Duration) (map[string]trying, error) {
@@ -373,7 +378,7 @@ func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after tim
 			return nil
 		}
 		ctx := s.forTitle(ctx, t.kind, t.about)
-		since, err := s.store.SeeProgress(ctx, s.key(ctx, t.kind, 0)+"/"+d.Hash, int64(d.Left), s.now(), max(3*s.cfg.Interval, longPass))
+		since, err := s.store.SeeProgress(ctx, s.progressKey(ctx, t.kind, d.Hash), int64(d.Left), s.now(), max(3*s.cfg.Interval, longPass))
 		t.stalled = s.now().Sub(since) >= after
 		if !again {
 			out[d.Hash] = t

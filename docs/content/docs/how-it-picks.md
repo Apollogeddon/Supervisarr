@@ -24,7 +24,8 @@ Set `watchlist.mode` to suit your torrent client:
   or first if it can choose the files, as only what you play takes space.
 
 To send these titles to a download client of their own, give that client the same tag as `watchlist.tag` in Radarr and
-Sonarr.
+Sonarr. If one client can do both, but only streams what it's told to, set
+[`torrent.stream_folder`](../configuration/#torrent-client) instead: it needs no tag, and streams only these titles.
 
 ## Shows
 

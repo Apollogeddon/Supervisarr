@@ -62,6 +62,15 @@ Your torrent client saves the files there, and Radarr or Sonarr import them into
 - **The same disk and mount** as your permanent libraries, with hard links on. Otherwise each file takes its space twice.
 - **To be allowed,** if your client has a setting for which folders it may save to.
 
+Set `torrent.stream_folder` if your client downloads everything until it's told to stream a torrent, by moving it to the folder it streams from. Radarr and Sonarr then need only that one client, without a tag. It's off without it, and you don't need it for qBittorrent or for a client that streams by itself.
+
+- **What is moved:** each torrent for a title you're streaming, right after it's grabbed, and in the next pass if that was missed. It can have finished downloading by then, as long as Radarr or Sonarr hasn't imported it.
+- **What isn't:** torrents for titles you download or keep, and any that supervisarr isn't sure of. The log says why.
+- **The folder:** a full path that isn't in `save_folder`, or the other way round. Radarr and Sonarr need to see it under the same path as the client does.
+- **With `save_folder`** too, **Keep it** has the client download the copy you're streaming. Set both if you use one client.
+
+If the client can't move a torrent, it's tried again and goes on as a download meanwhile. With `dry_run` on, the log says what would be moved.
+
 One client is enough. If Radarr or Sonarr send the titles you keep to another one, supervisarr leaves those torrents to you: swapping and turning **Keep it** off still work, but the old torrent stays there until you remove it.
 
 ## Plex and libraries

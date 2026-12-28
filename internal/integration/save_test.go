@@ -16,13 +16,14 @@ import (
 )
 
 // A film and the first season of a show are streamed, and then kept with the same files. It restarts at every step.
-func TestKeepsWhatIsStreamedInRealApps(t *testing.T) {
-	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
-		t.Skip("set SUPERVISARR_INTEGRATION to run")
-	}
+func TestKeepsWhatIsStreamedInRealApps(t *testing.T) { eachClient(t, keepsStreams) }
+
+func keepsStreams(t *testing.T, streams string) {
+	t.Helper()
 	media := t.TempDir()
 	downloads, saved := filepath.Join(media, "downloads"), filepath.Join(media, "saved")
 	r := rig{fakes: startFakes(t), eager: true, torrents: true}
+	r.fakes.streams = streams
 	r.radarr, r.sonarr = startApps(t)
 	keptFilms, keptShows := filepath.Join(media, "kept-movies"), filepath.Join(media, "kept-tv")
 	streamFilms, streamShows := filepath.Join(media, "movies"), filepath.Join(media, "tv")
@@ -83,6 +84,7 @@ func TestKeepsWhatIsStreamedInRealApps(t *testing.T) {
 		return out
 	}
 
+	r.fakes.streamsAll(t, hash(0x20), hash(0x21))
 	titles := map[string]int{"movie": 1, "series": 3}
 	for kind, id := range titles {
 		if err := s.Keep(t.Context(), kind, id); err != nil {

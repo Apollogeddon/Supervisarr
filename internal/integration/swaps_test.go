@@ -109,12 +109,13 @@ func (s shelf) seasons() string {
 
 // The new copies here are ones that Radarr and Sonarr think less of than the old, so they'd never import
 // them by themselves.
-func TestSwapsInRealApps(t *testing.T) {
-	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
-		t.Skip("set SUPERVISARR_INTEGRATION to run")
-	}
+func TestSwapsInRealApps(t *testing.T) { eachClient(t, swaps) }
+
+func swaps(t *testing.T, streams string) {
+	t.Helper()
 	media, downloads := t.TempDir(), t.TempDir()
 	r := rig{fakes: startFakes(t), torrents: true, eager: true}
+	r.fakes.streams = streams
 	r.radarr, r.sonarr = startApps(t)
 	r.radarr.configure(t, filepath.Join(media, "movies"), r.fakes.url, 2040)
 	r.sonarr.configure(t, filepath.Join(media, "tv"), r.fakes.url, 5040)
@@ -382,7 +383,7 @@ func TestSwapsInRealApps(t *testing.T) {
 		step(r.radarr, "the download", func() bool { st := swapOf("movie", 1); return st != nil && st.Rows[0].Known })
 		r.fakes.finish(hash(0x33))
 		// Not by supervisarr, which hasn't had a look since.
-		files, err := at.radarr.FilesIn(t.Context(), filepath.Join(downloads, on[hash(0x33)]))
+		files, err := at.radarr.FilesIn(t.Context(), filepath.Join(r.fakes.many[hash(0x33)].folder, on[hash(0x33)]))
 		if err != nil || len(files) != 1 {
 			t.Fatalf("files %+v, %v", files, err)
 		}

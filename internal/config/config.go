@@ -122,6 +122,8 @@ type Torrent struct {
 	Password string `yaml:"password"`
 	// SaveFolder is where the client saves the copy of a stream that is kept, or "" to download another.
 	SaveFolder string `yaml:"save_folder"`
+	// StreamFolder is where a torrent goes for the client to stream it, or "" for one that needs no telling.
+	StreamFolder string `yaml:"stream_folder"`
 }
 
 // Enabled reports whether the server is in use.
@@ -276,6 +278,9 @@ func (c Config) validate() error {
 	check(c.Torrent.URL == "" || isServer(c.Torrent.URL), "torrent.url is not an address such as http://qbittorrent:8080")
 	check(c.Torrent.URL != "" || c.Torrent == Torrent{}, "torrent needs a url")
 	check(c.Torrent.SaveFolder == "" || path.IsAbs(c.Torrent.SaveFolder), "torrent.save_folder is not a full path such as /media/saved")
+	check(c.Torrent.StreamFolder == "" || path.IsAbs(c.Torrent.StreamFolder), "torrent.stream_folder is not a full path such as /media/streams")
+	check(c.Torrent.StreamFolder == "" || c.Torrent.SaveFolder == "" || !within(c.Torrent.StreamFolder, c.Torrent.SaveFolder) && !within(c.Torrent.SaveFolder, c.Torrent.StreamFolder),
+		"torrent.stream_folder and torrent.save_folder can't be the same, or one in the other")
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
@@ -303,4 +308,9 @@ func (c Config) validate() error {
 	check(c.Stream.Ahead >= 0, "stream.ahead is negative; 0 gets the whole show")
 	check(c.Download.MinFreeSpaceGB >= 0, "download.min_free_space_gb is negative")
 	return errors.Join(append(errs, c.Quality.validate(c.Radarr.Enabled(), c.Sonarr.Enabled()))...)
+}
+
+// within reports whether a folder is another, or in it.
+func within(folder, other string) bool {
+	return strings.HasPrefix(path.Clean(folder)+"/", strings.TrimSuffix(path.Clean(other), "/")+"/")
 }

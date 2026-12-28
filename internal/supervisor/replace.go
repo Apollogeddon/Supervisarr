@@ -67,6 +67,7 @@ func (s *Supervisor) swapsInPass(ctx context.Context) {
 func (s *Supervisor) Swaps(ctx context.Context) {
 	defer func() { s.swapped = s.now() }()
 	defer s.keepOffs(ctx)
+	s.streamLate(ctx)
 	swaps, err := s.store.Replacing(ctx)
 	unreadable, err2 := s.store.Unreadable(ctx)
 	if err := errors.Join(err, err2); err != nil {
@@ -312,6 +313,7 @@ func (m *mover) part(ctx context.Context, p *store.Part) error {
 		// The answer to its grab was lost, or the indexer didn't say its hash. Before the look below, as the
 		// app may have imported it by now.
 		p.Hash = m.grabbedAs(p, o)
+		m.streamGrabbed(ctx, m.swap.Kind, m.swap.ID, p.Hash, 1)
 	}
 	for i := range p.Moving {
 		if err := m.look(ctx, p, &p.Moving[i], o); err != nil {

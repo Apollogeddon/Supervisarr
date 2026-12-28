@@ -252,6 +252,8 @@ func (s *Supervisor) settleFiles(ctx context.Context, t store.Target, r arr.Rele
 			return err
 		}
 	}
+	// First, as until then all of it is downloaded.
+	s.streamGrabbed(ctx, t.Kind, t.ID, hash, tellTries)
 	files, err := s.newFiles(ctx, hash)
 	if err != nil || len(files) == 0 {
 		return err

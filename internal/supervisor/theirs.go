@@ -31,6 +31,9 @@ func isTheirs(ctx context.Context) bool {
 func newKey(hash string) string { return "torrent/new/" + strings.ToLower(hash) }
 func hadKey(hash string) string { return "torrent/had/" + strings.ToLower(hash) }
 
+// broughtKey is where newKey is remembered when the torrent is grabbed again, by which time the client has it.
+func broughtKey(hash string) string { return "torrent/brought/" + strings.ToLower(hash) }
+
 // inTheirClient returns whether the client has a torrent of a title that its app looks after, so that it can go.
 func (s *Supervisor) inTheirClient(ctx context.Context) func(hash string) bool {
 	if !isTheirs(ctx) {

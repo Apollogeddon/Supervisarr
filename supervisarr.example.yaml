@@ -47,9 +47,12 @@ sonarr:
 # With save_folder, Keep it keeps the copy you're streaming when it's good enough, instead of downloading
 # another. The client saves it there, and Radarr or Sonarr take it from there, so all three have to see the
 # folder under this path. Put it on the same disk as your permanent libraries, or it takes the space twice.
+# With stream_folder, one client is enough for streams and downloads: it downloads everything but what
+# supervisarr moves to that folder, which it streams. Only for a client that works that way.
 # torrent:
 #   url: http://qbittorrent:8080
 #   save_folder: /media/saved
+#   stream_folder: /media/streams
 
 # Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.
@@ -130,7 +133,7 @@ watchlist:
   mode: download
   # Marks the titles supervisarr manages; it never touches one without it. Those with it are
   # unmonitored in Radarr and Sonarr, so that only supervisarr picks what to download. Give a download client
-  # in Radarr and Sonarr the same tag to send these titles to that client.
+  # in Radarr and Sonarr the same tag to send these titles to that client. One client for everything needs no tag.
   tag: supervisarr
   # Go live on a few titles first: with dry_run off, supervisarr only acts on these, and logs what it
   # would do for the rest. Use the name that Plex shows, or tmdb:ID for a movie and tvdb:ID for a show

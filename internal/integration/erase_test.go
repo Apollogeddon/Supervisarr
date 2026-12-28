@@ -18,13 +18,14 @@ import (
 )
 
 // The apps delete the folders, and forget the history that says which torrents were for the title.
-func TestRemovesTitlesFromRealApps(t *testing.T) {
-	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
-		t.Skip("set SUPERVISARR_INTEGRATION to run")
-	}
+func TestRemovesTitlesFromRealApps(t *testing.T) { eachClient(t, removesTitles) }
+
+func removesTitles(t *testing.T, streams string) {
+	t.Helper()
 	media, downloads := t.TempDir(), t.TempDir()
 	movies, tv := filepath.Join(media, "movies"), filepath.Join(media, "tv")
 	r := rig{fakes: startFakes(t), eager: true, torrents: true}
+	r.fakes.streams = streams
 	r.radarr, r.sonarr = startApps(t)
 	r.radarr.configure(t, movies, r.fakes.url, 2040)
 	r.sonarr.configure(t, tv, r.fakes.url, 5040)
@@ -67,6 +68,7 @@ func TestRemovesTitlesFromRealApps(t *testing.T) {
 	}
 	waitFor(t, r.radarr, "the film", func() bool { return at.film(1) == hash(film) })
 	waitFor(t, r.sonarr, "the season", func() bool { return strings.HasPrefix(at.seasons(), "21") })
+	r.fakes.streamsAll(t, hash(film), hash(season))
 	beside := []string{filepath.Join(movies, "Gone Movie", "mine.txt"), filepath.Join(tv, "Another Show", "mine.txt")}
 	for _, file := range beside {
 		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte("x"), 0o600)); err != nil {

@@ -67,6 +67,11 @@ func TestRejectsMistakes(t *testing.T) {
 		ok + "torrent: {url: qbittorrent}\n":                                                          "torrent.url",
 		ok + "torrent: {username: me}\n":                                                              "torrent needs a url",
 		ok + "torrent: {url: http://q, save_folder: saved}\n":                                         "torrent.save_folder",
+		ok + "torrent: {url: http://q, stream_folder: streams}\n":                                     "torrent.stream_folder",
+		ok + "torrent: {url: http://q, stream_folder: /a/b/, save_folder: /a}\n":                      "one in the other",
+		ok + "torrent: {url: http://q, stream_folder: /a, save_folder: /a/b}\n":                       "one in the other",
+		ok + "torrent: {url: http://q, stream_folder: /a/, save_folder: /a}\n":                        "can't be the same",
+		ok + "torrent: {stream_folder: /streams}\n":                                                   "torrent needs a url",
 		ok + "torrent: {save_folder: /saved}\n":                                                       "torrent needs a url",
 		ok + "web: {password: short}\n":                                                               "web.password",
 		ok + "for_you: true\n":                                                                        "SUPERVISARR_PASSWORD",
@@ -161,5 +166,13 @@ func TestSetsUpPlex(t *testing.T) {
 		if _, err := load(t, "radarr: {url: http://r, api_key: k}\nplex: {token: p, "+key+": true}\n"); err == nil || !strings.Contains(err.Error(), "plex."+key+" needs plex.url") {
 			t.Errorf("%s without a server: %v", key, err)
 		}
+	}
+}
+
+func TestFoldersForStreamsAndSavingCanBeSideBySide(t *testing.T) {
+	c := Default()
+	c.Torrent.SaveFolder, c.Torrent.StreamFolder = "/media/streams-saved", "/media/streams"
+	if err := c.validate(); err != nil && strings.Contains(err.Error(), "stream_folder") {
+		t.Error(err)
 	}
 }
