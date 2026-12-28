@@ -136,6 +136,10 @@ It only suggests. Nothing is downloaded, swapped or turned down because of a lan
 
 What a title has comes from Radarr and Sonarr, which read it in the video file. They don't open every stream, and then nothing is said unless the name of the release tells. They don't list subtitles that are in a file of their own. What another copy has comes from its name, which can leave things out, so check **May lose** before you swap.
 
+## Quality rules
+
+With [`quality`](../configuration/#quality-rules) set, **Quality rules** in **Titles** shows how copies are chosen: the scores, which qualities win, and how long a release waits. At the top is whether Radarr and Sonarr have those rules, or what is different. The rules are changed in the configuration file.
+
 ## Find something new
 
 Searching in **Titles** also finds films and shows you don't have, through Radarr and Sonarr. Each has two buttons:
