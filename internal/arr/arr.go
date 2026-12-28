@@ -310,6 +310,8 @@ type Release struct {
 	} `json:"mappedEpisodeInfo"`
 	Languages json.RawMessage `json:"languages"`
 
+	// Reread is set when Sonarr only knew what this is from a part of its name, and so has to be told again to grab it.
+	Reread bool `json:"supervisarrReread,omitempty"`
 	// Wanted is set on a pack that is only taken for some episodes: their IDs.
 	Wanted []int `json:"-"`
 	// Films is set on a collection of films that is taken for one of them.
@@ -353,6 +355,12 @@ func (r Release) UnknownMovie() bool {
 	return len(r.Rejections) == 1 && (strings.HasPrefix(r.Rejections[0], "Unknown Movie") || strings.HasPrefix(r.Rejections[0], "Unable to parse release"))
 }
 
+// Unidentified reports whether all that Sonarr has against the release is that it can't tell which show or
+// episodes it has. It hasn't looked at anything else then.
+func (r Release) Unidentified() bool {
+	return len(r.Rejections) == 1 && (strings.HasPrefix(r.Rejections[0], "Unable to identify correct episode") || strings.HasPrefix(r.Rejections[0], "Unknown Series"))
+}
+
 // search returns the releases for a title in the app's own order, best quality and score first.
 func (c *Client) search(ctx context.Context, query url.Values) ([]Release, error) {
 	var out []Release
@@ -362,8 +370,15 @@ func (c *Client) search(ctx context.Context, query url.Values) ([]Release, error
 
 // Grab sends a release from an earlier search to the download client.
 func (c *Client) Grab(ctx context.Context, r Release) error {
-	return c.do(ctx, callTimeout, http.MethodPost, "release", nil,
-		map[string]any{"guid": r.GUID, "indexerId": r.IndexerID}, nil)
+	body := map[string]any{"guid": r.GUID, "indexerId": r.IndexerID}
+	if r.Reread {
+		var episodes []int
+		for _, e := range r.Episodes {
+			episodes = append(episodes, e.ID)
+		}
+		body["shouldOverride"], body["seriesId"], body["episodeIds"], body["quality"], body["languages"] = true, r.Series, episodes, r.Quality, r.Languages
+	}
+	return c.do(ctx, callTimeout, http.MethodPost, "release", nil, body, nil)
 }
 
 type queueRecord struct {

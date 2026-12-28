@@ -2,12 +2,16 @@ package supervisor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -363,15 +367,19 @@ func TestKeepsWhatHasNoGoodStream(t *testing.T) {
 		find func(*disked)
 		why  string
 	}{
-		"nothing":         {func(*disked) {}, whyNoStream},
-		"few seeders":     {func(d *disked) { d.finds("new", 1, nil) }, whyNoStream},
+		"nothing":       {func(*disked) {}, "No stream of it was found. Try again another day."},
+		"few seeders":   {func(d *disked) { d.finds("new", 1, nil) }, "Too few people share the best stream: 1, and your settings ask for 10. Try again another day."},
+		"a bad quality": {func(d *disked) { d.finds("new", 50, obj{"quality": obj{"quality": obj{"id": 1, "name": "SDTV"}}}) }, "The best stream was turned down: not one of the qualities you use. Try again another day."},
+		"a bad score": {func(d *disked) {
+			d.finds("new", 50, obj{"rejections": []string{"Custom Formats [French] have score -9 below Series' profile minimum 0"}})
+		}, "The best stream was turned down: marked down by your profile: French. Try again another day."},
 		"the wrong kind":  {func(d *disked) { d.finds("new", 50, obj{"quality": obj{"quality": obj{"id": 1, "name": "CAM"}}}) }, whyNoStream},
 		"the same as now": {func(d *disked) { d.finds("old", 50, nil) }, whyNoStream},
 		"usenet":          {func(d *disked) { d.finds("new", 50, obj{"protocol": "usenet"}) }, whyNoStream},
 		"not all of it": {func(d *disked) {
 			d.finds("new", 50, nil)
-			d.season = []obj{with(pack("new", 50, 101), obj{"infoHash": "new"})}
-		}, whyNoStream},
+			d.season = []obj{with(pack("new", 50, 101), obj{"infoHash": "new", "quality": obj{"quality": obj{"id": 3}}})}
+		}, "No stream has everything you have: 1 of 2 episodes are missing. Try again another day."},
 		"not on Plex": {func(d *disked) { d.finds("new", 50, nil); d.titles[0]["tvdbId"] = 3 }, whyNotOnPlex},
 	} {
 		d := newDisked(t, false, true, map[int]string{101: "old", 102: "old"}, nil)
@@ -433,6 +441,170 @@ func TestPutsItBackWhenTheStreamFails(t *testing.T) {
 	}
 }
 
+// An app that is pointed elsewhere forgets which release a file is from, and guesses.
+func TestSaysAgainWhatTheFilesAre(t *testing.T) {
+	t.Parallel()
+	known := obj{"quality": obj{"quality": obj{"id": 7, "name": "Bluray-1080p"}}, "languages": []obj{{"id": 1, "name": "English"}}, "releaseGroup": "Grp"}
+	guess := obj{"quality": obj{"quality": obj{"id": 3, "name": "WEBDL-1080p"}}, "languages": []obj{{"id": 1, "name": "English"}}}
+	for name, tt := range map[string]struct {
+		film  bool
+		sweep bool // the user has it on
+		fails bool
+	}{
+		"a film": {film: true}, "a show": {}, "folders deleted anyway": {sweep: true}, "a stream that fails": {fails: true},
+	} {
+		had := map[int]string{101: "old", 102: "old"}
+		if tt.film {
+			had = map[int]string{0: "old"}
+		}
+		d := newDisked(t, tt.film, true, had, nil)
+		d.sweeps, d.about = tt.sweep, known
+		d.scan()
+		d.finds("new", 50, nil)
+		d.gets("new", 0.5)
+		moved, imported := d.onWrite, d.onImport
+		d.onWrite = func(p string, body obj) {
+			if body["rootFolderPath"] != nil {
+				d.about = guess
+			}
+			moved(p, body)
+		}
+		d.onImport = func(f obj) { d.about = known; imported(f) }
+		d.checks = func(p string) {
+			if strings.HasPrefix(p, keptIn) && !d.sweeps {
+				t.Errorf("%s: its folder stays when %s goes", name, p)
+			}
+		}
+		d.turnOff(t)
+		d.goOn(2 * time.Minute)
+		if tt.fails {
+			_ = d.Keep(t.Context(), d.kind(), 1)
+		} else {
+			d.arrives("new")
+		}
+		d.goOn(10 * time.Minute)
+		if d.offOf(t) != nil || d.sweeps != tt.sweep || len(d.labels) != len(had) {
+			t.Errorf("%s: at %+v, deletes folders %t, labels %v", name, d.offOf(t), d.sweeps, d.labels)
+		}
+		for _, l := range d.labels {
+			i := slices.IndexFunc(d.files, func(f obj) bool { return fmt.Sprint(f["id"]) == fmt.Sprint(l["id"]) })
+			quality, _ := l["quality"].(obj)
+			is, _ := quality["quality"].(obj)
+			if i < 0 || is["name"] != "Bluray-1080p" || l["releaseGroup"] != "Grp" || l["sceneName"] == nil {
+				t.Errorf("%s: told %v of %v", name, l, d.files)
+			}
+		}
+	}
+}
+
+// It stopped while the setting was on, and the title isn't live when it starts again.
+func TestPutsTheSettingForFoldersBackAnyway(t *testing.T) {
+	t.Parallel()
+	d := newDisked(t, false, true, map[int]string{101: "old"}, nil)
+	d.finds("new", 50, nil)
+	d.turnOff(t)
+	offs, err := d.store.KeepOffs(t.Context())
+	if err != nil || len(offs) != 1 {
+		t.Fatal(offs, err)
+	}
+	for key, k := range offs {
+		k.Sweeping = true
+		if err := d.store.SetKeepOff(t.Context(), key, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.sweeps, d.cfg.Watchlist.Only = true, []string{"another title"}
+	d.Swaps(t.Context())
+	if d.sweeps || len(d.grabs) != 0 {
+		t.Errorf("deletes folders %t, grabbed %v", d.sweeps, d.grabs)
+	}
+}
+
+func TestPlexForgetsTheFilesThatWereOnDisk(t *testing.T) {
+	t.Parallel()
+	gone := func(file string) obj {
+		return obj{"deletedAt": 5, "Media": []obj{{"Part": []obj{{"file": file}}}}}
+	}
+	there := obj{"Media": []obj{{"Part": []obj{{"file": keptIn + "Another/x.mkv"}}}}}
+	unseen := []obj{there, {"Media": []obj{{"Part": []obj{{"file": keptIn + "Signal Hill/101.mkv"}}}}}}
+	ours := []obj{gone(keptIn + "Signal Hill/101.mkv"), {"Media": []obj{{"deletedAt": 5, "Part": []obj{{"file": keptIn + "Signal Hill/102.mkv"}}}}}, there}
+	for name, tt := range map[string]struct {
+		trash, later []obj
+		empties      int
+	}{
+		"at once":           {ours, nil, 1},
+		"later":             {unseen, ours, 1},
+		"never":             {unseen, unseen, 0},
+		"by itself":         {unseen, []obj{there}, 0},
+		"not listed":        {[]obj{there}, nil, 0},
+		"not with another":  {append([]obj{gone(keptIn + "Signal Hill Two/1.mkv")}, ours...), nil, 0},
+		"not what it hides": {append([]obj{{"deletedAt": 5}}, ours...), nil, 0},
+	} {
+		var mu sync.Mutex
+		trash, empties, scans := tt.trash, 0, []string{}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			out := obj{}
+			switch r.Method + " " + r.URL.Path {
+			case "GET /library/sections":
+				all := []obj{plexLibrary("Kept", "show", keptIn), plexLibrary("Kept Films", "movie", keptIn), plexLibrary("Series", "show", "/series"), plexLibrary("Films", "movie", "/films")}
+				for i, l := range all {
+					l["key"] = fmt.Sprint(i + 1)
+				}
+				out["Directory"] = all
+			case "GET /library/sections/1/all":
+				if r.URL.Query().Get("type") == "4" {
+					out["Metadata"] = trash
+				}
+			case "GET /library/sections/1/refresh":
+				scans = append(scans, r.URL.Query().Get("path"))
+				return
+			case "PUT /library/sections/1/emptyTrash":
+				empties++
+				return
+			default:
+				if r.Method != http.MethodGet || strings.HasSuffix(r.URL.Path, "/refresh") {
+					t.Errorf("%s: %s %s", name, r.Method, r.URL)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(obj{"MediaContainer": out})
+		}))
+		t.Cleanup(srv.Close)
+		d := newDisked(t, false, true, map[int]string{101: "old", 102: "old"}, func(c *config.Config) { c.Plex.URL = srv.URL })
+		d.finds("new", 50, nil)
+		d.gets("new", 0.5)
+		d.turnOff(t)
+		d.goOn(2 * time.Minute)
+		d.arrives("new")
+		d.goOn(10 * time.Minute)
+		d.isStream(t, name)
+		if d.offOf(t) != nil {
+			t.Errorf("%s: shows %+v", name, d.offOf(t))
+		}
+		if tt.later != nil {
+			mu.Lock()
+			if empties != 0 || !slices.Equal(scans, []string{keptIn + "Signal Hill"}) {
+				t.Errorf("%s: emptied %d times too early, scanned %v", name, empties, scans)
+			}
+			trash = tt.later
+			mu.Unlock()
+		}
+		for range 30 {
+			d.clock = d.clock.Add(time.Hour)
+			d.goOn(time.Minute)
+		}
+		mu.Lock()
+		if empties != tt.empties {
+			t.Errorf("%s: emptied %d times, want %d", name, empties, tt.empties)
+		}
+		mu.Unlock()
+		if offs, _ := d.store.KeepOffs(t.Context()); slices.ContainsFunc(slices.Collect(maps.Values(offs)), func(k store.KeepOff) bool { return k.Trash }) {
+			t.Errorf("%s: still at %+v", name, offs)
+		}
+	}
+}
+
 // Whatever step it stops at, and whether that was done or not, there is always a copy and it ends the same.
 func TestGoesOnAfterARestartHalfway(t *testing.T) {
 	t.Parallel()
@@ -479,7 +651,7 @@ func TestGoesOnAfterARestartHalfway(t *testing.T) {
 			d.goOn(30 * time.Minute)
 			d.arrives("new")
 			d.goOn(90 * time.Minute)
-			if d.holds() != want || !slices.Equal(d.kept.deleted, []string{"old"}) || d.offOf(t) != nil {
+			if d.holds() != want || !slices.Equal(d.kept.deleted, []string{"old"}) || d.offOf(t) != nil || d.sweeps {
 				t.Errorf("%s: has %s, deleted %v, says %+v: %q", name, d.holds(), d.kept.deleted, d.offOf(t), d.told(t))
 			}
 			d.isStream(t, name)

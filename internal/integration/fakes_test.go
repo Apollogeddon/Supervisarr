@@ -286,6 +286,7 @@ func startFakes(t *testing.T) *fakes {
 	mux.HandleFunc("GET /library/sections/{key}/all", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": 0}})
 	})
+	mux.HandleFunc("GET /library/sections/{key}/refresh", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /status/sessions/history/all", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": 0}})
 	})

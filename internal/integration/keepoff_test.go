@@ -2,6 +2,7 @@ package integration
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -35,6 +36,16 @@ func streamsKept(t *testing.T, streams string) {
 	r.radarr.exec(t, `UPDATE "Movies" SET "Tags" = '[]'`)
 	seedLongShow(t, r.sonarr, keptShows)
 	r.sonarr.exec(t, `UPDATE "Series" SET "Tags" = '[]'`)
+	// Their names no longer say where they are from.
+	for a, name := range map[*app]map[string]any{
+		r.radarr: {"renameMovies": true, "standardMovieFormat": "{Movie Title} ({Release Year})"},
+		r.sonarr: {"renameEpisodes": true, "standardEpisodeFormat": "{Series Title} - S{season:00}E{episode:00}"},
+	} {
+		naming := map[string]any{}
+		a.call(t, http.MethodGet, "config/naming", nil, &naming)
+		maps.Copy(naming, name)
+		a.call(t, http.MethodPut, fmt.Sprintf("config/naming/%v", naming["id"]), naming, nil)
+	}
 	video, err := os.ReadFile("testdata/episode.mkv")
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +69,8 @@ func streamsKept(t *testing.T, streams string) {
 		on[hash(film)] = name
 		r.fakes.offer(t, hash(film), name, downloads, video, 1, name+".mkv")
 		name = fmt.Sprintf("Long Show S01 1080p %s x265-G%02d", quality, season)
-		on[hash(season)] = name
+		// Sonarr takes it for a special by the end, and says that it can't tell which episodes it has.
+		on[hash(season)] = name + map[bool]string{true: " | Lange Serie (Seasons 1 + Specials)"}[season == 0x31]
 		r.fakes.offer(t, hash(season), name, downloads, video, 1, fmt.Sprintf("Long.Show.S01E01.1080p.%s.x265-G%02d.mkv", quality, season), fmt.Sprintf("Long.Show.S01E02.1080p.%s.x265-G%02d.mkv", quality, season))
 	}
 	r.fakes.addLibrary("Kept Shows", "show", keptShows)
@@ -74,7 +86,7 @@ func streamsKept(t *testing.T, streams string) {
 	at := shelf{t, arr.NewRadarr(r.radarr.url, apiKey), arr.NewSonarr(r.sonarr.url, apiKey)}
 	titles := map[string]int{"movie": 1, "series": 3}
 
-	offer(0x20, 0x21, "BluRay")
+	offer(0x20, 0x21, "WEB-DL")
 	for kind, id := range titles {
 		if err := s.GetAgain(t.Context(), kind, id); err != nil {
 			t.Fatal(err)
@@ -134,9 +146,9 @@ func streamsKept(t *testing.T, streams string) {
 
 	// Without a stream that is seeded well enough, nothing changes.
 	clear(on)
-	offer(0x30, 0x31, "WEB-DL")
+	offer(0x30, 0x31, "BluRay")
 	seeders = 1
-	if why := turnOff(); len(why) != 2 {
+	if why := turnOff(); len(why) != 2 || !strings.HasPrefix(why[0], "Too few people share the best stream: 1,") || !strings.HasPrefix(why[1], "Too few people share the best stream: 1,") {
 		t.Errorf("without a stream it says %q", why)
 	}
 	if path, tags, monitored := where("movie"); path != keptFilms || tags != 0 || !monitored || at.film(1) != hash(0x20) || onDisk(keptShows) != 2 {
@@ -160,6 +172,39 @@ func streamsKept(t *testing.T, streams string) {
 	}
 	if onDisk(keptFilms)+onDisk(keptShows) != 0 || onDisk(streamFilms) != 1 || onDisk(streamShows) != 2 {
 		t.Errorf("%d and %d are still kept, with %d and %d streams", onDisk(keptFilms), onDisk(keptShows), onDisk(streamFilms), onDisk(streamShows))
+	}
+	// The apps still know what those are, and the folders on disk are gone.
+	films, err := at.radarr.Files(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	episodes, err := at.sonarr.Files(t.Context(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range append(films, episodes...) {
+		// The sample is 480p, and an app that takes it by itself finds that out.
+		if !strings.HasPrefix(f.Quality.Quality.Name, "Bluray-") || !strings.HasPrefix(f.Group, "G") || strings.Contains(f.Path, "BluRay") {
+			t.Errorf("%s is down as %s by %q", f.Path, f.Quality.Quality.Name, f.Group)
+		}
+	}
+	label := films[0].Label("/x/Test Movie (2020) (1080p BluRay x265 Ghost) [QxR].mkv")
+	label.Group, label.Edition = "QxR", "Extended"
+	if err := at.radarr.Relabel(t.Context(), map[int]arr.Label{films[0].ID: label}); err != nil {
+		t.Error(err)
+	}
+	if films, err = at.radarr.Files(t.Context(), 1); err != nil || label.Lost(films[0]) || films[0].Name != "Test.Movie.(2020).(1080p.BluRay.x265.Ghost).[QxR]" {
+		t.Errorf("the film is now %+v: %v", films, err)
+	}
+	for _, folder := range []string{filepath.Join(keptFilms, "Test Movie"), filepath.Join(keptShows, "Long Show")} {
+		if _, err := os.Stat(folder); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", folder, err)
+		}
+	}
+	for _, c := range []*arr.Client{&at.radarr.Client, &at.sonarr.Client} {
+		if on, err := c.SweepsFolders(t.Context()); on || err != nil {
+			t.Errorf("it goes on deleting folders: %t, %v", on, err)
+		}
 	}
 	if got := r.fakes.has(); !slices.Equal(got, []string{hash(0x30), hash(0x31)}) {
 		t.Errorf("the client has %v", got)

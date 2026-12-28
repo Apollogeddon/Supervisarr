@@ -100,7 +100,7 @@ A download of a title you keep that is slow or stuck has **Swap it** next to it.
 The heart is filled on the page of a title that is in your permanent library, or on its way there. If you stream your titles, press it again to stream this one instead. It asks first, and says how much space that frees.
 
 - **Nothing is there for good yet:** the title stays the stream that it was, and its download is called off.
-- **You have it on disk:** supervisarr looks for a stream of everything you have, by the same rules as always. It then puts the title on your Plex watchlist, gets the stream, and deletes the files on disk only once that is in place. If there is no good stream, or it doesn't work, everything goes back to how it was and the page says why.
+- **You have it on disk:** supervisarr looks for a stream of everything you have, by the same rules as always. It then puts the title on your Plex watchlist, gets the stream, and deletes the files on disk only once that is in place. The empty folder goes too, and Plex forgets the old files if they are the only ones that it misses in that library. If there is no good stream, or it doesn't work, everything goes back to how it was and the page says why, such as too few people sharing it.
 
 The page shows how far it is. Press **Keep it** meanwhile to have it stay after all, until the old files are being deleted. Episodes you deleted or never had aren't fetched, unless you ask for them.
 

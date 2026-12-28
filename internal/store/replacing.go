@@ -86,14 +86,16 @@ type Moving struct {
 	Quality arr.Quality
 	// Languages are as the app wants them back.
 	Languages json.RawMessage
-	State     string
-	Why       string
-	Command   int
-	At        time.Time // of the latest try
-	Tries     int
-	Went      bool      // the old file is gone, along with that of another episode in it
-	Took      bool      // the app did take the new copy, and the user deleted that
-	Last      time.Time // when the app had last imported it from the download that it's now told to take
+	// Label is all that the app knew of the release, once this is a stream in its place.
+	Label   arr.Label
+	State   string
+	Why     string
+	Command int
+	At      time.Time // of the latest try
+	Tries   int
+	Went    bool      // the old file is gone, along with that of another episode in it
+	Took    bool      // the app did take the new copy, and the user deleted that
+	Last    time.Time // when the app had last imported it from the download that it's now told to take
 }
 
 // Over reports whether nothing more happens to it.

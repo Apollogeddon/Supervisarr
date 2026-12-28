@@ -229,7 +229,7 @@ func haveNow(h supervisor.Held) string {
 }
 
 func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
-	out := copyChoice{ID: c.ID, Size: sizeOf(c.Size()), Against: plainly(c.Against)}
+	out := copyChoice{ID: c.ID, Size: sizeOf(c.Size()), Against: supervisor.Plainly(c.Against)}
 	replaces := c.Replaces()
 	if o.Kind != "movie" {
 		out.Does, out.Says = "Replaces "+placeNames(replaces, o.Have), becomes(o, c)
@@ -455,48 +455,6 @@ func languages(raw json.RawMessage) string {
 		return fmt.Sprintf("%s and %d other languages", names[0], len(names)-1)
 	}
 	return and(names)
-}
-
-var markedDown = regexp.MustCompile(`^Custom Formats (.+) have score `)
-
-// plainly puts the rules that a release breaks in words, or as the apps say it.
-func plainly(against []string) string {
-	var out []string
-	for _, why := range against {
-		lower := strings.ToLower(why)
-		has := func(any ...string) bool {
-			return slices.ContainsFunc(any, func(s string) bool { return strings.Contains(lower, s) })
-		}
-		say := strings.TrimSuffix(why, ".")
-		switch m := markedDown.FindStringSubmatch(why); {
-		case m != nil && m[1] != "[]":
-			say = "Marked down by your profile: " + strings.Trim(m[1], "[]")
-		case has("custom format", "minimum score"):
-			say = "Your profile scores it too low"
-		case has("too big", "larger than maximum", "maximum size", "maximum allowed"):
-			say = "Bigger than your settings allow"
-		case has("smaller than minimum", "too small", "minimum allowed", "minimum size"):
-			say = "Smaller than your settings allow"
-		case has("seeder"):
-			say = "Too few people share it"
-		case has("not wanted in profile", "is not wanted", "not wanted"):
-			say = "Not one of the qualities you use"
-		case has("language", "is wanted, but found"):
-			say = "Not in the language you use"
-		case has("blocklist", "blacklist"):
-			say = "On the blocklist, as it failed before or was turned down"
-		case has("too recently", "minimum age", "waiting"):
-			say = "Very new, and your settings wait for others"
-		case has("must contain", "should not contain", "contains one or more", "does not contain"):
-			say = "Your release filters leave it out"
-		case has("disk space", "free space"):
-			say = "Not enough free space for it"
-		}
-		if !slices.Contains(out, say) {
-			out = append(out, say)
-		}
-	}
-	return strings.Join(out[:min(len(out), 2)], ". ")
 }
 
 // runs lists numbers with those in a row together, such as "1 to 3 and 5".

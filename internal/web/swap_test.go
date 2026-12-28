@@ -268,7 +268,7 @@ func TestSaysWhatACopyIs(t *testing.T) {
 		"30.1 GB is larger than maximum allowed 20 GB (for 100min)": "Bigger than your settings allow", "Not enough seeders: 0. Minimum seeders: 1": "Too few people share it",
 		"English is wanted, but found French": "Not in the language you use", "Something new.": "Something new",
 	} {
-		if got := plainly([]string{why}); got != want {
+		if got := supervisor.Plainly([]string{why}); got != want {
 			t.Errorf("%s: %q", why, got)
 		}
 	}

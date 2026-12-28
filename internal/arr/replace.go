@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -313,6 +314,61 @@ type HeldFile struct {
 	Name  string `json:"sceneName"`
 	Group string `json:"releaseGroup"`
 	Path  string `json:"relativePath"` // within the title's folder
+	// Edition is of a film, such as Extended.
+	Edition string `json:"edition"`
+}
+
+// Label is what an app knows of the release that a file is from, and can't tell from the file itself.
+type Label struct {
+	Quality   Quality         `json:"quality"`
+	Languages json.RawMessage `json:"languages,omitempty"`
+	Name      string          `json:"sceneName,omitempty"`
+	Group     string          `json:"releaseGroup,omitempty"`
+	Edition   string          `json:"edition,omitempty"`
+}
+
+// Label returns that of a file. dropped is where the download had it, or "": the apps go by that name when the
+// release had none that they keep.
+func (f HeldFile) Label(dropped string) Label {
+	l := Label{Quality: f.Quality, Languages: f.Languages, Name: f.Name, Group: f.Group, Edition: f.Edition}
+	if l.Name == "" && dropped != "" {
+		name := dropped[strings.LastIndexAny(dropped, `/\`)+1:]
+		// They only take a name without spaces.
+		l.Name = strings.Join(strings.Fields(strings.TrimSuffix(name, path.Ext(name))), ".")
+	}
+	return l
+}
+
+// Lost reports whether a file no longer has its label.
+func (l Label) Lost(f HeldFile) bool {
+	same := func(a, b any) bool {
+		one, _ := json.Marshal(a)
+		two, _ := json.Marshal(b)
+		return string(one) == string(two)
+	}
+	return l.Quality.Quality.Name != "" && (!same(l.Quality, f.Quality) || !same(l.Languages, f.Languages) || l.Group != f.Group || l.Edition != f.Edition)
+}
+
+func (c *Client) relabel(ctx context.Context, kind string, labels map[int]Label) error {
+	type one struct {
+		ID int `json:"id"`
+		Label
+	}
+	var all []one
+	for id, l := range labels {
+		all = append(all, one{id, l})
+	}
+	return c.do(ctx, callTimeout, http.MethodPut, kind+"/bulk", nil, all, nil)
+}
+
+// Relabel gives files of movies their labels back, by the ID of each.
+func (r *Radarr) Relabel(ctx context.Context, labels map[int]Label) error {
+	return r.relabel(ctx, "moviefile", labels)
+}
+
+// Relabel gives files of shows their labels back, by the ID of each.
+func (s *Sonarr) Relabel(ctx context.Context, labels map[int]Label) error {
+	return s.relabel(ctx, "episodefile", labels)
 }
 
 // Files returns the files of a movie.

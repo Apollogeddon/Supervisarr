@@ -315,6 +315,15 @@ func (m *mover) part(ctx context.Context, p *store.Part) error {
 		p.Hash = m.grabbedAs(p, o)
 		m.streamGrabbed(ctx, m.swap.Kind, m.swap.ID, p.Hash, 1)
 	}
+	// An app that imports it by itself has a file for a moment before it says what that is from.
+	for try := 0; try < 10 && slices.ContainsFunc(p.Moving, func(u store.Moving) bool { return replacedOtherwise(p, u, o) }); try++ {
+		if err := m.sleep(ctx, time.Second); err != nil {
+			return err
+		}
+		if o, err = m.copiesOf(ctx, m.swap.Kind, m.swap.ID); err != nil {
+			return err
+		}
+	}
 	for i := range p.Moving {
 		if err := m.look(ctx, p, &p.Moving[i], o); err != nil {
 			return err
@@ -352,6 +361,13 @@ func (m *mover) part(ctx context.Context, p *store.Part) error {
 		return m.end(ctx, p, o)
 	}
 	return nil
+}
+
+// replacedOtherwise reports whether an episode or film has another file than before, and not from the swap.
+func replacedOtherwise(p *store.Part, u store.Moving, o copies) bool {
+	h, _ := o.of(u.Episode)
+	waits := u.Over() || u.State == store.Importing || u.State == store.Restoring || p.Hash == ""
+	return !waits && h.file != 0 && u.File != 0 && h.file != u.File && !strings.EqualFold(h.from.Hash, p.Hash)
 }
 
 // look sees what the app has now of an episode or film.
@@ -511,7 +527,11 @@ func (s *Supervisor) searchFor(ctx context.Context, kind string, id, season, epi
 	case episode != 0:
 		return s.sonarr.SearchEpisode(ctx, episode)
 	}
-	return s.sonarr.SearchSeason(ctx, id, season)
+	found, err := s.sonarr.SearchSeason(ctx, id, season)
+	if err != nil {
+		return nil, err
+	}
+	return s.readAgain(ctx, id, found), nil
 }
 
 // mayHaveGrabbed reports whether an app could have grabbed a release all the same, as its answer was lost.
