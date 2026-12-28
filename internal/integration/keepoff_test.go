@@ -82,7 +82,7 @@ func streamsKept(t *testing.T, streams string) {
 	}
 	waitFor(t, r.radarr, "the film", func() bool { return at.film(1) == hash(0x20) })
 	waitFor(t, r.sonarr, "the season", func() bool { return strings.HasPrefix(at.seasons(), "21") })
-	r.fakes.streamsAll(t, hash(0x20), hash(0x21))
+	r.fakes.wasTold(t, false, hash(0x20), hash(0x21))
 	r.fakes.takeGrabs()
 	onDisk := func(root string) int {
 		found := 0
@@ -164,7 +164,7 @@ func streamsKept(t *testing.T, streams string) {
 	if got := r.fakes.has(); !slices.Equal(got, []string{hash(0x30), hash(0x31)}) {
 		t.Errorf("the client has %v", got)
 	}
-	r.fakes.streamsAll(t, hash(0x30), hash(0x31))
+	r.fakes.wasTold(t, true, hash(0x30), hash(0x31))
 	if len(r.fakes.watchlist) != 2 {
 		t.Errorf("the watchlist has %v", r.fakes.watchlist)
 	}

@@ -352,13 +352,20 @@ func TestAsksTheClientNothingWithoutADownload(t *testing.T) {
 // The stream of a title that Keep is turned off for is one, and the copy on disk that it replaces isn't.
 func TestStreamsWhatWasKeptWithOneClient(t *testing.T) {
 	t.Parallel()
-	d := newDisked(t, true, false, map[int]string{0: "old"}, func(c *config.Config) { c.Torrent.StreamFolder = streamsAt })
-	d.client.streamsFrom = streamsAt
-	d.finds("new", 50, nil)
-	d.gets("new", 0.5)
-	d.turnOff(t)
-	for range 20 {
-		d.goOn(time.Minute)
+	for _, restart := range []bool{false, true} {
+		d := newDisked(t, true, false, map[int]string{0: "old"}, func(c *config.Config) { c.Torrent.StreamFolder = streamsAt })
+		d.client.streamsFrom = streamsAt
+		d.finds("new", 50, nil)
+		d.gets("new", 0.5)
+		d.turnOff(t)
+		for range 40 {
+			if restart {
+				d.restarts() // before every look, none of which is a pass
+			}
+			d.Swaps(t.Context())
+			d.clock = d.clock.Add(SwapEvery)
+		}
+		equal(t, "grabbed", d.grabs, []string{"new"})
+		equal(t, "moved", d.client.places, toStreams("new"))
 	}
-	equal(t, "moved", d.client.places, toStreams("new"))
 }

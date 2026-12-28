@@ -45,12 +45,17 @@ func (f torrentFile) hasAny(episodes map[int]bool) bool {
 	return slices.ContainsFunc(f.Episodes, func(id int) bool { return episodes[id] })
 }
 
-// at is where the file is for the app that sees its download at folder.
+// at is where the file is for the app that sees its download at folder, which can be the file itself: qBittorrent says
+// so of a torrent with one file, also when that is in a folder.
 func (f torrentFile) at(folder string) string {
-	if name := path.Base(folder); f.Name == name {
-		return folder // the whole download
-	} else if strings.HasPrefix(f.Name, name+"/") {
+	name := path.Base(folder)
+	switch {
+	case f.Name == name || strings.HasSuffix(folder, "/"+f.Name):
+		return folder
+	case strings.HasPrefix(f.Name, name+"/"):
 		return path.Join(path.Dir(folder), f.Name)
+	case path.Base(f.Name) == name:
+		return folder // of a client that leaves out the torrent's own folder
 	}
 	return path.Join(folder, f.Name) // of a client that leaves out the torrent's own folder
 }

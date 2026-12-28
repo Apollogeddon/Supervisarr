@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/qbit"
 )
 
 // fakeTorrents is a torrent client with one torrent, whose hash is abc.
@@ -507,5 +508,23 @@ func TestTakesAPackAgainOnceItsTorrentIsGone(t *testing.T) {
 			h.pass(t)
 			equal(t, "grabs", s.grabs, tt.want)
 		})
+	}
+}
+
+func TestFindsAFileOfADownload(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, seen, want string }{
+		{"Film.mkv", "/dl/Film.mkv", "/dl/Film.mkv"},
+		{"Film/Film.mkv", "/dl/Film", "/dl/Film/Film.mkv"},
+		{"Film/Film.mkv", "/dl/Film/Film.mkv", "/dl/Film/Film.mkv"},
+		{"Film/sub/Film.mkv", "/dl/Film/sub/Film.mkv", "/dl/Film/sub/Film.mkv"},
+		{"Film.mkv/Film.mkv", "/dl/Film.mkv", "/dl/Film.mkv/Film.mkv"},
+		{"Film.mkv/Film.mkv", "/dl/Film.mkv/Film.mkv", "/dl/Film.mkv/Film.mkv"},
+		{"Film/Film.mkv", "/dl/Film.mkv", "/dl/Film.mkv"},
+		{"Show/S01/E01.mkv", "/dl/renamed", "/dl/renamed/Show/S01/E01.mkv"},
+	} {
+		if got := (torrentFile{File: qbit.File{Name: tt.name}}).at(tt.seen); got != tt.want {
+			t.Errorf("%s in %s is at %s, want %s", tt.name, tt.seen, got, tt.want)
+		}
 	}
 }
