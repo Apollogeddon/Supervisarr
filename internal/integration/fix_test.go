@@ -145,4 +145,21 @@ func TestFixesDownloadsInRealSonarr(t *testing.T) {
 	if grabs := r.fakes.takeGrabs(); len(grabs) != 1 {
 		t.Errorf("grabbed %v", grabs)
 	}
+
+	// Another copy of a season that is there already is matched as well, and takes its place.
+	arrives(4, 2)
+	clear(picks)
+	for i, f := range refused(4).Files {
+		if !slices.Equal(f.For, []int{14 + i}) {
+			t.Errorf("%s of the second copy is suggested for %v", f.Name, f.For)
+		}
+		picks[f.ID] = f.For
+	}
+	if err := s.MatchFiles(ctx, "series", hash(4), 0, picks); err != nil {
+		t.Fatal(err)
+	}
+	gone(4)
+	if n := r.sonarr.count(t, `SELECT COUNT(*) FROM "Episodes" e JOIN "EpisodeFiles" f ON f."Id" = e."EpisodeFileId" WHERE e."Id" IN (14, 15, 16) AND f."OriginalFilePath" LIKE '%G04%'`); n != 3 {
+		t.Errorf("%d episodes are from the second copy", n)
+	}
 }
