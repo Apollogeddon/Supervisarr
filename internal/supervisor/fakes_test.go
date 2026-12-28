@@ -49,6 +49,8 @@ type fakeArr struct {
 	onDelete func() // of a file or download
 	onGrab   func(guid string)
 	sweeps   bool            // it deletes the folders that it empties
+	terms    []obj           // its rules for words in names
+	blocked  []obj           // its blocklist
 	labels   []obj           // what it was told of files
 	onSend   func(body obj)  // a release to grab
 	onImport func(file obj)  // by hand
@@ -182,6 +184,11 @@ func (f *fakeArr) serve(t *testing.T) string {
 		return obj{"totalRecords": len(out), "records": out}
 	})
 	reply("delayprofile", func(*http.Request) any { return append([]obj{}, f.delays...) })
+	reply("releaseprofile", func(*http.Request) any { return append([]obj{}, f.terms...) })
+	reply("blocklist", func(*http.Request) any { return obj{"records": f.blocked} })
+	reply("qualitydefinition", func(*http.Request) any {
+		return []obj{{"quality": obj{"id": 3}, "minSize": 1, "maxSize": 100}, {"quality": obj{"id": 7}}}
+	})
 	reply("qualityprofile", func(*http.Request) any {
 		return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default", "cutoff": 3, "cutoffFormatScore": 150, "formatItems": append(slices.Clone(f.extra), obj{"format": 5, "score": 100}, obj{"format": 6, "score": 60}, obj{"format": 7, "score": 10}), "items": []obj{
 			{"allowed": true, "quality": obj{"id": 7}},

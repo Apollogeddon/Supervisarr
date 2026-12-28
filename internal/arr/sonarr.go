@@ -48,6 +48,8 @@ type Episode struct {
 	Season int    `json:"seasonNumber"`
 	Number int    `json:"episodeNumber"`
 	Title  string `json:"title"`
+	// Runtime is in minutes, or 0 when only the show has one.
+	Runtime int `json:"runtime"`
 	// Overview is what happens in it, or "".
 	Overview string `json:"overview"`
 	HasFile  bool   `json:"hasFile"`

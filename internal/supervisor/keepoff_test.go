@@ -497,20 +497,46 @@ func TestSaysAgainWhatTheFilesAre(t *testing.T) {
 	}
 }
 
+// It stopped while the setting was on, and the title isn't live when it starts again.
+func TestPutsTheSettingForFoldersBackAnyway(t *testing.T) {
+	t.Parallel()
+	d := newDisked(t, false, true, map[int]string{101: "old"}, nil)
+	d.finds("new", 50, nil)
+	d.turnOff(t)
+	offs, err := d.store.KeepOffs(t.Context())
+	if err != nil || len(offs) != 1 {
+		t.Fatal(offs, err)
+	}
+	for key, k := range offs {
+		k.Sweeping = true
+		if err := d.store.SetKeepOff(t.Context(), key, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.sweeps, d.cfg.DryRun = true, true
+	d.Swaps(t.Context())
+	if d.sweeps || len(d.grabs) != 0 {
+		t.Errorf("deletes folders %t, grabbed %v", d.sweeps, d.grabs)
+	}
+}
+
 func TestPlexForgetsTheFilesThatWereOnDisk(t *testing.T) {
 	t.Parallel()
 	gone := func(file string) obj {
 		return obj{"deletedAt": 5, "Media": []obj{{"Part": []obj{{"file": file}}}}}
 	}
 	there := obj{"Media": []obj{{"Part": []obj{{"file": keptIn + "Another/x.mkv"}}}}}
+	unseen := []obj{there, {"Media": []obj{{"Part": []obj{{"file": keptIn + "Signal Hill/101.mkv"}}}}}}
 	ours := []obj{gone(keptIn + "Signal Hill/101.mkv"), {"Media": []obj{{"deletedAt": 5, "Part": []obj{{"file": keptIn + "Signal Hill/102.mkv"}}}}}, there}
 	for name, tt := range map[string]struct {
 		trash, later []obj
 		empties      int
 	}{
 		"at once":           {ours, nil, 1},
-		"later":             {[]obj{there}, ours, 1},
-		"never":             {[]obj{there}, []obj{there}, 0},
+		"later":             {unseen, ours, 1},
+		"never":             {unseen, unseen, 0},
+		"by itself":         {unseen, []obj{there}, 0},
+		"not listed":        {[]obj{there}, nil, 0},
 		"not with another":  {append([]obj{gone(keptIn + "Signal Hill Two/1.mkv")}, ours...), nil, 0},
 		"not what it hides": {append([]obj{{"deletedAt": 5}}, ours...), nil, 0},
 	} {

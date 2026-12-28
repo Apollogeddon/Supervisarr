@@ -27,8 +27,8 @@ func TestTrash(t *testing.T) {
 	c := New(srv.URL, "token")
 	for kind, want := range map[string]string{Movie: "1", Show: "4"} {
 		asked = nil
-		got, err := c.Trash(t.Context(), Library{Key: "3", Type: kind})
-		if err != nil || !slices.Equal(got, []string{"/gone", "/gone too", "/other version", ""}) {
+		there, got, err := c.Files(t.Context(), Library{Key: "3", Type: kind})
+		if err != nil || !slices.Equal(there, []string{"/here", "/kept"}) || !slices.Equal(got, []string{"/gone", "/gone too", "/other version", ""}) {
 			t.Errorf("%s: %q, %v", kind, got, err)
 		}
 		if !slices.Equal(asked, []string{"GET /library/sections/3/all?type=" + want}) {
@@ -47,7 +47,7 @@ func TestTrash(t *testing.T) {
 		t.Errorf("asked %q", asked)
 	}
 	broken = true
-	if _, err := c.Trash(t.Context(), l); err == nil || c.Scan(t.Context(), l, "/a") == nil || c.EmptyTrash(t.Context(), l) == nil {
+	if _, _, err := c.Files(t.Context(), l); err == nil || c.Scan(t.Context(), l, "/a") == nil || c.EmptyTrash(t.Context(), l) == nil {
 		t.Error("no error from a server that is down")
 	}
 }

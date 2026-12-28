@@ -354,6 +354,15 @@ func (s *Supervisor) keepOffs(ctx context.Context) {
 		return
 	}
 	for key, k := range offs {
+		if k.Sweeping && s.client(k.Kind) != nil {
+			// It stopped halfway. The setting goes back whatever comes of the title, which may not be live any more.
+			o := &turner{s, s.offApp(k.Kind), s.client(k.Kind), key, k, offTitle{}}
+			if err := o.sweep(ctx, false); err != nil {
+				s.log.Warn("could not put back whether empty folders are deleted, trying again soon", "title", k.Title, "err", err)
+				continue
+			}
+			k = o.k
+		}
 		ctx := s.forID(ctx, k.Kind, k.Known, k.Title)
 		if ctx.Err() != nil || s.dry(ctx) || key != s.offKey(ctx, k.Kind, k.ID) || s.client(k.Kind) == nil {
 			continue // it goes on when the title is live again
@@ -419,9 +428,6 @@ func (o *turner) read(ctx context.Context) (err error) {
 }
 
 func (o *turner) step(ctx context.Context) error {
-	if err := o.sweep(ctx, false); err != nil { // after a restart halfway
-		return err
-	}
 	if !o.k.Ended.IsZero() {
 		if err := o.tidy(ctx, &o.k.Drop, false); err != nil {
 			return err
@@ -1264,7 +1270,7 @@ func (o *turner) forgetFiles(ctx context.Context) (bool, error) {
 		if l.Type != plexTypeOf(o.k.Kind) || !l.Shows(o.k.Root) {
 			continue
 		}
-		gone, err := server.Trash(ctx, l)
+		there, gone, err := server.Files(ctx, l)
 		if err != nil {
 			return false, err
 		}
@@ -1275,13 +1281,15 @@ func (o *turner) forgetFiles(ctx context.Context) (bool, error) {
 			}
 		}
 		switch {
-		case ours == 0: // it hasn't noticed yet
+		case slices.ContainsFunc(there, func(file string) bool { return under(o.k.Folder, file) }): // it hasn't noticed yet
 			done = false
-			if o.k.Tried.Equal(time.Time{}) {
+			if !o.k.Scanned {
 				if err := server.Scan(ctx, l, o.k.Folder); err != nil {
 					return false, err
 				}
+				o.k.Scanned = true
 			}
+		case ours == 0: // it forgot them by itself
 		case ours < len(gone):
 			o.log.Info("Plex goes on listing the old files of a title, as it misses files of others too. Empty the library's trash in Plex once those can go", "title", o.k.Title, "library", l.Title, "others", len(gone)-ours)
 		default:

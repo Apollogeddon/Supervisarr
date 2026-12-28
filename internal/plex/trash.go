@@ -15,8 +15,9 @@ func (c *Client) Scan(ctx context.Context, l Library, folder string) error {
 	return res.Body.Close()
 }
 
-// Trash returns the files that a library still lists but couldn't find. Emptying the trash forgets all of them.
-func (c *Client) Trash(ctx context.Context, l Library) ([]string, error) {
+// Files returns the files that a library lists, and those of them that it couldn't find. Emptying its trash forgets
+// all of the latter.
+func (c *Client) Files(ctx context.Context, l Library) (there, gone []string, err error) {
 	kind := "1"
 	if l.Type == Show {
 		kind = "4" // its episodes, as a show can lack just some
@@ -35,23 +36,23 @@ func (c *Client) Trash(ctx context.Context, l Library) ([]string, error) {
 		} `json:"MediaContainer"`
 	}
 	if err := c.read(ctx, "/library/sections/"+url.PathEscape(l.Key)+"/all", url.Values{"type": {kind}}, &page); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []string
 	for _, m := range page.MediaContainer.Metadata {
 		for _, one := range m.Media {
+			to := &gone
 			if m.Deleted == 0 && one.Deleted == 0 {
-				continue
+				to = &there
 			}
 			for _, p := range one.Part {
-				out = append(out, p.File)
+				*to = append(*to, p.File)
 			}
 		}
 		if m.Deleted != 0 && len(m.Media) == 0 {
-			out = append(out, "") // it can't be told what that was
+			gone = append(gone, "") // it can't be told what that was
 		}
 	}
-	return out, nil
+	return there, gone, nil
 }
 
 // EmptyTrash has a library forget the files that it couldn't find.

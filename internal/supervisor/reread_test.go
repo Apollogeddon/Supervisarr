@@ -2,8 +2,12 @@ package supervisor
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 )
 
 const unidentified = "Unable to identify correct episode(s) using release name and scene mappings"
@@ -28,36 +32,64 @@ func TestReadsNamesThatSonarrCant(t *testing.T) {
 		names                  map[string]obj
 		grabbed                bool
 		why                    string
+		size                   int // in MB
+		terms                  []obj
 	}{
 		"by its first part": {
-			"[Grp] Signal Hill S01+OVA | Hugel (Seasons 1 + Specials)", "", unidentified, map[string]obj{"[Grp] Signal Hill S01+OVA": is(1, 3, 0, 101, 102)}, true, "",
+			"[Grp] Signal Hill S01+OVA | Hugel (Seasons 1 + Specials)", "", unidentified, map[string]obj{"[Grp] Signal Hill S01+OVA": is(1, 3, 0, 101, 102)}, true, "", 0, nil,
 		},
 		"by the name of its folder": {
 			"[Grp] The_Old.Name S01 [1080p]", "The Old Name (2016) {tvdb-2}", "Unknown Series",
 			map[string]obj{"[Grp] The_Old.Name S01 [1080p]": unknown("The Old Name"), "[Grp] Signal Hill S01 [1080p]": is(1, 3, 0, 101, 102)},
-			true, "",
+			true, "", 0, nil,
 		},
 		"by another name that it gives": {
-			"[Grp] Hugel S01 | Signal Hill", "", "Unknown Series", map[string]obj{"[Grp] Hugel S01": unknown("Hugel"), "[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)}, true, "",
+			"[Grp] Hugel S01 | Signal Hill", "", "Unknown Series", map[string]obj{"[Grp] Hugel S01": unknown("Hugel"), "[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)}, true, "", 0, nil,
 		},
 		"another show": {
-			"[Grp] Signal Hill Two S01", "", "Unknown Series", map[string]obj{"[Grp] Signal Hill Two S01": unknown("Signal Hill Two"), "[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)}, false, whyNoStream,
+			"[Grp] Signal Hill Two S01", "", "Unknown Series", map[string]obj{"[Grp] Signal Hill Two S01": unknown("Signal Hill Two"), "[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)}, false, whyNoStream, 0, nil,
 		},
 		"a show that Sonarr has too": {
-			"[Grp] Hugel S01 | Signal Hill", "", unidentified, map[string]obj{"[Grp] Hugel S01": is(2, 3, 0, 901)}, false, whyNoStream,
+			"[Grp] Hugel S01 | Signal Hill", "", unidentified, map[string]obj{"[Grp] Hugel S01": is(2, 3, 0, 901)}, false, whyNoStream, 0, nil,
 		},
-		"still not": {"[Grp] Signal Hill Batch", "", unidentified, nil, false, whyNoStream},
+		"still not": {"[Grp] Signal Hill Batch", "", unidentified, nil, false, whyNoStream, 0, nil},
 		"a bad quality": {
 			"[Grp] Signal Hill S01 | Hugel", "", unidentified,
 			map[string]obj{"[Grp] Signal Hill S01": is(1, 1, 0, 101, 102)},
 			false,
-			"The best stream was turned down: not one of the qualities you use. Try again another day.",
+			"The best stream was turned down: not one of the qualities you use. Try again another day.", 0, nil,
+		},
+		"what the rest of the name says": {
+			"[Grp] Signal Hill S01 | Doblado", "", unidentified,
+			map[string]obj{"[Grp] Signal Hill S01": is(1, 3, 0, 101, 102), "[Grp] Signal Hill S01 | Doblado": is(1, 3, -5)},
+			false, "The best stream was turned down: marked down by your profile: Odd. Try again another day.", 0, nil,
+		},
+		"a blocked one": {
+			"Blocked | Signal Hill", "", unidentified,
+			map[string]obj{"Blocked": is(1, 3, 0, 101, 102)},
+			false,
+			"The best stream was turned down: on the blocklist, as it failed before or was turned down. Try again another day.", 0, nil,
+		},
+		"too big": {
+			"[Grp] Signal Hill S01 | Hugel", "", unidentified,
+			map[string]obj{"[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)},
+			false,
+			"The best stream was turned down: bigger than your settings allow. Try again another day.", 4100, nil,
+		},
+		"as big as can be": {
+			"[Grp] Signal Hill S01 | Hugel", "", unidentified, map[string]obj{"[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)}, true, "", 3900, nil,
+		},
+		"rules for words": {
+			"[Grp] Signal Hill S01 | Hugel", "", unidentified,
+			map[string]obj{"[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)},
+			false, whyNoStream, 0,
+			[]obj{{"enabled": false, "ignored": []string{"x"}}, {"enabled": true, "required": []string{}, "ignored": []string{"x"}}},
 		},
 		"a bad score": {
 			"[Grp] Signal Hill S01 | Hugel", "", unidentified,
 			map[string]obj{"[Grp] Signal Hill S01": is(1, 3, -1, 101, 102)},
 			false,
-			"The best stream was turned down: marked down by your profile: Odd. Try again another day.",
+			"The best stream was turned down: marked down by your profile: Odd. Try again another day.", 0, nil,
 		},
 	} {
 		d := newDisked(t, false, true, map[int]string{101: "old", 102: "old"}, nil)
@@ -70,8 +102,17 @@ func TestReadsNamesThatSonarrCant(t *testing.T) {
 		}
 		d.finds("new", 50, nil)
 		d.season = []obj{{"guid": "new", "indexerId": 1, "title": tt.title, "seeders": 50, "infoHash": "new", "protocol": "torrent", "rejections": []string{tt.against}}}
+		_, rest, more := strings.Cut(tt.title, " | ")
 		for k, v := range tt.names {
 			d.names[k] = v
+			if whole := k + " | " + rest; more && tt.names[whole] == nil {
+				d.names[whole] = v
+			}
+		}
+		d.terms, d.blocked = tt.terms, []obj{{"seriesId": 2, "sourceTitle": tt.title}, {"seriesId": 1, "sourceTitle": "Blocked | Signal Hill"}}
+		d.titles[0]["runtime"] = 20
+		if tt.size != 0 {
+			d.season[0]["size"] = tt.size << 20
 		}
 		d.gets("new", 0.5)
 		var sent obj
@@ -90,6 +131,27 @@ func TestReadsNamesThatSonarrCant(t *testing.T) {
 		}
 		if off := d.offOf(t); off == nil || off.Why != tt.why {
 			t.Errorf("%s: says %+v", name, off)
+		}
+	}
+}
+
+func TestNamesOfAShow(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		title, folder string
+		want          []string
+	}{
+		{"Signal Hill", "/tv/Signal Hill", []string{"signalhill"}},
+		{"Signal Hill", "/tv/Signal Hill (2003) {tvdb-1}", []string{"signalhill", "signalhill2003"}},
+		{"Signal Hill (US)", "/tv/Signal Hill (US)", []string{"signalhillus"}},
+		{"Signal Hill (2003)", "/tv/Signal Hill", []string{"signalhill2003"}},
+		{"Signal Hill", `D:\tv\The Old Name (2016) [tvdbid-2]`, []string{"signalhill", "theoldname", "theoldname2016"}},
+		{"Signal Hill", "", []string{"signalhill"}},
+	} {
+		got := namesOf(arr.Series{Details: arr.Details{Title: tt.title}, Path: tt.folder})
+		slices.Sort(got)
+		if got = slices.Compact(got); !slices.Equal(got, tt.want) {
+			t.Errorf("%s in %s goes by %q, want %q", tt.title, tt.folder, got, tt.want)
 		}
 	}
 }

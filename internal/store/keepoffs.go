@@ -68,6 +68,7 @@ type KeepOff struct {
 	Remains                  bool   // some of the files on disk could not be deleted
 	Sweeping                 bool   // the app deletes empty folders only for now
 	Trash                    bool   // Plex may still list the files that were on disk
+	Scanned                  bool   // it was asked to look for them
 }
 
 // LeftFile is a file on disk that goes once there's a stream in its place.
