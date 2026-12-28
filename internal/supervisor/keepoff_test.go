@@ -513,7 +513,7 @@ func TestPutsTheSettingForFoldersBackAnyway(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d.sweeps, d.cfg.DryRun = true, true
+	d.sweeps, d.cfg.Watchlist.Only = true, []string{"another title"}
 	d.Swaps(t.Context())
 	if d.sweeps || len(d.grabs) != 0 {
 		t.Errorf("deletes folders %t, grabbed %v", d.sweeps, d.grabs)

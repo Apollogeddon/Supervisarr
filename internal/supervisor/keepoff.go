@@ -354,8 +354,9 @@ func (s *Supervisor) keepOffs(ctx context.Context) {
 		return
 	}
 	for key, k := range offs {
-		if k.Sweeping && s.client(k.Kind) != nil {
+		if k.Sweeping && s.client(k.Kind) != nil && !s.cfg.DryRun {
 			// It stopped halfway. The setting goes back whatever comes of the title, which may not be live any more.
+			ctx := serverWide(ctx)
 			o := &turner{s, s.offApp(k.Kind), s.client(k.Kind), key, k, offTitle{}}
 			if err := o.sweep(ctx, false); err != nil {
 				s.log.Warn("could not put back whether empty folders are deleted, trying again soon", "title", k.Title, "err", err)
