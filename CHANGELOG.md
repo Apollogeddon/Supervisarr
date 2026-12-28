@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.28.0](https://github.com/Apollogeddon/supervisarr/compare/v0.27.0...v0.28.0) (2026-12-28)
+
+
+### Features
+
+* show the languages of a title, and what another copy adds or loses ([#86](https://github.com/Apollogeddon/supervisarr/issues/86)) ([3f30b85](https://github.com/Apollogeddon/supervisarr/commit/3f30b8521cff0bc054641f470c7cf958d069690c))
+
+## [0.27.0](https://github.com/Apollogeddon/supervisarr/compare/v0.26.1...v0.27.0) (2026-12-28)
+
+
+### Features
+
+* set the quality rules in Radarr and Sonarr ([#85](https://github.com/Apollogeddon/supervisarr/issues/85)) ([0d21159](https://github.com/Apollogeddon/supervisarr/commit/0d211596d8329be9dcaf4ac8a4ff1ceb1c8e6917))
+
+## [0.26.1](https://github.com/Apollogeddon/supervisarr/compare/v0.26.0...v0.26.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* stream with the right client when Keep is turned off ([#83](https://github.com/Apollogeddon/supervisarr/issues/83)) ([b508fc1](https://github.com/Apollogeddon/supervisarr/commit/b508fc1e999de8cd1433699405849701c94db55c))
+
 ## [0.26.0](https://github.com/Apollogeddon/supervisarr/compare/v0.25.0...v0.26.0) (2026-12-28)
 
 
