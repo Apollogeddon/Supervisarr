@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"embed"
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -33,7 +35,28 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "field": newOptions, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"asset": asset, "icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "field": newOptions, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }}).Parse(pagesHTML))
+
+// assetsVersion changes with any of the assets.
+var assetsVersion = func() string {
+	sum := sha256.New()
+	err := fs.WalkDir(assets, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := assets.ReadFile(name)
+		_, _ = fmt.Fprintf(sum, "%s %d ", name, len(b))
+		_, _ = sum.Write(b)
+		return err
+	})
+	if err != nil {
+		panic(err) // they are built in
+	}
+	return fmt.Sprintf("%x", sum.Sum(nil)[:6])
+}()
+
+// asset is the address of an asset. A browser that kept the last release's would show this one's pages with it.
+func asset(name string) string { return "/assets/" + name + "?v=" + assetsVersion }
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages

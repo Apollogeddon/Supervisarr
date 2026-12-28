@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{.}} · supervisarr</title>
-<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/icon-180.png">
-<link rel="manifest" href="/assets/manifest.json">
-<link rel="stylesheet" href="/assets/style.css">
-{{if ne . "Log in"}}<script src="/assets/refresh.js" defer></script>
-{{end}}{{if eq . "Logs"}}<script src="/assets/logs.js" defer></script>
+<link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{asset "icon-180.png"}}">
+<link rel="manifest" href="{{asset "manifest.json"}}">
+<link rel="stylesheet" href="{{asset "style.css"}}">
+{{if ne . "Log in"}}<script src="{{asset "refresh.js"}}" defer></script>
+{{end}}{{if eq . "Logs"}}<script src="{{asset "logs.js"}}" defer></script>
 {{end}}</head>{{end}}
 
 {{define "brand"}}<span class="brand-mark">{{icon "clipboard-check"}}</span> supervisarr{{end}}

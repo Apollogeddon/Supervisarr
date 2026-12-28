@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -606,4 +607,21 @@ func (f *fakeSource) KeepFixing(_ context.Context, kind, hash string, pick super
 func (f *fakeSource) RemoveDownload(_ context.Context, kind, hash string, never bool) error {
 	f.calls = append(f.calls, fmt.Sprintf("remove %s %s %v", kind, hash, never))
 	return f.refuse
+}
+
+// Browsers keep an asset for a while, so its address has to change with it.
+func TestAsksForThisReleasesAssets(t *testing.T) {
+	_, page, _ := send(t, &fakeSource{}, get("/logs"))
+	found := regexp.MustCompile(`(?:href|src)="(/assets/[^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(found) < 4 {
+		t.Fatalf("found only %v", found)
+	}
+	for _, f := range found {
+		if !strings.HasSuffix(f[1], "?v="+assetsVersion) {
+			t.Errorf("%s has no version", f[1])
+		}
+		if res, _, _ := send(t, &fakeSource{}, get(f[1])); res.Code != http.StatusOK {
+			t.Errorf("%s is a %d", f[1], res.Code)
+		}
+	}
 }
