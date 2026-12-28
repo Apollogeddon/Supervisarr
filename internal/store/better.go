@@ -20,6 +20,7 @@ type Better struct {
 	Failed bool   // the search went wrong
 	Size   int64  // of what was there, by which it shows when that has changed
 	Rules  string // that they were compared by, for the same
+	Rated  string // how the app rated what was there, for the same
 
 	// Without is the indexers that were switched off at the time, which may have something better.
 	Without []string

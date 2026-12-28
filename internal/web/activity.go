@@ -75,6 +75,7 @@ var said = map[string][2]string{
 	"request":             {"Put %s on your watchlist", "Would put %s on your watchlist"},
 	"remove movie":        {"Let go of %s, as it left your watchlist", "Would let go of %s, as it left your watchlist"},
 	"remove show":         {"Let go of %s, as it left your watchlist", "Would let go of %s, as it left your watchlist"},
+	"label":               {"Told {app} which copy of %s you have", "Would tell {app} which copy of %s you have"},
 	"grab":                {"Started getting %s", "Would get %s"},
 	"wait":                {"Couldn't find %s yet", "Couldn't find %s yet"},
 	"import":              {"Got %s from a download you already had", "Would get %s from a download you already have"},

@@ -223,4 +223,22 @@ func streamsKept(t *testing.T, streams string) {
 	if got := r.fakes.takeGrabs(); len(got) != 0 || at.film(1) != hash(0x30) || at.seasons() != "31 -- -- -- -- --" {
 		t.Errorf("grabbed %v afterwards, with the film from %s and the seasons from %s", got, at.film(1), at.seasons())
 	}
+	// Once the apps have forgotten what the files are, they're told again, from their own history.
+	r.radarr.exec(t, `UPDATE "MovieFiles" SET "SceneName" = NULL, "ReleaseGroup" = NULL, "OriginalFilePath" = NULL`)
+	r.sonarr.exec(t, `UPDATE "EpisodeFiles" SET "SceneName" = NULL, "ReleaseGroup" = NULL, "OriginalFilePath" = NULL`)
+	cfg.BetterCopies = true
+	if err := r.start(t, cfg, dir).Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if films, err = at.radarr.Files(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if episodes, err = at.sonarr.Files(t.Context(), 3); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range append(films, episodes...) {
+		if !strings.Contains(f.Name, ".1080p.BluRay.x265-G") || !strings.HasPrefix(f.Group, "G") || !strings.HasPrefix(f.Quality.Quality.Name, "Bluray-") {
+			t.Errorf("%s is known as %q by %q, %s", f.Path, f.Name, f.Group, f.Quality.Quality.Name)
+		}
+	}
 }

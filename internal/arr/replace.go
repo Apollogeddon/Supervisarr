@@ -242,6 +242,24 @@ func (p Past) Origin(episode int) Origin {
 	return out
 }
 
+// Source is Origin for a file that is there now: it's empty when the latest import was of another.
+func (p Past) Source(episode int, f HeldFile) Origin {
+	var latest historyRecord
+	for _, h := range p.records {
+		if h.EventType == "downloadFolderImported" && (episode == 0 || h.EpisodeID == episode) && !h.Date.Before(latest.Date) {
+			latest = h
+		}
+	}
+	size, err := strconv.ParseInt(latest.Data.Size, 10, 64)
+	if err == nil && size > 0 && size != f.Size || (err != nil || size <= 0) && (f.Path == "" || lastOf(latest.Data.Imported) != lastOf(f.Path)) {
+		return Origin{}
+	}
+	return Origin{Hash: latest.Hash, Path: latest.Data.Dropped, At: latest.Date}
+}
+
+// lastOf returns the last part of a path, which may be of Windows.
+func lastOf(p string) string { return p[strings.LastIndexAny(p, `/\`)+1:] }
+
 // Took returns when an episode, or the movie with 0, was last imported from a download, or the zero time.
 func (p Past) Took(episode int, hash string) time.Time {
 	var out time.Time
@@ -332,12 +350,14 @@ type Label struct {
 func (f HeldFile) Label(dropped string) Label {
 	l := Label{Quality: f.Quality, Languages: f.Languages, Name: f.Name, Group: f.Group, Edition: f.Edition}
 	if l.Name == "" && dropped != "" {
-		name := dropped[strings.LastIndexAny(dropped, `/\`)+1:]
-		// They only take a name without spaces.
-		l.Name = strings.Join(strings.Fields(strings.TrimSuffix(name, path.Ext(name))), ".")
+		name := lastOf(dropped)
+		l.Name = Dotted(strings.TrimSuffix(name, path.Ext(name)))
 	}
 	return l
 }
+
+// Dotted returns the name of a release as the apps take it for a file: without spaces.
+func Dotted(name string) string { return strings.Join(strings.Fields(name), ".") }
 
 // Lost reports whether a file no longer has its label.
 func (l Label) Lost(f HeldFile) bool {
