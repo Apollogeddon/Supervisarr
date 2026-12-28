@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/Apollogeddon/supervisarr/compare/v0.25.0...v0.26.0) (2026-12-28)
+
+
+### Features
+
+* keep the copy you're streaming ([#81](https://github.com/Apollogeddon/supervisarr/issues/81)) ([5da29c9](https://github.com/Apollogeddon/supervisarr/commit/5da29c9d630380d8419f76f1247c21886f34bb28))
+
 ## [0.25.0](https://github.com/Apollogeddon/supervisarr/compare/v0.24.1...v0.25.0) (2026-12-28)
 
 
