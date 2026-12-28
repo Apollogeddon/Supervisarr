@@ -320,7 +320,10 @@
 {{range .More}}<p class="quiet">{{.}}</p>{{end}}
 {{if and .Known (not .Swap) (not .IsKept)}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
 {{with .Swap}}{{with .Text}}<p class="status {{$.Swap.Tone}}">{{.}}</p>{{end}}{{with .Rows}}<ul class="swapping" aria-label="The swap">{{range .}}<li><span>{{.Name}}</span><span class="status {{.Tone}}">{{.Text}}</span></li>{{end}}</ul>{{end}}{{end}}
-{{if and (not .NotLive) (or (and (not .IsKept) (or .CanSearch .Again)) .CanSwap .Swap .Starts .Rest .KeepsIn .Wants .Missing .Followed)}}<div class="title-actions">
+{{with .OffWhy}}<p class="status tone-warn">{{.}}</p>{{end}}
+{{with .Turning}}{{with .Text}}<p class="status tone-wait">{{.}}</p>{{end}}{{with .Steps}}<ol class="steps" aria-label="Making it a stream">{{range .}}<li{{with .Class}} class="{{.}}"{{end}}{{if eq .Class "now"}} aria-current="step"{{end}}>{{if eq .Class "done"}}{{icon "check"}}{{end}}<span>{{.Name}}</span>{{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="{{.Name}}"></progress>{{end}}{{if eq .Class "done"}}<span class="sr-only">, done</span>{{end}}</li>{{end}}</ol>{{end}}
+{{if .Back}}<div class="title-actions"><form method="post" action="/keep/on"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}"><button class="btn btn-secondary keeps" aria-pressed="false">{{icon "heart"}}Keep</button></form></div>{{end}}
+{{else}}{{if and (not .NotLive) (or .Off (and (not .IsKept) (or .CanSearch .Again)) .CanSwap .Swap .Starts .Rest .KeepsIn .Wants .Missing .Followed)}}<div class="title-actions">
 {{if and .CanSearch (not .IsKept)}}<form method="post" action="/search"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-primary"{{with asks "search" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "search"}}Search now</button></form>{{end}}
 {{if and .Again (not .IsKept)}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary"{{with asks "again" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
 {{if .Starts}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="start-from">{{icon "play"}}Start from</button>
@@ -340,7 +343,13 @@
 <form method="post" action="/all"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
 <button class="btn btn-primary">Get all</button></form>
 </div></dialog>{{end}}
-{{if and .KeepsIn (not .Keep)}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="keep">{{icon "heart"}}Keep</button>
+{{with .Off}}<button type="button" class="btn btn-secondary keeps" aria-pressed="true" aria-haspopup="dialog" data-opens="keep-off">{{icon "heart"}}Keep</button>
+<dialog class="modal" id="keep-off" aria-labelledby="keep-off-title"><div class="modal-body">
+<header><h2 id="keep-off-title">Stream {{$.Title}} instead?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<div>{{range .Facts}}<p>{{.}}</p>{{end}}</div>
+<form method="post" action="/keep/off"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}">
+<button class="btn btn-primary">{{icon "play"}}Stream instead</button></form></div></dialog>{{end}}
+{{if and .KeepsIn (not .Keep)}}<button type="button" class="btn btn-secondary keeps" aria-pressed="false" aria-haspopup="dialog" data-opens="keep">{{icon "heart"}}Keep</button>
 <dialog class="modal" id="keep" aria-labelledby="keep-title"><div class="modal-body">
 <header><h2 id="keep-title">Keep {{.Title}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <form method="post" action="/keep"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
@@ -361,7 +370,7 @@
 {{if .Followed}}<form method="post" action="/unfollow"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary"{{with asks "unfollow" .Title (eq .Kind "movie")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "x"}}Stop following</button></form>{{end}}
 {{with .Swap}}{{if and .Button (not $.NotLive)}}<form method="post" action="/swap/stop"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}"><button class="btn btn-secondary"{{with asks .Asks $.Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "x"}}{{.Button}}</button></form>{{end}}{{end}}
 {{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap">{{icon "repeat-2"}}Swap</button>{{end}}
-</div>{{end}}
+</div>{{end}}{{end}}
 {{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
 </div>
 </section>

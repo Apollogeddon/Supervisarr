@@ -67,6 +67,7 @@ type Source interface {
 	KeepLooking(ctx context.Context, kind string, id int, pick supervisor.Picked) error
 	StopSwap(ctx context.Context, kind string, id int) error
 	Keep(ctx context.Context, kind string, id int) error
+	KeepOff(ctx context.Context, kind string, id int) error
 	StartFrom(ctx context.Context, kind string, id, episode int) error
 	GetAll(ctx context.Context, kind string, id, season int) error
 	GetAgain(ctx context.Context, kind string, id int) error
@@ -135,6 +136,8 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("GET /fix/{kind}/{hash}/copies", h.guard.protect(h.offerFix))
 	mux.HandleFunc("POST /fix/{do}", h.guard.protect(h.doFix))
 	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
+	mux.HandleFunc("POST /keep/on", h.guard.protect(h.act(whole(source.Keep), "kept")))
+	mux.HandleFunc("POST /keep/off", h.guard.protect(h.act(whole(source.KeepOff), "stream")))
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(oneOf(source.StartFrom), "start")))
 	mux.HandleFunc("POST /seasons", h.guard.protect(h.act(chosenSeasons(source.SetWants), "seasons")))
 	mux.HandleFunc("POST /unfollow", h.guard.protect(h.act(whole(source.StopFollowing), "unfollow")))
@@ -277,6 +280,18 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case errors.Is(err, supervisor.ErrNothingToGet):
 			refuse(http.StatusConflict, failure{What: "There is nothing more to get", Instead: "Every episode that is out is here or on its way already."})
 			return
+		case errors.Is(err, supervisor.ErrNoStreams):
+			refuse(http.StatusConflict, failure{What: "Your titles are downloaded, not streamed", Instead: "Nothing was changed. Set watchlist.mode to stream in the settings to stream them."})
+			return
+		case errors.Is(err, supervisor.ErrStillComing):
+			refuse(http.StatusConflict, failure{What: "Something is still downloading for it", Instead: "Nothing was changed. Try again once that is here, or cancel it first."})
+			return
+		case errors.Is(err, supervisor.ErrSpecials):
+			refuse(http.StatusConflict, failure{What: "It has specials, which can't be streamed", Instead: "Nothing was changed. Remove the specials first to stream the rest."})
+			return
+		case errors.Is(err, supervisor.ErrTooLate):
+			refuse(http.StatusConflict, failure{What: "It's nearly a stream by now", Instead: "Wait until that is done, then turn Keep on again."})
+			return
 		case errors.Is(err, supervisor.ErrNowhereToKeep):
 			refuse(http.StatusConflict, nowhereToKeep)
 			return
@@ -398,6 +413,10 @@ func doneNotice(done string) string {
 		return "Getting them all. Episodes are looked for in the next check, which can take a few minutes."
 	case "keep":
 		return "Keeping it. It moves in the next check, and then downloads for good."
+	case "kept":
+		return "Keep is on."
+	case "stream":
+		return "Keep is off."
 	case "match":
 		return "Importing the files as you matched them. That can take a few minutes."
 	case "copy":

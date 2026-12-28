@@ -225,6 +225,9 @@ h1 { font-size: 1.6rem; }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-secondary { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
 .btn-secondary:hover:not(:disabled) { background: var(--surface-2); }
+.keeps[aria-pressed=true] { border-color: var(--accent-text); background: var(--accent-soft); color: var(--accent-text); }
+.keeps[aria-pressed=true]:hover:not(:disabled) { background: var(--accent-soft); text-decoration: underline; }
+.keeps[aria-pressed=true] .icon { fill: currentColor; }
 .btn-quiet { min-height: 36px; padding: 0 0.6rem; background: none; color: var(--accent-text); font-size: 0.9375rem; }
 .btn-quiet:hover { background: var(--accent-soft); }
 .btn-danger { background: none; border-color: var(--danger); color: var(--danger); }
@@ -471,13 +474,23 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .hero-text > .quiet { margin-top: 0.3rem; }
 .hero-text > .overview { max-width: 65ch; margin-top: 0.9rem; }
 .hero-text > .title-actions { margin-top: 1.25rem; }
+/* a bar for each step, which is full once that is done */
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; max-width: 32rem; margin: 1rem 0 0; padding: 0; list-style: none; color: var(--text-3); font-size: 0.875rem; line-height: 1.35; }
+.steps li { position: relative; padding-top: 0.7rem; }
+.steps li::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; border-radius: 999px; background: var(--data-soft); }
+.steps .done::before { background: var(--data); }
+.steps .now { color: var(--text); font-weight: 600; }
+.steps .now::before { background: linear-gradient(90deg, var(--data) 50%, var(--data-soft) 0); }
+.steps .now:has(.meter)::before { content: none; }
+.steps .meter { position: absolute; inset: 0 0 auto; margin: 0; }
+.steps .icon { width: 1em; height: 1em; margin-right: 0.25rem; vertical-align: -0.125em; color: var(--data); }
 .hero-text > .meter { margin-top: 0.75rem; max-width: 24rem; }
 .modal { width: min(30rem, 100% - 2rem); max-width: none; max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overscroll-behavior: contain; }
 /* Nothing opens a dialog without scripts, so these two are part of the page. */
 @media (scripting: none) {
   .btn[data-opens], .modal .modal-close, .needs-script { display: none; }
   .season button { pointer-events: none; }
-  :is(#start-from, #get-show, .alone) { display: block; position: static; margin: 0; box-shadow: none; }
+  :is(#start-from, #get-show, #keep-off, .alone) { display: block; position: static; margin: 0; box-shadow: none; }
 }
 .modal::backdrop { background: var(--backdrop); }
 /* A finger can't scroll the page behind. With a mouse it can, as hiding the scrollbar would shift the page. */
@@ -698,12 +711,13 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   #log li { grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.6rem; }
   #log li > div { grid-column: 1 / -1; }
   .log-top ~ .chips a { padding: 0 0.6rem; } /* all on one line */
+  .steps .icon { display: none; } /* the words need the room, and the bars say it too */
   /* clear of the buttons */
   .toast { inset: 64px 1rem auto; }
   /* only the name and summary fit beside the poster */
   .hero { display: flow-root; }
   .hero .poster { float: left; width: 110px; margin: 0 1rem 1rem 0; }
-  .hero-text > .title-actions, .hero-text > .meter, .swapping { clear: left; }
+  .hero-text > .title-actions, .hero-text > .meter, .swapping, .steps { clear: left; }
   #swap { width: 100%; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; }
   #swap .modal-body { grid-template-rows: auto minmax(0, 1fr); height: 100%; }
   #swap .offer { display: grid; min-height: 0; }
@@ -722,12 +736,15 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 /* only the words fit two to a line */
 @media (max-width: 359.98px) {
   .hero-text > .title-actions .btn { padding-inline: 0.4rem; }
-  .hero-text > .title-actions .btn .icon { display: none; }
+  .hero-text > .title-actions .btn:not(.keeps) .icon { display: none; }
 }
 
 /* The system's own colours leave only shape to tell things apart by. */
 @media (forced-colors: active) {
   .chips a, .tag { border: 1px solid; }
+  .keeps[aria-pressed=true] { border-width: 3px; }
+  .steps li { border-top: 4px dotted; }
+  .steps :is(.done, .now) { border-top-style: solid; }
   :is(.season li, .key i) { background: none !important; }
   :is(.season li, .key i).ready, .chips a[aria-current] { forced-color-adjust: none; border-color: Highlight; background: Highlight !important; color: HighlightText; }
   .season li.ready button { forced-color-adjust: none; }

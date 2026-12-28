@@ -499,7 +499,7 @@ type SwapRow struct {
 func (s *Supervisor) swapState(ctx context.Context, kind string, id int) (*SwapState, error) {
 	swaps, err := s.store.Replacing(ctx)
 	r, ok := swaps[s.swapKey(ctx, kind, id)]
-	if err != nil || !ok || r.Settled() && !r.Troubled() {
+	if err != nil || !ok || r.Left || r.Settled() && !r.Troubled() {
 		return nil, err
 	}
 	out := &SwapState{Looking: r.Looking, Over: r.Settled(), Stopping: r.Stopped}

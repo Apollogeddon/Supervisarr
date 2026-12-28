@@ -48,6 +48,11 @@ type Replacing struct {
 	Fix string
 	// Theirs is for a title that its app looks after.
 	Theirs bool
+	// Left is for a title whose old files stay where they were, out of its app's sight, so nothing goes for this.
+	// Its outcome stays until whoever asked for it has seen that.
+	Left bool
+	// Stay is the torrents that those files are from.
+	Stay []string
 }
 
 // Part is one release that takes the place of some episodes, or of a film.

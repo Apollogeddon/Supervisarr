@@ -153,7 +153,7 @@ func TestDropsTheRowsOfAnOlderVersion(t *testing.T) {
 	}
 	delete(want, "picks")
 	delete(want, "pick_rows")
-	want["better"], want["follows"] = 0, 0
+	want["better"], want["follows"], want["keepoffs"], want["gaps"] = 0, 0, 0, 0
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}

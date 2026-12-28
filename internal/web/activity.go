@@ -79,6 +79,8 @@ var said = map[string][2]string{
 	"match":               {"Added a download of %s, as you matched its files", "Would add a download of %s, as you matched its files"},
 	"remove download":     {"Removed a download of %s", "Would remove a download of %s"},
 	"keep":                {"Started keeping %s for good", "Would keep %s for good"},
+	"stream again":        {"Made %s a stream again", "Would make %s a stream again"},
+	"not stream again":    {"Went on keeping %s, as it couldn't be streamed", "Would go on keeping %s"},
 	"get again":           {"Asked for what is missing of %s", "Would ask for what is missing of %s"},
 	"choose seasons":      {"Changed what Sonarr gets of %s", "Would change what Sonarr gets of %s"},
 	"follow":              {"Started following %s, as it's on your watchlist", "Would follow %s, as it's on your watchlist"},

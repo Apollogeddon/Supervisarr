@@ -48,6 +48,9 @@ type titlePage struct {
 	OtherCopy  bool        // a download can be replaced by another copy
 	Followed   bool        // its app goes on with it for being on the watchlist
 	Wants      *seasonPick // what Sonarr gets of a show that is kept, or nil when that can't be chosen here
+	Off        *keepOff    // what turning Keep off does, or nil when it can't be
+	OffWhy     string      // why that didn't work
+	Turning    *turning    // how it goes
 	Space      *space      // what keeping it takes, or nil when that isn't known
 }
 
@@ -161,6 +164,9 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 				d.Swap.Rows[i].Why = h.source.Redact(d.Swap.Rows[i].Why) // it can have what the app answered
 			}
 		}
+		if d.Off != nil {
+			d.Off.Why = h.source.Redact(d.Off.Why)
+		}
 		for i := range d.Waiting {
 			h.redactWaiting(&d.Waiting[i])
 		}
@@ -242,6 +248,12 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 	}
 	p.Events = newEvents(d.History, now)
+	p.Off, p.Turning = newKeepOff(d), newTurning(d.Off)
+	if p.Turning != nil {
+		p.onlyTurning()
+	} else if d.Off != nil {
+		p.OffWhy = d.Off.Why
+	}
 	return p
 }
 

@@ -77,6 +77,17 @@ It works the same for the titles you keep. Radarr or Sonarr then leaves the copy
 
 A download of a title you keep that is slow or stuck has **Try another copy** next to it. The one that is on its way is removed once the new one has been sent to your client.
 
+## Keep
+
+The heart is filled on the page of a title that is in your permanent library, or on its way there. If you stream your titles, press it again to stream this one instead. It asks first, and says how much space that frees.
+
+- **Nothing is there for good yet:** the title stays the stream that it was, and its download is called off.
+- **You have it on disk:** supervisarr looks for a stream of everything you have, by the same rules as always. It then puts the title on your Plex watchlist, gets the stream, and deletes the files on disk only once that is in place. If there is no good stream, or it doesn't work, everything goes back to how it was and the page says why.
+
+The page shows how far it is. Press **Keep** meanwhile to have it stay after all, until the old files are being deleted. Episodes you deleted or never had aren't fetched, unless you ask for them.
+
+It waits for you to deal with a few things first: a download of the title that is still on its way, a swap, and specials, which can't be streamed. A show is streamed as a whole, not by season. The old download is removed from your torrent client when supervisarr or your apps started it, which needs `torrent_client` or [`permanent_torrent_client`](../configuration/) set. Until it's gone, the space may not be free yet. A recycle bin in Radarr or Sonarr holds on to the files too.
+
 ## Better copies
 
 With `better_copies: true`, **See better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. It shows the quality, score and size of both, and how much space swapping all the downloads would take. Nothing is downloaded or replaced until you press **Swap** and pick a copy.
