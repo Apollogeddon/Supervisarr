@@ -18,6 +18,9 @@ type Better struct {
 	Failed bool  // the search went wrong
 	Size   int64 // of what was there, by which it shows when that has changed
 
+	// Without is the indexers that were switched off at the time, which may have something better.
+	Without []string
+
 	Found bool
 	Title string // of the first release
 	Parts int    // releases

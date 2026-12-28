@@ -79,12 +79,14 @@ A download of a title you keep that is slow or stuck has **Try another copy** ne
 
 ## Better copies
 
-With `better_copies: true`, **See better copies** in **Titles** lists the seasons and films in **Downloads** that your indexers have something better for, the biggest improvement first. It shows the quality, score and size of both, and how much space swapping all of them would take. Nothing is downloaded or replaced until you press **Swap** and pick a copy.
+With `better_copies: true`, **See better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. It shows the quality, score and size of both, and how much space swapping all the downloads would take. Nothing is downloaded or replaced until you press **Swap** and pick a copy.
 
 - **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
 - **A season counts only when every episode gets better,** so one good pack doesn't replace episodes that are better than it.
 - **It takes its time.** It searches once every five minutes, so that indexers don't block you, and a large library can take a few days. Each is looked at again after a month, or once its files change.
-- **Can't be sure** has files that Radarr or Sonarr don't know the release of, such as ones you renamed. Their score is often too low, so check before you swap.
+- **An indexer that was down gets another chance.** What was compared or added without it can have missed a better copy. It's compared again once the indexer is back, after a day at the soonest.
+- **Downloads go first.** Streams started with the best copy there was, so they come after. Seasons before the one you're up to aren't compared.
+- **Can't be sure** has downloads that Radarr or Sonarr don't know the release of, such as ones you renamed. Their score is often too low, so check before you swap.
 
 ## Find something new
 

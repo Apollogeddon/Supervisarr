@@ -14,6 +14,7 @@ type betterPage struct {
 	Progress string
 	Total    string
 	Warning  string
+	Partly   string
 	Shelves  []betterShelf
 	Looking  bool // not everything was looked at yet
 }
@@ -55,7 +56,7 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 	p := betterPage{Looking: found.Looked < found.Of}
 	switch {
 	case found.Of == 0:
-		p.Progress = "There is nothing in your downloads to compare yet."
+		p.Progress = "There is nothing to compare yet."
 	case p.Looking:
 		p.Progress = fmt.Sprintf("Compared %d of %d seasons and films so far. The rest takes about %s.", found.Looked, found.Of, span(found.Left))
 	default:
@@ -67,8 +68,15 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 			p.Warning = fmt.Sprintf("%d searches didn't work, and will be tried again.", found.Failed)
 		}
 	}
-	sure := betterShelf{Name: "Clear improvements", About: "Biggest improvement first."}
+	switch {
+	case found.Partly == 1:
+		p.Partly = "1 was compared while an indexer was down, and is compared again once it's back."
+	case found.Partly > 1:
+		p.Partly = fmt.Sprintf("%d were compared while an indexer was down, and are compared again once it's back.", found.Partly)
+	}
+	sure := betterShelf{Name: "Downloads", About: "Biggest improvement first."}
 	guess := betterShelf{Name: "Can't be sure", About: "Nothing says which release these files are, so yours may be better than its score."}
+	streams := betterShelf{Name: "Streaming", About: "Swapping these takes almost no space."}
 	var more int64
 	for _, c := range found.Copies {
 		b := betterCopy{
@@ -78,6 +86,10 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 		if c.Parts > 1 {
 			b.Release = plural(c.Parts, "release") + ", the first being " + b.Release
 		}
+		if c.Stream {
+			streams.Copies = append(streams.Copies, b)
+			continue
+		}
 		if c.Guess {
 			guess.Copies = append(guess.Copies, b)
 			continue
@@ -86,12 +98,12 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 		more += c.NewSize - c.OldSize
 	}
 	if n := len(sure.Copies); n > 0 {
-		p.Total = fmt.Sprintf("Swapping all %d would take %s.", n, moreOrLess(more))
+		p.Total = fmt.Sprintf("Swapping all %d downloads would take %s.", n, moreOrLess(more))
 		if n == 1 {
-			p.Total = "Swapping it would take " + moreOrLess(more) + "."
+			p.Total = "Swapping your download would take " + moreOrLess(more) + "."
 		}
 	}
-	for _, s := range []betterShelf{sure, guess} {
+	for _, s := range []betterShelf{sure, streams, guess} {
 		if len(s.Copies) > 0 {
 			p.Shelves = append(p.Shelves, s)
 		}

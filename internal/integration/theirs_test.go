@@ -147,9 +147,21 @@ func TestSwapsWhatIsKeptInRealApps(t *testing.T) {
 		t.Fatalf("the better copies are %+v", found)
 	}
 	for _, c := range found.Copies {
-		if c.Quality != "Bluray-1080p" || c.HadQuality != "WEBDL-1080p" || c.Guess || c.OldSize == 0 {
+		if c.Stream || c.Quality != "Bluray-1080p" || c.HadQuality != "WEBDL-1080p" || c.Guess || c.OldSize == 0 {
 			t.Errorf("a better copy is %+v", c)
 		}
 	}
 	settled("after looking for better copies")
+	// The same goes for streams, and an indexer that is off is noted.
+	r.radarr.exec(t, `UPDATE "Movies" SET "Tags" = (SELECT '[' || "Id" || ']' FROM "Tags" WHERE "Label" = '`+tag+`')`)
+	s = r.start(t, cfg, t.TempDir())
+	if err := s.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if found, err = s.BetterCopies(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if found.Of != 2 || found.Partly != 0 {
+		t.Errorf("with a stream, the better copies are %+v", found)
+	}
 }

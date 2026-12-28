@@ -96,6 +96,27 @@ func (m Message) SwitchedOff(indexers []Indexer) (names []string, ok bool) {
 	return inUse, m.Type == "error" && len(inUse) > 0
 }
 
+// Off returns the names of the indexers that supervisarr would search, but that the app has switched off.
+func (c *Client) Off(ctx context.Context) (off []string, err error) {
+	messages, err := c.Messages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	indexers, err := c.Indexers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range messages {
+		names, _ := m.SwitchedOff(indexers)
+		for _, i := range indexers {
+			if i.CanSearch() && slices.Contains(names, i.Name) && !slices.Contains(off, i.Name) {
+				off = append(off, i.Name)
+			}
+		}
+	}
+	return off, nil
+}
+
 // split takes a list apart into the names it's made of, which can have commas of their own.
 func split(text string, names []string) []string {
 	for _, name := range names {

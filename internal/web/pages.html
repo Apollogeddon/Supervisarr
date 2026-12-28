@@ -182,7 +182,7 @@
 {{end}}{{end}}<span class="kinds">{{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
 {{end}}</span></nav>
 {{range .Parts}}<section class="titles-part" id="{{.In}}">
-<header class="section-top"><h2>{{.Name}} <span class="count">{{.Titles}}</span></h2>{{if and betterCopies (eq .In "downloads")}}<a href="/better">See better copies</a>{{else}}<span class="quiet">{{.About}}</span>{{end}}</header>
+<header class="section-top"><h2>{{.Name}} <span class="count">{{.Titles}}</span></h2>{{if betterCopies}}<a href="/better">See better copies</a>{{else}}<span class="quiet">{{.About}}</span>{{end}}</header>
 {{if .List}}<ul class="rows wide">
 {{range .List}}<li>
 {{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span></div>{{else}}{{template "poster" .}}{{end}}
@@ -205,11 +205,11 @@
 {{template "bottom" "Titles"}}{{end}}
 
 {{define "better"}}{{template "top" "Titles"}}
-<p class="back"><a href="/titles?in=downloads">{{icon "arrow-left"}}Your downloads</a></p>
+<p class="back"><a href="/titles">{{icon "arrow-left"}}Your titles</a></p>
 <h1>Better copies</h1>
-<div class="better-about"><p>supervisarr compares each season and film in your downloads with what your indexers have. Nothing is downloaded or replaced until you swap it.</p>
+<div class="better-about"><p>supervisarr compares each season and film you have with what your indexers have. Nothing is downloaded or replaced until you swap it.</p>
 <p>{{.Progress}}{{with .Total}} {{.}}{{end}}</p>
-{{with .Warning}}<p class="quiet">{{.}}</p>{{end}}</div>
+{{with .Partly}}<p class="quiet">{{.}}</p>{{end}}{{with .Warning}}<p class="quiet">{{.}}</p>{{end}}</div>
 {{range .Shelves}}<section>
 <header class="section-top"><h2>{{.Name}} <span class="count">{{len .Copies}}</span></h2><span class="quiet">{{.About}}</span></header>
 <ul class="rows wide">

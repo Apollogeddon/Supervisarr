@@ -114,7 +114,7 @@ sonarr:
 # other key. Set plex.url too, or it only knows what is on your watchlist, not what you've watched.
 for_you: false
 
-# List the downloads that your indexers have a better copy of, on a page where you can swap them one by one.
+# List the downloads and streams that your indexers have a better copy of, on a page where you can swap them one by one.
 # It searches for one season or film every five minutes, and never replaces anything by itself.
 better_copies: false
 

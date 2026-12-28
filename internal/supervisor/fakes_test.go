@@ -35,6 +35,7 @@ type fakeArr struct {
 	single   map[string][]obj // by episode ID, or by "movie"
 	refuse   map[string]bool  // release GUIDs that fail to grab
 	free     int64
+	off      string   // an indexer that is switched off
 	roots    []string // root folders, or only /tv
 	noTag    bool
 	copies   bool     // hard links are off
@@ -86,6 +87,18 @@ func (f *fakeArr) serve(t *testing.T) string {
 			_ = json.NewEncoder(w).Encode(body(r))
 		})
 	}
+	reply("indexer", func(*http.Request) any {
+		return []obj{
+			{"name": "One", "enableInteractiveSearch": true, "supportsSearch": true},
+			{"name": "Two", "enableInteractiveSearch": true, "supportsSearch": true},
+		}
+	})
+	reply("health", func(*http.Request) any {
+		if f.off == "" {
+			return []obj{}
+		}
+		return []obj{{"source": "IndexerStatusCheck", "type": "warning", "message": "Indexers unavailable due to failures: " + f.off}}
+	})
 	titles := func(*http.Request) any { return f.titles }
 	reply("movie", titles)
 	reply("series", titles)

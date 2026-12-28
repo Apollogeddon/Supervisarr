@@ -34,7 +34,7 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `data_dir` | `/data` | Where the database goes |
 | `listen` | `:8787` | The address of the web page, the API and the health check |
 | `for_you` | `false` | Turns on [For You](../for-you/) |
-| `better_copies` | `false` | Lists your downloads that have a [better copy](../web-interface/#better-copies) |
+| `better_copies` | `false` | Lists the downloads and streams that have a [better copy](../web-interface/#better-copies) |
 | `home_assistant.url` | | Where Home Assistant hears that a title is ready or stuck |
 
 ## Radarr and Sonarr

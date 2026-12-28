@@ -6,6 +6,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // newCompared is a show that Sonarr looks after, with two episodes of each season, and a list of better copies.
@@ -106,12 +107,37 @@ func TestComparesAFilm(t *testing.T) {
 	}
 }
 
-func TestLeavesOutWhatItManages(t *testing.T) {
+func TestComparesStreams(t *testing.T) {
+	t.Parallel()
+	l := newCompared(t, false)
+	l.titles[0]["tags"] = []int{7}
+	l.scored(3, 0, 0, 0, 0)
+	l.seasons = map[string][]obj{"2": {scoredPack("two", 80, 50, 201, 202)}}
+	if err := l.store.SetPlace(t.Context(), l.key(t.Context(), kindShow, 1), store.Place{Season: 2, Episode: 1}); err != nil {
+		t.Fatal(err)
+	}
+	got := l.looks(t, 2)
+	if got.Of != 1 || len(got.Copies) != 1 || got.Copies[0].Season != 2 || !got.Copies[0].Stream || len(l.searches) != 1 {
+		t.Errorf("got %+v, searched %v", got, l.searches)
+	}
+}
+
+func TestComparesAgainOnceAnIndexerIsBack(t *testing.T) {
 	t.Parallel()
 	l := newCompared(t, true)
-	l.titles[0]["tags"] = []int{7}
-	if got := l.looks(t, 1); got.Of != 0 || len(l.searches) != 0 {
-		t.Errorf("got %+v, searched %v", got, l.searches)
+	l.scored(3, 0)
+	l.off = "Two"
+	if got := l.looks(t, 1); got.Partly != 1 || len(got.Copies) != 0 || len(l.searches) != 1 {
+		t.Fatalf("got %+v, searched %v", got, l.searches)
+	}
+	l.clock = l.clock.Add(betterBack)
+	if l.looks(t, 1); len(l.searches) != 1 {
+		t.Errorf("searched while it's still off: %v", l.searches)
+	}
+	l.off = ""
+	l.single = map[string][]obj{"movie": {with(release("new", 50), obj{"qualityWeight": 200, "customFormatScore": 10, "size": 30})}}
+	if got := l.looks(t, 1); got.Partly != 0 || len(got.Copies) != 1 || len(l.searches) != 2 {
+		t.Errorf("once it's back: %+v, searched %v", got, l.searches)
 	}
 }
 
