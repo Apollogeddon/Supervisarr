@@ -80,6 +80,7 @@ type Source interface {
 	KeepFixing(ctx context.Context, kind, hash string, pick supervisor.Picked) error
 	RemoveDownload(ctx context.Context, kind, hash string, never bool) error
 	SetWants(ctx context.Context, id int, seasons []int, fresh bool) error
+	StopFollowing(ctx context.Context, kind string, id int) error
 	KeptTitles(ctx context.Context) ([]supervisor.KeptTitle, error)
 	Pages(ctx context.Context) []supervisor.Page
 	Offer(ctx context.Context, term string) (supervisor.Offers, error)
@@ -136,6 +137,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(oneOf(source.StartFrom), "start")))
 	mux.HandleFunc("POST /seasons", h.guard.protect(h.act(chosenSeasons(source.SetWants), "seasons")))
+	mux.HandleFunc("POST /unfollow", h.guard.protect(h.act(whole(source.StopFollowing), "unfollow")))
 	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
@@ -269,6 +271,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case errors.Is(err, supervisor.ErrNoSeason):
 			refuse(http.StatusConflict, failure{What: "The show has no such season any more", Instead: "Nothing was changed. Open its page again to see what there is now."})
 			return
+		case errors.Is(err, supervisor.ErrNotFollowed):
+			refuse(http.StatusConflict, failure{What: "It isn't followed any more", Instead: "Nothing was changed. Open its page again to see how it is now."})
+			return
 		case errors.Is(err, supervisor.ErrNothingToGet):
 			refuse(http.StatusConflict, failure{What: "There is nothing more to get", Instead: "Every episode that is out is here or on its way already."})
 			return
@@ -401,6 +406,8 @@ func doneNotice(done string) string {
 		return "Looking for another copy. The download stays until there is one."
 	case "seasons":
 		return "Saved. Sonarr now gets the seasons you picked."
+	case "unfollow":
+		return "Stopped following it. What you have stays, and putting it on your watchlist again follows it again."
 	case "remove":
 		return "Removed the download."
 	case "again":

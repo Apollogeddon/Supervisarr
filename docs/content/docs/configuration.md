@@ -87,6 +87,7 @@ libraries:
 | `watchlist.mode` | `download` | `download` or `stream`. See [How it picks](../how-it-picks/#downloading-or-streaming) |
 | `watchlist.tag` | `supervisarr` | Marks the titles it manages. It never touches one without it |
 | `watchlist.only` | | Acts on these titles alone, and only logs the rest |
+| `watchlist.follow` | `off` | Whether Radarr and Sonarr [go on with your downloads](../how-it-picks/#following-your-downloads) while they're on the watchlist: `off`, `preview`, which only logs what it would do, or `on` |
 | `releases.min_seeders` | `10` | The best release with this many seeders wins, or the most seeded if none has |
 | `releases.stalled_after` | `6h` | Swaps a download after this long without progress. Never with `0` |
 | `releases.search_gap` | `30s` | The least time between two searches |

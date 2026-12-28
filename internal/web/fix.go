@@ -323,6 +323,12 @@ func newAsk(what, title string, streams bool) ask {
 		return ask{"Have " + app + " look for " + title + "?", what}
 	case "again":
 		return ask{"Get " + title + " again?", "What you deleted is looked for and fetched again."}
+	case "unfollow":
+		app, what := "Sonarr", "It gets no new episodes"
+		if streams {
+			app, what = "Radarr", "It gets no better copy"
+		}
+		return ask{"Have " + app + " stop following " + title + "?", what + ". What you have stays."}
 	case "stop":
 		return ask{"Stop the swap?", "What you have stays as it is. A new copy that is still on its way is dropped."}
 	case "stop-looking":

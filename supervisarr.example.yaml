@@ -134,6 +134,11 @@ watchlist:
   #   - Harbour Lights
   #   - tvdb:123456
 
+  # What Radarr and Sonarr do with a download, a title without the tag, that is on the watchlist: get new
+  # episodes for as long as it's there, and better copies if its quality profile takes those. Once it's taken
+  # off they stop, and the files stay. off, preview, which only logs what it would do, or on.
+  follow: off
+
 releases:
   # The best release with at least this many seeders wins, or the most seeded if none has.
   min_seeders: 10

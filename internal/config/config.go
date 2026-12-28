@@ -132,7 +132,19 @@ type Watchlist struct {
 	// Only is the titles to act on, by name, tmdb:ID for a movie or tvdb:ID for a show. The rest are as in
 	// a dry run. Without any it's every title.
 	Only Values `yaml:"only"`
+	// Follow is whether Radarr and Sonarr go on with a download for as long as it's on the watchlist.
+	Follow Follow `yaml:"follow"`
 }
+
+// Follow is whether downloads are followed.
+type Follow string
+
+// The ways to follow downloads. A preview only says what it would do.
+const (
+	FollowOff     Follow = "off"
+	FollowPreview Follow = "preview"
+	FollowOn      Follow = "on"
+)
 
 // Releases is how one release is chosen over another.
 type Releases struct {
@@ -163,7 +175,7 @@ func Default() Config {
 		DryRun:    true,
 		DataDir:   "/data",
 		Listen:    ":8787",
-		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr"},
+		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr", Follow: FollowOff},
 		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour, SearchGap: 30 * time.Second},
 		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
 		Stream:    StreamRules{Ahead: 3},
@@ -278,6 +290,7 @@ func (c Config) validate() error {
 	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(!c.Plex.SetUp || c.Plex.URL != "", "plex.set_up needs plex.url")
 	check(c.Plex.SetUp || !c.Plex.AllowDeleting || c.Plex.URL != "", "plex.allow_deleting needs plex.url")
+	check(slices.Contains([]Follow{FollowOff, FollowPreview, FollowOn}, c.Watchlist.Follow), "watchlist.follow is %q, not off, preview or on", c.Watchlist.Follow)
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")
 	for _, entry := range c.Watchlist.Only {
 		check(strings.TrimSpace(entry) != "", "watchlist.only has an empty title")

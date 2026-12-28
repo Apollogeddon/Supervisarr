@@ -34,6 +34,18 @@ Sonarr.
 
 Choosing the files needs qBittorrent (tested with 5.3), or a client whose qBittorrent API has `torrents/filePrio`.
 
+## Following your downloads
+
+A download is a title that Radarr or Sonarr has without the tag. With `watchlist.follow` set to `on`, your watchlist says which of them go on:
+
+- **On your watchlist**, a show gets its new episodes, and both shows and films get better copies if their quality profile takes those. Episodes that were missing before stay missing: use **Choose seasons** to get them. Nothing is searched for right away.
+- **Taken off**, Radarr or Sonarr gets nothing more. The files stay, and episodes you asked for that aren't here yet still come.
+- **Taken off once you've seen it all**, a show stays followed, as Plex can take it off by itself. This needs `plex.url`. Press **Stop following** on its page to end it.
+- **Never on your watchlist**, a title is left alone.
+
+Only coming onto the watchlist or leaving it changes anything, so what you set in Radarr or Sonarr in between stays. If the watchlist is empty, or more than ten titles leave at once, nothing stops.
+Set it to `preview` first: Logs then shows what it would do, and nothing changes.
+
 ## Your titles stay yours
 
 - **Follows your watchlist.** New titles are added to Radarr and Sonarr. A title you already have is left alone.

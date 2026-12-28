@@ -65,7 +65,7 @@ func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist .
 func (r rig) config(dryRun bool, mode config.Mode) config.Config {
 	cfg := config.Default()
 	cfg.DryRun = dryRun
-	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag, Only: r.only}
+	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag, Only: r.only, Follow: config.FollowOff}
 	cfg.Download.MinFreeSpaceGB, cfg.Stream.Ahead = 0, r.ahead
 	cfg.Libraries, cfg.Plex.URL = r.libraries, r.fakes.url
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}

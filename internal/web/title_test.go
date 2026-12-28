@@ -314,3 +314,31 @@ func TestChoosingSeasons(t *testing.T) {
 		}
 	}
 }
+
+func TestStopFollowingButton(t *testing.T) {
+	d := supervisor.Details{Kept: true, Follow: &store.Follow{}}
+	d.Kind, d.ID, d.Title = "series", 4, "A Show"
+	f := &fakeSource{details: d}
+	_, body, _ := send(t, f, get("/title/series/4"))
+	wants(t, "a followed show", body, `action="/unfollow"`, "Have Sonarr stop following A Show?", "It&#39;s followed while it&#39;s on your watchlist.")
+	f.details.Follow = &store.Follow{Finished: true}
+	_, body, _ = send(t, f, get("/title/series/4"))
+	wants(t, "one that was watched to the end", body, "so it&#39;s still followed", `action="/unfollow"`)
+	for name, change := range map[string]func(*supervisor.Details){
+		"not followed": func(d *supervisor.Details) { d.Follow = nil }, "not monitored": func(d *supervisor.Details) { d.Idle = true },
+	} {
+		other := f.details
+		change(&other)
+		if _, body, _ := send(t, &fakeSource{details: other}, get("/title/series/4")); strings.Contains(body, "/unfollow") {
+			t.Errorf("%s: has the button", name)
+		}
+	}
+	in := url.Values{"kind": {"series"}, "id": {"4"}, "from": {"title"}}
+	if res, _, _ := send(t, f, form("/unfollow", in)); res.Code != http.StatusSeeOther || !slices.Contains(f.calls, "unfollow series 4") {
+		t.Errorf("status %d, called %v", res.Code, f.calls)
+	}
+	f.refuse = supervisor.ErrNotFollowed
+	if res, _, _ := send(t, f, form("/unfollow", in)); res.Code != http.StatusConflict {
+		t.Errorf("status %d", res.Code)
+	}
+}

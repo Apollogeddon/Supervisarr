@@ -182,6 +182,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 		// What was known before still holds.
 		s.log.Warn("could not read what you watched from Plex", "err", err)
 	}
+	if err := s.followWatchlist(ctx, titles, lib); err != nil {
+		s.log.Error("could not follow the downloads on the watchlist", "err", err)
+	}
 	s.logWaits(ctx, lib)
 	s.announce(ctx, lib)
 	full = lib.forMovies.full || lib.forTV.full

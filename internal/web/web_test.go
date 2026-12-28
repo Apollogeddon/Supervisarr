@@ -55,6 +55,11 @@ func (f *fakeSource) SetWants(_ context.Context, id int, seasons []int, fresh bo
 	return f.refuse
 }
 
+func (f *fakeSource) StopFollowing(_ context.Context, kind string, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("unfollow %s %d", kind, id))
+	return f.refuse
+}
+
 func (f *fakeSource) Stream(_ context.Context, kind string, tmdb int) error {
 	f.calls = append(f.calls, fmt.Sprintf("stream %s %d", kind, tmdb))
 	return f.refuse

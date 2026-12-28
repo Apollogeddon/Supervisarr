@@ -137,6 +137,9 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	}
 	out.Kind, out.ID, out.Title = kind, id, out.About.Title
 	ctx = s.forTitle(ctx, kind, out.About)
+	if out.Follow, err = s.followed(ctx, kind, id, out.About); err != nil {
+		return out, err
+	}
 	out.Keeping = s.keeping(ctx, keeps, kind, id, files)
 	if out.Waiting, err = s.waitingFor(ctx, kind, id, episodes); err != nil {
 		return out, err

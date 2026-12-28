@@ -46,6 +46,7 @@ type titlePage struct {
 	Waiting    []waiting
 	Missing    string      // the label of the button that has its app look for what isn't there, or ""
 	OtherCopy  bool        // a download can be replaced by another copy
+	Followed   bool        // its app goes on with it for being on the watchlist
 	Wants      *seasonPick // what Sonarr gets of a show that is kept, or nil when that can't be chosen here
 	Space      *space      // what keeping it takes, or nil when that isn't known
 }
@@ -184,6 +185,10 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	} else {
 		p.IsKept = true
 		p.Lead, p.More = keptLead(d, now)
+		p.Followed = d.Follow != nil && !d.Idle && !d.NotLive
+		if p.Followed {
+			p.More = append(p.More, followSays(d))
+		}
 	}
 	p.Wants = newWants(d)
 	p.Swap = newSwapping(d, now)
@@ -350,6 +355,14 @@ func keptLead(d supervisor.Details, now time.Time) (lead string, more []string) 
 		more = append(more, sentence(place{u.Season, supervisor.Episode{Number: u.Episode}}.String())+" comes out "+strings.TrimPrefix(comesOut(u, now), "Out ")+".")
 	}
 	return lead, more
+}
+
+// followSays says why an app goes on with a title.
+func followSays(d supervisor.Details) string {
+	if d.Follow.Finished {
+		return "It left your watchlist, but you'd seen all of it, so it's still followed."
+	}
+	return "It's followed while it's on your watchlist."
 }
 
 // newKeep says how keeping a title is going, or nothing when the user doesn't keep it.

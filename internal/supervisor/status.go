@@ -217,6 +217,7 @@ type Details struct {
 	Idle    bool             // its app doesn't look for it
 	Waiting []Waiting        // its downloads that are on their way, or can't be imported
 	Missing int              // how much of a title that is kept getting it again would look for
+	Follow  *store.Follow    // nil when it isn't followed for being on the watchlist
 	Wants   *Wants           // what Sonarr is to have of a show that it looks after
 }
 

@@ -86,6 +86,10 @@ func (s *Supervisor) broughtAt(ctx context.Context, past arr.Past, hash string) 
 // leaveAlone has an app keep the copy that the user picked, which it may think less of than of another.
 func (m *mover) leaveAlone(ctx context.Context, u store.Moving) error {
 	if m.swap.Kind == kindFilm {
+		// Or being on the watchlist would undo it.
+		if err := m.store.SetFollow(ctx, m.Supervisor.key(ctx, kindFilm, m.swap.ID), store.Follow{Kind: kindFilm, ID: m.swap.ID, Picked: true}); err != nil {
+			return err
+		}
 		return m.radarr.Unmonitor(ctx, []int{m.swap.ID})
 	}
 	return m.sonarr.MonitorEpisodes(ctx, []int{u.Episode}, false)
