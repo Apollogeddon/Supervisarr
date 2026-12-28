@@ -117,6 +117,13 @@ for_you: false
 # It searches for one season or film every five minutes, and never replaces anything by itself.
 better_copies: false
 
+# The languages that you want to listen to and read, by name, or original for the one that a title was made in. Titles
+# then say what they have and lack, and swaps put copies that have them first. Nothing is downloaded or
+# turned down because of a language. Leave it out to not hear about languages.
+# languages:
+#   audio: [original, English]
+#   subtitles: [English]
+
 watchlist:
   # download, for a client such as qBittorrent: stops when disk space runs low.
   # stream, for a client that plays a torrent without downloading all of it: can take whole packs, as only what you play takes space.

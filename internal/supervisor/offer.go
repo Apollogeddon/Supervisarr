@@ -267,6 +267,7 @@ func (s *Supervisor) offer(ctx context.Context, p *picker, out *Offered) error {
 	if err := s.offers(ctx, p, all); err != nil {
 		return err
 	}
+	p.wanted = s.cfg.Languages.Of(p.Language.Name)
 	out.Choices, out.TurnedDown = p.choices()
 	return nil
 }
@@ -330,6 +331,7 @@ func (s *Supervisor) chosen(ctx context.Context, p *picker, pick Picked) (Choice
 	if err := s.offers(ctx, p, all); err != nil {
 		return Choice{}, err
 	}
+	p.wanted = s.cfg.Languages.Of(p.Language.Name) // as on the page, where only the best are
 	good, turnedDown := p.choices()
 	good = append(good, turnedDown...)
 	i := slices.IndexFunc(good, func(c Choice) bool { return c.ID == pick.Choice })

@@ -173,6 +173,9 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	if out.Saving, err = s.savingState(ctx, kind, id); err != nil {
 		return out, err
 	}
+	if files {
+		out.Speaks = s.speaks(ctx, kind, id, out.About)
+	}
 	if out.Saving != nil {
 		out.KeepsIn = s.keepsIn(kind, out.About)
 	}

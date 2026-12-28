@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/Apollogeddon/supervisarr/internal/lang"
 )
 
 const betterSchema = `
@@ -31,6 +33,8 @@ type Better struct {
 	Episodes            int
 	// Guess is set when nothing tells which release a file is, so that its score may be too low.
 	Guess bool
+	// Languages is what it changes about those that are wanted.
+	Languages []lang.Change `json:",omitempty"`
 }
 
 // SetBetter saves a look in the place of the one before.

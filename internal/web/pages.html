@@ -235,6 +235,7 @@
 {{with .Part}}<p class="quiet">{{.}}</p>{{end}}
 <div class="versus"><dl><dt>Your copy</dt><dd>{{with .Had}}<b>{{.Sharp}}</b> <span>{{.Source}}</span> <small>{{.Size}}</small>{{end}}</dd></dl>{{icon "arrow-right"}}<dl class="new"><dt>New copy</dt><dd><b>{{.New.Sharp}}{{template "beats" .Sharper}}</b> <span>{{.New.Source}}{{template "beats" .Source}}</span> <small><span>{{.New.Size}}</span>{{with .More}} <span>({{.}})</span>{{end}}</small></dd></dl></div>
 {{if .Rules}}<p class="rules">{{icon "arrow-up"}}Better version</p>{{end}}
+{{with .Marks}}<p class="marks">{{range .}}<span class="{{.How}}">{{icon .Icon}}{{.Name}}</span>{{end}}</p>{{end}}
 {{if .Swapping}}<p class="status tone-wait">Swapping</p>{{else}}<p class="title-actions needs-script"><button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-from="/swap/{{.Kind}}/{{.ID}}" data-whole="{{.Season}}" data-title="Swap {{.Title}}?">{{icon "repeat-2"}}Swap it<span class="sr-only"> {{.Title}}{{with .Part}}, {{.}}{{end}}</span></button></p>{{end}}
 <details data-key="copy {{.Kind}} {{.ID}} {{.Season}}"><summary>Details<span class="sr-only"> of the copy for {{.Title}}{{with .Part}}, {{.}}{{end}}</span></summary>{{with .Points}}<p>{{.}}</p>{{end}}<p class="release">{{.Release}}</p></details>
 </div>
@@ -341,7 +342,7 @@
 {{template "poster" .}}
 <div class="hero-text">
 <h1>{{.Title}}</h1>
-{{template "info" .Info}}{{with .Copy}}<p class="quiet">{{.}}</p>{{end}}
+{{template "info" .Info}}{{with .Copy}}<p class="quiet">{{.}}</p>{{end}}{{with .Speaks}}<p class="quiet">{{.}}</p>{{end}}
 {{with .Badges}}<ul class="badges">{{range .}}<li class="{{.Tone}}">{{icon .Icon}}{{.Name}}</li>{{end}}</ul>{{end}}
 <ol class="journey" aria-label="Where it is">{{range .Journey}}<li class="{{.Mark}}"{{if .Current}} aria-current="step"{{end}}><i>{{icon .Icon}}</i><b>{{.Name}}</b><span class="sr-only">: {{.Spoken}}</span>{{with .Says}} <small>{{.}}</small>{{end}}</li>
 {{end}}</ol>
@@ -379,7 +380,7 @@
 {{if .Seasons}}<section>
 <header class="section-top"><h2>Episodes</h2><span class="quiet needs-script">Press an episode for details</span></header>
 <div class="episodes{{if .Rest}} more-to-get{{end}}">
-{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get all</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Open}}<button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}"{{if .Open.Starts}} data-starts{{end}}{{if .Open.Swaps}} data-swaps{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol></div>
+{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get all</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Open}}<button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}"{{if .Open.Starts}} data-starts{{end}}{{if .Open.Swaps}} data-swaps{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol>{{with .Speaks}}<p class="quiet">{{.}}</p>{{end}}</div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
 <dialog class="modal" id="episode" aria-labelledby="episode-title" data-from="/episode/{{.ID}}"><div class="modal-body">
@@ -469,7 +470,7 @@
 {{with .Warning}}<p class="short">{{.}}</p>{{end}}{{if .DryRun}}<p>Dry run: nothing is {{if .Fix}}downloaded{{else}}swapped{{end}}.</p>{{end}}</div>
 {{if .Copies}}<ul class="copies">
 {{range $i, $c := .Copies}}{{if .Heading}}<li><h3>Your rules turn these down</h3></li>{{end}}
-<li><label><input type="radio" name="choice" value="{{.ID}}" data-does="{{.Does}}" data-says="{{.Says}}"{{if .Best}} checked{{end}} required><span><b>{{.Name}}</b>{{if .Best}}<span class="best">Best match</span>{{end}}</span><span class="size">{{.Size}}</span><small class="marks">{{range .Marks}}<span class="{{.How}}">{{icon .Icon}}{{.Name}}<span class="sr-only"> {{.How}}</span></span>{{end}}{{with .About}}<span>{{.}}</span>{{end}}{{template "people" .People}}</small>{{with .Against}}<small class="why">{{.}}</small>{{end}}<small class="release">{{.Release}}</small></label>
+<li><label><input type="radio" name="choice" value="{{.ID}}" data-does="{{.Does}}" data-says="{{.Says}}"{{if .Best}} checked{{end}} required><span><b>{{.Name}}</b>{{if .Best}}<span class="best">Best match</span>{{end}}</span><span class="size">{{.Size}}</span><small class="marks">{{range .Marks}}<span class="{{.How}}">{{icon .Icon}}{{.Name}}{{if not .Whole}}<span class="sr-only"> {{.How}}</span>{{end}}</span>{{end}}{{with .About}}<span>{{.}}</span>{{end}}{{template "people" .People}}</small>{{with .Against}}<small class="why">{{.}}</small>{{end}}<small class="release">{{.Release}}</small></label>
 {{if .Parts}}<ul class="parts">{{range .Parts}}<li><span>{{.Name}}<small class="marks"><span>{{.About}}</span>{{template "people" .People}}</small></span><span class="size" data-bytes="{{.Bytes}}">{{.Size}}</span>{{if .Others}}<button type="button" class="link" aria-label="Change {{.Name}}">Change</button><select name="season-{{.Season}}" aria-label="Pack for {{.Name}}" hidden>{{range .Others}}<option value="{{.ID}}" data-bytes="{{.Bytes}}">{{.Name}}</option>{{end}}</select>{{end}}</li>{{end}}</ul>{{end}}</li>
 {{end}}</ul>
 <div class="end"><label class="tick"><input type="checkbox" name="never" value="yes"><span>Never use this copy again<small>Only if something is wrong with it</small></span></label>

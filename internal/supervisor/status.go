@@ -234,8 +234,9 @@ type Details struct {
 	Frees   bool             // whether turning it off removes the download too
 	// Previewed is set for one that would be followed, while watchlist.follow is only a preview.
 	Previewed bool
-	Removing  bool   // the user removed it, and it goes at the next pass
-	Wants     *Wants // what Sonarr is to have of a show that it looks after
+	Removing  bool     // the user removed it, and it goes at the next pass
+	Wants     *Wants   // what Sonarr is to have of a show that it looks after
+	Speaks    []Speaks // the languages by season, when some are wanted
 }
 
 // Details reads where one title is up to and what was done about it.
@@ -291,6 +292,9 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 		return out, err
 	}
 	out.Saves = s.saves() && out.OnDisk > 0
+	if out.OnDisk > 0 {
+		out.Speaks = s.speaks(ctx, kind, id, out.About)
+	}
 	if out.Waiting, err = s.stuck(ctx, out.TitleStatus); err != nil {
 		return out, err
 	}

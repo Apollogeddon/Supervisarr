@@ -42,6 +42,7 @@ type Config struct {
 	ForYou bool `yaml:"for_you"`
 	// BetterCopies turns on the page of kept titles that there is a better copy of. It only searches.
 	BetterCopies  bool          `yaml:"better_copies"`
+	Languages     Languages     `yaml:"languages"`
 	Watchlist     Watchlist     `yaml:"watchlist"`
 	HomeAssistant HomeAssistant `yaml:"home_assistant"`
 	Releases      Releases      `yaml:"releases"`
@@ -278,6 +279,7 @@ func (c Config) validate() error {
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	check(!c.BetterCopies || c.Web.Password != "", "better_copies needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
+	c.Languages.check(check)
 	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
 	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(!c.Plex.SetUp || c.Plex.URL != "", "plex.set_up needs plex.url")

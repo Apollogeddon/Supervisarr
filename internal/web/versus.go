@@ -66,14 +66,17 @@ func difference(n int64) string {
 }
 
 // mark is one way in which a copy is better or worse than the user's.
-type mark struct{ Icon, Name, How string }
+type mark struct {
+	Icon, Name, How string
+	Whole           bool // the name says how already
+}
 
 func marksOf(quality, had string) []mark {
 	v := compare(quality, had, 0, 0)
 	var out []mark
 	for _, m := range []struct{ name, how string }{{"Quality", v.Sharper}, {"Source", v.Source}} {
 		if icon := markIcons[m.how]; icon != "" {
-			out = append(out, mark{icon, m.name, m.how})
+			out = append(out, mark{Icon: icon, Name: m.name, How: m.how})
 		}
 	}
 	return out

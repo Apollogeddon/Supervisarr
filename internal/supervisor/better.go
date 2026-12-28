@@ -264,6 +264,7 @@ func (s *Supervisor) betterThan(ctx context.Context, b betterOf) (out store.Bett
 	if err != nil {
 		return out, false, err
 	}
+	p.wanted = s.cfg.Languages.Of(p.Language.Name)
 	short := false
 	for _, h := range p.have {
 		if !p.first[h.ID] {
@@ -272,7 +273,7 @@ func (s *Supervisor) betterThan(ctx context.Context, b betterOf) (out store.Bett
 		if h.download { // whatever arrives changes the size
 			return out, false, nil
 		}
-		short = short || !b.goal.Met(h.weight, h.score)
+		short = short || !b.goal.Met(h.weight, h.score) || p.short(h)
 	}
 	if !short {
 		return out, false, nil
@@ -281,7 +282,7 @@ func (s *Supervisor) betterThan(ctx context.Context, b betterOf) (out store.Bett
 		return out, true, err
 	}
 	good, _ := p.choices()
-	i := slices.IndexFunc(good, func(c Choice) bool { return p.enough(c) == 1 && p.improves(c) })
+	i := slices.IndexFunc(good, func(c Choice) bool { return p.enough(c) == 1 && (p.improves(c) || p.speaksBetter(c)) })
 	if i < 0 {
 		return out, true, nil
 	}
@@ -309,7 +310,7 @@ func (p picker) improves(c Choice) bool {
 }
 
 func (p picker) better(c Choice) store.Better {
-	out := store.Better{Found: true, Title: c.Parts[0].Title, Parts: len(c.Parts), Quality: c.Parts[0].Quality.Quality.Name, NewSize: c.Size(), Score: c.Parts[0].Score}
+	out := store.Better{Found: true, Title: c.Parts[0].Title, Parts: len(c.Parts), Quality: c.Parts[0].Quality.Quality.Name, NewSize: c.Size(), Score: c.Parts[0].Score, Languages: c.Changes()}
 	for _, part := range c.Parts {
 		out.Score = min(out.Score, part.Score)
 	}

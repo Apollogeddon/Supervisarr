@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/lang"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -66,9 +67,12 @@ type Copy struct {
 	ID       string
 	Replaces []Held
 	Has      []arr.Episode // every episode of a show in it
-	why      []string
-	season   int // that it was found in a search for, or 0
-	episode  int // likewise
+	// Speaks and Changes are only there when the user wants some languages.
+	Speaks  lang.Tracks
+	Changes []lang.Change
+	why     []string
+	season  int // that it was found in a search for, or 0
+	episode int // likewise
 }
 
 // Choice is something that the user can swap to.
@@ -129,7 +133,8 @@ type picker struct {
 	first    map[int]bool // what is asked for, by episode
 	releases []Copy
 	min      int
-	partly   bool // whether a pack may be taken for fewer than half of its episodes
+	wanted   lang.Wanted // set when the choices are for the user to see
+	partly   bool        // whether a pack may be taken for fewer than half of its episodes
 }
 
 // about returns the episodes that a scope is about, which is all of the user's own from the same torrent
@@ -227,6 +232,7 @@ func (p picker) ranked(from []Copy, left map[int]bool) (good, turnedDown []Copy)
 		for _, r := range releases {
 			out = append(out, byID[r.GUID+"\n"+strconv.Itoa(r.IndexerID)])
 		}
+		p.speak(out)
 		return out
 	}
 	for _, c := range from {
@@ -265,6 +271,7 @@ func (p picker) choices() (good, turnedDown []Choice) {
 			slices.SortStableFunc(good, func(a, b Choice) int {
 				return cmp.Or(cmp.Compare(p.enough(b), p.enough(a)), betterFirst(a.worst(), b.worst()))
 			})
+			prefer(good, p.min, func(c Choice) (arr.Release, []lang.Change) { return c.worst(), c.Changes() })
 		}
 	}
 	return good[:min(len(good), maxChoices)], turnedDown[:min(len(turnedDown), maxChoices)]
