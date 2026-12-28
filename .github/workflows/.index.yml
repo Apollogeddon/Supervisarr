@@ -63,8 +63,7 @@ jobs:
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.changes.outputs.code != 'false') || needs.version.outputs.new_release_published == 'true') }}
     uses: apollogeddon/forgego/.github/workflows/service.yml@main
     with:
-      # The tests open more connections in two minutes than Windows has ports for by default.
-      setup_script: if [ "$RUNNER_OS" = Windows ]; then netsh int ipv4 set dynamicport tcp start=10000 num=55000; fi
+      setup_script: .github/setup.sh
       # without cgo, as the binaries are released; macOS only for a release, as its runners are slow to start
       test_windows: '{"runs_on": "windows-latest", "env": {"CGO_ENABLED": "0"}}'
       test_macos: >-
