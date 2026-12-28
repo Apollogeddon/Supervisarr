@@ -185,7 +185,7 @@
 <header class="section-top"><h2>{{.Name}} <span class="count">{{.Titles}}</span></h2>{{with .All}}<a href="{{.}}">See all</a>{{end}}</header>
 <ul class="shelf six">
 {{range .List}}<li>
-{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span></div>{{else}}{{template "poster" .}}{{end}}
+{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span>{{with .Key}}<img src="/plex/poster/{{.}}" alt="" loading="lazy">{{end}}</div>{{else}}{{template "poster" .}}{{end}}
 <h3 class="poster-name">{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</h3>
 {{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}
 <p class="status {{.Tone}}">{{.Says}}</p>
@@ -201,7 +201,7 @@
 <div>{{range .Sorts}}<a class="btn" href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
 {{end}}</div></details>{{end}}</header>
 {{if .Grid}}<ul class="grid">
-{{range .Grid}}{{with .Heading}}<li class="group"><h3>{{.}}</h3></li>{{end}}<li>{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span></div>{{else}}{{template "poster" .}}{{end}}<p class="poster-name">{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</p>{{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Mark}}<span class="corner {{.Tone}}" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Rated}}<span class="rated"><span class="sr-only">Score </span>{{.}}</span>{{end}}</li>
+{{range .Grid}}{{with .Heading}}<li class="group"><h3>{{.}}</h3></li>{{end}}<li>{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span>{{with .Key}}<img src="/plex/poster/{{.}}" alt="" loading="lazy">{{end}}</div>{{else}}{{template "poster" .}}{{end}}<p class="poster-name">{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</p>{{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Mark}}<span class="corner {{.Tone}}" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Rated}}<span class="rated"><span class="sr-only">Score </span>{{.}}</span>{{end}}</li>
 {{end}}</ul>
 {{with .More}}<p class="see-all"><a class="btn btn-secondary" data-more href="{{.}}">Show more</a></p>{{end}}
 {{else}}<p class="quiet">No titles match.{{if .Chips}} <a href="{{.Filter.Clear}}">Clear the filters</a>{{end}}</p>{{end}}

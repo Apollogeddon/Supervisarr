@@ -39,6 +39,7 @@ type KeptTitle struct {
 	Idle     bool // its app doesn't look for it
 	// OnlyPlex means that neither app has it.
 	OnlyPlex bool
+	Key      string // what the Plex server calls one that only it has
 }
 
 // Has reports whether the title, or any episode of it, is in a state.
@@ -160,8 +161,10 @@ func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep)
 	}
 	for _, sh := range shows {
 		t := KeptTitle{Kind: kindShow, ID: sh.ID, Title: sh.Title, Added: sh.Added, State: Unaired, Missing: missing(sh), Files: sh.Statistics.Files, Size: sh.Statistics.Size, Idle: !sh.Monitored, Genres: sameNames(sh.Genres), Score: float64(sh.Score)}
+		h := watched[appID(kindShow, sh.Details)]
+		t.Score = cmp.Or(h.AnyScore(), t.Score)
 		t.Library = s.libraryOf(kindShow, sh.Details, sh.Path, s.cfg.Libraries.Permanent)
-		if h := watched[appID(kindShow, sh.Details)]; h.Viewed > 0 && h.Viewed < h.Episodes {
+		if h.Viewed > 0 && h.Viewed < h.Episodes {
 			t.Watching = time.Unix(h.LastViewed, 0)
 		}
 		_, t.Keeping = keeps[s.key(s.forTitle(ctx, kindShow, sh.Details), kindShow, sh.ID)]
@@ -203,30 +206,67 @@ func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 	if !last.at.IsZero() && s.now().Sub(last.at) < plexEvery {
 		return last.has
 	}
+	if s.cfg.Plex.URL == "" {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, plexTakes)
 	defer cancel()
 	now := inPlex{at: s.now(), has: map[string][]plex.Held{}, in: map[string]string{}}
-	libraries, err := s.plex.Libraries(ctx)
+	server := plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token)
+	libraries, err := server.Libraries(ctx)
 	for _, l := range libraries {
 		kind := map[string]string{plex.Movie: kindFilm, plex.Show: kindShow}[l.Type]
 		if kind == "" || err != nil {
 			continue
 		}
 		var held []plex.Held
-		held, err = s.plex.Contents(ctx, l)
+		held, err = server.Contents(ctx, l)
 		now.has[kind] = append(now.has[kind], held...)
 		for _, h := range held {
 			now.in[h.RatingKey] = l.Title
 		}
 	}
 	if err != nil {
-		s.log.Debug("could not list what Plex has", "err", err)
+		s.log.Warn("could not list what Plex has", "err", err)
 		now.has, now.in = last.has, last.in // and it isn't asked again right away
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onServer = now
 	return now.has
+}
+
+// PlexPoster returns the poster of a title on the Plex server, by what the server calls it.
+func (s *Supervisor) PlexPoster(ctx context.Context, key string) ([]byte, error) {
+	for _, held := range s.contents(ctx) {
+		if i := slices.IndexFunc(held, func(h plex.Held) bool { return h.RatingKey == key }); i >= 0 {
+			return plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token).OwnPoster(ctx, held[i].Thumb)
+		}
+	}
+	return nil, ErrUnknownTitle
+}
+
+func tagNames(tags []plex.Tag) []string { return plex.About{Genres: tags}.GenreNames() }
+
+// asPlexShows returns what the page says about a title: who it's suitable for by the user's own libraries, which know
+// their country, and TMDB's score of a show, as Sonarr has one that isn't. What Plex doesn't have stays as it is.
+func (s *Supervisor) asPlexShows(ctx context.Context, kind string, d arr.Details) arr.Details {
+	id := appID(kind, d)
+	if id == 0 {
+		return d
+	}
+	for _, h := range s.contents(ctx)[kind] {
+		tmdb, tvdb := h.IDs()
+		if kind == kindFilm && tmdb != id || kind == kindShow && tvdb != id {
+			continue
+		}
+		d.Certification = cmp.Or(h.Suits(), d.Certification)
+		if kind == kindShow {
+			d.Score = cmp.Or(arr.Score(h.AnyScore()), d.Score)
+		}
+		return d
+	}
+	return d
 }
 
 // SeenFilms is when each film on the Plex server was last watched, by its TMDB ID. It goes by what KeptTitles read.
@@ -267,7 +307,7 @@ func (s *Supervisor) onlyInPlex(ctx context.Context, theirs map[string][]arr.Det
 				continue
 			}
 			seen[name] = true
-			t := KeptTitle{Kind: kind, Title: h.Title, State: Ready, OnlyPlex: true}
+			t := KeptTitle{Kind: kind, Title: h.Title, State: Ready, OnlyPlex: true, Key: h.RatingKey, Genres: sameNames(tagNames(h.Genres)), Score: h.AnyScore()}
 			if i := slices.IndexFunc(libraries, func(name string) bool { return strings.EqualFold(name, in[h.RatingKey]) }); i >= 0 {
 				t.Library = libraries[i]
 			}

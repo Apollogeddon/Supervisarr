@@ -41,7 +41,7 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
 
-Search looks through everything. **Filter** picks by genre, by state, and by where it is, and what is on can be taken off under the search box. A show with some episodes ready and more on the way counts as both. The posters can be in order of name, genre, score, when they were added or size, which is only known for what you keep. The score is the one Radarr or Sonarr has.
+Search looks through everything. **Filter** picks by genre, by state, and by where it is, and what is on can be taken off under the search box. A show with some episodes ready and more on the way counts as both. The posters can be in order of name, genre, score, when they were added or size, which is only known for what you keep. The score is TMDB's, or IMDb's when it has none. A show that isn't in Plex yet has the one from Sonarr. Who a title is suitable for goes by the country of your Plex library.
 
 What only Plex has is there to look at only. Radarr and Sonarr look after what you keep themselves, and neither the overview nor the API counts it.
 

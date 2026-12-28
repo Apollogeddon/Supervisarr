@@ -1,6 +1,11 @@
 package supervisor
 
 import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -141,5 +146,77 @@ func TestWhatPlexSaysOfKeptTitles(t *testing.T) {
 	}
 	if got := h.SeenFilms(t.Context()); len(got) != 1 || !got[7].Equal(seen) {
 		t.Errorf("seen %v", got)
+	}
+}
+
+// The user's own server isn't where the watchlist comes from, and says more about a title than Sonarr.
+func TestReadsWhatTheServerHas(t *testing.T) {
+	t.Parallel()
+	guid := func(id string) []obj { return []obj{{"id": id}} }
+	image := []byte("a picture")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/photo/:/transcode" && r.URL.Query().Get("url") == "/library/metadata/5/thumb/1" {
+			_, _ = w.Write(image)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(obj{"MediaContainer": map[string]obj{
+			"/library/sections": {"Directory": []obj{{"key": "1", "type": "movie", "title": "Films"}, {"key": "2", "type": "show", "title": "Shows"}}},
+			"/library/sections/1/all": {"Metadata": []obj{
+				{"ratingKey": "5", "title": "Home Film", "Media": []obj{{"id": 1}}, "Guid": guid("tmdb://7"), "thumb": "/library/metadata/5/thumb/1", "rating": 9.1, "ratingImage": "rottentomatoes://image.rating.ripe", "audienceRating": 6.5, "audienceRatingImage": "themoviedb://image.rating", "Genre": []obj{{"tag": "Drama"}}},
+				{"ratingKey": "6", "title": "Ours", "Media": []obj{{"id": 2}}, "Guid": guid("tmdb://1"), "contentRating": "au/M", "audienceRating": 5, "audienceRatingImage": "themoviedb://image.rating"},
+			}},
+			"/library/sections/2/all": {"Metadata": []obj{
+				{"ratingKey": "8", "title": "Kept", "leafCount": 8, "Guid": guid("tvdb://1"), "contentRating": "au/MA 15+", "audienceRating": 8.3, "audienceRatingImage": "themoviedb://image.rating"},
+				{"ratingKey": "9", "title": "Streamed", "leafCount": 8, "Guid": guid("tvdb://2"), "contentRating": "PG", "Rating": []obj{{"image": "imdb://image.rating", "value": 7.1}}},
+			}},
+		}[r.URL.Path]})
+	}))
+	defer server.Close()
+	show := func(id int, more obj) obj {
+		return series(id, with(obj{"tvdbId": id, "certification": "TV-14", "ratings": obj{"value": 9.9}, "statistics": obj{"episodeFileCount": 8, "episodeCount": 8}}, more))
+	}
+	mine := obj{"tags": []int{}, "monitored": true}
+	h := newHarness(t, &fakeArr{titles: []obj{movie(1, obj{"tmdbId": 1, "certification": "PG-13", "ratings": obj{"tmdb": obj{"value": 5.5}}})}},
+		&fakeArr{titles: []obj{show(1, mine), show(2, nil), show(3, nil)}}, nil, func(c *config.Config) { c.Plex.URL = server.URL })
+	kept, err := h.KeptTitles(t.Context())
+	if err != nil || len(kept) != 2 || kept[0].Score != 8.3 {
+		t.Fatalf("%+v, %v", kept, err)
+	}
+	if only := kept[1]; !only.OnlyPlex || only.Title != "Home Film" || only.Score != 6.5 || only.Key != "5" || !slices.Equal(only.Genres, []string{"Drama"}) {
+		t.Errorf("only in Plex: %+v", only)
+	}
+	if got, err := h.PlexPoster(t.Context(), "5"); err != nil || !slices.Equal(got, image) {
+		t.Errorf("poster %q, %v", got, err)
+	}
+	for _, key := range []string{"6", "77"} {
+		if got, err := h.PlexPoster(t.Context(), key); err == nil {
+			t.Errorf("poster of %s: %q", key, got)
+		}
+	}
+	st, err := h.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type said struct {
+		suits string
+		score arr.Score
+	}
+	got := map[string]said{}
+	for _, title := range st.Titles {
+		got[fmt.Sprint(title.Kind, title.ID)] = said{title.About.Certification, title.About.Score}
+	}
+	if d, err := h.Kept(t.Context(), kindShow, 1); err != nil {
+		t.Error(err)
+	} else {
+		got["kept"] = said{d.About.Certification, d.About.Score}
+	}
+	if d, err := h.Details(t.Context(), kindShow, 2); err != nil {
+		t.Error(err)
+	} else {
+		got["details"] = said{d.About.Certification, d.About.Score}
+	}
+	want := map[string]said{"movie1": {"M", 5.5}, "series2": {"PG", 7.1}, "details": {"PG", 7.1}, "series3": {"TV-14", 9.9}, "kept": {"MA 15+", 8.3}}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

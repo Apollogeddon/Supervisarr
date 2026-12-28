@@ -417,7 +417,10 @@ func TestGoesOnSavingAfterARestart(t *testing.T) {
 			}
 			over := ctx.Err() == nil
 			cancel()
-			d.flaky, d.read = nil, map[string]readFiles{}
+			d.writing.Lock() // a write that was given up on may still be going
+			d.flaky = nil
+			d.writing.Unlock()
+			d.read = map[string]readFiles{}
 			d.passes(t, 4)
 			if d.holds() != want || len(d.searched()) != 0 {
 				t.Errorf("%s: has %s, looked for %v: %q", name, d.holds(), d.searched(), d.told(t))

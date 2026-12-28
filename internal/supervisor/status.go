@@ -204,7 +204,13 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	}
 	slices.SortStableFunc(out.Titles, func(a, b TitleStatus) int { return b.Added.Compare(a.Added) })
 	out.Connections = <-connections
-	return out, s.addRecords(ctx, &out)
+	if err := s.addRecords(ctx, &out); err != nil {
+		return out, err
+	}
+	for i := range out.Titles {
+		out.Titles[i].About = s.asPlexShows(ctx, out.Titles[i].Kind, out.Titles[i].About)
+	}
+	return out, nil
 }
 
 // Details is everything about one title.
@@ -288,6 +294,7 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	if out.Waiting, err = s.stuck(ctx, out.TitleStatus); err != nil {
 		return out, err
 	}
+	out.About = s.asPlexShows(ctx, kind, out.About)
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
 }

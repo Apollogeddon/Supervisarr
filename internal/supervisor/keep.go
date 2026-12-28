@@ -176,6 +176,7 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	if out.Saving != nil {
 		out.KeepsIn = s.keepsIn(kind, out.About)
 	}
+	out.About = s.asPlexShows(ctx, kind, out.About)
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
 }

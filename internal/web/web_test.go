@@ -117,6 +117,13 @@ func (f *fakeSource) GetAll(_ context.Context, kind string, id, season int) erro
 
 func (f *fakeSource) SeenFilms(context.Context) map[int]time.Time { return f.seen }
 
+func (f *fakeSource) PlexPoster(_ context.Context, key string) ([]byte, error) {
+	if key != "5" {
+		return nil, supervisor.ErrUnknownTitle
+	}
+	return []byte("\x89PNG\r\n\x1a\n"), nil
+}
+
 func (f *fakeSource) Pages(context.Context) []supervisor.Page { return f.pages }
 
 func (f *fakeSource) KeptTitles(context.Context) ([]supervisor.KeptTitle, error) {
@@ -623,5 +630,17 @@ func TestAsksForThisReleasesAssets(t *testing.T) {
 		if res, _, _ := send(t, &fakeSource{}, get(f[1])); res.Code != http.StatusOK {
 			t.Errorf("%s is a %d", f[1], res.Code)
 		}
+	}
+}
+
+func TestShowsThePosterFromPlex(t *testing.T) {
+	for key, want := range map[string]string{"5": "image/png", "6": "image/gif"} {
+		if res, _, _ := send(t, &fakeSource{}, get("/plex/poster/"+key)); res.Code != http.StatusOK || res.Header().Get("Content-Type") != want {
+			t.Errorf("%s is a %d, %s", key, res.Code, res.Header().Get("Content-Type"))
+		}
+	}
+	f := &fakeSource{keptOnes: []supervisor.KeptTitle{{Kind: "movie", Title: "Home Film", State: supervisor.Ready, OnlyPlex: true, Key: "5"}}}
+	if _, body, _ := send(t, f, get("/titles?view=library")); !strings.Contains(body, `<img src="/plex/poster/5"`) {
+		t.Error("the page doesn't ask for it")
 	}
 }

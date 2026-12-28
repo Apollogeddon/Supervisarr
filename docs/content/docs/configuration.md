@@ -69,7 +69,7 @@ One client is enough. If Radarr or Sonarr send the titles you keep to another on
 | `plex.set_up` | `false` | Turns on `discover`, `allow_deleting`, `turn_off_auto_trash` and `turn_off_analysis`. See [Setting up Plex](../plex/) |
 | `plex.hide_channels` | `false` | Hides the free films, shows and live channels that Plex streams itself |
 | `plex.ratings` | | Whose ratings film libraries show: `tmdb`, `imdb` or `rotten_tomatoes` |
-| `plex.language` | | The language of the details, such as `en-AU` |
+| `plex.language` | | The language of the details, such as `en-AU`. Its country is also the one whose content ratings the web page shows |
 | `libraries.temporary` | | The libraries for titles from the watchlist |
 | `libraries.permanent` | | The libraries for titles you press **Keep it** on |
 

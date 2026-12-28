@@ -148,3 +148,22 @@ func TestFromCredits(t *testing.T) {
 		})
 	}
 }
+
+func TestSaysWhoATitleSuits(t *testing.T) {
+	for from, want := range map[string]string{"au/M": "M", "au/MA15+": "MA 15+", "au/MA 15+": "MA 15+", "TV-14": "TV-14", "gb/12A": "12A", "PG-13": "PG-13", "": ""} {
+		if got := (Held{Certification: from}).Suits(); got != want {
+			t.Errorf("%q is %q, want %q", from, got, want)
+		}
+	}
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.Header.Get("X-Plex-Country")
+		_, _ = w.Write([]byte(`{"MediaContainer": {"Metadata": [{"title": "One", "contentRating": "au/R18+"}]}}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "secret")
+	c.Country = "AU"
+	if a, err := c.About(t.Context(), "x"); err != nil || a.Suits() != "R 18+" || asked != "AU" {
+		t.Errorf("got %q for %q, %v", a.Suits(), asked, err)
+	}
+}

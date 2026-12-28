@@ -116,6 +116,7 @@ type Source interface {
 	KeepNew(ctx context.Context, kind string, tmdb int) error
 	FoundPoster(ctx context.Context, kind string, tmdb int) ([]byte, error)
 	SeenFilms(ctx context.Context) map[int]time.Time
+	PlexPoster(ctx context.Context, key string) ([]byte, error)
 	BetterCopiesOn() bool
 	BetterCopies(ctx context.Context) (supervisor.BetterCopies, error)
 	ForYouOn() bool
@@ -151,6 +152,10 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /new", h.guard.protect(h.pickOffer))
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
+	mux.HandleFunc("GET /plex/poster/{key}", h.guard.protect(func(w http.ResponseWriter, r *http.Request) {
+		image, err := h.source.PlexPoster(r.Context(), r.PathValue("key"))
+		h.sendPoster(w, r, image, err)
+	}))
 	mux.HandleFunc("GET /logs", h.guard.protect(h.logs))
 	mux.HandleFunc("GET /activity", h.guard.protect(movedActivity))
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))

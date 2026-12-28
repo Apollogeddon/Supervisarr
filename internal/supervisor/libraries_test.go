@@ -22,6 +22,10 @@ func serveLibraries(t *testing.T, libraries ...obj) (string, *atomic.Int32) {
 			_, _ = w.Write([]byte(`{"MediaContainer": {}}`))
 			return
 		}
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/all") {
+			_, _ = w.Write([]byte(`{"MediaContainer": {}}`))
+			return
+		}
 		if r.Method != http.MethodGet || r.URL.Path != "/library/sections" || r.Header.Get("X-Plex-Token") != "token" {
 			t.Errorf("unexpected request for %s", r.URL)
 		}

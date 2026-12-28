@@ -72,6 +72,9 @@ type unread struct{}
 // UnmarshalJSON leaves it.
 func (*unread) UnmarshalJSON([]byte) error { return nil }
 
+// Suits returns who the title is suitable for.
+func (a About) Suits() string { return suits(a.Certification) }
+
 // Date returns when the title came out, or the zero time.
 func (a About) Date() time.Time {
 	at, err := time.Parse(time.DateOnly, a.Released)
@@ -300,6 +303,19 @@ const maxPoster = 10 << 20
 
 // posterHosts serve the posters that Plex, Radarr and Sonarr name.
 var posterHosts = map[string]bool{"image.tmdb.org": true, "metadata-static.plex.tv": true, "artworks.thetvdb.com": true}
+
+// OwnPoster returns the poster of a title in a library of the server, in a size for a page.
+func (c *Client) OwnPoster(ctx context.Context, thumb string) ([]byte, error) {
+	if !strings.HasPrefix(thumb, "/library/") {
+		return nil, errors.New("plex: the title has no poster of its own")
+	}
+	res, err := c.do(ctx, http.MethodGet, "/photo/:/transcode", url.Values{"width": {"342"}, "height": {"513"}, "minSize": {"1"}, "url": {thumb}})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	return io.ReadAll(io.LimitReader(res.Body, maxPoster))
+}
 
 // Poster returns the image at an address that one of them gave. It sends no token.
 func (c *Client) Poster(ctx context.Context, address string) ([]byte, error) {

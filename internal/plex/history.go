@@ -3,6 +3,8 @@ package plex
 import (
 	"context"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,17 +90,26 @@ func (c *Client) History(ctx context.Context, since time.Time) ([]Watched, error
 
 // Held is a film or show in a library.
 type Held struct {
-	RatingKey  string  `json:"ratingKey"`
-	GUID       string  `json:"guid"`
-	Title      string  `json:"title"`
-	Year       int     `json:"year"`
-	Rating     float64 `json:"userRating"` // the owner's, out of 10, or 0
-	Views      int     `json:"viewCount"`  // of a film
-	Episodes   int     `json:"leafCount"`
-	Viewed     int     `json:"viewedLeafCount"` // episodes
-	LastViewed int64   `json:"lastViewedAt"`
-	LastRated  int64   `json:"lastRatedAt"`
-	Media      []struct {
+	RatingKey string  `json:"ratingKey"`
+	GUID      string  `json:"guid"`
+	Title     string  `json:"title"`
+	Year      int     `json:"year"`
+	Rating    float64 `json:"userRating"` // the owner's, out of 10, or 0
+	// What the library shows for critics and for viewers, each with whose it is.
+	Critics       float64 `json:"rating"`
+	CriticsImage  string  `json:"ratingImage"`
+	Audience      float64 `json:"audienceRating"`
+	AudienceImage string  `json:"audienceRatingImage"`
+	Ratings       Ratings `json:"Rating"`
+	Certification string  `json:"contentRating"` // such as M, or au/M with a country
+	Genres        []Tag   `json:"Genre"`
+	Thumb         string  `json:"thumb"`
+	Views         int     `json:"viewCount"` // of a film
+	Episodes      int     `json:"leafCount"`
+	Viewed        int     `json:"viewedLeafCount"` // episodes
+	LastViewed    int64   `json:"lastViewedAt"`
+	LastRated     int64   `json:"lastRatedAt"`
+	Media         []struct {
 		ID int `json:"id"`
 	} `json:"Media"` // the files of a film
 	Deleted int64 `json:"deletedAt"` // when the server last failed to find its files, or 0
@@ -109,6 +120,24 @@ type Held struct {
 
 // Playable reports whether there is a file to play. A server can list a title that has none.
 func (h Held) Playable() bool { return h.Deleted == 0 && (len(h.Media) > 0 || h.Episodes > 0) }
+
+// AnyScore returns TMDB's rating, or else IMDb's, or 0 when the library shows neither.
+func (h Held) AnyScore() float64 {
+	return append(slices.Clone(h.Ratings), Ratings{{h.AudienceImage, h.Audience}, {h.CriticsImage, h.Critics}}...).any()
+}
+
+// Suits returns who the title is suitable for.
+func (h Held) Suits() string { return suits(h.Certification) }
+
+var (
+	ratingCountry = regexp.MustCompile(`^[a-z]{2}/`)
+	ratingAge     = regexp.MustCompile(`^([A-Z]+)(\d+\+)$`)
+)
+
+// suits leaves out the country whose rating it is, and writes it one way, as Plex has both MA15+ and MA 15+.
+func suits(certification string) string {
+	return ratingAge.ReplaceAllString(ratingCountry.ReplaceAllString(certification, ""), "$1 $2")
+}
 
 // IDs returns the title's TMDB and TVDB IDs, each 0 when Plex has none.
 func (h Held) IDs() (tmdb, tvdb int) {
