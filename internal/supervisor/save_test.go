@@ -206,7 +206,6 @@ func TestDownloadsWhatCantBeSaved(t *testing.T) {
 		"not allowed":        {set: func(d *disked) { d.client.refuse = http.StatusForbidden }, why: whyCantSave},
 		"no such folder":     {set: func(d *disked) { d.client.refuse = http.StatusConflict }, why: whyCantSave},
 		"doesn't know how":   {set: func(d *disked) { d.client.refuse = http.StatusNotFound }, why: whyCantSave},
-		"no room":            {set: func(d *disked) { d.free = 500 }, why: whyNoRoom},
 		"fails":              {later: func(d *disked) { d.client.infos["old"]["state"] = "error" }, why: whySaveFailed, back: true},
 		"stalls":             {later: func(*disked) {}, why: whySaveSlow, back: true},
 		"app can't see it":   {later: func(d *disked) { d.saved(); d.unread = true }, why: "Radarr can't use the saved copy. Downloading it again.", back: true},
@@ -241,6 +240,82 @@ func TestDownloadsWhatCantBeSaved(t *testing.T) {
 		}
 		if d.holds() != "/streams/Signal Hill/0.mkv=old" || len(d.client.deleted) != 0 {
 			t.Errorf("%s: has %s, deleted %v", name, d.holds(), d.client.deleted)
+		}
+	}
+}
+
+func TestStaysAStreamWithoutRoom(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		before, later int64
+		back          bool
+	}{
+		"from the start": {before: 500},
+		"next to none":   {before: saveSpare},
+		"filled since":   {before: 1e12, later: 500, back: true},
+	} {
+		d := newStreamed(t, true, map[int]string{0: "old"}, nil)
+		d.free = tt.before
+		d.keepIt(t)
+		d.passes(t, 1)
+		if tt.back {
+			d.free = tt.later
+			for range 4 {
+				if d.client.infos["old"]["state"] == "moving" {
+					with(d.client.infos["old"], obj{"state": "error", "progress": 0})
+				}
+				d.passes(t, 1)
+			}
+		}
+		d.passes(t, 3)
+		keeps, err := d.store.Keeps(t.Context())
+		if s := d.savingOf(t); err != nil || s == nil || s.Why != whyNoRoom || !s.Stopped || len(keeps) != 0 {
+			t.Errorf("%s: says %+v, left %v: %q", name, s, keeps, d.told(t))
+		}
+		if len(d.searched()) != 0 || len(d.grabs) != 0 || d.folder() != streamIn+"Signal Hill" || fmt.Sprint(d.titles[0]["tags"]) != "[7]" {
+			t.Errorf("%s: looked for %v, in %s with %v", name, d.searched(), d.folder(), d.titles[0]["tags"])
+		}
+		if got := len(d.client.places) > 0 && d.client.places[len(d.client.places)-1] == "old /cloud"; got != tt.back {
+			t.Errorf("%s: put back is %t: %v", name, got, d.client.places)
+		}
+		// asked for again once there is room
+		d.free, d.clock = 1e12, d.clock.Add(time.Minute)
+		d.client.infos["old"]["state"] = "stalledUP"
+		d.keepIt(t)
+		d.passes(t, 1)
+		d.saved()
+		d.passes(t, 2)
+		d.isDone(t, name)
+	}
+}
+
+// What the user deleted of a show stays that way however it's kept.
+func TestDownloadsAllButWhatWasDeleted(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		folder  string
+		deleted []int
+		want    string
+	}{
+		"not good enough": {savedIn, []int{103, 201}, "monitored true [101 102 202]; monitored false [103 201]; SeasonSearch 1; EpisodeSearch [202]"},
+		"not set":         {"", []int{103, 201}, "monitored true [101 102 202]; monitored false [103 201]; SeasonSearch 1; EpisodeSearch [202]"},
+		"nothing deleted": {"", nil, "SeriesSearch "},
+	} {
+		d := newStreamed(t, false, map[int]string{101: "old", 102: "old", 103: "", 201: "", 202: ""}, func(c *config.Config) { c.Torrent.SaveFolder = tt.folder })
+		d.about["quality"] = obj{"quality": obj{"id": 1}}
+		for _, id := range tt.deleted {
+			d.past("downloadFolderImported", "Old old", "old", id, fmt.Sprintf("/dl/old/%d.mkv", id))
+		}
+		d.scan()
+		d.keepIt(t)
+		d.passes(t, 1)
+		d.clock = d.clock.Add(time.Hour)
+		d.passes(t, 3)
+		if got := d.orders(); got != tt.want {
+			t.Errorf("%s: Sonarr was told: %s", name, got)
+		}
+		if keeps, err := d.store.Keeps(t.Context()); err != nil || len(keeps) != 0 {
+			t.Errorf("%s: left %v, error %v", name, keeps, err)
 		}
 	}
 }

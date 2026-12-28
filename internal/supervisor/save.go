@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -23,6 +24,8 @@ import (
 const (
 	// saveTries is how often a step of it may go wrong. A client that is starting lists no torrents, too.
 	saveTries = 3
+	// saveSpare is what has to stay free on the disk beside what is saved. A client may insist on some too.
+	saveSpare = 1 << 30
 	// takeWait is how many seconds to wait for its app to take the files, before the next pass looks.
 	takeWait = 10
 )
@@ -34,7 +37,7 @@ const (
 	whyCantSave   = "Your torrent client can't save to the folder in the settings. Downloading it again."
 	whySaveFailed = "Your torrent client couldn't save your copy. Downloading it again."
 	whySaveSlow   = "Saving your copy took too long. Downloading it again."
-	whyNoRoom     = "There isn't enough free space to save your copy. Downloading it again."
+	whyNoRoom     = "There isn't enough free space to keep your copy, so it stays a stream."
 	whyCantOpen   = "%s can't use the saved copy. Downloading it again."
 )
 
@@ -75,7 +78,7 @@ func (s *Supervisor) saveCopy(ctx context.Context, key string, k store.Keep, t k
 	r, ok := all[key]
 	switch {
 	case ok && !r.Active() && !r.At.Before(k.At):
-		return false, true, nil // it was given up on
+		return r.Stopped, !r.Stopped, nil // it was given up on
 	case ok && r.Active():
 		// It goes on even when that was turned off meanwhile, as the client is at it.
 	case !t.managed || !s.saves():
@@ -108,7 +111,8 @@ func (s *Supervisor) saveCopy(ctx context.Context, key string, k store.Keep, t k
 			return false, false, nil
 		}
 		if err != nil || !v.r.Active() || v.r.Stage == stage {
-			return false, err == nil && !v.r.Active(), err
+			over := err == nil && !v.r.Active()
+			return over && v.r.Stopped, over && !v.r.Stopped, err
 		}
 	}
 }
@@ -124,6 +128,22 @@ func (v *saver) giveUp(ctx context.Context, why string) error {
 		return nil
 	}
 	return v.act(ctx, "not save", v.r.Kind, v.r.Title, why, nil)
+}
+
+// stop ends it with the title still a stream, as a download wouldn't fit either.
+func (v *saver) stop(ctx context.Context) error {
+	v.r.Ended, v.r.Stopped, v.r.Why = v.now(), true, whyNoRoom
+	if err := v.save(ctx); err != nil {
+		return err
+	}
+	v.putBack(ctx, v.r)
+	return v.act(ctx, "not keep", v.r.Kind, v.r.Title, whyNoRoom, nil)
+}
+
+// room reports whether so much more fits on the disk of the library that the title goes to. Its app may have to
+// make a copy, and that is on this disk.
+func (v *saver) room(ctx context.Context, size int64) (bool, error) {
+	return v.fits(ctx, v.r.Kind, path.Join(v.folderOf(v.keepsIn(v.r.Kind, v.t.Details)), "x"), size+saveSpare)
 }
 
 // putBack has the client leave a torrent where it was. It may not do that, which only takes space.
@@ -214,11 +234,10 @@ func (v *saver) choosing(ctx context.Context) error {
 	for _, f := range v.r.Files {
 		size += f.Size
 	}
-	// Its app may have to make a copy, and that is on this disk.
-	if ok, err := v.fits(ctx, v.r.Kind, path.Join(v.folderOf(v.keepsIn(v.r.Kind, v.t.Details)), "x"), size); err != nil {
+	if ok, err := v.room(ctx, size); err != nil {
 		return err
 	} else if !ok {
-		return v.giveUp(ctx, whyNoRoom)
+		return v.stop(ctx)
 	}
 	v.r.Moved = v.now()
 	if err := v.to(ctx, store.SaveSaving); err != nil {
@@ -239,16 +258,9 @@ func (v *saver) choose(ctx context.Context) (why string, err error) {
 	}
 	v.r.Gone = nil
 	if v.r.Kind == kindShow {
-		had, err := v.had(ctx, v.r.ID)
-		if err != nil {
+		if v.r.Gone, err = v.gone(ctx, v.r.ID, slices.Collect(maps.Values(have.episodes))); err != nil {
 			return "", err
 		}
-		for _, e := range have.episodes {
-			if had[e.ID] && !e.HasFile {
-				v.r.Gone = append(v.r.Gone, e.ID)
-			}
-		}
-		slices.Sort(v.r.Gone)
 	}
 	var fit []store.SavingFile
 	seen := map[int]int{} // where each file of the app is in fit
@@ -302,6 +314,95 @@ func (v *saver) choose(ctx context.Context) (why string, err error) {
 		v.r.Files, v.r.Torrents = append(v.r.Files, of...), append(v.r.Torrents, t)
 	}
 	return why, nil
+}
+
+// gone returns the episodes that the user deleted, in order.
+func (s *Supervisor) gone(ctx context.Context, series int, episodes []arr.Episode) ([]int, error) {
+	had, err := s.had(ctx, series)
+	if err != nil {
+		return nil, err
+	}
+	var out []int
+	for _, e := range episodes {
+		if had[e.ID] && !e.HasFile {
+			out = append(out, e.ID)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// noteGone remembers what the user deleted of a show that is to be downloaded. Once it has moved, its streams look
+// deleted as well.
+func (s *Supervisor) noteGone(ctx context.Context, key string, k store.Keep, t kept) error {
+	episodes, err := s.sonarr.Episodes(ctx, k.ID)
+	if err != nil {
+		return err
+	}
+	gone, err := s.gone(ctx, k.ID, episodes)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(episodes, func(e arr.Episode) bool { return e.Season != 0 && !slices.Contains(gone, e.ID) }) {
+		gone = nil // nothing is left of it, so it's all of it that is wanted
+	}
+	all, err := s.store.Savings(ctx)
+	if err != nil {
+		return err
+	}
+	r, ok := all[key]
+	if !ok || r.At.Before(k.At) {
+		if len(gone) == 0 {
+			return nil
+		}
+		r = store.Saving{Kind: k.Kind, ID: k.ID, Title: t.Title, Known: appID(k.Kind, t.Details), At: k.At, Ended: s.now()}
+	}
+	r.Gone = gone
+	return s.store.SetSaving(ctx, key, r)
+}
+
+// getBest has the app find a title that was moved, but not what the user deleted of a show.
+func (s *Supervisor) getBest(ctx context.Context, key string, k store.Keep, t kept) error {
+	all, err := s.store.Savings(ctx)
+	if err != nil {
+		return err
+	}
+	r, ok := all[key]
+	if k.Kind != kindShow || !ok || r.At.Before(k.At) || len(r.Gone) == 0 {
+		return t.GetBest(ctx, t.id)
+	}
+	episodes, err := s.sonarr.Episodes(ctx, k.ID)
+	if err != nil {
+		return err
+	}
+	missing, err := s.monitorBut(ctx, k.ID, episodes, r.Gone, nil)
+	if err != nil || len(missing) == 0 {
+		return err
+	}
+	if episodes, err = s.sonarr.Episodes(ctx, k.ID); err != nil {
+		return err
+	}
+	return s.searchByApp(ctx, k.ID, episodes, missing)
+}
+
+// monitorBut has Sonarr go on with a show except for some episodes, and returns those to look for.
+func (s *Supervisor) monitorBut(ctx context.Context, series int, episodes []arr.Episode, gone []int, saved map[int]bool) (missing []int, err error) {
+	m := arr.Monitoring{Seasons: map[int]bool{}, New: true}
+	for _, e := range episodes {
+		switch {
+		case e.Season == 0:
+			continue
+		case slices.Contains(gone, e.ID):
+			m.Off = append(m.Off, e.ID)
+		default:
+			m.On = append(m.On, e.ID)
+			if s.isOut(e) && !saved[e.ID] {
+				missing = append(missing, e.ID)
+			}
+		}
+		m.Seasons[e.Season] = true
+	}
+	return missing, s.sonarr.Monitor(ctx, series, m)
 }
 
 // goodToKeep returns whether a copy is one that its app would look no further than.
@@ -446,6 +547,11 @@ func (v *saver) saving(ctx context.Context) error {
 		size, left = size+info.Size, left+int64(float64(info.Size)*(1-min(info.Progress, 1)))
 		if t.Asked && info.Failed() {
 			if v.r.Tries++; v.r.Tries >= saveTries {
+				if ok, err := v.room(ctx, int64(float64(info.Size)*(1-min(info.Progress, 1)))); err != nil {
+					return err
+				} else if !ok {
+					return v.stop(ctx)
+				}
 				return v.giveUp(ctx, whySaveFailed)
 			}
 			t.Asked = false // to have it tried again
@@ -693,23 +799,8 @@ func (v *saver) rest(ctx context.Context) (done bool, err error) {
 			return false, err
 		}
 	}
-	m := arr.Monitoring{Seasons: map[int]bool{}, New: true}
-	var missing []int
-	for _, e := range episodes {
-		switch {
-		case e.Season == 0:
-			continue
-		case slices.Contains(v.r.Gone, e.ID):
-			m.Off = append(m.Off, e.ID)
-		default:
-			m.On = append(m.On, e.ID)
-			if v.isOut(e) && !saved[e.ID] {
-				missing = append(missing, e.ID)
-			}
-		}
-		m.Seasons[e.Season] = true
-	}
-	if err := v.sonarr.Monitor(ctx, v.r.ID, m); err != nil {
+	missing, err := v.monitorBut(ctx, v.r.ID, episodes, v.r.Gone, saved)
+	if err != nil {
 		return false, err
 	}
 	if len(missing) == 0 {
@@ -729,7 +820,8 @@ type Saving struct {
 	Adding  bool // its app is taking it, so there's no way back
 	Known   bool // whether Percent is
 	Percent int
-	Why     string // why another copy is downloaded instead
+	Why     string // why another copy is downloaded instead, or none is
+	Stopped bool   // whether none is
 }
 
 // savingState returns how saving the copy of a title goes, or nil when there's nothing to say about it.
@@ -740,7 +832,7 @@ func (s *Supervisor) savingState(ctx context.Context, kind string, id int) (*Sav
 	case err != nil || !ok || !r.Active() && r.Why == "":
 		return nil, err
 	case !r.Active():
-		return &Saving{Why: r.Why}, nil
+		return &Saving{Why: r.Why, Stopped: r.Stopped}, nil
 	case r.Stage != store.SaveSaving:
 		return &Saving{Adding: r.Stage == store.SaveReady || r.Stage == store.SaveAdding}, nil
 	}

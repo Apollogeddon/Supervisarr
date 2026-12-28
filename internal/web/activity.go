@@ -86,6 +86,7 @@ var said = map[string][2]string{
 	"keep":                {"Started keeping %s for good", "Would keep %s for good"},
 	"save":                {"Started saving your copy of %s", "Would save your copy of %s"},
 	"not save":            {"Couldn't keep your copy of %s, so another is downloading", "Would download another copy of %s"},
+	"not keep":            {"Couldn't keep %s, as there isn't enough free space", "Wouldn't keep %s, as there isn't enough free space"},
 	"stream again":        {"Made %s a stream again", "Would make %s a stream again"},
 	"not stream again":    {"Went on keeping %s, as it couldn't be streamed", "Would go on keeping %s"},
 	"get again":           {"Asked for what is missing of %s", "Would ask for what is missing of %s"},

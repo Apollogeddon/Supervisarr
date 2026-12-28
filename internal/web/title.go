@@ -333,7 +333,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	if d.Off != nil {
 		p.OffWhy = d.Off.Why
 	}
-	if d.Saving != nil && d.Keeping && p.OffWhy == "" {
+	if d.Saving != nil && d.Keeping != d.Saving.Stopped && p.OffWhy == "" {
 		p.OffWhy = d.Saving.Why
 	}
 	p.Saves = d.Saves

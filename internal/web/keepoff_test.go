@@ -38,8 +38,11 @@ func TestKeepIsAToggle(t *testing.T) {
 			[]string{pressed, "Stops saving your copy", "Saving your copy</b><span class=\"sr-only\">: now", `value="42" max="100" aria-label="Saved"`},
 			[]string{"Stops its download", `data-opens="swap"`},
 		},
-		"adding":           {func(d *supervisor.Details) { d.Keeping, d.Saving = true, &supervisor.Saving{Adding: true} }, []string{"Adding it to your library</b><span class=\"sr-only\">: now"}, []string{pressed, open}},
-		"not saved":        {func(d *supervisor.Details) { d.Keeping, d.Saving = true, &supervisor.Saving{Why: "Not good enough."} }, []string{pressed, "Stops its download", "Not good enough."}, []string{"Saving your copy"}},
+		"adding":    {func(d *supervisor.Details) { d.Keeping, d.Saving = true, &supervisor.Saving{Adding: true} }, []string{"Adding it to your library</b><span class=\"sr-only\">: now"}, []string{pressed, open}},
+		"not saved": {func(d *supervisor.Details) { d.Keeping, d.Saving = true, &supervisor.Saving{Why: "Not good enough."} }, []string{pressed, "Stops its download", "Not good enough."}, []string{"Saving your copy"}},
+		"no room": {func(d *supervisor.Details) {
+			d.Kept, d.KeepsIn, d.Saving = false, "Films", &supervisor.Saving{Why: "Too full.", Stopped: true}
+		}, []string{`data-opens="keep"`, "Too full."}, []string{"Saving your copy", pressed}},
 		"could be saved":   {func(d *supervisor.Details) { d.Kept, d.Saves, d.KeepsIn = false, true, "Films" }, []string{"Saves your copy to Films for good, or downloads a better one. The stream stays"}, []string{"Downloads it"}},
 		"in download mode": {func(d *supervisor.Details) { d.Streams = false }, nil, []string{"keep-off"}},
 		"not live":         {func(d *supervisor.Details) { d.NotLive = true }, nil, []string{"keep-off"}},

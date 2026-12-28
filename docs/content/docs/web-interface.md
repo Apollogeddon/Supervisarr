@@ -111,7 +111,8 @@ It waits for you to deal with a few things first: a download of the title that i
 With [`torrent.save_folder`](../configuration/#torrent-client) set, keeping a title you're streaming saves the copy you have. It has to be good enough for your `keep_profile`: an allowed quality, at or above its cutoff and its custom format score. The page shows how much is saved, and you can go on watching. Press **Keep it** again before it's done to stop.
 
 - **Films:** if your copy isn't good enough, or can't be saved, another one is downloaded as usual and the page says why.
-- **Shows:** the episodes you have that are good enough are saved, and Sonarr gets the rest and new ones as they air. Episodes you deleted stay deleted. If none can be saved, it downloads the whole show.
+- **No space:** if your copy doesn't fit with 1 GiB to spare, nothing is saved or downloaded. It stays a stream and the page says so.
+- **Shows:** the episodes you have that are good enough are saved, and Sonarr gets the rest and new ones as they air. Episodes you deleted stay deleted. Sonarr then doesn't take a pack of their season, only its other episodes one by one. If none can be saved, it downloads the show without those.
 
 ## Better copies
 

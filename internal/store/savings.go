@@ -43,6 +43,7 @@ type Saving struct {
 	Left     int64     // of that
 	Moved    time.Time // when Left last changed
 	Ended    time.Time // when it was given up on, for a download
+	Stopped  bool      // whether nothing is downloaded either
 	Why      string    // and why
 }
 

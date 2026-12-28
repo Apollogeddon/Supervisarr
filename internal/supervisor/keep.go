@@ -334,7 +334,7 @@ func (s *Supervisor) keepStill(ctx context.Context, key string, k store.Keep, t 
 			return done, err
 		}
 	}
-	return s.keepOne(ctx, k, t, lib)
+	return s.keepOne(ctx, key, k, t, lib)
 }
 
 func (s *Supervisor) toKeep(k store.Keep, lib *library) (kept, bool) {
@@ -355,13 +355,18 @@ func (s *Supervisor) toKeep(k store.Keep, lib *library) (kept, bool) {
 }
 
 // keepOne takes a title one step further, and reports whether that was the last.
-func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *library) (done bool, err error) {
+func (s *Supervisor) keepOne(ctx context.Context, key string, k store.Keep, t kept, lib *library) (done bool, err error) {
 	streams := s.cfg.Watchlist.Mode == config.Stream
 	if s.dry(ctx) && !t.managed {
 		return true, nil // it was let go some other way
 	}
 	if t.managed {
 		name := s.keepsIn(k.Kind, t.Details)
+		if k.Kind == kindShow && !s.dry(ctx) {
+			if err := s.noteGone(ctx, key, k, t); err != nil {
+				return false, err
+			}
+		}
 		if err := s.act(ctx, "keep", k.Kind, t.Title, "you asked to; goes in "+name, func() error { return s.move(ctx, k, t, lib, name, !streams) }); err != nil {
 			return false, err
 		}
@@ -383,7 +388,7 @@ func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *lib
 		}
 		s.log.Warn("its app still counts the streams, so it will only fetch something better; is the permanent library empty?", "title", t.Title)
 	}
-	if err := t.GetBest(ctx, t.id); err != nil {
+	if err := s.getBest(ctx, key, k, t); err != nil {
 		return false, err
 	}
 	s.log.Info("handed over a title to keep", "title", t.Title)
