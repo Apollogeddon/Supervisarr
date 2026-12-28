@@ -285,6 +285,7 @@ type HeldFile struct {
 	// Name and Group are of the release that it's from, as far as the app knows.
 	Name  string `json:"sceneName"`
 	Group string `json:"releaseGroup"`
+	Path  string `json:"relativePath"` // within the title's folder
 }
 
 // Files returns the files of a movie.

@@ -217,7 +217,8 @@ func plain(name string) string {
 	}, name)
 }
 
-// had returns the episodes that had a file which the user has since deleted, if it's gone.
+// had returns the episodes that had a file which the user has since deleted, if it's gone, and those that weren't
+// wanted when the show became a stream.
 func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) {
 	since, err := s.store.WantedAgain(ctx, s.key(ctx, kindShow, series))
 	if err != nil {
@@ -234,6 +235,19 @@ func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) 
 			return nil, err
 		}
 		out[id] = !at.Before(again)
+	}
+	gaps, err := s.store.Gaps(ctx, s.key(ctx, kindShow, series))
+	if err != nil {
+		return nil, err
+	}
+	for id, at := range gaps {
+		again, err := s.store.WantedAgain(ctx, s.key(ctx, "episode", id))
+		if err != nil {
+			return nil, err
+		}
+		if _, seen := last[id]; !seen && !at.Before(since) {
+			out[id] = !at.Before(again)
+		}
 	}
 	return out, nil
 }

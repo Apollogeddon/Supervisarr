@@ -53,7 +53,7 @@ Both `radarr` and `sonarr` have these. Leave one out to do without films or show
 Set `torrent_client.url` to have supervisarr choose the files in a pack, check what it downloads and remove what it swapped.
 It works with qBittorrent, and with others that have its API.
 
-If the titles you keep come from another client, set `permanent_torrent_client.url` too. supervisarr then removes a download there once you've swapped it for another copy. With one client for everything, leave it out.
+If the titles you keep come from another client, set `permanent_torrent_client.url` too. supervisarr then removes a download there once you've swapped it for another copy, or turned **Keep** off. With one client for everything, leave it out.
 
 ## Plex and libraries
 

@@ -37,6 +37,7 @@ type fakes struct {
 
 	mu         sync.Mutex
 	watchlist  []string
+	findable   []string // the keys of what Plex finds, whatever it's asked
 	libraries  []any
 	categories map[string]map[string]string
 	grabs      []string
@@ -259,6 +260,28 @@ func startFakes(t *testing.T) *fakes {
 		write(w, map[string]any{"MediaContainer": map[string]any{"Metadata": []any{map[string]any{"Guid": []any{map[string]string{"id": id}}}}}})
 	})
 
+	mux.HandleFunc("GET /library/search", func(w http.ResponseWriter, r *http.Request) {
+		kind, letter := "movie", "m"
+		if r.URL.Query().Get("searchTypes") == "tv" {
+			kind, letter = "show", "s"
+		}
+		found := []any{}
+		for _, k := range f.findable {
+			if strings.HasPrefix(k, letter) {
+				found = append(found, map[string]any{"Metadata": map[string]string{"ratingKey": k, "guid": "plex://" + kind + "/" + k, "title": k, "type": kind}})
+			}
+		}
+		write(w, map[string]any{"MediaContainer": map[string]any{"SearchResults": []any{map[string]any{"id": "external", "SearchResult": found}}}})
+	})
+	mux.HandleFunc("PUT /actions/{do}", func(_ http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		key := r.URL.Query().Get("ratingKey")
+		f.watchlist = slices.DeleteFunc(slices.Clone(f.watchlist), func(k string) bool { return k == key })
+		if r.PathValue("do") == "addToWatchlist" {
+			f.watchlist = append(f.watchlist, key)
+		}
+	})
 	mux.HandleFunc("GET /link", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Location", "magnet:?xt=urn:btih:"+r.URL.Query().Get("id")+"&dn=x")
 		w.WriteHeader(http.StatusFound)

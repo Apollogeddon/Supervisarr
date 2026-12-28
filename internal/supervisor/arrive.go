@@ -509,7 +509,7 @@ func (m *mover) outcome(ctx context.Context, p *store.Part, u *store.Moving) err
 		return nil
 	case u.Command == 0 && m.now().Sub(u.At) < tryAgain:
 		return nil // nobody knows whether it started
-	case file != 0:
+	case file != 0 || m.swap.Left:
 		u.State = store.Waiting
 		m.failed(u)
 		return nil

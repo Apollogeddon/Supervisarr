@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -92,6 +93,12 @@ func (s *Supervisor) Remove(ctx context.Context, kind string, id int) error {
 
 // noteRemoval saves a removal once no grab is halfway. Later ones see it.
 func (s *Supervisor) noteRemoval(ctx context.Context, key string, r store.Removal) error {
+	s.offLock.Lock()
+	defer s.offLock.Unlock()
+	// Its app only knows one of the folders that its files are in, and would leave the rest behind.
+	if turning, err := s.turningOff(ctx, r.Kind, r.ID); err != nil || turning {
+		return cmp.Or(err, ErrTurning)
+	}
 	s.useLock.Lock()
 	defer s.useLock.Unlock()
 	return s.store.SetRemoval(ctx, key, r)
@@ -250,7 +257,7 @@ func (s *Supervisor) erase(ctx context.Context, key string, r *store.Removal) er
 		s.log.Info("removing a title once its app is done importing", "title", r.Title)
 		return ErrRemovingLater
 	}
-	if err := errors.Join(s.store.DropKeep(ctx, key), s.store.DropReplacing(ctx, key)); err != nil {
+	if err := errors.Join(s.store.DropKeep(ctx, key), s.store.DropReplacing(ctx, key), s.store.DropKeepOff(ctx, key)); err != nil {
 		return err
 	}
 	if err := s.dropOwn(ctx, r); err != nil {
@@ -325,6 +332,13 @@ func (s *Supervisor) collect(ctx context.Context, key string, r *store.Removal) 
 		}
 	}
 	for _, hash := range swaps[key].Leave {
+		add(hash, "")
+	}
+	offs, err := s.store.KeepOffs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, hash := range slices.Concat(offs[key].Old, offs[key].Drop) {
 		add(hash, "")
 	}
 	for _, b := range r.Torrents {

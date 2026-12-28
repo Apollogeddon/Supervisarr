@@ -225,6 +225,9 @@ h1 { font-size: 1.6rem; }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-secondary { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
 .btn-secondary:hover:not(:disabled) { background: var(--surface-2); }
+.keeps[aria-pressed=true] { border-color: var(--accent-text); background: var(--accent-soft); color: var(--accent-text); }
+.keeps[aria-pressed=true]:hover:not(:disabled) { background: var(--accent-soft); text-decoration: underline; }
+.keeps[aria-pressed=true] .icon { fill: currentColor; }
 .btn-quiet { min-height: 36px; padding: 0 0.6rem; background: none; color: var(--accent-text); font-size: 0.9375rem; }
 .btn-quiet:hover { background: var(--accent-soft); }
 .btn-danger { background: none; border-color: var(--danger); color: var(--danger); }
@@ -532,7 +535,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 @media (scripting: none) {
   .btn[data-opens], .modal .modal-close, .needs-script { display: none; }
   .season button { pointer-events: none; }
-  :is(#start-from, #get-show, #filter, .alone) { display: block; position: static; margin: 0; box-shadow: none; }
+  :is(#start-from, #get-show, #filter, #keep-off, .alone) { display: block; position: static; margin: 0; box-shadow: none; }
 }
 /* A dialog that is right on the page has no space above it, which would push its last button off a phone. */
 .content > .modal { margin: auto; }
@@ -836,7 +839,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 /* only the words fit two to a line */
 @media (max-width: 359.98px) {
   .hero-text > .title-actions .btn { padding-inline: 0.4rem; }
-  .hero-text > .title-actions .btn .icon { display: none; }
+  .hero-text > .title-actions .btn:not(.keeps) .icon { display: none; }
 }
 
 /* The system's own colours leave only shape to tell things apart by. */
@@ -844,6 +847,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .chips a, .tag { border: 1px solid; }
   .journey [aria-current] i { border-width: 4px; }
   .badges li { border: 1px solid; }
+  .keeps[aria-pressed=true] { border-width: 3px; }
   :is(.season li, .key i) { background: none !important; }
   :is(.season li, .key i).ready, .chips a[aria-current] { forced-color-adjust: none; border-color: Highlight; background: Highlight !important; color: HighlightText; }
   .season li.ready button { forced-color-adjust: none; }

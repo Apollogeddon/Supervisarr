@@ -50,10 +50,13 @@ type titlePage struct {
 	Fix        string      // the page that deals with a download of it, or ""
 	Main       []string    // the buttons that are most likely wanted, and Others the rest
 	Others     []string
-	Urgent     bool   // the first of them is what the title waits for
-	Space      *space // what keeping it takes, or nil when that isn't known
-	Erase      *erase // what removing it deletes, or nil when it can't be
-	Doing      string // what is being done to the whole title, in place of buttons
+	Urgent     bool     // the first of them is what the title waits for
+	Space      *space   // what keeping it takes, or nil when that isn't known
+	Erase      *erase   // what removing it deletes, or nil when it can't be
+	Doing      string   // what is being done to the whole title, in place of buttons
+	Off        *keepOff // what turning Keep off does, or nil when it can't be
+	OffWhy     string   // why that didn't work
+	Turning    bool     // whether it's going on
 }
 
 // seasonPick is the choice of what Sonarr gets of a show.
@@ -186,6 +189,9 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 				d.Swap.Rows[i].Why = h.source.Redact(d.Swap.Rows[i].Why) // it can have what the app answered
 			}
 		}
+		if d.Off != nil {
+			d.Off.Why = h.source.Redact(d.Off.Why)
+		}
 		for i := range d.Waiting {
 			h.redactWaiting(&d.Waiting[i])
 		}
@@ -269,6 +275,13 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 	}
 	p.Events = newEvents(d.History, now)
+	if d.Off != nil {
+		p.OffWhy = d.Off.Why
+	}
+	p.Off = newKeepOff(d)
+	if p.turn(d.Off) {
+		return p
+	}
 	if !d.NotLive {
 		p.Main, p.Others, p.Urgent = p.arrange()
 	}
@@ -293,6 +306,7 @@ func (p titlePage) arrange() (first, others []string, urgent bool) {
 		{"again", !p.IsKept && p.Again != "", !deleted, deleted},
 		{"missing", p.Missing != "", false, p.Kind == "movie"},
 		{"keep", p.KeepsIn != "" && !p.IsKept && !p.Keeping, false, false},
+		{"unkeep", p.Off != nil, false, false},
 		{"seasons", p.Wants != nil, false, false},
 		{"all", p.Rest != "", false, false},
 		{"start", len(p.Starts) > 0, true, false},

@@ -61,6 +61,8 @@ type fakeArr struct {
 	mounted  bool             // its root folders are there
 	mayErase bool             // titles may be removed with their files
 	onAdd    func(title obj)
+	onWrite  func(path string, body obj)
+	flaky    func() (before, after bool) // whether a write fails before it does anything, or only its answer is lost
 	added    int
 
 	writes   []string
@@ -274,6 +276,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 		}
 		f.writes = append(f.writes, r.Method+" "+path)
 		f.bodies = append(f.bodies, body)
+		if f.onWrite != nil {
+			f.onWrite(path, body)
+		}
 		if files, _ := body["files"].([]any); body["name"] == "ManualImport" && f.onImport != nil {
 			for _, one := range files {
 				file, _ := one.(obj)
@@ -286,6 +291,16 @@ func (f *fakeArr) serve(t *testing.T) string {
 		if f.broken[r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api/v3/")] {
 			http.Error(w, "restarting", http.StatusServiceUnavailable)
 			return
+		}
+		if f.flaky != nil && r.Method != http.MethodGet && !strings.HasSuffix(r.URL.Path, "/manualimport") {
+			before, after := f.flaky()
+			if after {
+				mux.ServeHTTP(httptest.NewRecorder(), r)
+			}
+			if before || after {
+				http.Error(w, "restarting", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		mux.ServeHTTP(w, r)
 	}))

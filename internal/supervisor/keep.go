@@ -28,6 +28,9 @@ func (s *Supervisor) Keep(ctx context.Context, kind string, id int) error {
 	if err != nil {
 		return err
 	}
+	if back, err := s.keepAfterAll(ctx, kind, id); err != nil || back {
+		return err
+	}
 	var d arr.Details
 	switch {
 	case kind == kindFilm && s.radarr != nil:
@@ -78,7 +81,7 @@ func (s *Supervisor) keeping(ctx context.Context, keeps map[string]store.Keep, k
 // Kept is about a title that Radarr or Sonarr has for good, so that its page has something to say once
 // it isn't supervisarr's any more.
 func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, error) {
-	out := Details{DryRun: s.cfg.DryRun, Kept: true}
+	out := Details{DryRun: s.cfg.DryRun, Kept: true, Streams: s.cfg.Watchlist.Mode == config.Stream, Frees: s.keepsFrom != nil}
 	keeps, err := s.store.Keeps(ctx)
 	if err != nil {
 		return out, err
@@ -152,6 +155,9 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 		out.Missing = 1
 	}
 	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
+		return out, err
+	}
+	if out.Off, err = s.offState(ctx, kind, id); err != nil {
 		return out, err
 	}
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
@@ -275,10 +281,13 @@ func (s *Supervisor) keep(ctx context.Context, lib *library) error {
 			if s.dry(ctx) && key != s.key(ctx, k.Kind, k.ID) {
 				continue // asked for when the title was live, and done when it is again
 			}
+			if off, err := s.turningOff(ctx, k.Kind, k.ID); err != nil || off {
+				continue
+			}
 			if swapping, err := s.swappingNow(ctx, k.Kind, k.ID); err != nil || len(swapping) > 0 {
 				continue // it was called off, and is nearly done with
 			}
-			done, err := s.keepOne(ctx, k, t, lib)
+			done, err := s.keepStill(ctx, key, k, t, lib)
 			if err != nil {
 				s.log.Error("could not keep a title, trying again later", "title", t.Title, "err", err)
 			}
@@ -291,6 +300,17 @@ func (s *Supervisor) keep(ctx context.Context, lib *library) error {
 		}
 	}
 	return nil
+}
+
+// keepStill is keepOne, unless the user turned Keep off again since the pass started.
+func (s *Supervisor) keepStill(ctx context.Context, key string, k store.Keep, t kept, lib *library) (done bool, err error) {
+	s.offLock.Lock()
+	defer s.offLock.Unlock()
+	keeps, err := s.store.Keeps(ctx)
+	if _, ok := keeps[key]; err != nil || !ok {
+		return err == nil, err
+	}
+	return s.keepOne(ctx, k, t, lib)
 }
 
 func (s *Supervisor) toKeep(k store.Keep, lib *library) (kept, bool) {

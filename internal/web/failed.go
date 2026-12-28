@@ -66,6 +66,7 @@ var nowhereToKeep = failure{What: "There is no permanent library to keep it in",
 
 var (
 	noPlex       = failure{What: "Nothing was removed", Instead: "Plex didn't answer, so the title couldn't come off your watchlist. Your files are untouched. Try again in a moment."}
+	turning      = failure{What: "It's becoming a stream", Instead: "Nothing was removed. Wait until that is done, then remove it."}
 	sharedFolder = failure{What: "Nothing was removed", Instead: "The title's folder has other things in it, which would be deleted too. Give it a folder of its own first."}
 )
 

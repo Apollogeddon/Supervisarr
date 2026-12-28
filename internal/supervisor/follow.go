@@ -80,6 +80,9 @@ func (s *Supervisor) followWatchlist(ctx context.Context, titles []title, lib *l
 		if _, moving := keeps[real]; moving || follows[real].Picked {
 			continue
 		}
+		if off, err := s.turningOff(s.forTitle(ctx, d.kind, d.Details), d.kind, d.id); err != nil || off {
+			continue
+		}
 		ctx := s.following(ctx, d.kind, d.Details)
 		key := s.key(ctx, d.kind, d.id)
 		f, known := follows[key]

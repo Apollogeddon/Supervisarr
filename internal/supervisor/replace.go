@@ -54,6 +54,7 @@ var (
 
 // Swaps takes every swap on its way as far as it goes for now.
 func (s *Supervisor) Swaps(ctx context.Context) {
+	defer s.keepOffs(ctx)
 	swaps, err := s.store.Replacing(ctx)
 	unreadable, err2 := s.store.Unreadable(ctx)
 	if err := errors.Join(err, err2); err != nil {
@@ -104,6 +105,9 @@ func (s *Supervisor) editSwap(ctx context.Context, key string, change func(*stor
 // begin starts a swap, unless one is on its way.
 func (s *Supervisor) begin(ctx context.Context, r store.Replacing) error {
 	key := s.swapKey(ctx, r.Kind, r.ID)
+	if off, err := s.turningOff(ctx, r.Kind, r.ID); err != nil || off && !r.Left {
+		return cmp.Or(err, ErrSwapping)
+	}
 	s.swapLock.Lock()
 	defer s.swapLock.Unlock()
 	swaps, err := s.store.Replacing(ctx)
@@ -348,6 +352,8 @@ func (m *mover) look(ctx context.Context, p *store.Part, u *store.Moving, o copi
 		return m.moved(ctx, u) // the app took it by itself, as it's better
 	case h.file == u.File:
 		return nil
+	case h.file == 0 && m.swap.Left: // the app has noticed that it isn't in the title's folder any more
+		u.File = 0
 	case h.file != 0 && u.File == 0: // the old one got here first
 		u.File, u.Old, u.Hash, u.Path, u.Quality, u.Languages = h.file, h.names, h.from.Hash, h.from.Path, h.quality, h.languages
 	case h.file != 0:
@@ -363,6 +369,9 @@ func (m *mover) look(ctx context.Context, p *store.Part, u *store.Moving, o copi
 
 // went reports whether the old file of an episode is gone for the sake of another episode in it.
 func (m *mover) went(u *store.Moving) bool {
+	if m.swap.Left {
+		return false
+	}
 	return u.Went || m.shared(u, store.Moved, store.Importing, store.Restoring, store.Lost) || u.File != 0 && slices.ContainsFunc(m.swap.Parts, func(p store.Part) bool {
 		return slices.ContainsFunc(p.Moving, func(other store.Moving) bool {
 			return other.Episode != u.Episode && other.File == u.File && other.Took
@@ -399,6 +408,9 @@ func (m *mover) moved(ctx context.Context, u *store.Moving) error {
 
 // leave has a torrent go once nothing uses it.
 func (m *mover) leave(hash string) {
+	if slices.ContainsFunc(m.swap.Stay, func(h string) bool { return strings.EqualFold(h, hash) }) {
+		return
+	}
 	if hash != "" && !slices.ContainsFunc(m.swap.Leave, func(h string) bool { return strings.EqualFold(h, hash) }) {
 		m.swap.Leave = append(m.swap.Leave, hash)
 	}
@@ -750,7 +762,7 @@ func (m *mover) finish(ctx context.Context) error {
 	if len(later) > 0 && m.now().Sub(m.swap.Waited) < leaveFor {
 		return m.save(ctx)
 	}
-	if m.swap.Troubled() {
+	if m.swap.Troubled() || m.swap.Left {
 		m.swap.Ended = m.now()
 		return m.save(ctx)
 	}

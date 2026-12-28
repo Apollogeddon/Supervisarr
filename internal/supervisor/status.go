@@ -222,6 +222,8 @@ type Details struct {
 	Waiting []Waiting        // its downloads that are on their way, or can't be imported
 	Missing int              // how much of a title that is kept getting it again would look for
 	Follow  *store.Follow    // nil when it isn't followed for being on the watchlist
+	Off     *Off             // how turning Keep off goes, or nil
+	Frees   bool             // whether turning it off removes the download too
 	// Previewed is set for one that would be followed, while watchlist.follow is only a preview.
 	Previewed bool
 	Removing  bool   // the user removed it, and it goes at the next pass
@@ -272,6 +274,9 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 		out.Room = s.roomFor(ctx, out.TitleStatus)
 	}
 	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
+		return out, err
+	}
+	if out.Off, err = s.offState(ctx, kind, id); err != nil {
 		return out, err
 	}
 	if out.Waiting, err = s.stuck(ctx, out.TitleStatus); err != nil {

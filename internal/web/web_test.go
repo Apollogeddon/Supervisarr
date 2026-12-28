@@ -96,6 +96,11 @@ func (f *fakeSource) Keep(_ context.Context, kind string, id int) error {
 	return f.refuse
 }
 
+func (f *fakeSource) KeepOff(_ context.Context, kind string, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("keep off %s %d", kind, id))
+	return f.refuse
+}
+
 func (f *fakeSource) StartFrom(_ context.Context, kind string, id, episode int) error {
 	f.calls = append(f.calls, fmt.Sprintf("start %s %d %d", kind, id, episode))
 	return f.refuse

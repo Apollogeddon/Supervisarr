@@ -131,17 +131,23 @@ func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) (
 		return nil
 	}
 
+	offs, err := s.seeKeepOffs(ctx, func(kind string, id int) bool { return wanted[plexTypeOf(kind)][id] })
+	if err != nil {
+		s.log.Error("not removing anything: could not see what is on its way to being a stream", "err", err)
+		return nil
+	}
+
 	const reason = "no longer on the watchlist; files kept"
 	gone, dry := leftOver{}, leftOver{}
 	for _, m := range movies {
-		if !wanted[plex.Movie][m.TMDB] {
+		if !wanted[plex.Movie][m.TMDB] && !offs[titleKey{kindFilm, m.ID}] {
 			ctx := s.forTitle(ctx, kindFilm, m.Details)
 			gone[titleKey{kindFilm, m.ID}], dry[titleKey{kindFilm, m.ID}] = true, s.dry(ctx)
 			_ = s.act(ctx, "remove movie", kindFilm, m.Title, reason, func() error { return s.radarr.RemoveMovie(ctx, m.ID) })
 		}
 	}
 	for _, sh := range series {
-		if !wanted[plex.Show][sh.TVDB] {
+		if !wanted[plex.Show][sh.TVDB] && !offs[titleKey{kindShow, sh.ID}] {
 			ctx := s.forTitle(ctx, kindShow, sh.Details)
 			gone[titleKey{kindShow, sh.ID}], dry[titleKey{kindShow, sh.ID}] = true, s.dry(ctx)
 			_ = s.act(ctx, "remove show", kindShow, sh.Title, reason, func() error { return s.sonarr.RemoveSeries(ctx, sh.ID) })

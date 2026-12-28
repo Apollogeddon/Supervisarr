@@ -59,6 +59,9 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, de
 			return nil
 		}
 		ctx := s.forTitle(ctx, kindFilm, m.Details)
+		if off, err := s.turningOff(ctx, kindFilm, m.ID); err != nil || off {
+			continue
+		}
 		if wait, err := s.fromCollection(ctx, m); err != nil || wait {
 			if err != nil {
 				s.log.Error("could not get a film from a collection", "title", m.Title, "err", err)
@@ -155,6 +158,9 @@ func (s *Supervisor) fetchShows(ctx context.Context, lib *library, dry bool, dea
 		s.Swaps(ctx)
 		if !s.now().Before(deadline) {
 			return nil
+		}
+		if off, err := s.turningOff(s.forTitle(ctx, kindShow, sh.Details), kindShow, sh.ID); err != nil || off {
+			continue
 		}
 		if err := s.fetchShow(s.forTitle(ctx, kindShow, sh.Details), sh, queued, deadline); err != nil {
 			s.log.Error("could not search", "title", sh.Title, "err", err)
