@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.0](https://github.com/Apollogeddon/supervisarr/compare/v0.23.0...v0.24.0) (2026-12-28)
+
+
+### Features
+
+* match the files of a download by default when you have the episodes already ([#74](https://github.com/Apollogeddon/supervisarr/issues/74)) ([e95de26](https://github.com/Apollogeddon/supervisarr/commit/e95de2686f4f2d3457bac0ed885690a0575e33e1))
+* swap, fetch and choose what you keep ([#71](https://github.com/Apollogeddon/supervisarr/issues/71)) ([bd89bbf](https://github.com/Apollogeddon/supervisarr/commit/bd89bbfb1e95e5d794059fce2338a5eb6d4f1dd7))
+
 ## [0.23.0](https://github.com/Apollogeddon/supervisarr/compare/v0.22.1...v0.23.0) (2026-12-27)
 
 
