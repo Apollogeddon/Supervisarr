@@ -141,6 +141,40 @@ func TestComparesAgainOnceAnIndexerIsBack(t *testing.T) {
 	}
 }
 
+// What was found by other rules may be worse by these, so it isn't listed until it was looked for again.
+func TestComparesAgainOnceTheRulesChange(t *testing.T) {
+	t.Parallel()
+	l := newCompared(t, true)
+	l.scored(3, 0)
+	l.single = map[string][]obj{"movie": {with(release("new", 50), obj{"qualityWeight": 200, "customFormatScore": 10, "size": 30})}}
+	if got := l.looks(t, 1); len(got.Copies) != 1 || len(l.searches) != 1 {
+		t.Fatalf("got %+v, searched %v", got, l.searches)
+	}
+	listed := func() BetterCopies {
+		out, err := l.BetterCopies(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	l.extra = []obj{{"format": 9, "score": 0}}
+	if got := l.looks(t, 1); len(got.Copies) != 1 || len(l.searches) != 1 {
+		t.Errorf("a format without a score: %+v, searched %v", got, l.searches)
+	}
+	l.extra = []obj{{"format": 9, "score": -400}}
+	if got := listed(); len(got.Copies) != 0 || got.Looked != 0 {
+		t.Errorf("after the scores changed: %+v", got)
+	}
+	l.single["movie"][0]["customFormatScore"] = -390
+	if got := l.looks(t, 1); len(got.Copies) != 0 || got.Looked != 1 || len(l.searches) != 2 {
+		t.Errorf("looked for again: %+v, searched %v", got, l.searches)
+	}
+	l.cfg.Languages.Audio = config.Values{"English"}
+	if got := listed(); got.Looked != 0 {
+		t.Errorf("after the languages changed: %+v", got)
+	}
+}
+
 func TestGoalIsMet(t *testing.T) {
 	t.Parallel()
 	g := arr.Goal{Weight: 2, Score: 150}

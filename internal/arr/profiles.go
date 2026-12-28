@@ -1,7 +1,10 @@
 package arr
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -12,20 +15,22 @@ import (
 type Profiles []profile
 
 type profile struct {
-	ID      int    `json:"id"`
-	Name    string `json:"name"`
-	Cutoff  int    `json:"cutoff"` // the ID of a quality or a group
-	Score   int    `json:"cutoffFormatScore"`
-	Least   int    `json:"minFormatScore"`
-	Formats []struct {
-		ID    int `json:"format"`
-		Score int `json:"score"`
-	} `json:"formatItems"`
-	Items []struct {
+	ID      int             `json:"id"`
+	Name    string          `json:"name"`
+	Cutoff  int             `json:"cutoff"` // the ID of a quality or a group
+	Score   int             `json:"cutoffFormatScore"`
+	Least   int             `json:"minFormatScore"`
+	Formats []profileFormat `json:"formatItems"`
+	Items   []struct {
 		ID int `json:"id"` // of a group
 		profileItem
 		Items []profileItem `json:"items"` // of a group, which is allowed as one
 	} `json:"items"`
+}
+
+type profileFormat struct {
+	ID    int `json:"format"`
+	Score int `json:"score"`
 }
 
 type profileItem struct {
@@ -114,6 +119,18 @@ func (p Profiles) Goals() map[int]Goal {
 		out[one.ID] = g
 	}
 	return out
+}
+
+// Rules tells whether what a profile makes of a release has changed: it's the same text for as long as it hasn't.
+func (p Profiles) Rules(id int) string {
+	one := p.of(id)
+	one.Name = ""
+	// The apps list every format there is, and one without a score changes nothing.
+	one.Formats = slices.DeleteFunc(slices.Clone(one.Formats), func(f profileFormat) bool { return f.Score == 0 })
+	slices.SortFunc(one.Formats, func(a, b profileFormat) int { return cmp.Compare(a.ID, b.ID) })
+	text, _ := json.Marshal(one)
+	sum := sha256.Sum256(text)
+	return hex.EncodeToString(sum[:8])
 }
 
 // Scores returns what a profile gives each custom format, by its ID, and the least that it takes in all.

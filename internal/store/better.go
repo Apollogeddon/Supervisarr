@@ -17,8 +17,9 @@ CREATE TABLE IF NOT EXISTS better (
 // Better is the latest look for a better copy of a season, or of a film. Nothing is done with what it found.
 type Better struct {
 	At     time.Time
-	Failed bool  // the search went wrong
-	Size   int64 // of what was there, by which it shows when that has changed
+	Failed bool   // the search went wrong
+	Size   int64  // of what was there, by which it shows when that has changed
+	Rules  string // that they were compared by, for the same
 
 	// Without is the indexers that were switched off at the time, which may have something better.
 	Without []string
