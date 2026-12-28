@@ -522,7 +522,7 @@ func TestSwapsSurviveAnythingThatGoesWrong(t *testing.T) {
 				}
 				for _, hash := range c.gone {
 					// One that it can't be sure of having brought stays, as when the client didn't say what it had.
-					if ours, err := l.store.LastSearch(t.Context(), l.newKey(t.Context(), hash)); err != nil || !ours.IsZero() && l.client.more[hash] != nil {
+					if ours, err := l.store.LastSearch(t.Context(), newKey(hash)); err != nil || !ours.IsZero() && l.client.more[hash] != nil {
 						t.Errorf("%s is still there, %v", hash, err)
 					}
 				}

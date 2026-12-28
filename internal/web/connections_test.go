@@ -31,7 +31,6 @@ func TestConnections(t *testing.T) {
 		{supervisor.Connection{Name: "Radarr", Err: fmt.Errorf("x: %w", supervisor.ErrWrongKey)}, indicator{markWarn, "Radarr", "Wrong key"}, "Radarr turned down its API key. New films can't start, and your films are missing from this page, until the key in the settings is right."},
 		{supervisor.Connection{Name: "Sonarr", Err: refused, At: hour}, indicator{markWarn, "Sonarr", "Not answering"}, "Sonarr isn't answering. New episodes can't start, and your shows are missing from this page, until it answers. Problem: connection refused. It last worked 2 hours ago."},
 		{supervisor.Connection{Name: "Torrent", Err: context.DeadlineExceeded}, indicator{markWarn, "Torrent", "Not answering"}, "The torrent client isn't answering. New downloads can't start until it answers. Problem: it took too long to answer."},
-		{supervisor.Connection{Name: "Downloads", Err: context.DeadlineExceeded}, indicator{markWarn, "Downloads", "Not answering"}, "The torrent client for downloads isn't answering. Titles you keep can't be downloaded until it answers. Problem: it took too long to answer."},
 		{supervisor.Connection{Name: "Home Assistant", Err: errors.New("502")}, indicator{markWarn, "Home Assistant", "Not answering"}, "Home Assistant isn't answering. It isn't told about titles that are ready. Problem: 502."},
 	} {
 		all, broken := newServices(supervisor.Status{Connections: []supervisor.Connection{tt.in}}, now)

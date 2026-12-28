@@ -706,11 +706,11 @@ func (m *mover) dropNew(ctx context.Context, p *store.Part, o copies) error {
 	if stays, err := m.mustStay(ctx, m.swap.Kind, m.swap.ID, d.hash); err != nil || stays {
 		return err
 	}
-	ours, err := m.store.LastSearch(ctx, m.newKey(ctx, d.hash))
+	ours, err := m.store.LastSearch(ctx, newKey(d.hash))
 	if err != nil || ours.IsZero() {
 		return err
 	}
-	return m.torrentsOf(ctx).Delete(ctx, d.hash)
+	return m.torrents.Delete(ctx, d.hash)
 }
 
 // abandon drops a swap of a title that supervisarr doesn't manage any more. The old torrents stay, and so
@@ -830,7 +830,7 @@ type leftover struct {
 // whether the title still does, given when the torrent was grabbed. It reports whether that is settled,
 // either way.
 func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(ours time.Time) (bool, error)) (done bool, err error) {
-	if s.torrentsOf(ctx) == nil {
+	if s.torrents == nil {
 		return true, nil
 	}
 	if !s.useLock.TryLock() {
@@ -841,7 +841,7 @@ func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(o
 	ours, err := s.broughtAt(ctx, old.past, hash)
 	if err == nil && ours.IsZero() && isTheirs(ctx) {
 		var had time.Time
-		if had, err = s.store.LastSearch(ctx, s.hadKey(ctx, hash)); had.IsZero() {
+		if had, err = s.store.LastSearch(ctx, hadKey(hash)); had.IsZero() {
 			ours = old.brought
 		}
 	}
@@ -876,13 +876,13 @@ func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(o
 	if elsewhere, err := s.store.PackElsewhere(ctx, hash, old.key); err != nil || elsewhere {
 		return err == nil, err
 	}
-	if _, err := s.torrentsOf(ctx).Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
+	if _, err := s.torrents.Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
 		return true, s.store.ForgetPack(ctx, hash)
 	} else if err != nil {
 		return false, err
 	}
 	err = s.act(ctx, "remove old", old.kind, old.title, "nothing uses it any more: "+old.name, func() error {
-		return errors.Join(s.torrentsOf(ctx).Delete(ctx, hash), s.store.ForgetPack(ctx, hash))
+		return errors.Join(s.torrents.Delete(ctx, hash), s.store.ForgetPack(ctx, hash))
 	})
 	return err == nil, err
 }

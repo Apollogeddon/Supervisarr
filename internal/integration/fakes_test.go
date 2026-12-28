@@ -367,7 +367,7 @@ func startFakes(t *testing.T) *fakes {
 		}
 		write(w, f.files)
 	})
-	// As distribyted does, it takes the files that aren't wanted out of the folder.
+	// As some clients do, it takes the files that aren't wanted out of the folder.
 	mux.HandleFunc("/api/v2/torrents/filePrio", func(_ http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()

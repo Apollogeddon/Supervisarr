@@ -32,7 +32,7 @@ func TestKeepIsAToggle(t *testing.T) {
 		"nothing yet":      {func(d *supervisor.Details) { d.Keeping = true }, []string{pressed, "It stays a stream", "frees no space"}, []string{"deletes the copy"}},
 		"in download mode": {func(d *supervisor.Details) { d.Streams = false }, nil, []string{"keep-off"}},
 		"not live":         {func(d *supervisor.Details) { d.NotLive = true }, nil, []string{"keep-off"}},
-		"finding":          {at(supervisor.Off{Step: supervisor.OffFinding}), []string{open, "Finding a stream</b><span class=\"sr-only\">: now"}, []string{pressed, `data-opens="swap"`}},
+		"finding":          {at(supervisor.Off{Step: supervisor.OffFinding}), []string{open, `data-asks="Keep Film after all?"`, "Finding a stream</b><span class=\"sr-only\">: now"}, []string{pressed, `data-opens="swap"`}},
 		"getting":          {at(supervisor.Off{Step: supervisor.OffStreaming, Known: true, Percent: 35}), []string{open, `value="35" max="100"`, "Finding a stream</b><span class=\"sr-only\">: done"}, []string{pressed}},
 		"freeing":          {at(supervisor.Off{Step: supervisor.OffFreeing}), []string{"Freeing space</b><span class=\"sr-only\">: now"}, []string{pressed, open, `data-opens="erase"`}},
 		"going back":       {at(supervisor.Off{Undoing: true}), []string{"Keeping it"}, []string{pressed, open, "Freeing space"}},

@@ -43,7 +43,6 @@ type Supervisor struct {
 	radarr    *arr.Radarr  // nil when not in use
 	sonarr    *arr.Sonarr  // nil when not in use
 	torrents  *qbit.Client // nil when not in use
-	keepsFrom *qbit.Client // of the titles that are kept. The same as torrents, unless there's another
 	catalogue *plex.Client // what plex.tv knows about titles
 	account   *plex.Client // the settings of the Plex account
 	// accountNext is when to look at those again. Only a pass uses it.
@@ -124,11 +123,6 @@ func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *
 	if c := cfg.TorrentClient; c.URL != "" {
 		s.torrents = qbit.New(c.URL, c.Username, c.Password)
 		s.torrents.Allow = s.mayWrite
-	}
-	s.keepsFrom = s.torrents
-	if c := cfg.PermanentTorrentClient; c.URL != "" {
-		s.keepsFrom = qbit.New(c.URL, c.Username, c.Password)
-		s.keepsFrom.Allow = s.mayWrite
 	}
 	return s
 }

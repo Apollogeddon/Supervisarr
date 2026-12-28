@@ -91,7 +91,7 @@ Radarr or Sonarr may get the same copy again after the last two. Tick **Never pi
 
 You can go on watching the old copy until the new one is ready. Old downloads that supervisarr started are removed once nothing uses them, which needs `torrent_client` set. One stays in your torrent client when supervisarr can't tell, such as after you removed its title. If a download fails, you keep the copy you have and the page says so. You can stop a swap until it's done: what hasn't moved yet stays as it was. If there is no other copy, it can keep looking and swap when one turns up. Tick **Never pick my current copy again** if there is something wrong with the one you have.
 
-It works the same for the titles you keep. Radarr or Sonarr then leaves the copy you picked alone, even if it finds one that it likes better, and still gets new episodes. If the new copy turns out to be broken and the old one is gone, the app looks for another by itself. There has to be room for both copies until the new one is in place. If those titles have a torrent client of their own, set [`permanent_torrent_client`](../configuration/) to have the old download removed.
+It works the same for the titles you keep. Radarr or Sonarr then leaves the copy you picked alone, even if it finds one that it likes better, and still gets new episodes. If the new copy turns out to be broken and the old one is gone, the app looks for another by itself. There has to be room for both copies until the new one is in place.
 
 A download of a title you keep that is slow or stuck has **Try another copy** next to it. The one that is on its way is removed once the new one has been sent to your client.
 
@@ -104,7 +104,7 @@ The heart is filled on the page of a title that is in your permanent library, or
 
 The page shows how far it is. Press **Keep** meanwhile to have it stay after all, until the old files are being deleted. Episodes you deleted or never had aren't fetched, unless you ask for them.
 
-It waits for you to deal with a few things first: a download of the title that is still on its way, a swap, and specials, which can't be streamed. A show is streamed as a whole, not by season. The old download is removed from your torrent client when supervisarr or your apps started it, which needs `torrent_client` or [`permanent_torrent_client`](../configuration/) set. Until it's gone, the space may not be free yet. A recycle bin in Radarr or Sonarr holds on to the files too.
+It waits for you to deal with a few things first: a download of the title that is still on its way, a swap, and specials, which can't be streamed. A show is streamed as a whole, not by season. The old download is removed from your torrent client when supervisarr or your apps started it, and it's in the client you set as [`torrent_client`](../configuration/). Until it's gone, the space may not be free yet. A recycle bin in Radarr or Sonarr holds on to the files too.
 
 ## Better copies
 

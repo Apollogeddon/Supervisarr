@@ -26,7 +26,8 @@ type previewPage struct {
 	Pill                        *pill
 	Seasons                     []season
 	Key                         []episodeState
-	Missing                     bool // whether it's a show whose episodes couldn't be read
+	On                          string // where its episodes are asked about
+	Missing                     bool   // whether it's a show whose episodes couldn't be read
 
 	Pick    *pick
 	Genre   string // of the page that the suggestion was on, as in the address
@@ -89,12 +90,14 @@ func offered(o offer, query, add string, streams bool, n int) take {
 var previewStates = []episodeState{{supervisor.Later, "Out"}, {supervisor.Unaired, "Not out yet"}}
 
 func newPreview(p supervisor.Preview, now time.Time) previewPage {
-	out := previewPage{Info: newInfo(p.Genres, p.Score, p.Certification, p.Overview)}
+	out := previewPage{On: url.PathEscape(p.On), Info: newInfo(p.Genres, p.Score, p.Certification, p.Overview)}
 	seen := map[supervisor.State]bool{}
 	for _, s := range p.Seasons {
 		one := season{Number: s.Number}
 		for _, e := range s.Episodes {
-			one.Episodes = append(one.Episodes, newEpisode(e, previewStates, now))
+			square := newEpisode(e, previewStates, now)
+			square.Open = newOpened(fmt.Sprintf("%d/%d", s.Number, e.Number), s.Number, e, now)
+			one.Episodes = append(one.Episodes, square)
 			seen[e.State] = true
 		}
 		out.Seasons = append(out.Seasons, one)

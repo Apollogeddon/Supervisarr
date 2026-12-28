@@ -288,6 +288,11 @@
 </div></dialog>{{end}}{{end}}
 {{end}}
 
+{{define "episode-head"}}<header><h2 id="episode-title"><span class="asks">Episode</span></h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p class="quiet about"></p>
+<div class="episode-info" aria-live="polite"></div>{{end}}
+{{define "episode-info"}}<div class="episode-info">{{with .Rating}}<p class="rating">{{icon "star"}}{{.}}</p>{{end}}<p>{{.Overview}}</p></div>{{end}}
+
 {{define "info"}}{{with .Line}}<p class="quiet">{{.}}</p>{{end}}{{end}}
 
 {{define "preview"}}{{template "head" .Name}}{{template "frame" .Tab}}
@@ -310,11 +315,14 @@
 </div>
 </section>
 {{if .Seasons}}<section>
-<header class="section-top"><h2>Episodes</h2></header>
+<header class="section-top"><h2>Episodes</h2><span class="quiet needs-script">Press one to see more</span></header>
 <div class="episodes">
-{{range .Seasons}}<div class="season"><h3>Season {{.Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}"><span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span></li>{{end}}</ol></div>
+{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}"><button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}" aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button></li>{{end}}</ol></div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
+<dialog class="modal" id="episode" aria-labelledby="episode-title" data-from="/episode/plex/{{.On}}"><div class="modal-body">
+{{template "episode-head"}}
+</div></dialog>
 </section>{{else if .Missing}}<p class="quiet">Plex didn't list its episodes.</p>{{end}}
 {{template "bottom" .Tab}}{{end}}
 
@@ -333,6 +341,7 @@
 {{template "poster" .}}
 <div class="hero-text">
 <h1>{{.Title}}</h1>
+{{template "info" .Info}}
 {{with .Badges}}<ul class="badges">{{range .}}<li class="{{.Tone}}">{{icon .Icon}}{{.Name}}</li>{{end}}</ul>{{end}}
 <ol class="journey" aria-label="Where it is">{{range .Journey}}<li class="{{.Mark}}"{{if .Current}} aria-current="step"{{end}}><i>{{icon .Icon}}</i><b>{{.Name}}</b><span class="sr-only">: {{.Spoken}}</span>{{with .Says}} <small>{{.}}</small>{{end}}</li>
 {{end}}</ol>
@@ -346,6 +355,7 @@
 <div>{{range .Others}}{{template "title-button" ($.Button .)}}
 {{end}}{{with .Erase}}<div class="apart">{{template "erase" .}}</div>{{end}}</div></details>{{end}}
 </div>{{end}}
+{{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
 </div>
 </section>
 {{if or .CanSwap .OtherCopy}}<dialog class="modal" id="swap" aria-labelledby="swap-title" data-from="/swap/{{.Kind}}/{{.ID}}"><div class="modal-body">
@@ -367,18 +377,17 @@
 {{end}}</ul>
 </section>{{end}}
 {{if .Seasons}}<section>
-<header class="section-top"><h2>Episodes</h2>{{if .Starts}}<span class="quiet needs-script">Press one to start there</span>{{else if and .IsKept .CanSwap}}<span class="quiet needs-script">Press one to swap it</span>{{end}}</header>
+<header class="section-top"><h2>Episodes</h2><span class="quiet needs-script">Press one to see more</span></header>
 <div class="episodes{{if .Rest}} more-to-get{{end}}">
-{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get season</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Start}}<button type="button" aria-haspopup="dialog" data-opens="{{if .Start.Only}}swap{{else}}start-here{{end}}" data-episode="{{.Start.ID}}"{{with .Start.Name}} data-name="{{.}}"{{end}}{{if .Start.Swaps}} data-swaps{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol></div>
+{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get season</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Open}}<button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}"{{if .Open.Starts}} data-starts{{end}}{{if .Open.Swaps}} data-swaps{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol></div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
-{{if .Starts}}<dialog class="modal" id="start-here" aria-labelledby="start-here-title"><div class="modal-body">
-<header><h2 id="start-here-title">Start from <span class="asks">this episode</span>?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
-<p>Gets this one and the next few, including any you deleted.</p>
-<form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
-<button class="btn btn-primary">{{icon "play"}}Start from here</button></form>
-{{if $.CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-episode="">{{icon "repeat-2"}}Swap its copy</button>{{end}}
-</div></dialog>{{end}}
+<dialog class="modal" id="episode" aria-labelledby="episode-title" data-from="/episode/{{.ID}}"><div class="modal-body">
+{{template "episode-head"}}
+{{if .Starts}}<form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
+<button class="btn btn-primary">{{icon "play"}}Start from here</button><p class="quiet">Gets this one and the next few, including any you deleted.</p></form>{{end}}
+{{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-episode="">{{icon "repeat-2"}}Swap its copy</button>{{end}}
+</div></dialog>
 {{if .Rest}}<dialog class="modal" id="get-season" aria-labelledby="get-season-title"><div class="modal-body">
 <header><h2 id="get-season-title">Get all of <span class="asks">this season</span>?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <p>Gets <span class="adds">every episode</span> now, including any you deleted. {{template "for-now" .}}</p>
@@ -387,7 +396,7 @@
 </div></dialog>{{end}}
 </section>{{end}}
 <details class="more" data-key="facts"><summary>Details</summary>
-{{template "info" .Info}}{{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
+{{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
 {{with .PreviewHow}}<p>{{template "words" .}}</p>{{end}}
 <dl class="facts">{{range .Facts}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}{{range .Waiting}}<div><dt>Download</dt><dd>{{.Name}}</dd></div>{{end}}</dl></details>
 <details class="more" data-key="history"><summary>What happened</summary>
@@ -413,7 +422,7 @@
 <form method="post" action="/all"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
 <button class="btn btn-primary">Get all</button></form>
 </div></dialog>
-{{else if eq .Do "keep-on"}}<form method="post" action="/keep/on"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary keeps" aria-pressed="false">{{icon "heart"}}Keep</button></form>
+{{else if eq .Do "keep-on"}}<form method="post" action="/keep/on"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary keeps" aria-pressed="false"{{with asks "keep-on" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "heart"}}Keep</button></form>
 {{else if eq .Do "unkeep"}}{{with .Off}}<button type="button" class="btn btn-secondary keeps" aria-pressed="true" aria-haspopup="dialog" data-opens="keep-off">{{icon "heart"}}Keep</button>
 <dialog class="modal" id="keep-off" aria-labelledby="keep-off-title"><div class="modal-body">
 <header><h2 id="keep-off-title">Stream {{$.Title}} instead?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>

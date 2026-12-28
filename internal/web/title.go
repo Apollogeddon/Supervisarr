@@ -133,15 +133,15 @@ type episode struct {
 	Number int
 	State  supervisor.State
 	About  string
-	Start  *start // when it can be started from
+	Open   *opened // what pressing it shows, or nil
 }
 
-// start is the episode that the dialog asks about.
-type start struct {
-	ID    int
-	Name  string
-	Swaps bool // whether there is a copy to swap
-	Only  bool // whether that is all there is to do with it
+// opened is what the dialog about an episode has.
+type opened struct {
+	At          string // of the episode, in the address it loads from
+	Name, About string
+	Starts      bool // whether it can be started from
+	Swaps       bool // whether there is a copy to swap
 }
 
 type episodeState struct {
@@ -199,6 +199,53 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// episodeInfo is what the dialog about an episode says.
+type episodeInfo struct{ Rating, Overview string }
+
+// episode draws what the dialog about an episode loads once it's open.
+func (h *handler) episode(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	number, err2 := strconv.Atoi(r.PathValue("episode"))
+	if err != nil || err2 != nil {
+		h.drawEpisode(w, r, "Sonarr", supervisor.EpisodeInfo{}, supervisor.ErrUnknownTitle)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
+	defer cancel()
+	e, err := h.source.EpisodeInfo(ctx, id, number)
+	h.drawEpisode(w, r, "Sonarr", e, err)
+}
+
+// plexEpisode is episode for a show that isn't in Sonarr.
+func (h *handler) plexEpisode(w http.ResponseWriter, r *http.Request) {
+	season, err := strconv.Atoi(r.PathValue("season"))
+	number, err2 := strconv.Atoi(r.PathValue("episode"))
+	if err != nil || err2 != nil {
+		h.drawEpisode(w, r, "Plex", supervisor.EpisodeInfo{}, supervisor.ErrUnknownTitle)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
+	defer cancel()
+	e, err := h.source.PlexEpisodeInfo(ctx, r.PathValue("id"), season, number)
+	h.drawEpisode(w, r, "Plex", e, err)
+}
+
+func (h *handler) drawEpisode(w http.ResponseWriter, r *http.Request, app string, e supervisor.EpisodeInfo, err error) {
+	switch {
+	case errors.Is(err, supervisor.ErrUnknownTitle):
+		h.render(w, http.StatusNotFound, "episode-info", episodeInfo{Overview: "supervisarr doesn't know this episode."})
+	case err != nil:
+		h.log.Error("could not load an episode", "path", r.URL.Path, "err", err)
+		h.render(w, http.StatusOK, "episode-info", episodeInfo{Overview: app + " didn't answer. Close this and try again in a moment."})
+	default:
+		out := episodeInfo{Overview: or(e.Overview, "No description yet.")}
+		if e.Score > 0 {
+			out.Rating = fmt.Sprintf("Rated %.1f", e.Score)
+		}
+		h.render(w, http.StatusOK, "episode-info", out)
+	}
+}
+
 func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	erases, trial := newErase(d), d.NotLive
 	d.NotLive = d.NotLive || d.Removing // or its buttons would do things to it still
@@ -251,12 +298,14 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		for _, e := range s.Episodes {
 			square := newEpisode(e, episodeStates, now)
 			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
+			square.Open = newOpened(strconv.Itoa(e.ID), s.Number, e, now)
 			if canStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
-				square.Start = &start{ID: e.ID, Name: fmt.Sprintf("season %d, episode %d", s.Number, e.Number), Swaps: p.CanSwap && (e.State == supervisor.Ready || e.State == supervisor.Coming)}
+				square.Open.Starts = true
+				square.Open.Swaps = p.CanSwap && (e.State == supervisor.Ready || e.State == supervisor.Coming)
 			}
 			if d.Kept && p.CanSwap && e.State == supervisor.Ready {
-				square.Start = &start{ID: e.ID, Only: true}
+				square.Open.Swaps = true
 			}
 			out.Episodes = append(out.Episodes, square)
 		}
@@ -377,14 +426,23 @@ func newEpisode(e supervisor.Episode, states []episodeState, now time.Time) epis
 		parts[0] += ": " + e.Title
 	}
 	parts = append(parts, states[i].Name)
-	if e.Aired != nil {
-		verb := "aired"
-		if e.Aired.After(now) {
-			verb = "airs"
-		}
-		parts = append(parts, verb+" "+e.Aired.In(now.Location()).Format("2 January 2006"))
+	return episode{Number: e.Number, State: e.State, About: strings.Join(parts, ", ") + airs(e, now)}
+}
+
+func newOpened(at string, season int, e supervisor.Episode, now time.Time) *opened {
+	return &opened{At: at, Name: or(e.Title, fmt.Sprintf("Episode %d", e.Number)), About: fmt.Sprintf("Season %d, episode %d%s", season, e.Number, airs(e, now))}
+}
+
+// airs is when an episode came out or will, to go on a sentence with.
+func airs(e supervisor.Episode, now time.Time) string {
+	if e.Aired == nil {
+		return ""
 	}
-	return episode{Number: e.Number, State: e.State, About: strings.Join(parts, ", ")}
+	verb := ", aired "
+	if e.Aired.After(now) {
+		verb = ", airs "
+	}
+	return verb + e.Aired.In(now.Location()).Format("2 January 2006")
 }
 
 // counts says how many episodes are in each state.

@@ -145,8 +145,8 @@ func TestKeptPage(t *testing.T) {
 	_, body, _ := send(t, f, get("/title/series/4"))
 	has(t, body, true, "<small>2 of 6</small>", "<b>Needs fixing</b>", `<li class="stuck"`, `<li class="skipped"`, "Not being fetched",
 		`href="/fix/series/AB"`, "Season 2, episode 2", "On its way, 40%", "Cancel this download?", `name="hash" value="CD"`, "Adding the files as you matched them", "41 GB",
-		`id="swap"`, `>Swap for another copy</button>`, `data-opens="swap" data-from="/fix/series/CD/copies"`, "Press one to swap it", `data-opens="swap" data-episode="0"`)
-	has(t, body, false, `action="/search"`, `action="/again"`, `/fix/series/AB/copies`, `/fix/series/EF/copies`, `data-opens="start-from"`, `data-opens="start-here"`, `name="hash" value="AB"`, `name="hash" value="EF"`)
+		`id="swap"`, `>Swap for another copy</button>`, `data-opens="swap" data-from="/fix/series/CD/copies"`, "Press one to see more", `data-opens="episode" data-episode="0"`, ` data-swaps `, "Swap its copy")
+	has(t, body, false, `action="/search"`, `action="/again"`, `/fix/series/AB/copies`, `/fix/series/EF/copies`, `data-opens="start-from"`, `action="/start"`, `name="hash" value="AB"`, `name="hash" value="EF"`)
 }
 
 func TestKeptPageGetsWhatIsMissing(t *testing.T) {

@@ -75,16 +75,6 @@ func TestOrderOfConnections(t *testing.T) {
 			}
 		}
 	}
-	two := func(c *config.Config) {
-		c.TorrentClient.URL, c.PermanentTorrentClient.URL = works.URL, works.URL+"/other"
-	}
-	if got := names(newHarness(t, &fakeArr{}, nil, nil, two)); !slices.Equal(got, []string{"Plex", "Torrent", "Downloads", "Radarr"}) {
-		t.Errorf("with two clients: %q", got)
-	}
-	only := func(c *config.Config) { c.PermanentTorrentClient.URL = works.URL }
-	if got := names(newHarness(t, &fakeArr{}, nil, nil, only)); !slices.Equal(got, []string{"Plex", "Downloads", "Radarr"}) {
-		t.Errorf("with only the one for downloads: %q", got)
-	}
 	if got := names(newHarness(t, nil, &fakeArr{}, nil, nil)); !slices.Equal(got, []string{"Plex", "Sonarr"}) {
 		t.Errorf("without the rest: %q", got)
 	}

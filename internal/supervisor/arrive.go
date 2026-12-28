@@ -63,10 +63,10 @@ func (m *mover) arrive(ctx context.Context, p *store.Part) error {
 
 // filesOf returns the files of a part's torrent, and whether the torrent client has it.
 func (m *mover) filesOf(ctx context.Context, p *store.Part) ([]qbit.File, bool, error) {
-	if m.torrentsOf(ctx) == nil || p.Release.Protocol == "usenet" {
+	if m.torrents == nil || p.Release.Protocol == "usenet" {
 		return nil, false, nil
 	}
-	files, err := m.torrentsOf(ctx).Files(ctx, p.Hash)
+	files, err := m.torrents.Files(ctx, p.Hash)
 	if errors.Is(err, qbit.ErrNotFound) {
 		return nil, false, nil
 	}
@@ -160,7 +160,7 @@ func (m *mover) fromClient(ctx context.Context, p *store.Part, files []qbit.File
 		p.Size, p.Left = size, left
 	}
 	if len(on) > 0 {
-		if err := m.torrentsOf(ctx).Want(ctx, p.Hash, on, true); err != nil {
+		if err := m.torrents.Want(ctx, p.Hash, on, true); err != nil {
 			return nil, err
 		}
 	}

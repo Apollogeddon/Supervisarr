@@ -69,7 +69,7 @@ func TestDialogs(t *testing.T) {
 		}
 	}
 	// One for every episode, which share a dialog.
-	if strings.Count(body, `data-opens="start-here"`) != 2 || strings.Count(body, `id="start-here"`) != 1 {
+	if strings.Count(body, `data-opens="episode"`) != 2 || strings.Count(body, `id="episode"`) != 1 {
 		t.Error("not one dialog for both episodes")
 	}
 }
@@ -146,7 +146,8 @@ func TestStartFrom(t *testing.T) {
 	}}}
 	_, body, _ := send(t, f, get("/title/series/4"))
 	for _, want := range []string{
-		`data-opens="start-here" data-episode="22" data-name="season 2, episode 2" aria-label="Season 2, Episode 2, For later">2</button>`,
+		`data-opens="episode" data-episode="22" data-name="Episode 2" data-about="Season 2, episode 2" data-starts aria-label="Season 2, Episode 2, For later">2</button>`,
+		`data-episode="29" data-name="Episode 4" data-about="Season 2, episode 4" aria-label=`,
 		`name="episode" value="21"><button class="btn btn-primary">Start with the latest 3`, `<option value="23">Season 2, episode 3</option><option value="22">`,
 		"Last watched", "Season 1, episode 2", "Before where you&#39;re up to", "2 before where you are",
 	} {
@@ -154,7 +155,7 @@ func TestStartFrom(t *testing.T) {
 			t.Errorf("no %q in the page", want)
 		}
 	}
-	if strings.Contains(body, `<option value="29"`) || strings.Contains(body, `data-episode="29"`) {
+	if strings.Contains(body, `<option value="29"`) {
 		t.Error("offers to start from an episode that isn't out")
 	}
 	f.calls = nil
@@ -163,7 +164,7 @@ func TestStartFrom(t *testing.T) {
 		t.Errorf("status %d, calls %v", res.Code, f.calls)
 	}
 	f.details.CanStart = false
-	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, "Start from") || strings.Contains(body, "data-episode") {
+	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, "Start from") || strings.Contains(body, "data-starts") {
 		t.Error("offers a start when whole shows are fetched")
 	}
 }
@@ -402,5 +403,45 @@ func TestSaysThatFollowingIsAPreview(t *testing.T) {
 	f.decisions = []store.Decision{{At: time.Now(), Action: "follow", Kind: "series", Title: "A Show"}}
 	if _, body, _ = send(t, f, get("/logs")); strings.Contains(body, "Preview") {
 		t.Error("says that something that was done is a preview")
+	}
+}
+
+func TestSaysWhatAnEpisodeIsAbout(t *testing.T) {
+	for name, c := range map[string]struct {
+		path  string
+		about supervisor.EpisodeInfo
+		err   error
+		code  int
+		want  []string
+	}{
+		"both":                 {"/episode/4/22", supervisor.EpisodeInfo{Overview: "The lamp <goes> out.", Score: 8.14}, nil, http.StatusOK, []string{"Rated 8.1", "The lamp &lt;goes&gt; out."}},
+		"no rating":            {"/episode/4/22", supervisor.EpisodeInfo{Overview: "The lamp goes out."}, nil, http.StatusOK, []string{"The lamp goes out."}},
+		"nothing":              {"/episode/4/22", supervisor.EpisodeInfo{}, nil, http.StatusOK, []string{"No description yet."}},
+		"gone":                 {"/episode/4/22", supervisor.EpisodeInfo{}, supervisor.ErrUnknownTitle, http.StatusNotFound, []string{"doesn&#39;t know this episode"}},
+		"Sonarr is off":        {"/episode/4/22", supervisor.EpisodeInfo{}, errors.New("refused"), http.StatusOK, []string{"Sonarr didn&#39;t answer"}},
+		"on Plex":              {"/episode/plex/x1/2/3", supervisor.EpisodeInfo{Overview: "The lamp.", Score: 7}, nil, http.StatusOK, []string{"Rated 7.0", "The lamp."}},
+		"Plex is off":          {"/episode/plex/x1/2/3", supervisor.EpisodeInfo{}, errors.New("refused"), http.StatusOK, []string{"Plex didn&#39;t answer"}},
+		"not a number on Plex": {"/episode/plex/x1/2/x", supervisor.EpisodeInfo{}, nil, http.StatusNotFound, []string{"doesn&#39;t know this episode"}},
+		"not a number":         {"/episode/4/x", supervisor.EpisodeInfo{}, nil, http.StatusNotFound, []string{"doesn&#39;t know this episode"}},
+	} {
+		f := &fakeSource{about: c.about, aboutErr: c.err}
+		res, body, _ := send(t, f, get(c.path))
+		if res.Code != c.code {
+			t.Errorf("%s: status %d", name, res.Code)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: no %q in %s", name, want, body)
+			}
+		}
+		if c.about.Score == 0 && strings.Contains(body, "Rated") {
+			t.Errorf("%s: gives a rating", name)
+		}
+		if name == "on Plex" && f.asked != "episode 3 of season 2 of x1" {
+			t.Errorf("asked for %q", f.asked)
+		}
+		if name == "both" && f.asked != "episode 22 of 4" {
+			t.Errorf("asked for %q", f.asked)
+		}
 	}
 }

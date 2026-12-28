@@ -22,6 +22,9 @@ import (
 const password = "correct horse battery"
 
 type fakeSource struct {
+	asked      string
+	about      supervisor.EpisodeInfo
+	aboutErr   error
 	suggestion supervisor.Suggestion
 	result     supervisor.Result
 	offered    supervisor.Offered
@@ -225,6 +228,16 @@ func episodes(states ...supervisor.State) []supervisor.Episode {
 		out = append(out, supervisor.Episode{Number: i + 1, State: s})
 	}
 	return out
+}
+
+func (f *fakeSource) PlexEpisodeInfo(_ context.Context, id string, season, number int) (supervisor.EpisodeInfo, error) {
+	f.asked = fmt.Sprintf("episode %d of season %d of %s", number, season, id)
+	return f.about, f.aboutErr
+}
+
+func (f *fakeSource) EpisodeInfo(_ context.Context, series, episode int) (supervisor.EpisodeInfo, error) {
+	f.asked = fmt.Sprintf("episode %d of %d", episode, series)
+	return f.about, f.aboutErr
 }
 
 func (f *fakeSource) OfferSwap(_ context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error) {
@@ -527,7 +540,7 @@ func TestOnlyLiveTitlesHaveButtons(t *testing.T) {
 			"deleted":  {"/title/movie/2", &fakeSource{details: supervisor.Details{TitleStatus: gone}}, []string{`action="/again"`}, "Rain"},
 			"film":     {"/title/movie/1", &fakeSource{details: supervisor.Details{TitleStatus: film}}, []string{`action="/search"`, `action="/keep"`, `class="title-actions"`}, "Fog"},
 			"show": {"/title/series/3", &fakeSource{details: supervisor.Details{TitleStatus: show}}, []string{
-				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Press one to start there",
+				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=\"start-from\"", " data-starts",
 			}, "Season 1"},
 			"search":  {"/new?find=sleet", &fakeSource{offers: found}, []string{`value="stream"`, `value="keep"`}, "Sleet"},
 			"for you": {"/for-you", &fakeSource{forYou: picks}, []string{`value="add"`, "puts it on your Plex watchlist"}, `value="seen"`},

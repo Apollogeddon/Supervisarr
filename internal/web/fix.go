@@ -347,6 +347,8 @@ func newAsk(what, title string, streams bool) ask {
 		return ask{"Get the missing episodes of " + title + "?", "Sonarr downloads what is out for good, including any you deleted."}
 	case "again":
 		return ask{"Get " + title + " again?", "Gets back what you deleted."}
+	case "keep-on":
+		return ask{"Keep " + title + " after all?", "It stays a download, and nothing is deleted."}
 	case "unfollow":
 		what := "No new episodes"
 		if streams {

@@ -49,9 +49,6 @@ func newDisked(t *testing.T, film, apart bool, episodes map[int]string, change f
 			c.Libraries.Permanent = []config.Library{{Name: "Films", Type: config.Movies}, {Name: "Series", Type: config.Shows}}
 			c.Stream.Ahead = 0
 		})(c)
-		if apart {
-			c.PermanentTorrentClient.URL = d.kept.serve(t)
-		}
 		if change != nil {
 			change(c)
 		}
@@ -321,6 +318,9 @@ func TestStreamsWhatWasKept(t *testing.T) {
 				t.Errorf("%s: has %s, at %+v: %q", name, d.holds(), d.offOf(t), d.told(t))
 			}
 			d.isStream(t, name)
+			if apart {
+				gone = nil // supervisarr doesn't know that client
+			}
 			slices.Sort(d.kept.deleted)
 			if !slices.Equal(d.kept.deleted, gone) || apart && len(d.client.deleted) != 0 {
 				t.Errorf("%s: deleted %v, and %v of the streams", name, d.kept.deleted, d.client.deleted)
@@ -423,7 +423,7 @@ func TestGoesOnAfterARestartHalfway(t *testing.T) {
 	for _, done := range []bool{false, true} {
 		for stop := 1; ; stop++ {
 			name := fmt.Sprintf("stopped at %d, done %t", stop, done)
-			d := newDisked(t, false, true, map[int]string{101: "old", 102: "old"}, nil)
+			d := newDisked(t, false, false, map[int]string{101: "old", 102: "old"}, nil)
 			d.finds("new", 50, nil)
 			d.gets("new", 1)
 			d.checks = func(p string) {
@@ -477,7 +477,7 @@ func TestGoesOnAfterARestartHalfway(t *testing.T) {
 // Radarr doesn't notice that files are gone while the root folder is empty.
 func TestStreamsIntoAnEmptyFolder(t *testing.T) {
 	t.Parallel()
-	d := newDisked(t, true, true, map[int]string{0: "old"}, nil)
+	d := newDisked(t, true, false, map[int]string{0: "old"}, nil)
 	delete(d.disk, streamIn+"Another/x.mkv")
 	d.finds("new", 50, nil)
 	d.gets("new", 1)

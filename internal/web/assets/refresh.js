@@ -111,7 +111,7 @@ main.addEventListener("click", (event) => {
     // Every episode shares one dialog, and so does every season.
     const { name, episode, season, adds, whole } = opener.dataset;
     if (name) dialog.querySelector(".asks").textContent = name;
-    if (episode && dialog.id !== "swap") dialog.querySelector("[name=episode]").value = episode;
+    if (dialog.id === "episode") about(dialog, opener.dataset);
     if (season) dialog.querySelector("[name=season]").value = season;
     if (adds) dialog.querySelector(".adds").textContent = adds;
     const swap = dialog.querySelector("[data-opens=swap]");
@@ -145,6 +145,24 @@ document.addEventListener("keydown", (event) => {
   open.open = false;
   open.querySelector("summary").focus();
 });
+
+// Says what an episode is about, and what can be done with it.
+async function about(dialog, { episode, about, starts }) {
+  const start = dialog.querySelector("form"), info = () => dialog.querySelector(".episode-info");
+  dialog.dataset.episode = episode;
+  dialog.querySelector(".about").textContent = about;
+  info().textContent = "Loading…";
+  if (start) [start.hidden, start.querySelector("[name=episode]").value] = [starts === undefined, episode];
+  let next;
+  try {
+    const res = await fetch(`${dialog.dataset.from}/${episode}`);
+    if (res.redirected) return location.reload(); // logged out
+    next = new DOMParser().parseFromString(await res.text(), "text/html").querySelector(".episode-info");
+  } catch { /* it says so below */ }
+  if (dialog.dataset.episode !== episode) return;
+  if (next) info().replaceChildren(...next.childNodes);
+  else info().textContent = "supervisarr didn't answer. Close this and try again in a moment.";
+}
 
 // Asks before a button does something. The answer sends the form as if nothing had come in between.
 const ask = document.getElementById("ask");

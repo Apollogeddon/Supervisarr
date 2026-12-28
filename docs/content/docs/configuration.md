@@ -23,7 +23,6 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `SUPERVISARR_PASSWORD` | `web.password` | Turns on the web page. At least 12 characters |
 | `SUPERVISARR_API_KEY` | `web.api_key` | Turns on [the API](../integration/). At least 24 characters |
 | `SUPERVISARR_TORRENT_USERNAME`, `SUPERVISARR_TORRENT_PASSWORD` | `torrent_client.username`, `torrent_client.password` | The torrent client's login, if it has one |
-| `SUPERVISARR_PERMANENT_TORRENT_USERNAME`, `SUPERVISARR_PERMANENT_TORRENT_PASSWORD` | `permanent_torrent_client.username`, `permanent_torrent_client.password` | The same, for the client of the titles you keep |
 
 ## General
 
@@ -53,7 +52,7 @@ Both `radarr` and `sonarr` have these. Leave one out to do without films or show
 Set `torrent_client.url` to have supervisarr choose the files in a pack, check what it downloads and remove what it swapped.
 It works with qBittorrent, and with others that have its API.
 
-If the titles you keep come from another client, set `permanent_torrent_client.url` too. supervisarr then removes a download there once you've swapped it for another copy, or turned **Keep** off. With one client for everything, leave it out.
+One client is enough. If Radarr or Sonarr send the titles you keep to another one, supervisarr leaves those torrents to you: swapping and turning **Keep** off still work, but the old torrent stays there until you remove it.
 
 ## Plex and libraries
 

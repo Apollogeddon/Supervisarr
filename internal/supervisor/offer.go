@@ -246,7 +246,7 @@ func (s *Supervisor) OfferSwap(ctx context.Context, kind string, id int, scope S
 			out.About = append(out.About, h.about())
 		}
 		hash := strings.ToLower(h.from.Hash)
-		if _, known := out.Ours[hash]; !known && hash != "" && s.torrentsOf(ctx) != nil {
+		if _, known := out.Ours[hash]; !known && hash != "" && s.torrents != nil {
 			ours, err := s.broughtAt(ctx, p.past, hash)
 			if err != nil {
 				return out, err

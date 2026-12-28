@@ -288,7 +288,7 @@ func TestRemovesOnlyWhatItBrought(t *testing.T) {
 		"brought by supervisarr": {func(h *harness) error { return h.noteTorrent(ctx, "abc", false) }, true},
 		"in the client before":   {func(h *harness) error { return h.noteTorrent(ctx, "abc", true) }, false},
 		"nothing is known about it": {func(h *harness) error {
-			return h.store.ForgetSearches(ctx, h.newKey(t.Context(), "abc"), h.hadKey(t.Context(), "abc"))
+			return h.store.ForgetSearches(ctx, newKey("abc"), hadKey("abc"))
 		}, false},
 	} {
 		h, client := both(t, kindFilm)
