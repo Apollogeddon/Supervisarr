@@ -45,10 +45,11 @@ func (s *Supervisor) collections(ctx context.Context, m arr.Movie, releases []ar
 			continue
 		}
 		if allowed == nil {
-			var err error
-			if allowed, err = s.radarr.Allowed(ctx, m.Profile); err != nil {
+			profiles, err := s.radarr.Profiles(ctx)
+			if err != nil {
 				return nil, err
 			}
+			allowed = profiles.Allowed(m.Profile)
 		}
 		if allowed[r.Quality.Quality.ID] {
 			releases[i].Approved, releases[i].Films = true, true

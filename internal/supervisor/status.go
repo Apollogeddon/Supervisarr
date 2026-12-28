@@ -189,18 +189,26 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	}
 	why := waitReasons(decisions)
 	if s.radarr != nil {
-		movies, err := s.movieStatuses(ctx, why, 0)
+		movies, err := s.managedMovies(ctx)
+		var of []TitleStatus
+		if err == nil {
+			of, err = s.movieStatuses(ctx, why, movies)
+		}
 		if err != nil {
 			out.Problems = append(out.Problems, fmt.Errorf("radarr: %w", err))
 		}
-		out.Titles = append(out.Titles, movies...)
+		out.Titles = append(out.Titles, of...)
 	}
 	if s.sonarr != nil {
-		shows, err := s.showStatuses(ctx, why, 0)
+		shows, err := s.managedShows(ctx)
+		var of []TitleStatus
+		if err == nil {
+			of, err = s.showStatuses(ctx, why, shows)
+		}
 		if err != nil {
 			out.Problems = append(out.Problems, fmt.Errorf("sonarr: %w", err))
 		}
-		out.Titles = append(out.Titles, shows...)
+		out.Titles = append(out.Titles, of...)
 	}
 	slices.SortStableFunc(out.Titles, func(a, b TitleStatus) int { return b.Added.Compare(a.Added) })
 	out.Connections = <-connections
@@ -250,12 +258,15 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 		return out, err
 	}
 	why := waitReasons(decisions)
+	all, err := s.readTitles(ctx, kind)
+	if err != nil {
+		return out, err
+	}
 	var found []TitleStatus
-	switch {
-	case kind == kindFilm && s.radarr != nil:
-		found, err = s.movieStatuses(ctx, why, id)
-	case kind == kindShow && s.sonarr != nil:
-		found, err = s.showStatuses(ctx, why, id)
+	if kind == kindFilm {
+		found, err = s.movieStatuses(ctx, why, slices.DeleteFunc(slices.Clone(all.movies), func(m arr.Movie) bool { return m.ID != id || !managed(m.Tags, all.tag[kind]) }))
+	} else {
+		found, err = s.showStatuses(ctx, why, slices.DeleteFunc(slices.Clone(all.series), func(sh arr.Series) bool { return sh.ID != id || !managed(sh.Tags, all.tag[kind]) }))
 	}
 	if err != nil {
 		return out, err
@@ -279,26 +290,28 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	if w := waits[s.key(ctx, kind, id)]; !w.Ready.IsZero() {
 		out.Took = w.Ready.Sub(w.Since)
 	}
-	if out.KeepsIn != "" {
-		out.Room = s.roomFor(ctx, out.TitleStatus)
-	}
 	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
 		return out, err
 	}
 	if out.Off, err = s.offState(ctx, kind, id); err != nil {
 		return out, err
 	}
-	if out.Saving, err = s.savingState(ctx, kind, id); err != nil {
-		return out, err
-	}
 	out.Saves = s.saves() && out.OnDisk > 0
-	if out.OnDisk > 0 {
-		out.Speaks = s.speaks(ctx, kind, id, out.About)
+	t := out.TitleStatus
+	parts := []func() error{
+		func() (err error) { out.Saving, err = s.savingState(ctx, kind, id); return err },
+		func() (err error) { out.Waiting, err = s.stuck(ctx, t); return err },
+		func() error { out.About = s.asPlexShows(ctx, kind, t.About); return nil },
 	}
-	if out.Waiting, err = s.stuck(ctx, out.TitleStatus); err != nil {
+	if t.KeepsIn != "" {
+		parts = append(parts, func() error { out.Room = s.roomFor(ctx, all, t); return nil })
+	}
+	if t.OnDisk > 0 {
+		parts = append(parts, func() error { out.Speaks = s.speaks(ctx, kind, id, t.About); return nil })
+	}
+	if err := together(len(parts), func(i int) error { return parts[i]() }); err != nil {
 		return out, err
 	}
-	out.About = s.asPlexShows(ctx, kind, out.About)
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
 }
@@ -420,12 +433,10 @@ func waitReasons(decisions []store.Decision) reasons {
 	return out
 }
 
-// movieStatuses returns where every managed movie is up to, or only the one with an ID.
-func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) ([]TitleStatus, error) {
-	movies, err := s.managedMovies(ctx)
-	movies = slices.DeleteFunc(movies, func(m arr.Movie) bool { return only != 0 && m.ID != only })
-	if err != nil || len(movies) == 0 {
-		return nil, err
+// movieStatuses returns where movies are up to.
+func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, movies []arr.Movie) ([]TitleStatus, error) {
+	if len(movies) == 0 {
+		return nil, nil
 	}
 	queued, err := s.radarr.QueuedMovies(ctx)
 	if err != nil {
@@ -486,30 +497,28 @@ func (s *Supervisor) release(m arr.Movie) *Upcoming {
 	return first
 }
 
-// showStatuses returns where every managed show is up to, or only the one with an ID.
-func (s *Supervisor) showStatuses(ctx context.Context, why reasons, only int) ([]TitleStatus, error) {
-	shows, err := s.managedShows(ctx)
-	shows = slices.DeleteFunc(shows, func(sh arr.Series) bool { return only != 0 && sh.ID != only })
-	if err != nil || len(shows) == 0 {
-		return nil, err
+// showStatuses returns where shows are up to.
+func (s *Supervisor) showStatuses(ctx context.Context, why reasons, shows []arr.Series) ([]TitleStatus, error) {
+	if len(shows) == 0 {
+		return nil, nil
 	}
 	queued, err := s.sonarr.QueuedEpisodes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []TitleStatus
-	for _, sh := range shows {
-		ctx := s.forTitle(ctx, kindShow, sh.Details)
-		t, err := s.showStatus(ctx, sh, queued)
-		if err != nil {
-			return out, err
+	out := make([]TitleStatus, len(shows))
+	err = together(len(shows), func(i int) error {
+		ctx := s.forTitle(ctx, kindShow, shows[i].Details)
+		t, err := s.showStatus(ctx, shows[i], queued)
+		if err == nil && t.CanSearch() {
+			t.Reason = why.of(kindShow, t.Title, s.dry(ctx))
 		}
-		if t.CanSearch() {
-			t.Reason = why.of(kindShow, sh.Title, s.dry(ctx))
+		if err == nil {
+			out[i] = t
 		}
-		out = append(out, t)
-	}
-	return out, nil
+		return err
+	})
+	return slices.DeleteFunc(out, func(t TitleStatus) bool { return t.ID == 0 }), err
 }
 
 func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Queue) (TitleStatus, error) {
@@ -519,17 +528,17 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 	if err != nil {
 		return t, err
 	}
-	had, err := s.had(ctx, sh.ID)
-	if err != nil {
-		return t, err
-	}
 	from, err := s.upTo(ctx, sh.ID)
 	if err != nil {
 		return t, err
 	}
-	asked, err := s.askedFor(ctx, sh.ID)
-	if err != nil {
-		return t, err
+	var had map[int]bool
+	var asked map[int]time.Time
+	// The history only says something about episodes without a file, and it's long.
+	if slices.ContainsFunc(episodes, func(e arr.Episode) bool { return e.Season != 0 && !e.HasFile && s.isOut(e) }) {
+		if had, asked, err = s.hadAndAsked(ctx, sh.ID); err != nil {
+			return t, err
+		}
 	}
 	// Sonarr lists every episode that the name of a pack claims, and a swap only takes some.
 	swapping, err := s.inSwap(ctx)

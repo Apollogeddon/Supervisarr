@@ -143,9 +143,13 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("episode", func(*http.Request) any { return f.episodes })
 	reply("episodefile", func(*http.Request) any { return f.files })
 	reply("moviefile", func(*http.Request) any { return f.files })
-	reply("movie/{id}", func(r *http.Request) any {
+	mux.HandleFunc("GET /api/v3/movie/{id}", func(w http.ResponseWriter, r *http.Request) {
 		i := slices.IndexFunc(f.titles, func(o obj) bool { return fmt.Sprint(o["id"]) == r.PathValue("id") })
-		return f.titles[max(i, 0)]
+		if i < 0 {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(f.titles[i])
 	})
 	reply("command", func(*http.Request) any {
 		if f.onCommands != nil {

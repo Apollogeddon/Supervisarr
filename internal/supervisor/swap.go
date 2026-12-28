@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -220,14 +221,35 @@ func plain(name string) string {
 // had returns the episodes that had a file which the user has since deleted, if it's gone, and those that weren't
 // wanted when the show became a stream.
 func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) {
+	last, err := s.sonarr.EpisodesThatHadFiles(ctx, series, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	return s.hadOf(ctx, series, last)
+}
+
+// hadAndAsked is had and askedFor in one, as both go by the show's whole history.
+func (s *Supervisor) hadAndAsked(ctx context.Context, series int) (map[int]bool, map[int]time.Time, error) {
+	last, err := s.sonarr.EpisodesThatHadFiles(ctx, series, time.Time{})
+	if err != nil {
+		return nil, nil, err
+	}
+	had, err := s.hadOf(ctx, series, last)
+	if err != nil {
+		return nil, nil, err
+	}
+	asks, err := s.store.Asks(ctx, s.key(ctx, kindShow, series))
+	return had, stillAsked(asks, last), err
+}
+
+// hadOf is had by when each episode last had a file.
+func (s *Supervisor) hadOf(ctx context.Context, series int, all map[int]time.Time) (map[int]bool, error) {
 	since, err := s.store.WantedAgain(ctx, s.key(ctx, kindShow, series))
 	if err != nil {
 		return nil, err
 	}
-	last, err := s.sonarr.EpisodesThatHadFiles(ctx, series, since)
-	if err != nil {
-		return nil, err
-	}
+	last := maps.Clone(all)
+	maps.DeleteFunc(last, func(_ int, at time.Time) bool { return at.Before(since) })
 	out := map[int]bool{}
 	for id, at := range last {
 		again, err := s.store.WantedAgain(ctx, s.key(ctx, "episode", id))

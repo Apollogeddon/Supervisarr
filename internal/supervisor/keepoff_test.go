@@ -594,7 +594,7 @@ func TestStaysThoughTheWatchlistIsOld(t *testing.T) {
 	d.arrives("new")
 	d.goOn(5 * time.Minute)
 	d.isStream(t, "after")
-	lib, err := d.library(t.Context())
+	lib, err := d.library(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -212,11 +212,7 @@ func (s *Supervisor) chooseLate(ctx context.Context, sh arr.Series, d arr.Downlo
 	if err != nil {
 		return err
 	}
-	had, err := s.had(ctx, sh.ID)
-	if err != nil {
-		return err
-	}
-	asked, err := s.askedFor(ctx, sh.ID)
+	had, asked, err := s.hadAndAsked(ctx, sh.ID)
 	if err != nil {
 		return err
 	}

@@ -42,7 +42,13 @@ func (s *Supervisor) followProgress(ctx context.Context, lib *library) error {
 	}
 	for _, v := range views {
 		if v.Type != plex.Movie && v.Season > 0 {
-			s.views = append(s.views, v)
+			if s.views == nil {
+				s.views = map[viewKey]plex.Watched{}
+			}
+			of := viewKey{v.RatingKey, v.Title}
+			if last, ok := s.views[of]; !ok || later(v, last) {
+				s.views[of] = v
+			}
 		}
 		if !v.At.Before(s.viewsUntil) {
 			s.viewsUntil = v.At.Add(time.Second)
@@ -61,8 +67,7 @@ func (s *Supervisor) followProgress(ctx context.Context, lib *library) error {
 				continue
 			}
 			last, ok := latest[sh.ID]
-			// Episodes marked as watched together have the same time.
-			if !ok || cmp.Or(v.At.Compare(last.At), cmp.Compare(v.Season, last.Season), cmp.Compare(v.Number, last.Number)) > 0 {
+			if !ok || later(v, last) {
 				latest[sh.ID] = v
 			}
 		}
@@ -77,6 +82,14 @@ func (s *Supervisor) followProgress(ctx context.Context, lib *library) error {
 		}
 	}
 	return nil
+}
+
+// viewKey is what the history says of the show that an episode is of.
+type viewKey struct{ key, title string }
+
+// later compares two episodes that were watched. Those marked as watched together have the same time.
+func later(a, b plex.Watched) bool {
+	return cmp.Or(a.At.Compare(b.At), cmp.Compare(a.Season, b.Season), cmp.Compare(a.Number, b.Number)) > 0
 }
 
 // showsInPlex returns the TVDB ID of each show on the server, by its key there.
@@ -186,11 +199,15 @@ func (s *Supervisor) askedFor(ctx context.Context, series int) (map[int]time.Tim
 	if err != nil {
 		return nil, err
 	}
+	return stillAsked(asks, last), nil
+}
+
+func stillAsked(asks, last map[int]time.Time) map[int]time.Time {
 	maps.DeleteFunc(asks, func(episode int, at time.Time) bool {
 		had, ok := last[episode]
 		return ok && !had.Before(at)
 	})
-	return asks, nil
+	return asks
 }
 
 // startAt goes back to an episode that the user asked for, if they are past it.

@@ -410,32 +410,22 @@ func (s *Supervisor) monitorBut(ctx context.Context, series int, episodes []arr.
 
 // goodToKeep returns whether a copy is one that its app would look no further than.
 func (v *saver) goodToKeep(ctx context.Context, profile int) (func(held) bool, error) {
-	var err error
-	if v.t.profile != "" {
-		if profile, err = v.t.client.QualityProfile(ctx, v.t.profile); err != nil {
-			return nil, err
-		}
+	profiles, err := v.t.client.Profiles(ctx)
+	if err == nil && v.t.profile != "" {
+		profile, err = profiles.Named(v.t.profile)
 	}
-	allowed, err := v.t.client.Allowed(ctx, profile)
 	if err != nil {
 		return nil, err
 	}
-	weights, err := v.t.client.Weights(ctx, profile)
-	if err != nil {
-		return nil, err
-	}
-	goals, err := v.t.client.Goals(ctx)
-	if err != nil {
-		return nil, err
-	}
-	scores, least, err := v.t.client.Scores(ctx, profile)
+	allowed, weights, goals := profiles.Allowed(profile), profiles.Weights(profile), profiles.Goals()
+	scores, least := profiles.Scores(profile)
 	return func(h held) bool {
 		score := 0
 		for _, f := range h.formats {
 			score += scores[f]
 		}
 		return allowed[h.quality.Quality.ID] && score >= least && goals[profile].Met(weights.Of(h.quality), score)
-	}, err
+	}, nil
 }
 
 // inTorrent finds the files in a torrent. What else its app is going to want of a pack comes along, as it may well

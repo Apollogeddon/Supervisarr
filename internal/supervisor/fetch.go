@@ -241,11 +241,8 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if len(missing) == 0 {
 		return nil
 	}
-	had, err := s.had(ctx, sh.ID)
+	had, asked, err := s.hadAndAsked(ctx, sh.ID)
 	if err != nil {
-		return err
-	}
-	if asked, err = s.askedFor(ctx, sh.ID); err != nil {
 		return err
 	}
 	p := s.plan(episodes, had, asked, from)

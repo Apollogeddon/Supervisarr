@@ -187,8 +187,10 @@ func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep)
 const (
 	// plexEvery is how often Plex is asked for everything it has, which can be a lot.
 	plexEvery = 10 * time.Minute
-	// plexTakes is how long the page waits for that.
+	// plexTakes is how long the page waits for that, when there is nothing from before to show.
 	plexTakes = 5 * time.Second
+	// plexAnswers is how long Plex has to answer.
+	plexAnswers = 5 * time.Minute
 )
 
 // inPlex is what the server had at some time, by kind.
@@ -198,20 +200,46 @@ type inPlex struct {
 	in  map[string]string // the name of the library that each is in, by its key
 }
 
-// contents returns everything on the Plex server, or what there was at the last look when it doesn't answer.
+// asking is a look at everything that Plex has.
+type asking struct {
+	done, late chan struct{} // late is closed once nobody waits for it any longer
+}
+
+// contents returns everything on the Plex server, or what there was at the last look while Plex is asked again.
 func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 	s.mu.Lock()
 	last := s.onServer
-	s.mu.Unlock()
-	if !last.at.IsZero() && s.now().Sub(last.at) < plexEvery {
+	if s.cfg.Plex.URL == "" || !last.at.IsZero() && s.now().Sub(last.at) < plexEvery {
+		s.mu.Unlock()
 		return last.has
 	}
-	if s.cfg.Plex.URL == "" {
-		return nil
+	now := s.asking
+	if now == nil {
+		now = &asking{make(chan struct{}), make(chan struct{})}
+		time.AfterFunc(plexTakes, func() { close(now.late) })
+		s.asking = now
+		go s.askPlex(context.WithoutCancel(ctx), last, now.done)
 	}
-	ctx, cancel := context.WithTimeout(ctx, plexTakes)
+	s.mu.Unlock()
+	if last.has != nil {
+		return last.has
+	}
+	select {
+	case <-now.done:
+	case <-now.late:
+	case <-ctx.Done():
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.onServer.has
+}
+
+// askPlex reads everything on the Plex server. It goes on when whoever asked has left, as the next one needs it too.
+func (s *Supervisor) askPlex(ctx context.Context, last inPlex, done chan struct{}) {
+	defer close(done)
+	ctx, cancel := context.WithTimeout(ctx, plexAnswers)
 	defer cancel()
-	now := inPlex{at: s.now(), has: map[string][]plex.Held{}, in: map[string]string{}}
+	now := inPlex{has: map[string][]plex.Held{}, in: map[string]string{}}
 	server := plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token)
 	libraries, err := server.Libraries(ctx)
 	for _, l := range libraries {
@@ -230,10 +258,10 @@ func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 		s.log.Warn("could not list what Plex has", "err", err)
 		now.has, now.in = last.has, last.in // and it isn't asked again right away
 	}
+	now.at = s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.onServer = now
-	return now.has
+	s.onServer, s.asking = now, nil
 }
 
 // PlexPoster returns the poster of a title on the Plex server, by what the server calls it.

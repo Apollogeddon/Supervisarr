@@ -247,7 +247,7 @@ func TestSwapsInRealApps(t *testing.T) {
 			&at.radarr.Client: func() ([]arr.Release, error) { return at.radarr.SearchMovie(t.Context(), 1) },
 			&at.sonarr.Client: func() ([]arr.Release, error) { return at.sonarr.SearchSeason(t.Context(), 3, 1) },
 		} {
-			weights, err := c.Weights(t.Context(), 1)
+			profiles, err := c.Profiles(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -256,7 +256,7 @@ func TestSwapsInRealApps(t *testing.T) {
 				t.Fatalf("found %v, %v", releases, err)
 			}
 			for _, r := range releases {
-				if got := weights.Of(r.Quality); got != r.Weight {
+				if got := profiles.Weights(1).Of(r.Quality); got != r.Weight {
 					t.Errorf("%s is %d, want %d", r.Title, got, r.Weight)
 				}
 			}

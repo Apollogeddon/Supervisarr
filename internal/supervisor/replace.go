@@ -961,14 +961,12 @@ func (s *Supervisor) fileAndPast(ctx context.Context, kind string, id, episode i
 	var past arr.Past
 	var err error
 	if kind == kindFilm {
-		movies, err := s.radarr.Movies(ctx)
-		if err != nil {
+		m, err := s.movie(ctx, id)
+		if err != nil && !errors.Is(err, ErrUnknownTitle) {
 			return 0, arr.Past{}, err
 		}
-		for _, m := range movies {
-			if m.ID == id && m.HasFile {
-				file = m.File.ID
-			}
+		if m.HasFile {
+			file = m.File.ID
 		}
 		past, err = s.radarr.Past(ctx, id)
 		return file, past, err

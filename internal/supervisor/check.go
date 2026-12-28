@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"path"
 	"regexp"
 	"slices"
@@ -138,15 +139,12 @@ func (s *Supervisor) filmFault(ctx context.Context, movie int, release string, f
 }
 
 func (s *Supervisor) movie(ctx context.Context, id int) (arr.Movie, error) {
-	movies, err := s.radarr.Movies(ctx)
-	if err != nil {
-		return arr.Movie{}, err
-	}
-	i := slices.IndexFunc(movies, func(m arr.Movie) bool { return m.ID == id })
-	if i < 0 {
+	m, err := s.radarr.Movie(ctx, id)
+	var status *arr.StatusError
+	if errors.As(err, &status) && status.Code == http.StatusNotFound {
 		return arr.Movie{}, ErrUnknownTitle
 	}
-	return movies[i], nil
+	return m, err
 }
 
 // anotherFilm reports whether a name that Radarr can't place is clearly not of a movie: neither its

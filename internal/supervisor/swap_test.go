@@ -170,7 +170,7 @@ func TestASwapThatIsGoneDoesntEndTheLookForStalledDownloads(t *testing.T) {
 	if err := h.store.SetReplacing(t.Context(), h.swapKey(t.Context(), kindFilm, 1), of); err != nil {
 		t.Fatal(err)
 	}
-	lib, err := h.library(t.Context())
+	lib, err := h.library(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -161,23 +161,6 @@ func (c *Client) CreateTag(ctx context.Context, label string) (int, error) {
 	return tag.ID, err
 }
 
-// QualityProfile returns the ID of the profile called name, or of the first when name is empty.
-func (c *Client) QualityProfile(ctx context.Context, name string) (int, error) {
-	var profiles []struct {
-		ID   int    `json:"id"`
-		Name string `json:"name"`
-	}
-	if err := c.get(ctx, "qualityprofile", nil, &profiles); err != nil {
-		return 0, err
-	}
-	for _, p := range profiles {
-		if name == "" || p.Name == name {
-			return p.ID, nil
-		}
-	}
-	return 0, fmt.Errorf("no quality profile called %q", name)
-}
-
 // RootFolder is where an app keeps its titles.
 type RootFolder struct {
 	Path      string `json:"path"`

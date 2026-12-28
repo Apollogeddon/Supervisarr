@@ -56,8 +56,8 @@ type Supervisor struct {
 	known       map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
-	// views is every episode that was watched until viewsUntil. Only a pass uses them.
-	views      []plex.Watched
+	// views is the latest episode that was watched of each show until viewsUntil. Only a pass uses them.
+	views      map[viewKey]plex.Watched
 	viewsUntil time.Time
 	// progress is what the log last said of each show. Only a pass uses it.
 	progress map[string]string
@@ -105,6 +105,8 @@ type Supervisor struct {
 	rooted []shelf
 	// onServer is what Plex had at the latest look.
 	onServer inPlex
+	// asking is the look at Plex that is under way, or nil.
+	asking *asking
 	// feedErr is why the latest try at a new feed failed.
 	feedErr error
 	// named holds which titles the names in watchlist.only turned out to be, and live how many are on the watchlist.
@@ -212,7 +214,7 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 func (s *Supervisor) followTitles(ctx context.Context, titles []title, readAt time.Time) (*library, error) {
 	s.removing.Lock()
 	defer s.removing.Unlock()
-	lib, err := s.library(ctx)
+	lib, err := s.library(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +241,7 @@ func (s *Supervisor) followTitles(ctx context.Context, titles []title, readAt ti
 	left := s.remove(ctx, titles, lib)
 	if !s.cfg.DryRun {
 		// Read again, for what was just added and removed.
-		if lib, err = s.library(ctx); err != nil {
+		if lib, err = s.library(ctx, lib); err != nil {
 			return nil, err
 		}
 		left.drop(lib)
@@ -298,23 +300,32 @@ type library struct {
 	forMovies, forTV place
 }
 
-func (s *Supervisor) library(ctx context.Context) (*library, error) {
+// library reads what the apps have. before is what it returned earlier in the same pass, if it did, as where titles go
+// doesn't change meanwhile.
+func (s *Supervisor) library(ctx context.Context, before *library) (*library, error) {
 	lib := &library{}
+	if before != nil {
+		lib.forMovies, lib.forTV = before.forMovies, before.forTV
+	}
 	var err error
 	if s.radarr != nil {
 		if lib.movies, err = s.radarr.Movies(ctx); err != nil {
 			return nil, fmt.Errorf("radarr: %w", err)
 		}
-		if lib.forMovies, err = s.place(ctx, &s.radarr.Client, s.cfg.Radarr, s.shelves[config.Movies]); err != nil {
-			return nil, fmt.Errorf("radarr: %w", err)
+		if before == nil {
+			if lib.forMovies, err = s.place(ctx, &s.radarr.Client, s.cfg.Radarr, s.shelves[config.Movies]); err != nil {
+				return nil, fmt.Errorf("radarr: %w", err)
+			}
 		}
 	}
 	if s.sonarr != nil {
 		if lib.series, err = s.sonarr.Series(ctx); err != nil {
 			return nil, fmt.Errorf("sonarr: %w", err)
 		}
-		if lib.forTV, err = s.place(ctx, &s.sonarr.Client, s.cfg.Sonarr, s.shelves[config.Shows]); err != nil {
-			return nil, fmt.Errorf("sonarr: %w", err)
+		if before == nil {
+			if lib.forTV, err = s.place(ctx, &s.sonarr.Client, s.cfg.Sonarr, s.shelves[config.Shows]); err != nil {
+				return nil, fmt.Errorf("sonarr: %w", err)
+			}
 		}
 	}
 	return lib, nil

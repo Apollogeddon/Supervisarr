@@ -312,7 +312,7 @@ func (s *Supervisor) StopFollowing(ctx context.Context, kind string, id int) err
 	if s.client(kind) == nil {
 		return ErrUnknownTitle
 	}
-	lib, err := s.library(ctx)
+	lib, err := s.library(ctx, nil)
 	if err != nil {
 		return err
 	}
