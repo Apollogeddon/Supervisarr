@@ -64,6 +64,11 @@ var (
 
 var nowhereToKeep = failure{What: "There is no permanent library to keep it in", Instead: "Add one to libraries.permanent in the settings. If you just did, wait for the next check to finish."}
 
+var (
+	noPlex       = failure{What: "Nothing was removed", Instead: "Plex didn't answer, so the title couldn't come off your watchlist. Your files are untouched. Try again in a moment."}
+	sharedFolder = failure{What: "Nothing was removed", Instead: "The title's folder has other things in it, which would be deleted too. Give it a folder of its own first."}
+)
+
 // at is a failure with a link back to the page it's about.
 func (f failure) at(tab, path, name string) failure {
 	f.Tab, f.Path, f.Link = tab, path, "Back to "+name

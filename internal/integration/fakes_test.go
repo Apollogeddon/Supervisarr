@@ -232,6 +232,11 @@ func startFakes(t *testing.T) *fakes {
 		}
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": len(items), "Metadata": items}})
 	})
+	mux.HandleFunc("PUT /actions/removeFromWatchlist", func(_ http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.watchlist = slices.DeleteFunc(slices.Clone(f.watchlist), func(k string) bool { return k == r.URL.Query().Get("ratingKey") })
+	})
 	mux.HandleFunc("GET /library/sections/{key}/all", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": 0}})
 	})

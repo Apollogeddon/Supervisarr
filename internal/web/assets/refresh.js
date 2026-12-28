@@ -130,7 +130,7 @@ main.addEventListener("click", (event) => {
     }
     return dialog.showModal();
   }
-  if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();
+  if (event.target.matches("dialog") || event.target.closest(".modal-close, .modal-close-too")) event.target.closest("dialog").close();
 });
 
 // A menu closes like any other: on Escape, or a click beside it. Not while a dialog is on top, which goes back to it.

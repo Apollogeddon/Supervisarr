@@ -61,6 +61,16 @@ func (f *fakeSource) StopFollowing(_ context.Context, kind string, id int) error
 	return f.refuse
 }
 
+func (f *fakeSource) Remove(_ context.Context, kind string, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("remove title %s %d", kind, id))
+	return f.refuse
+}
+
+func (f *fakeSource) Unrequest(_ context.Context, kind string, known int) error {
+	f.calls = append(f.calls, fmt.Sprintf("unrequest %s %d", kind, known))
+	return f.refuse
+}
+
 func (f *fakeSource) Stream(_ context.Context, kind string, tmdb int) error {
 	f.calls = append(f.calls, fmt.Sprintf("stream %s %d", kind, tmdb))
 	return f.refuse

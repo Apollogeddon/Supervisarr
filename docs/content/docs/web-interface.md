@@ -55,6 +55,16 @@ Each title has a page of its own. The steps at the top show how far it is: on yo
 
 Those are for titles from your watchlist. Every button says what it will do and asks first, except for **Undo**.
 
+## Remove
+
+**Remove**, at the bottom of a title's page, deletes the title for good. It asks first, and lists what goes:
+
+- **Its files.** Radarr or Sonarr deletes the title's own folder. If it has a recycling bin, the files go there first. When another title's folder is inside, nothing is removed.
+- **Its downloads,** if they were grabbed for it and nothing else uses them. One that another title uses, or that your client had before, stays, and so does the space it takes.
+- **Your watchlist entry.** That goes first. If Plex doesn't answer, nothing is deleted.
+
+If Radarr or Sonarr is busy or doesn't answer, the page says **Being removed** and the next check finishes it. The title isn't suggested again, but you can add it again from a search or your watchlist whenever you like.
+
 ## Downloads
 
 The page of a title you download has every episode too, and lists what is on its way. **Cancel** stops a download and removes it from your torrent client.

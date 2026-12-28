@@ -109,8 +109,8 @@ func TestPageOfAKeptTitle(t *testing.T) {
 	page := func() string {
 		t.Helper()
 		res, body, _ := send(t, f, get("/title/movie/2"))
-		if res.Code != http.StatusOK || strings.Contains(body, `class="title-actions"`) {
-			t.Errorf("status %d, or buttons for a title that isn't supervisarr's", res.Code)
+		if res.Code != http.StatusOK || strings.Count(body, `aria-haspopup="dialog"`) != 1 {
+			t.Errorf("status %d, or buttons other than Remove for a title that isn't supervisarr's", res.Code)
 		}
 		return body
 	}
@@ -381,7 +381,7 @@ func TestArrangesButtons(t *testing.T) {
 		}
 		_, body, _ := send(t, &fakeSource{details: c.d}, get("/title/"+c.d.Kind+"/4"))
 		hero, _, _ := strings.Cut(body, "</section>")
-		if strings.Contains(hero, `<details class="menu"`) != (c.others != "") {
+		if strings.Contains(hero, `<details class="menu"`) == c.d.NotLive { // Remove is always in it
 			t.Errorf("%s: a menu when there is nothing for it, or none", name)
 		}
 	}

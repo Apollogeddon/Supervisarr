@@ -110,6 +110,11 @@ func (s *Sonarr) RemoveSeries(ctx context.Context, id int) error {
 	return s.do(ctx, callTimeout, http.MethodDelete, "series/"+strconv.Itoa(id), keepFiles, nil, nil)
 }
 
+// DeleteSeries removes a show along with its folder.
+func (s *Sonarr) DeleteSeries(ctx context.Context, id int) error {
+	return s.do(ctx, callTimeout, http.MethodDelete, "series/"+strconv.Itoa(id), deleteFiles, nil, nil)
+}
+
 // Move changes where a show goes, as Radarr's does for a movie.
 func (s *Sonarr) Move(ctx context.Context, id int, p Placement, files bool) error {
 	return s.do(ctx, callTimeout, http.MethodPut, "series/editor", nil, p.edit("seriesIds", id, files), nil)

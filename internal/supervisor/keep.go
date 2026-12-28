@@ -124,8 +124,11 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	default:
 		return out, ErrUnknownTitle
 	}
-	out.Kind, out.ID, out.Title = kind, id, out.About.Title
+	out.Kind, out.ID, out.Title, out.OnDisk = kind, id, out.About.Title, out.Size
 	ctx = s.forTitle(ctx, kind, out.About)
+	if out.Removing, err = s.beingRemoved(ctx, kind, id); err != nil {
+		return out, err
+	}
 	if out.Follow, err = s.followed(ctx, kind, id, out.About); err != nil {
 		return out, err
 	}

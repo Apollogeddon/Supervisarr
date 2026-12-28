@@ -63,6 +63,14 @@ func seerrID(kind string, d arr.Details) int {
 	return 2*d.TVDB + 1
 }
 
+// titleOf is what seerrID made a number of: a kind, with the TMDB ID of a film or the TVDB ID of a show.
+func titleOf(id int) (kind string, known int) {
+	if id%2 == 0 {
+		return "movie", id / 2
+	}
+	return "series", id / 2
+}
+
 func requestStatus(t supervisor.TitleStatus) int {
 	switch t.State {
 	case supervisor.Looking:
@@ -316,6 +324,28 @@ func (a *api) retry(w http.ResponseWriter, r *http.Request) {
 	}
 	a.changed()
 	writeJSON(w, http.StatusOK, requestWithMedia(t, newUser(len(titles))))
+}
+
+// unrequest takes a title off the watchlist, whether supervisarr looks after it or not. Seerr has nothing to say
+// to that. Removing the media does no more, as Seerr doesn't delete files by that either.
+func (a *api) unrequest(missing string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PathValue("id"))
+		kind, known := titleOf(id)
+		if err != nil || known <= 0 {
+			refuse(w, http.StatusNotFound, missing)
+			return
+		}
+		switch err := a.source.Unrequest(r.Context(), kind, known); {
+		case errors.Is(err, supervisor.ErrUnknownTitle):
+			refuse(w, http.StatusNotFound, missing)
+		case err != nil:
+			a.refused(w, "take back a request", err)
+		default:
+			a.changed()
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}
 }
 
 func (a *api) request(w http.ResponseWriter, r *http.Request) {

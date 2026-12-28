@@ -52,6 +52,8 @@ type titlePage struct {
 	Others     []string
 	Urgent     bool   // the first of them is what the title waits for
 	Space      *space // what keeping it takes, or nil when that isn't known
+	Erase      *erase // what removing it deletes, or nil when it can't be
+	Doing      string // what is being done to the whole title, in place of buttons
 }
 
 // seasonPick is the choice of what Sonarr gets of a show.
@@ -94,6 +96,26 @@ const latestFew = 3
 type pickable struct {
 	ID   int
 	Name string
+}
+
+// erase is what goes when a title is removed.
+type erase struct {
+	Kind, Title string
+	ID          int
+	Files       string
+}
+
+func newErase(d supervisor.Details) *erase {
+	if d.NotLive || d.Removing {
+		return nil
+	}
+	files := "Its files"
+	if d.Streams && !d.Kept {
+		files = "Its streams, which take little space"
+	} else if d.OnDisk > 0 {
+		files += ", " + sizeOf(d.OnDisk)
+	}
+	return &erase{d.Kind, d.Title, d.ID, files}
 }
 
 type fact struct{ Name, Value string }
@@ -172,11 +194,14 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 }
 
 func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
+	erases, trial := newErase(d), d.NotLive
+	d.NotLive = d.NotLive || d.Removing // or its buttons would do things to it still
 	p := titlePage{
-		row: newRow(d.TitleStatus), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
+		Erase: erases,
+		row:   newRow(d.TitleStatus), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
 		Initials: initials(d.Title), Info: infoOf(d.About), Facts: newFacts(d, now), Badges: badges(d), Journey: journey(d, now),
 	}
-	if d.NotLive {
+	if trial {
 		p.Trial = &notLiveYet
 	}
 	p.StreamMode, p.Streams = d.Streams, d.Streams && d.Has(supervisor.Ready)
@@ -185,6 +210,9 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	p.IsKept, p.Followed = d.Kept, d.Kept && followed(d)
 	if d.Previewed && !d.NotLive {
 		p.PreviewHow = "To turn on following, set `watchlist.follow` to `on` in the configuration file."
+	}
+	if d.Removing {
+		p.Doing = "Being removed. It's gone after the next check."
 	}
 	p.Wants = newWants(d)
 	p.Swap = newSwapping(d, now)

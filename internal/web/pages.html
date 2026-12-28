@@ -338,11 +338,12 @@
 {{end}}</ol>
 {{if and .Known (not .Swap) (not .IsKept)}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
 {{with .Swap}}{{with .Text}}<p class="status {{$.Swap.Tone}}">{{.}}</p>{{end}}{{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}{{with .Rows}}<ul class="swapping" aria-label="The swap">{{range .}}<li><span>{{.Name}}</span><span class="status {{.Tone}}">{{.Text}}</span></li>{{end}}</ul>{{end}}{{end}}
-{{if .Main}}<div class="title-actions">
+{{with .Doing}}<p class="status tone-wait">{{.}}</p>{{end}}
+{{if or .Main .Erase}}<div class="title-actions">
 {{range .Main}}{{template "title-button" ($.Button .)}}
-{{end}}{{if .Others}}<details class="menu" data-key="actions"><summary class="btn btn-secondary">More</summary>
+{{end}}{{if or .Others .Erase}}<details class="menu" data-key="actions"><summary class="btn btn-secondary">More</summary>
 <div>{{range .Others}}{{template "title-button" ($.Button .)}}
-{{end}}{{/* What removes the title goes here, last and apart: <div class="apart">…</div>. */}}</div></details>{{end}}
+{{end}}{{with .Erase}}<div class="apart">{{template "erase" .}}</div>{{end}}</div></details>{{end}}
 </div>{{end}}
 </div>
 </section>
@@ -434,6 +435,17 @@
 {{else if eq .Do "fix"}}<a class="btn {{.Colour}}" href="{{.Fix}}">{{icon "wrench"}}Fix download</a>{{end}}{{end}}
 
 {{define "people"}}<span title="People sharing it">{{icon "users"}}{{.}}<span class="sr-only"> people share it</span></span>{{end}}
+{{define "erase"}}<button type="button" class="btn btn-danger" aria-haspopup="dialog" data-opens="erase">{{icon "trash-2"}}Remove</button>
+<dialog class="modal" id="erase" aria-labelledby="erase-title" aria-describedby="erase-what"><div class="modal-body">
+<header><h2 id="erase-title">Remove {{.Title}}?</h2></header>
+<div id="erase-what"><ul class="goes">
+<li>{{icon "hard-drive"}}{{.Files}}</li>
+<li>{{icon "download"}}Downloads nothing else uses</li>
+<li>{{icon "bookmark"}}Your watchlist entry</li></ul>
+<p>This can't be undone.</p></div>
+<form method="post" action="/remove" class="choice"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<button type="button" class="btn btn-secondary modal-close-too" autofocus>Cancel</button><button class="btn btn-danger">Remove</button></form>
+</div></dialog>{{end}}
 
 {{define "swap"}}<div class="offer" data-title="{{.Title}}"{{if .Looking}} data-looking{{end}}>
 {{if .Looking}}<div class="wait"><progress class="meter"{{if gt .Of 1}} value="{{.Done}}" max="{{.Of}}"{{end}} aria-label="Searching"></progress><p class="says">{{.Wait}}</p><p>You can close this meanwhile.</p></div>
