@@ -33,7 +33,7 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "forYou": func() bool { return false }}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }}).Parse(pagesHTML))
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
@@ -87,6 +87,8 @@ type Source interface {
 	Undo(ctx context.Context, kind string, tmdb int) error
 	KeepNew(ctx context.Context, kind string, tmdb int) error
 	FoundPoster(ctx context.Context, kind string, tmdb int) ([]byte, error)
+	BetterCopiesOn() bool
+	BetterCopies(ctx context.Context) (supervisor.BetterCopies, error)
 	ForYouOn() bool
 	ForYou(ctx context.Context, genre string) (supervisor.ForYou, error)
 	AddSuggested(ctx context.Context, kind, id string) error
@@ -110,7 +112,7 @@ type handler struct {
 // once.
 func New(source Source, password string, log *slog.Logger, wake func()) http.Handler {
 	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: newGuard(password)}
-	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn})
+	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn, "betterCopies": source.BetterCopiesOn})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
 	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
@@ -140,6 +142,9 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 		mux.HandleFunc("GET /for-you/{kind}/{id}", h.guard.protect(h.suggestion))
 		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
 		mux.HandleFunc("POST /for-you", h.guard.protect(h.answer))
+	}
+	if source.BetterCopiesOn() {
+		mux.HandleFunc("GET /better", h.guard.protect(h.better))
 	}
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
 	mux.HandleFunc("POST /login", h.login)

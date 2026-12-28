@@ -271,6 +271,9 @@ type HeldFile struct {
 		Channels float64 `json:"audioChannels"`
 	} `json:"mediaInfo"`
 	Languages json.RawMessage `json:"languages"`
+	// Name and Group are of the release that it's from, as far as the app knows.
+	Name  string `json:"sceneName"`
+	Group string `json:"releaseGroup"`
 }
 
 // Files returns the files of a movie.
@@ -329,6 +332,41 @@ func (c *Client) Weights(ctx context.Context, profile int) (Weights, error) {
 				}
 			}
 		}
+	}
+	return out, nil
+}
+
+// Goal is what is good enough for a profile.
+type Goal struct{ Weight, Score int }
+
+// Met reports whether a copy needs no better one.
+func (g Goal) Met(weight, score int) bool { return weight/100 >= g.Weight && score >= g.Score }
+
+// Goals returns what each profile is after, by its ID.
+func (c *Client) Goals(ctx context.Context) (map[int]Goal, error) {
+	var profiles []struct {
+		ID     int `json:"id"`
+		Cutoff int `json:"cutoff"` // the ID of a quality or a group
+		Score  int `json:"cutoffFormatScore"`
+		Items  []struct {
+			ID      int `json:"id"`
+			Quality struct {
+				ID int `json:"id"`
+			} `json:"quality"`
+		} `json:"items"`
+	}
+	if err := c.get(ctx, "qualityprofile", nil, &profiles); err != nil {
+		return nil, err
+	}
+	out := map[int]Goal{}
+	for _, p := range profiles {
+		g := Goal{Score: p.Score}
+		for i, item := range p.Items {
+			if p.Cutoff != 0 && (item.ID == p.Cutoff || item.ID == 0 && item.Quality.ID == p.Cutoff) {
+				g.Weight = i
+			}
+		}
+		out[p.ID] = g
 	}
 	return out, nil
 }

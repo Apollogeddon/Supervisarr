@@ -340,6 +340,13 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .rows .title-actions { position: relative; z-index: 1; margin-top: 0.5rem; }
 .rows .title-actions form { width: auto; margin: 0; }
 
+.better-about { display: grid; gap: 0.4rem; max-width: 65ch; }
+.versus { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 0.75rem; margin: 0.2rem 0; }
+.versus dt { color: var(--text-2); }
+.versus dd { margin: 0; }
+.rows > li:has(.versus) { align-items: start; }
+.release { font-size: 0.875rem; overflow-wrap: anywhere; }
+
 .find-box { position: relative; }
 .find-box .icon { position: absolute; left: 0.8rem; top: 0.8rem; color: var(--text-3); }
 .find-box .input { min-height: 44px; padding-left: 2.4rem; }

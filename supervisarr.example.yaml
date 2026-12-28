@@ -114,6 +114,10 @@ sonarr:
 # other key. Set plex.url too, or it only knows what is on your watchlist, not what you've watched.
 for_you: false
 
+# List the downloads that your indexers have a better copy of, on a page where you can swap them one by one.
+# It searches for one season or film every five minutes, and never replaces anything by itself.
+better_copies: false
+
 watchlist:
   # download, for a client such as qBittorrent: stops when disk space runs low.
   # stream, for a client such as distribyted: can take whole packs, as only what you play takes space.

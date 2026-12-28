@@ -69,6 +69,8 @@ type Supervisor struct {
 	delay arr.Delay
 	// refused is when Plex last didn't take a language for a library, by key. Only a pass uses it.
 	refused map[string]time.Time
+	// lookedForBetter is when the latest search for the list of better copies was. Only a pass uses it.
+	lookedForBetter time.Time
 
 	stepping sync.Mutex           // held while swaps go on
 	swapLock sync.Mutex           // held to change what is saved of a swap
@@ -201,6 +203,10 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	}
 	if err := s.fetch(ctx, lib); err != nil {
 		return full, err
+	}
+	// Last, as nothing waits for it.
+	if err := s.lookForBetter(ctx); err != nil {
+		s.log.Error("could not look for better copies", "err", err)
 	}
 	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions), s.now().Add(-keepMetrics))
 }

@@ -40,7 +40,9 @@ type Config struct {
 	// PermanentTorrentClient is the one that the titles you keep come from, if that's another. It's optional.
 	PermanentTorrentClient TorrentClient `yaml:"permanent_torrent_client"`
 	// ForYou turns on the page of suggestions.
-	ForYou        bool          `yaml:"for_you"`
+	ForYou bool `yaml:"for_you"`
+	// BetterCopies turns on the page of kept titles that there is a better copy of. It only searches.
+	BetterCopies  bool          `yaml:"better_copies"`
 	Watchlist     Watchlist     `yaml:"watchlist"`
 	HomeAssistant HomeAssistant `yaml:"home_assistant"`
 	Releases      Releases      `yaml:"releases"`
@@ -271,6 +273,7 @@ func (c Config) validate() error {
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
+	check(!c.BetterCopies || c.Web.Password != "", "better_copies needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
 	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(!c.Plex.SetUp || c.Plex.URL != "", "plex.set_up needs plex.url")

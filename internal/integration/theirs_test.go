@@ -123,4 +123,33 @@ func TestSwapsWhatIsKeptInRealApps(t *testing.T) {
 	if n := r.monitoredEpisodes(t, 3); n != 10 {
 		t.Errorf("%d episodes are monitored, want those of the other seasons", n)
 	}
+
+	// Both are listed as having a better copy, which is what the user swapped them from, and nothing gets it.
+	for _, a := range []*app{r.radarr, r.sonarr} {
+		var profile map[string]any
+		a.call(t, http.MethodGet, "qualityprofile/1", nil, &profile)
+		profile["cutoff"] = 7 // Bluray-1080p
+		a.call(t, http.MethodPut, "qualityprofile/1", profile, nil)
+	}
+	cfg.BetterCopies = true
+	dir := t.TempDir()
+	var found supervisor.BetterCopies
+	for range 2 { // each start searches at once, and then not for minutes
+		s = r.start(t, cfg, dir)
+		if err := s.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found, err = s.BetterCopies(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if found.Looked != 2 || found.Of != 2 || len(found.Copies) != 2 {
+		t.Fatalf("the better copies are %+v", found)
+	}
+	for _, c := range found.Copies {
+		if c.Quality != "Bluray-1080p" || c.HadQuality != "WEBDL-1080p" || c.Guess || c.OldSize == 0 {
+			t.Errorf("a better copy is %+v", c)
+		}
+	}
+	settled("after looking for better copies")
 }

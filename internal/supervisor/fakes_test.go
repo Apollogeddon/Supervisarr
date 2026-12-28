@@ -147,7 +147,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 	})
 	reply("delayprofile", func(*http.Request) any { return append([]obj{}, f.delays...) })
 	reply("qualityprofile", func(*http.Request) any {
-		return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default", "items": []obj{
+		return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default", "cutoff": 3, "cutoffFormatScore": 150, "items": []obj{
 			{"allowed": true, "quality": obj{"id": 7}},
 			{"allowed": false, "quality": obj{"id": 1}},
 			{"allowed": true, "items": []obj{{"allowed": true, "quality": obj{"id": 3}}}},

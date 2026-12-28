@@ -77,6 +77,15 @@ It works the same for the titles you keep. Radarr or Sonarr then leaves the copy
 
 A download of a title you keep that is slow or stuck has **Try another copy** next to it. The one that is on its way is removed once the new one has been sent to your client.
 
+## Better copies
+
+With `better_copies: true`, **See better copies** in **Titles** lists the seasons and films in **Downloads** that your indexers have something better for, the biggest improvement first. It shows the quality, score and size of both, and how much space swapping all of them would take. Nothing is downloaded or replaced until you press **Swap** and pick a copy.
+
+- **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
+- **A season counts only when every episode gets better,** so one good pack doesn't replace episodes that are better than it.
+- **It takes its time.** It searches once every five minutes, so that indexers don't block you, and a large library can take a few days. Each is looked at again after a month, or once its files change.
+- **Can't be sure** has files that Radarr or Sonarr don't know the release of, such as ones you renamed. Their score is often too low, so check before you swap.
+
 ## Find something new
 
 Searching in **Titles** also finds films and shows you don't have, through Radarr and Sonarr. Each has two buttons:

@@ -182,7 +182,7 @@
 {{end}}{{end}}<span class="kinds">{{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
 {{end}}</span></nav>
 {{range .Parts}}<section class="titles-part" id="{{.In}}">
-<header class="section-top"><h2>{{.Name}} <span class="count">{{.Titles}}</span></h2><span class="quiet">{{.About}}</span></header>
+<header class="section-top"><h2>{{.Name}} <span class="count">{{.Titles}}</span></h2>{{if and betterCopies (eq .In "downloads")}}<a href="/better">See better copies</a>{{else}}<span class="quiet">{{.About}}</span>{{end}}</header>
 {{if .List}}<ul class="rows wide">
 {{range .List}}<li>
 {{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span></div>{{else}}{{template "poster" .}}{{end}}
@@ -203,6 +203,37 @@
 {{with .New}}<section id="new" data-from="{{.}}"><header class="section-top"><h2>Add something new</h2><span class="quiet" role="status"></span></header><p class="none"><a href="{{.}}">Search beyond your titles</a></p></section>{{end}}
 {{with .Checked}}<p class="foot">{{.}}</p>{{end}}
 {{template "bottom" "Titles"}}{{end}}
+
+{{define "better"}}{{template "top" "Titles"}}
+<p class="back"><a href="/titles?in=downloads">{{icon "arrow-left"}}Your downloads</a></p>
+<h1>Better copies</h1>
+<div class="better-about"><p>supervisarr compares each season and film in your downloads with what your indexers have. Nothing is downloaded or replaced until you swap it.</p>
+<p>{{.Progress}}{{with .Total}} {{.}}{{end}}</p>
+{{with .Warning}}<p class="quiet">{{.}}</p>{{end}}</div>
+{{range .Shelves}}<section>
+<header class="section-top"><h2>{{.Name}} <span class="count">{{len .Copies}}</span></h2><span class="quiet">{{.About}}</span></header>
+<ul class="rows wide">
+{{range .Copies}}<li>
+{{template "poster" .}}
+<div>
+<h3><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
+{{with .Part}}<p>{{.}}</p>{{end}}
+<dl class="versus"><dt>Better</dt><dd>{{.Better}}</dd><dt>Yours</dt><dd>{{.Have}}</dd></dl>
+<p class="quiet release">{{.Release}}</p>
+{{if .Swapping}}<p class="status tone-wait">Being swapped</p>{{else}}<p class="title-actions needs-script"><button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-from="/swap/{{.Kind}}/{{.ID}}" data-whole="{{.Season}}">{{icon "repeat-2"}}Swap<span class="sr-only"> {{.Title}}{{with .Part}}, {{.}}{{end}}</span></button></p>{{end}}
+</div>
+</li>
+{{end}}</ul>
+</section>
+{{else}}{{if not .Looking}}<p class="none">Nothing better was found.</p>{{end}}{{end}}
+{{template "swapping"}}
+{{template "bottom" "Titles"}}{{end}}
+
+{{define "swapping"}}<dialog class="modal" id="swap" aria-labelledby="swap-title" data-from=""><div class="modal-body">
+<header><h2 id="swap-title">Swap for a better copy</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p class="sr-only" role="status"></p>
+<div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Asking your indexers. This can take up to a minute.</p></div></div>
+</div></dialog>{{end}}
 
 {{define "new"}}{{template "top" "Titles"}}
 <p class="back"><a href="{{.Filter.Path}}">{{icon "arrow-left"}}Your titles</a></p>

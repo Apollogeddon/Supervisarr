@@ -71,6 +71,7 @@ func TestRejectsMistakes(t *testing.T) {
 		ok + "torrent_client: {username: me}\n":                                                       "torrent_client needs a url",
 		ok + "web: {password: short}\n":                                                               "web.password",
 		ok + "for_you: true\n":                                                                        "SUPERVISARR_PASSWORD",
+		ok + "better_copies: true\n":                                                                  "SUPERVISARR_PASSWORD",
 		"plex: {token: p, url: http://p, ratings: metacritic}\nradarr: {url: http://r, api_key: k}\n": "plex.ratings",
 		"plex: {token: p, ratings: tmdb}\nradarr: {url: http://r, api_key: k}\n":                      "plex.url",
 		ok + "web: {api_key: short}\n":                                                                "web.api_key",
@@ -87,6 +88,7 @@ func TestCheckNeedsNoSecrets(t *testing.T) {
 	for yaml, want := range map[string]string{
 		ok:                                "",
 		ok + "for_you: true\n":            "",
+		ok + "better_copies: true\n":      "",
 		ok + "watchlst: {mode: stream}\n": "watchlst",
 		ok + "interval: 1s\n":             "interval",
 		ok + "web: {api_key: short}\n":    "web.api_key",
