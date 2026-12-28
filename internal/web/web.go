@@ -35,7 +35,7 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"asset": asset, "icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "field": newOptions, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"asset": asset, "icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "field": newOptions, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }, "quality": func() bool { return false }}).Parse(pagesHTML))
 
 // assetsVersion changes with any of the assets.
 var assetsVersion = func() string {
@@ -119,6 +119,8 @@ type Source interface {
 	PlexPoster(ctx context.Context, key string) ([]byte, error)
 	BetterCopiesOn() bool
 	BetterCopies(ctx context.Context) (supervisor.BetterCopies, error)
+	QualityOn() bool
+	QualityRules(ctx context.Context) supervisor.QualityRules
 	ForYouOn() bool
 	ForYou(ctx context.Context, genre string) (supervisor.ForYou, error)
 	AddSuggested(ctx context.Context, kind, id string) error
@@ -142,7 +144,7 @@ type handler struct {
 // once.
 func New(source Source, password string, log *slog.Logger, wake func()) http.Handler {
 	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: newGuard(password)}
-	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn, "betterCopies": source.BetterCopiesOn})
+	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn, "betterCopies": source.BetterCopiesOn, "quality": source.QualityOn})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
 	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
@@ -185,6 +187,9 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	}
 	if source.BetterCopiesOn() {
 		mux.HandleFunc("GET /better", h.guard.protect(h.better))
+	}
+	if source.QualityOn() {
+		mux.HandleFunc("GET /quality", h.guard.protect(h.quality))
 	}
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
 	mux.HandleFunc("POST /login", h.login)

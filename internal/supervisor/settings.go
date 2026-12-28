@@ -27,6 +27,7 @@ func (s *Supervisor) checkSettings(ctx context.Context) {
 		s.allowDeleting(ctx, plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token))
 	}
 	s.checkAccount(ctx)
+	s.checkRules(ctx)
 	if s.cfg.Watchlist.Mode != config.Stream {
 		return
 	}
