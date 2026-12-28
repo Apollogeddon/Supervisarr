@@ -532,7 +532,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 @media (scripting: none) {
   .btn[data-opens], .modal .modal-close, .needs-script { display: none; }
   .season button { pointer-events: none; }
-  :is(#start-from, #get-show, .alone) { display: block; position: static; margin: 0; box-shadow: none; }
+  :is(#start-from, #get-show, #filter, .alone) { display: block; position: static; margin: 0; box-shadow: none; }
 }
 /* A dialog that is right on the page has no space above it, which would push its last button off a phone. */
 .content > .modal { margin: auto; }
@@ -565,7 +565,41 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .switch a:hover { color: var(--text); text-decoration: none; }
 .switch a[aria-current] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 .switch span, .count { color: var(--text-2); font-weight: 500; font-variant-numeric: tabular-nums; }
-.titles-part + .titles-part { padding-top: 1.75rem; border-top: 1px solid var(--border); }
+/* one row that scrolls, however many libraries there are */
+.libraries { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.content > .libraries { margin-top: 0.9rem; }
+.libraries a { flex: none; }
+.titles-top a { margin-left: auto; }
+.finder { display: flex; gap: 0.6rem; max-width: 40rem; }
+.content > .finder { margin-top: 1rem; }
+.finder .find-box { flex: 1; min-width: 0; }
+.finder .btn { min-height: 44px; }
+.finder .on { min-width: 1.35rem; padding: 0 0.35rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.8125rem; line-height: 1.35rem; text-align: center; }
+.content > .active { margin: 0.75rem 0 0; padding: 0; list-style: none; }
+.shelf.six { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); overflow: visible; }
+.shelf .status { font-size: 0.875rem; }
+.shelf .fix-it { position: relative; margin-top: auto; padding-top: 0.5rem; }
+.rest { display: flex; align-items: center; gap: 0.6rem; min-height: 56px; padding: 0 1.1rem; color: var(--text); }
+.rest:hover { background: var(--surface-2); text-decoration: none; }
+.rest b { font-weight: 600; }
+.rest .icon:first-child { color: var(--text-2); }
+.rest .icon:last-child { margin-left: auto; color: var(--text-3); }
+/* many posters, close together */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 1.1rem 0.9rem; margin: 0; padding: 0; list-style: none; }
+.grid > li { position: relative; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 210px; }
+.grid > .group { grid-column: 1 / -1; margin-top: 0.75rem; content-visibility: visible; }
+.grid .poster-name { font-size: 0.875rem; font-weight: 500; line-height: 1.35; }
+.grid .poster > span { padding: 2.2rem 0.5rem 0.5rem; }
+/* what is on a poster: where its files are at the left, and what is unusual at the right */
+.corner { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--surface); color: var(--text-2); box-shadow: var(--shadow); }
+.corner.home { right: auto; left: 6px; }
+.corner.warn { color: var(--warn); }
+.corner .icon { width: 0.95rem; height: 0.95rem; }
+.rated { position: absolute; top: 6px; left: 38px; z-index: 1; padding: 0 0.5rem; border-radius: 999px; background: var(--surface); font-size: 0.875rem; font-weight: 650; line-height: 26px; }
+.sort > div { right: 0; left: auto; }
+.section-top .sort a { display: flex; width: 100%; margin: 0; padding-block: 0.4rem; min-height: 40px; color: var(--text); text-decoration: none; }
+.section-top .sort a:hover, .sort [aria-current] { background: var(--accent-soft); }
+#filter .end { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
 .see-all { margin-top: 1.25rem; }
 .see-all a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
 
@@ -762,7 +796,13 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .chips { gap: 0.4rem; }
   .chips a { min-height: 40px; padding: 0 0.7rem; }
   .shelf, .shelf.wraps { grid-auto-flow: column; grid-auto-columns: 148px; grid-template-columns: none; gap: 0.9rem; margin-inline: -1rem; padding-inline: 1rem; overflow-x: auto; scroll-padding: 1rem; }
-  .shelf:not(.wraps) { grid-auto-columns: 172px; }
+  .shelf:not(.wraps, .six) { grid-auto-columns: 172px; }
+  .shelf.six { grid-auto-flow: column; grid-auto-columns: 132px; grid-template-columns: none; overflow-x: auto; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 1rem 0.75rem; }
+  .sort { position: relative; }
+  .sort > div { width: max-content; }
+  .content > .libraries { width: auto; max-width: none; margin-inline: -1rem; padding-inline: 1rem; border-radius: 0; background: none; }
+  .libraries a { padding: 0 0.9rem; }
   .dates > li { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.5rem; }
   #log li { grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.6rem; }
   #log li > div { grid-column: 1 / -1; }

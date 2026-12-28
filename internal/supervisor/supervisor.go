@@ -91,6 +91,8 @@ type Supervisor struct {
 	hunts map[titleKey]*hunt
 	// fixes is what the user did about downloads, by kind and hash.
 	fixes map[string]fixing
+	// rooted is every library with its folder, once those were found.
+	rooted []shelf
 	// onServer is what Plex had at the latest look.
 	onServer inPlex
 	// feedErr is why the latest try at a new feed failed.

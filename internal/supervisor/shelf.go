@@ -30,8 +30,13 @@ type KeptTitle struct {
 	Files   int // episodes that are here
 	Size    int64
 	Quality string // of a film
-	Keeping bool   // the user asked to keep it, and nothing has been downloaded for good yet
-	Idle    bool   // its app doesn't look for it
+	Library string // the one that it's in, or ""
+	Genres  []string
+	Score   float64
+	// Watching is when an episode was last watched, of a show that has more of them. Only Plex knows.
+	Watching time.Time
+	Keeping  bool // the user asked to keep it, and nothing has been downloaded for good yet
+	Idle     bool // its app doesn't look for it
 	// OnlyPlex means that neither app has it.
 	OnlyPlex bool
 }
@@ -97,7 +102,8 @@ func (s *Supervisor) keptFilms(ctx context.Context, keeps map[string]store.Keep)
 		}
 	}
 	for _, m := range movies {
-		t := KeptTitle{Kind: kindFilm, ID: m.ID, Title: m.Title, Added: m.Added, State: Looking, Idle: !m.Monitored, Size: m.Size, Quality: m.File.Quality.Quality.Name}
+		t := KeptTitle{Kind: kindFilm, ID: m.ID, Title: m.Title, Added: m.Added, State: Looking, Idle: !m.Monitored, Size: m.Size, Quality: m.File.Quality.Quality.Name, Genres: sameNames(m.Genres), Score: float64(m.Score)}
+		t.Library = s.libraryOf(kindFilm, m.Details, m.Path, s.cfg.Libraries.Permanent)
 		// Until it's handed over, any file is its stream.
 		_, t.Keeping = keeps[s.key(s.forTitle(ctx, kindFilm, m.Details), kindFilm, m.ID)]
 		switch {
@@ -136,6 +142,12 @@ func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep)
 	}
 	shows = slices.DeleteFunc(shows, func(sh arr.Series) bool { return managed(sh.Tags, tag) })
 	missing := func(sh arr.Series) int { return max(sh.Statistics.Wanted-sh.Statistics.Files, 0) }
+	watched := map[int]plex.Held{}
+	for _, h := range s.contents(ctx)[kindShow] {
+		if _, id := h.IDs(); id != 0 {
+			watched[id] = h
+		}
+	}
 	coming := map[int]bool{}
 	if slices.ContainsFunc(shows, func(sh arr.Series) bool { return missing(sh) > 0 }) {
 		queued, err := s.sonarr.QueuedEpisodes(ctx)
@@ -147,7 +159,11 @@ func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep)
 		}
 	}
 	for _, sh := range shows {
-		t := KeptTitle{Kind: kindShow, ID: sh.ID, Title: sh.Title, Added: sh.Added, State: Unaired, Missing: missing(sh), Files: sh.Statistics.Files, Size: sh.Statistics.Size, Idle: !sh.Monitored}
+		t := KeptTitle{Kind: kindShow, ID: sh.ID, Title: sh.Title, Added: sh.Added, State: Unaired, Missing: missing(sh), Files: sh.Statistics.Files, Size: sh.Statistics.Size, Idle: !sh.Monitored, Genres: sameNames(sh.Genres), Score: float64(sh.Score)}
+		t.Library = s.libraryOf(kindShow, sh.Details, sh.Path, s.cfg.Libraries.Permanent)
+		if h := watched[appID(kindShow, sh.Details)]; h.Viewed > 0 && h.Viewed < h.Episodes {
+			t.Watching = time.Unix(h.LastViewed, 0)
+		}
 		_, t.Keeping = keeps[s.key(s.forTitle(ctx, kindShow, sh.Details), kindShow, sh.ID)]
 		if at := sh.NextAiring; at != nil && at.After(s.now()) {
 			t.Next = at
@@ -176,6 +192,7 @@ const (
 type inPlex struct {
 	at  time.Time
 	has map[string][]plex.Held
+	in  map[string]string // the name of the library that each is in, by its key
 }
 
 // contents returns everything on the Plex server, or what there was at the last look when it doesn't answer.
@@ -188,7 +205,7 @@ func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 	}
 	ctx, cancel := context.WithTimeout(ctx, plexTakes)
 	defer cancel()
-	now := inPlex{at: s.now(), has: map[string][]plex.Held{}}
+	now := inPlex{at: s.now(), has: map[string][]plex.Held{}, in: map[string]string{}}
 	libraries, err := s.plex.Libraries(ctx)
 	for _, l := range libraries {
 		kind := map[string]string{plex.Movie: kindFilm, plex.Show: kindShow}[l.Type]
@@ -198,10 +215,13 @@ func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 		var held []plex.Held
 		held, err = s.plex.Contents(ctx, l)
 		now.has[kind] = append(now.has[kind], held...)
+		for _, h := range held {
+			now.in[h.RatingKey] = l.Title
+		}
 	}
 	if err != nil {
 		s.log.Debug("could not list what Plex has", "err", err)
-		now.has = last.has // and it isn't asked again right away
+		now.has, now.in = last.has, last.in // and it isn't asked again right away
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -209,9 +229,24 @@ func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 	return now.has
 }
 
+// SeenFilms is when each film on the Plex server was last watched, by its TMDB ID. It goes by what KeptTitles read.
+func (s *Supervisor) SeenFilms(ctx context.Context) map[int]time.Time {
+	out := map[int]time.Time{}
+	for _, h := range s.contents(ctx)[kindFilm] {
+		if id, _ := h.IDs(); id != 0 && h.Views > 0 {
+			out[id] = time.Unix(h.LastViewed, 0)
+		}
+	}
+	return out
+}
+
 // onlyInPlex returns what Plex has of the kinds that are known, and the apps don't.
 func (s *Supervisor) onlyInPlex(ctx context.Context, theirs map[string][]arr.Details, known map[string]bool) []KeptTitle {
 	has := s.contents(ctx)
+	s.mu.Lock()
+	in := s.onServer.in
+	s.mu.Unlock()
+	libraries := s.libraryNames()
 	var out []KeptTitle
 	for _, kind := range []string{kindFilm, kindShow} {
 		if !known[kind] {
@@ -232,7 +267,11 @@ func (s *Supervisor) onlyInPlex(ctx context.Context, theirs map[string][]arr.Det
 				continue
 			}
 			seen[name] = true
-			out = append(out, KeptTitle{Kind: kind, Title: h.Title, State: Ready, OnlyPlex: true})
+			t := KeptTitle{Kind: kind, Title: h.Title, State: Ready, OnlyPlex: true}
+			if i := slices.IndexFunc(libraries, func(name string) bool { return strings.EqualFold(name, in[h.RatingKey]) }); i >= 0 {
+				t.Library = libraries[i]
+			}
+			out = append(out, t)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b KeptTitle) int { return cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)) })

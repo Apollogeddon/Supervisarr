@@ -28,18 +28,26 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 ## Titles
 
-{{< screenshot name="titles" alt="Titles, with those on their way first" >}}
+{{< screenshot name="titles" alt="Titles, with what needs you or is ready to watch first" >}}
 
-**Titles** has everything you have, in two sections. A title is only ever in one of them:
+**Titles** opens on what is going on. A title is on the first of these that fits, and an empty one isn't there:
 
-- **Streaming** is what supervisarr manages from your watchlist. If you download rather than stream, it's called **Watchlist**.
-- **Downloads** is your permanent library: what you keep, and what Radarr or Sonarr already had, with its quality and size. What only Plex has comes last, to look at only.
+- **Needs you** has downloads that Radarr or Sonarr can't tell what is in, each with **Fix**.
+- **Up next** is what to watch: streams that are ready, and shows you keep and watched some of in the last month.
+- **On its way** is being downloaded or searched for.
+- **Finished** has streams you've watched all of. They stay until you delete them.
 
-Search and filter both by where titles are up to, by films or shows, or by name. A show with some episodes ready and more on the way counts as both. Radarr and Sonarr look after your downloads themselves, and neither the overview nor the API counts them.
+**Library** has everything else, as posters. A mark on one says what is unusual, such as missing episodes.
+
+The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
+
+Search looks through everything. **Filter** picks by genre, by state, and by where it is, and what is on can be taken off under the search box. A show with some episodes ready and more on the way counts as both. The posters can be in order of name, genre, score, when they were added or size, which is only known for what you keep. The score is the one Radarr or Sonarr has.
+
+What only Plex has is there to look at only. Radarr and Sonarr look after what you keep themselves, and neither the overview nor the API counts it.
 
 {{< screenshot name="show" alt="A show's page, with where you're up to and every episode" >}}
 
-Each title has a page of its own. The steps at the top show how far it is: on your watchlist, being found, ready, and which episode of a show you're up to. Below them is the state of every episode. The one or two buttons you're most likely to want are at the top, and **More** has the rest. A filled button is what the title waits for. Open **Details** there for what it's about and the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
+Each title has a page of its own. The steps at the top show how far it is: on your watchlist, being found, ready, and which episode of a show you're up to. Below them is the state of every episode. The one or two buttons you're most likely to want are at the top, and **More** has the rest. A filled button is what the title waits for. Open **Details** there for what it's about and the release that was chosen, and **What happened** for what supervisarr did about it. There you can:
 
 - **Search now**, instead of waiting for the next search.
 - **Get again**, to bring back what you deleted. For a title you keep it's **Get missing episodes**, or **Search now** for a film, and Sonarr or Radarr does the looking.
@@ -79,7 +87,7 @@ A download of a title you keep that is slow or stuck has **Try another copy** ne
 
 ## Better copies
 
-With `better_copies: true`, **See better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Yours is beside the new one, with an arrow up where the picture or the source is better, and the space it takes on top. **Better version** means that only your rules tell them apart. **Details** has the scores and the name of the release. Nothing is downloaded or replaced until you press **Swap** and pick a copy.
+With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Yours is beside the new one, with an arrow up where the picture or the source is better, and the space it takes on top. **Better version** means that only your rules tell them apart. **Details** has the scores and the name of the release. Nothing is downloaded or replaced until you press **Swap** and pick a copy.
 
 - **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
 - **A season counts only when every episode gets better,** so one good pack doesn't replace episodes that are better than it.

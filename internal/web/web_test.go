@@ -41,6 +41,7 @@ type fakeSource struct {
 	pages      []supervisor.Page
 	keptOnes   []supervisor.KeptTitle
 	keptErr    error
+	seen       map[int]time.Time
 	fix        supervisor.Fix
 	lines      []logs.Line
 }
@@ -94,6 +95,8 @@ func (f *fakeSource) GetAll(_ context.Context, kind string, id, season int) erro
 	f.calls = append(f.calls, fmt.Sprintf("all %s %d %d", kind, id, season))
 	return f.refuse
 }
+
+func (f *fakeSource) SeenFilms(context.Context) map[int]time.Time { return f.seen }
 
 func (f *fakeSource) Pages(context.Context) []supervisor.Page { return f.pages }
 
@@ -448,8 +451,7 @@ func TestPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"dry run", "3 minutes ago, didn&#39;t finish", "plex is down", "too little free space", "sonarr: gone", "Getting it again",
-		"&lt;script&gt;", "Can&#39;t find it yet", "One episode ready", "</svg>Get again<", "You deleted it",
-		`href="/titles?show=looking"`, "<svg",
+		"&lt;script&gt;", "Finding a copy", ">1 episode<", `<option value="looking">`, "<svg",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -457,9 +459,6 @@ func TestPage(t *testing.T) {
 	}
 	if strings.Contains(body, "<script>") {
 		t.Error("a title was not escaped")
-	}
-	if n := strings.Count(body, `action="/search"`); n != 1 {
-		t.Errorf("%d search buttons", n)
 	}
 }
 
@@ -509,7 +508,8 @@ func TestOnlyLiveTitlesHaveButtons(t *testing.T) {
 			stays   string
 		}{
 			"overview": {"/", &fakeSource{status: status}, []string{`action="/search"`}, "Fog"},
-			"titles":   {"/titles", &fakeSource{status: status}, []string{`action="/search"`, `action="/again"`}, "Rain"},
+			"titles":   {"/titles?show=deleted", &fakeSource{status: status}, nil, "Rain"},
+			"deleted":  {"/title/movie/2", &fakeSource{details: supervisor.Details{TitleStatus: gone}}, []string{`action="/again"`}, "Rain"},
 			"film":     {"/title/movie/1", &fakeSource{details: supervisor.Details{TitleStatus: film}}, []string{`action="/search"`, `action="/keep"`, `class="title-actions"`}, "Fog"},
 			"show": {"/title/series/3", &fakeSource{details: supervisor.Details{TitleStatus: show}}, []string{
 				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Press one to start there",

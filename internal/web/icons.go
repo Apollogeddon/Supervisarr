@@ -82,5 +82,6 @@ var iconPaths = map[string]string{
 	"equal":            `<line x1="5" x2="19" y1="9" y2="9"/> <line x1="5" x2="19" y1="15" y2="15"/>`,
 	"arrow-right":      `<path d="M5 12h14"/> <path d="m12 5 7 7-7 7"/>`,
 	"bell":             `<path d="M10.268 21a2 2 0 0 0 3.464 0"/> <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>`,
+	"library":          `<path d="m16 6 4 14"/> <path d="M12 6v14"/> <path d="M8 8v12"/> <path d="M4 4v16"/>`,
 	"list-filter":      `<path d="M2 5h20"/> <path d="M6 12h12"/> <path d="M9 19h6"/>`,
 }

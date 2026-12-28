@@ -5,7 +5,7 @@ const busy = () => document.hidden || document.querySelector("dialog[open]") || 
 
 // Shows a page's new content, with each shelf still scrolled to where it was.
 function show(next) {
-  const name = (shelf) => shelf.closest("section").querySelector("h2").textContent;
+  const name = (shelf) => shelf.closest("section").querySelector("h2").firstChild.textContent;
   const at = new Map([...main.querySelectorAll(".shelf")].map((shelf) => [name(shelf), shelf.scrollLeft]));
   // What was found online stays, as looking again takes a while and asks Radarr and Sonarr to.
   const found = main.querySelector("#new[data-from]"), again = next.querySelector("#new");
@@ -22,6 +22,7 @@ function show(next) {
     main.querySelector(`details[data-key="${CSS.escape(reading)}"] > summary`)?.focus({ preventScroll: true });
   }
   for (const shelf of main.querySelectorAll(".shelf")) shelf.scrollLeft = at.get(name(shelf)) ?? 0;
+  toLibrary();
 }
 
 async function refresh() {
@@ -63,6 +64,38 @@ async function findNew() {
   }
 }
 findNew();
+
+// The library that is shown may be further along its row.
+function toLibrary() {
+  const row = main.querySelector(".libraries"), on = row?.querySelector("[aria-current]");
+  if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+}
+toLibrary();
+
+// Adds more posters under the ones there are. Without this the link opens a longer page.
+main.addEventListener("click", async (event) => {
+  const link = event.target.closest("[data-more]");
+  if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  if (link.ariaBusy) return;
+  link.ariaBusy = "true";
+  try {
+    const res = await fetch(link.href);
+    if (res.redirected) return location.reload(); // logged out
+    const next = new DOMParser().parseFromString(await res.text(), "text/html").getElementById("main");
+    const grid = main.querySelector(".grid"), more = [...next.querySelectorAll(".grid > li")].slice(grid.children.length);
+    grid.append(...more);
+    history.replaceState(null, "", link.href); // which a refresh asks for from now on
+    more.find((el) => el.querySelector("a"))?.querySelector("a").focus({ preventScroll: true });
+    const then = next.querySelector("[data-more]");
+    if (then) link.href = then.href;
+    else link.parentElement.remove();
+  } catch {
+    location.href = link.href;
+  } finally {
+    link.ariaBusy = null;
+  }
+});
 
 // A link that leads to the search box is there to type in it.
 if (location.hash === "#find") document.getElementById("find")?.focus();

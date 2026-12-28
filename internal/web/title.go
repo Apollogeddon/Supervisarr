@@ -173,7 +173,7 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 
 func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	p := titlePage{
-		row: newRow(d.TitleStatus, "", now), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
+		row: newRow(d.TitleStatus), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
 		Initials: initials(d.Title), Info: infoOf(d.About), Facts: newFacts(d, now), Badges: badges(d), Journey: journey(d, now),
 	}
 	if d.NotLive {

@@ -33,7 +33,7 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "field": newOptions, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }}).Parse(pagesHTML))
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
@@ -88,6 +88,7 @@ type Source interface {
 	Undo(ctx context.Context, kind string, tmdb int) error
 	KeepNew(ctx context.Context, kind string, tmdb int) error
 	FoundPoster(ctx context.Context, kind string, tmdb int) ([]byte, error)
+	SeenFilms(ctx context.Context) map[int]time.Time
 	BetterCopiesOn() bool
 	BetterCopies(ctx context.Context) (supervisor.BetterCopies, error)
 	ForYouOn() bool
@@ -300,8 +301,7 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 
 type row struct {
 	supervisor.TitleStatus
-	Where, Tone string
-	Again       string // the label of the button that gets deleted files again
+	Again string // the label of the button that gets deleted files again
 }
 
 // notices is what the top of a page says about supervisarr itself.
@@ -416,11 +416,8 @@ func doneNotice(done string) string {
 	return ""
 }
 
-func newRow(t supervisor.TitleStatus, only supervisor.State, now time.Time) row {
-	r := row{TitleStatus: t, Where: where(t, only, now), Tone: tone(t)}
-	if t.Keeping {
-		r.Where, r.Tone = keepingPill.Text, keepingPill.Tone
-	}
+func newRow(t supervisor.TitleStatus) row {
+	r := row{TitleStatus: t}
 	if t.CanGetAgain() && !t.NotLive {
 		r.Again = "Get again"
 		if len(t.Seasons) > 0 {

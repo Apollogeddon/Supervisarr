@@ -180,7 +180,11 @@ func TestEveryActionAsks(t *testing.T) {
 	forms := regexp.MustCompile(`(?s)<form method="post" action="([^"]+)".*?</form>`)
 	buttons := regexp.MustCompile(`<button [^>]*>`)
 	checked := map[string]int{}
-	for _, path := range []string{"/", "/titles", "/title/movie/1", "/fix/series/AB", "/for-you/series/abc"} {
+	for _, path := range []string{"/", "/titles", "/title/movie/1", "/title/movie/2", "/fix/series/AB", "/for-you/series/abc"} {
+		f.details = film
+		if path == "/title/movie/2" {
+			f.details = supervisor.Details{TitleStatus: st.Titles[1]}
+		}
 		_, body, _ := send(t, f, get(path))
 		// What is inside a dialog is the answer to one.
 		body = regexp.MustCompile(`(?s)<dialog.*?</dialog>`).ReplaceAllString(body, "")

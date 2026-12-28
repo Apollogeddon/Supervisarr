@@ -65,18 +65,7 @@ func (s *Supervisor) Keep(ctx context.Context, kind string, id int) error {
 
 // keepsIn returns the name of the permanent library for a title, or "" without one.
 func (s *Supervisor) keepsIn(kind string, d arr.Details) string {
-	of := map[string]string{kindFilm: config.Movies, kindShow: config.Shows}[kind]
-	last := ""
-	for _, l := range s.cfg.Libraries.Permanent {
-		if l.Type != of {
-			continue
-		}
-		if l.Match.Matches(config.Details{Genres: d.Genres, Language: d.Language.Name, Rating: d.Certification}) {
-			return l.Name
-		}
-		last = l.Name // takes whatever is left
-	}
-	return last
+	return matching(kind, d, s.cfg.Libraries.Permanent)
 }
 
 // keeping reports whether nothing of a title that is kept has been downloaded for good yet. Until it's

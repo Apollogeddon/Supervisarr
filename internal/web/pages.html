@@ -170,39 +170,56 @@
 {{template "bottom" "Overview"}}{{end}}
 
 {{define "titles"}}{{template "top" "Titles"}}
-<h1>Titles</h1>
+{{with .Back}}<p class="back"><a href="{{.}}">{{icon "arrow-left"}}Back</a></p>{{end}}
+<header class="section-top titles-top"><h1>Titles</h1>{{if and .Any betterCopies}}<a href="/better">Better copies</a>{{end}}</header>
 {{template "notices" .}}
-<form class="find-box" method="get" action="/titles" role="search">{{icon "search"}}<label class="sr-only" for="find">Find a title</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Find a title, or something new" enterkeyhint="search">
-{{with .Filter.In}}<input type="hidden" name="in" value="{{.}}">{{end}}{{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}{{with .Filter.Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}</form>
-{{if .Any}}<nav class="switch" aria-label="Section">
-{{range .Ins}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}} <span>{{.Titles}}</span></a>
-{{end}}</nav>
-<nav class="chips" aria-label="Show">
-{{range .States}}{{if or .Titles .On}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}} <span>{{.Titles}}</span></a>
-{{end}}{{end}}<span class="kinds">{{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
-{{end}}</span></nav>
-{{range .Parts}}<section class="titles-part" id="{{.In}}">
-<header class="section-top told"><h2>{{.Name}} <span class="count">{{.Titles}}</span></h2>{{if and .Better betterCopies}}<a href="/better">See better copies</a>{{end}}<p class="quiet">{{.About}}</p></header>
-{{if .List}}<ul class="rows wide">
+<div class="finder"><form class="find-box" method="get" action="/titles" role="search">{{icon "search"}}<label class="sr-only" for="find">Find a title</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Find or add a title" enterkeyhint="search"></form>
+{{if .Any}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="filter">{{icon "list-filter"}}Filter{{with .Chips}} <span class="on">{{len .}}<span class="sr-only"> on</span></span>{{end}}</button>{{end}}</div>
+{{with .Libraries}}<nav class="switch libraries" aria-label="Library">
+{{range .}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}} <span>{{.Titles}}</span></a>
+{{end}}</nav>{{end}}
+{{if .Chips}}<ul class="chips active" aria-label="Filters that are on">
+{{range .Chips}}<li><a href="{{.Path}}"><span class="sr-only">Remove </span>{{.Name}}{{icon "x"}}</a></li>
+{{end}}</ul>{{end}}
+{{range .Shelves}}<section>
+<header class="section-top"><h2>{{.Name}} <span class="count">{{.Titles}}</span></h2>{{with .All}}<a href="{{.}}">See all</a>{{end}}</header>
+<ul class="shelf six">
 {{range .List}}<li>
 {{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span></div>{{else}}{{template "poster" .}}{{end}}
-<div>
-<h3>{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</h3>
-<p class="status {{.Tone}}">{{.Where}}</p>
-{{with .About}}<p class="quiet">{{.}}</p>{{end}}
-{{with .Fix}}<p class="title-actions"><a class="btn btn-secondary" href="{{.}}">{{icon "wrench"}}Fix<span class="sr-only"> this download</span></a></p>{{end}}
-{{if .Useful}}<form method="post" action="/search"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="Search now for {{.Title}}"{{with asks "search" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "search"}}Search now</button></form>{{end}}
-{{if .Again}}<form method="post" action="/again"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{$.Filter.Query}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" aria-label="{{.Again}}: {{.Title}}"{{with asks "again" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "rotate-ccw"}}{{.Again}}</button></form>{{end}}
-</div>
+<h3 class="poster-name">{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</h3>
+{{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}
+<p class="status {{.Tone}}">{{.Says}}</p>
+{{with .Fix}}<p class="fix-it"><a class="btn btn-secondary" href="{{.}}">{{icon "wrench"}}Fix<span class="sr-only"> this download</span></a></p>{{end}}
 </li>
 {{end}}</ul>
-{{if .All}}<p class="see-all"><a href="{{.All}}">See all {{.Titles}}</a></p>{{end}}{{else}}<p class="quiet">No titles here{{if or $.Filter.Show $.Filter.Kind $.Filter.Find}} match. <a href="{{$.Wider}}">Show all</a>{{else}} yet.{{end}}</p>{{end}}
 </section>
 {{end}}
-{{else if not .New}}{{template "none"}}{{end}}
+{{with .Rest}}<a class="card rest" href="{{.All}}">{{icon "library"}}<b>{{.Name}}</b> <span class="count">{{.Titles}}<span class="sr-only"> more titles, with nothing to do</span></span>{{icon "arrow-right"}}</a>{{end}}
+{{if .Heading}}<section>
+<header class="section-top"><h2>{{.Heading}} <span class="count">{{.Count}}</span></h2>
+{{if .Grid}}<details class="menu sort" data-key="sort"><summary class="btn btn-secondary">{{range .Sorts}}{{if .On}}<span class="sr-only">Sorted by </span>{{.Name}}{{end}}{{end}}</summary>
+<div>{{range .Sorts}}<a class="btn" href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
+{{end}}</div></details>{{end}}</header>
+{{if .Grid}}<ul class="grid">
+{{range .Grid}}{{with .Heading}}<li class="group"><h3>{{.}}</h3></li>{{end}}<li>{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span></div>{{else}}{{template "poster" .}}{{end}}<p class="poster-name">{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</p>{{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Mark}}<span class="corner {{.Tone}}" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Rated}}<span class="rated"><span class="sr-only">Score </span>{{.}}</span>{{end}}</li>
+{{end}}</ul>
+{{with .More}}<p class="see-all"><a class="btn btn-secondary" data-more href="{{.}}">Show more</a></p>{{end}}
+{{else}}<p class="quiet">No titles match.{{if .Chips}} <a href="{{.Filter.Clear}}">Clear the filters</a>{{end}}</p>{{end}}
+</section>{{end}}
+{{if not .Any}}{{if not .New}}{{template "none"}}{{end}}{{else}}<dialog class="modal" id="filter" aria-labelledby="filter-title"><div class="modal-body">
+<header><h2 id="filter-title">Filter</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<form method="get" action="/titles">{{with .Filter.Library}}<input type="hidden" name="library" value="{{.}}">{{end}}{{with .Filter.Sort}}<input type="hidden" name="sort" value="{{.}}">{{end}}{{with .Filter.Find}}<input type="hidden" name="find" value="{{.}}">{{end}}
+{{with .Kinds}}<label for="kind">Films or shows</label>{{template "options" (field "kind" .)}}{{end}}
+{{with .Genres}}<label for="genre">Genre</label>{{template "options" (field "genre" .)}}{{end}}
+<label for="show">State</label>{{template "options" (field "show" .States)}}
+<label for="in">Where it is</label>{{template "options" (field "in" .Homes)}}
+<div class="end"><button class="btn btn-primary">Show titles</button>{{if .Chips}}<a class="btn btn-secondary" href="{{.Filter.Clear}}">Clear</a>{{end}}</div></form>
+</div></dialog>{{end}}
 {{with .New}}<section id="new" data-from="{{.}}"><header class="section-top"><h2>Add something new</h2><span class="quiet" role="status"></span></header><p class="none"><a href="{{.}}">Search beyond your titles</a></p></section>{{end}}
 {{with .Checked}}<p class="foot">{{.}}</p>{{end}}
 {{template "bottom" "Titles"}}{{end}}
+
+{{define "options"}}<select id="{{.Name}}" name="{{.Name}}">{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{end}}
 
 {{define "better"}}{{template "top" "Titles"}}
 <p class="back"><a href="/titles">{{icon "arrow-left"}}Titles</a></p>
