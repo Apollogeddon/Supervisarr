@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.25.0](https://github.com/Apollogeddon/supervisarr/compare/v0.24.1...v0.25.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* torrent_client is now torrent in the configuration file, and permanent_torrent_client is gone.
+
+### Features
+
+* better copies, following, and clearer pages ([#79](https://github.com/Apollogeddon/supervisarr/issues/79)) ([b4b9392](https://github.com/Apollogeddon/supervisarr/commit/b4b93921ee7495fc455b01573dd9e9acd159951c))
+* follow the downloads on the watchlist ([b4b9392](https://github.com/Apollogeddon/supervisarr/commit/b4b93921ee7495fc455b01573dd9e9acd159951c))
+* list the downloads and streams that have a better copy ([b4b9392](https://github.com/Apollogeddon/supervisarr/commit/b4b93921ee7495fc455b01573dd9e9acd159951c))
+* remove a title for good, and requests through the API ([b4b9392](https://github.com/Apollogeddon/supervisarr/commit/b4b93921ee7495fc455b01573dd9e9acd159951c))
+* turn Keep off to stream a title again ([b4b9392](https://github.com/Apollogeddon/supervisarr/commit/b4b93921ee7495fc455b01573dd9e9acd159951c))
+
+
+### Bug Fixes
+
+* never offer a pack again whose files are other episodes ([b4b9392](https://github.com/Apollogeddon/supervisarr/commit/b4b93921ee7495fc455b01573dd9e9acd159951c))
+
 ## [0.24.1](https://github.com/Apollogeddon/supervisarr/compare/v0.24.0...v0.24.1) (2026-12-28)
 
 
