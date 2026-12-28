@@ -125,6 +125,10 @@ With `better_copies: true`, **Better copies** in **Titles** lists the seasons an
 - **Downloads go first.** Streams started with the best copy there was, so they come after. Seasons before the one you're up to aren't compared.
 - **Can't be sure** has downloads that Radarr or Sonarr don't know the release of, such as ones you renamed. supervisarr may rate them too low, so look at both before you swap.
 
+## Quality rules
+
+With [`quality`](../configuration/#quality-rules) set, **Quality rules** in **Titles** shows how copies are chosen: the scores, which qualities win, and how long a release waits. At the top is whether Radarr and Sonarr have those rules, or what is different. The rules are changed in the configuration file.
+
 ## Find something new
 
 Searching in **Titles** also finds films and shows you don't have, through Radarr and Sonarr. Each has two buttons:

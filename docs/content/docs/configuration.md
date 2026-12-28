@@ -34,6 +34,7 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `listen` | `:8787` | The address of the web page, the API and the health check |
 | `for_you` | `false` | Turns on [For You](../for-you/) |
 | `better_copies` | `false` | Lists the downloads and streams that have a [better copy](../web-interface/#better-copies) |
+| `quality` | | Sets the [quality rules](#quality-rules) in Radarr and Sonarr |
 | `home_assistant.url` | | Where Home Assistant hears that a title is ready or stuck |
 
 ## Radarr and Sonarr
@@ -100,3 +101,29 @@ libraries:
 | `download.ahead` | `3` | Episodes to have ready, in `download` mode |
 | `download.min_free_space_gb` | `50` | Stops fetching below this, in `download` mode |
 | `stream.ahead` | `3` | Episodes to have ready, in `stream` mode. `0` gets the whole show |
+
+## Quality rules
+
+Radarr and Sonarr choose releases by their quality profiles, custom formats and scores. With `quality`, you write those once and supervisarr sets them in both. It's off by default.
+
+1. Start with `manage: preview`. The [Quality rules](../web-interface/#quality-rules) page then shows what would change, and nothing does.
+2. Set `manage: on` once that looks right. supervisarr checks every hour, and puts back what was changed in the apps.
+
+What you leave out stays as it is in the apps. So do custom formats and profiles that you don't list, and nothing is ever deleted there. If another tool sets the same things, stop it from doing so first, or the two will undo each other.
+
+| Setting under `quality` | What it does |
+| :--- | :--- |
+| `manage` | `off`, `preview` or `on` |
+| `upgrades` | Whether the apps replace files with better ones by themselves |
+| `stop_at` | The score that is good enough to stop looking |
+| `least` | The lowest score that is taken at all |
+| `score_repacks` | Judges a repack by its score, rather than always taking it |
+| `stay_deleted` | Stops the apps from looking for what you delete |
+| `wait` | How long a new release waits for a better one. One that scores `stop_at` doesn't wait |
+| `stream_wait` | The same, for titles with `watchlist.tag` |
+| `radarr` and `sonarr` | The `profiles` and `sizes` of each, as they don't have the same qualities |
+| `formats` | The custom formats, with their score in every profile above |
+
+A profile has the qualities in `equal`, which the score decides between, and those in `better`, which each beat the ones before. Those in `leave` are never fetched, and never replaced if you have them.
+
+A format can have `title`, `group` and `languages`, each one value or a list. A release needs one match for each that is there, and none for `not_title`, `not_group` and `not_languages`. Titles and groups are regular expressions. The [example file](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml) has all of it.

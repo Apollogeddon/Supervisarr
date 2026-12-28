@@ -47,6 +47,7 @@ type Config struct {
 	Releases      Releases      `yaml:"releases"`
 	Download      DownloadRules `yaml:"download"`
 	Stream        StreamRules   `yaml:"stream"`
+	Quality       Quality       `yaml:"quality"`
 }
 
 // Web is the web page, which is only served when it has a password.
@@ -299,5 +300,5 @@ func (c Config) validate() error {
 	check(c.Download.Ahead >= 1, "download.ahead is %d, under the minimum of 1", c.Download.Ahead)
 	check(c.Stream.Ahead >= 0, "stream.ahead is negative; 0 gets the whole show")
 	check(c.Download.MinFreeSpaceGB >= 0, "download.min_free_space_gb is negative")
-	return errors.Join(errs...)
+	return errors.Join(append(errs, c.Quality.validate(c.Radarr.Enabled(), c.Sonarr.Enabled()))...)
 }

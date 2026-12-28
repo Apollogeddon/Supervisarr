@@ -41,6 +41,7 @@ type fakeSource struct {
 	found      []supervisor.Found
 	forYou     *supervisor.ForYou       // nil when it's off
 	better     *supervisor.BetterCopies // likewise
+	rules      *supervisor.QualityRules // likewise
 	offers     supervisor.Offers
 	pages      []supervisor.Page
 	keptOnes   []supervisor.KeptTitle
@@ -135,6 +136,10 @@ func (f *fakeSource) BetterCopiesOn() bool { return f.better != nil }
 func (f *fakeSource) BetterCopies(context.Context) (supervisor.BetterCopies, error) {
 	return *f.better, f.err
 }
+
+func (f *fakeSource) QualityOn() bool { return f.rules != nil }
+
+func (f *fakeSource) QualityRules(context.Context) supervisor.QualityRules { return *f.rules }
 
 func (f *fakeSource) ForYouOn() bool { return f.forYou != nil }
 
