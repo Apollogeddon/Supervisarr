@@ -140,6 +140,13 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	if out.Follow, err = s.followed(ctx, kind, id, out.About); err != nil {
 		return out, err
 	}
+	if s.cfg.Watchlist.Follow == config.FollowPreview {
+		f, err := s.followRecord(ctx, kind, id, out.About)
+		if err != nil {
+			return out, err
+		}
+		out.Previewed = f != nil
+	}
 	out.Keeping = s.keeping(ctx, keeps, kind, id, files)
 	if out.Waiting, err = s.waitingFor(ctx, kind, id, episodes); err != nil {
 		return out, err

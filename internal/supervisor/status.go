@@ -218,7 +218,9 @@ type Details struct {
 	Waiting []Waiting        // its downloads that are on their way, or can't be imported
 	Missing int              // how much of a title that is kept getting it again would look for
 	Follow  *store.Follow    // nil when it isn't followed for being on the watchlist
-	Wants   *Wants           // what Sonarr is to have of a show that it looks after
+	// Previewed is set for one that would be followed, while watchlist.follow is only a preview.
+	Previewed bool
+	Wants     *Wants // what Sonarr is to have of a show that it looks after
 }
 
 // Details reads where one title is up to and what was done about it.

@@ -39,11 +39,11 @@ Search and filter both by where titles are up to, by films or shows, or by name.
 
 {{< screenshot name="show" alt="A show's page, with where you're up to and every episode" >}}
 
-Each title has a page of its own, which says where you're up to and shows the state of every episode. Open **Details** there for the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
+Each title has a page of its own. The steps at the top show how far it is: on your watchlist, being found, ready, and which episode of a show you're up to. Below them is the state of every episode. The one or two buttons you're most likely to want are at the top, and **More** has the rest. A filled button is what the title waits for. Open **Details** there for what it's about and the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
 
 - **Search now**, instead of waiting for the next search.
-- **Get again**, to bring back what you deleted. For a title you keep it's **Get missing episodes**, or **Look for it now** for a film, and Sonarr or Radarr does the looking.
-- **Swap**, on the title's own page, to pick another copy of what you have.
+- **Get again**, to bring back what you deleted. For a title you keep it's **Get missing episodes**, or **Search now** for a film, and Sonarr or Radarr does the looking.
+- **Swap for another copy**, under **More** on the title's own page, to pick another copy of what you have. It's at the top when there is little else to do.
 
 Those are for titles from your watchlist. Every button says what it will do and asks first, except for **Undo**.
 
@@ -55,7 +55,7 @@ The page of a title you download has every episode too, and lists what is on its
 
 **Fix** is there when a download has finished, but Radarr or Sonarr can't tell what is in it. It's in **Titles**, on the title's page and under **Needs a look**, for any title that Radarr or Sonarr has. If they can't tell which title it is, pick that first. Then there are three ways out:
 
-- **Match the files.** supervisarr suggests which file is which episode. Change what's wrong and add them. Files for episodes that you have already are matched too, and take the place of the old ones, so leave out any that you'd rather keep. The download goes on seeding.
+- **Match the files.** supervisarr suggests which file is which episode, and asks only about those it can't tell. Open **matched** to check the others, change what's wrong and add them. Files for episodes that you have already are matched too, and take the place of the old ones, so leave out any that you'd rather keep. The download goes on seeding.
 - **Try another copy.** It lists other copies, as **Swap** does. The faulty download is only removed once the new one is on its way. If there is none, it can keep looking.
 - **Remove the download.** Nothing else is searched for.
 
@@ -69,7 +69,7 @@ Radarr or Sonarr may get the same copy again after the last two. Tick **Never pi
 
 {{< screenshot name="swap" alt="Picking another copy of a film, best first" >}}
 
-**Swap** searches your indexers and lists the other copies, best first by the same rules as always. The ones your rules turn down come after that with the reason, and you can still pick them. For a show it suggests replacing everything that came from the same download, and other seasons only where the new copy is better than yours. Press **Change** to replace the whole show, one season or one episode instead. It can go from a pack for each season to one pack for all of them, or the other way around, and never gets episodes you don't have.
+**Swap for another copy** searches your indexers and lists the other copies, best first by the same rules as always. The ones your rules turn down come after that with the reason, and you can still pick them. For a show it suggests replacing everything that came from the same download, and other seasons only where the new copy is better than yours. Press **Change** to replace the whole show, one season or one episode instead. It can go from a pack for each season to one pack for all of them, or the other way around, and never gets episodes you don't have.
 
 You can go on watching the old copy until the new one is ready. Old downloads that supervisarr started are removed once nothing uses them, which needs `torrent_client` set. One stays in your torrent client when supervisarr can't tell, such as after you removed its title. If a download fails, you keep the copy you have and the page says so. You can stop a swap until it's done: what hasn't moved yet stays as it was. If there is no other copy, it can keep looking and swap when one turns up. Tick **Never pick my current copy again** if there is something wrong with the one you have.
 
@@ -79,14 +79,14 @@ A download of a title you keep that is slow or stuck has **Try another copy** ne
 
 ## Better copies
 
-With `better_copies: true`, **See better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. It shows the quality, score and size of both, and how much space swapping all the downloads would take. Nothing is downloaded or replaced until you press **Swap** and pick a copy.
+With `better_copies: true`, **See better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Yours is beside the new one, with an arrow up where the picture or the source is better, and the space it takes on top. **Better version** means that only your rules tell them apart. **Details** has the scores and the name of the release. Nothing is downloaded or replaced until you press **Swap** and pick a copy.
 
 - **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
 - **A season counts only when every episode gets better,** so one good pack doesn't replace episodes that are better than it.
 - **It takes its time.** It searches once every five minutes, so that indexers don't block you, and a large library can take a few days. Each is looked at again after a month, or once its files change.
 - **An indexer that was down gets another chance.** What was compared or added without it can have missed a better copy. It's compared again once the indexer is back, after a day at the soonest.
 - **Downloads go first.** Streams started with the best copy there was, so they come after. Seasons before the one you're up to aren't compared.
-- **Can't be sure** has downloads that Radarr or Sonarr don't know the release of, such as ones you renamed. Their score is often too low, so check before you swap.
+- **Can't be sure** has downloads that Radarr or Sonarr don't know the release of, such as ones you renamed. supervisarr may rate them too low, so look at both before you swap.
 
 ## Find something new
 
@@ -103,7 +103,7 @@ Searching in **Titles** also finds films and shows you don't have, through Radar
 
 **Logs** lists what supervisarr did and anything that went wrong, day by day, and follows along while it's open. New entries wait while you're reading further down. Search it, or pick one kind:
 
-- **Decisions** are what it did with your titles, or would do in a dry run, and why, with the name of the release. A title links to its page, while Radarr or Sonarr has it. They stay for 90 days.
+- **Decisions** are what it did with your titles, or would do in a dry run, and why, with the name of the release. What it only would do is marked **Preview**. A title links to its page, while Radarr or Sonarr has it. They stay for 90 days.
 - **Errors**, **Warnings** and **Info** are the rest of the log. Something that goes on happening is one entry a day, with how often. The latest 1,000 are kept, in at most 2 MB beside the database, so they are still there after a restart.
 
 Keys, passwords and magnet links are left out, and so is what follows the `?` in an address. The container's own log has every line as it was written.

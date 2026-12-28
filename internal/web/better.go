@@ -4,32 +4,31 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
 // betterPage lists what there is a better copy of. Swapping one is up to the user.
 type betterPage struct {
-	Progress string
-	Total    string
-	Warning  string
-	Partly   string
-	Shelves  []betterShelf
-	Looking  bool // not everything was looked at yet
+	Looked, Of int
+	Left       string   // how long the rest takes, or ""
+	Notes      []string // for who wants to know more
+	Shelves    []betterShelf
+	None       string // what an empty list says
 }
 
 type betterShelf struct {
 	Name, About string
+	Note        string // for who wants to know more
 	Copies      []betterCopy
 }
 
 type betterCopy struct {
 	Kind, Title, Initials string
 	ID, Season            int
-	Better, Have          string // what each copy is
-	Release               string
-	Swapping              bool
+	versus
+	Points, Release string // for who wants to know more
+	Swapping        bool
 }
 
 // Part is the season, or "" for a film.
@@ -53,55 +52,53 @@ func (h *handler) better(w http.ResponseWriter, r *http.Request) {
 }
 
 func newBetterPage(found supervisor.BetterCopies) betterPage {
-	p := betterPage{Looking: found.Looked < found.Of}
+	p := betterPage{Looked: found.Looked, Of: found.Of}
 	switch {
 	case found.Of == 0:
-		p.Progress = "There is nothing to compare yet."
-	case p.Looking:
-		p.Progress = fmt.Sprintf("Compared %d of %d seasons and films so far. The rest takes about %s.", found.Looked, found.Of, span(found.Left))
+		p.None = "There is nothing to compare yet."
+	case found.Looked < found.Of:
+		p.Left = "about " + span(found.Left) + " left"
+		p.None = "Nothing better so far."
 	default:
-		p.Progress = fmt.Sprintf("Compared all %d seasons and films. Each is compared again after a month, or when its files change.", found.Of)
+		p.None = "Nothing better was found."
 	}
-	if found.Failed > 0 {
-		p.Warning = plural(found.Failed, "search") + " didn't work, and will be tried again."
-		if found.Failed > 1 {
-			p.Warning = fmt.Sprintf("%d searches didn't work, and will be tried again.", found.Failed)
-		}
+	p.Notes = []string{
+		"A Blu-ray is usually the best source, then a web copy from a streaming service, then a TV recording. A better version is one that your rules give more points.",
+		"Each season and film is compared again after a month, or when its files change.",
 	}
-	switch {
-	case found.Partly == 1:
-		p.Partly = "1 was compared while an indexer was down, and is compared again once it's back."
-	case found.Partly > 1:
-		p.Partly = fmt.Sprintf("%d were compared while an indexer was down, and are compared again once it's back.", found.Partly)
+	if n := found.Failed; n > 0 {
+		p.Notes = append(p.Notes, fmt.Sprintf("Searches that didn't work: %d. They are tried again.", n))
 	}
-	sure := betterShelf{Name: "Downloads", About: "Biggest improvement first."}
-	guess := betterShelf{Name: "Can't be sure", About: "Nothing says which release these files are, so yours may be better than its score."}
-	streams := betterShelf{Name: "Streaming", About: "Swapping these takes almost no space."}
+	if n := found.Partly; n > 0 {
+		p.Notes = append(p.Notes, fmt.Sprintf("Compared while an indexer was down: %d. They are compared again once it's back.", n))
+	}
+	sure := betterShelf{Name: "Downloads"}
+	streams := betterShelf{Name: "Streaming", About: "Swapping takes almost no space"}
+	guess := betterShelf{Name: "Can't be sure", About: "Yours may be just as good"}
 	var more int64
 	for _, c := range found.Copies {
 		b := betterCopy{
 			Kind: c.Kind, ID: c.ID, Title: c.Title, Initials: initials(c.Title), Season: c.Season, Swapping: c.Swapping, Release: c.Better.Title,
-			Better: copyLine(c.Quality, c.Score, c.NewSize), Have: copyLine(c.HadQuality, c.HadScore, c.OldSize),
+			versus: compare(c.Quality, c.HadQuality, c.NewSize, c.OldSize),
+			Points: fmt.Sprintf("%d points, and yours %d", c.Score, c.HadScore),
 		}
 		if c.Parts > 1 {
 			b.Release = plural(c.Parts, "release") + ", the first being " + b.Release
 		}
-		if c.Stream {
+		switch {
+		case c.Stream:
+			b.More = "" // as only what is played is stored
 			streams.Copies = append(streams.Copies, b)
-			continue
-		}
-		if c.Guess {
+		case c.Guess:
+			guess.Note = "supervisarr can't tell which copies these are, so it may rate yours too low."
 			guess.Copies = append(guess.Copies, b)
-			continue
+		default:
+			sure.Copies = append(sure.Copies, b)
+			more += c.NewSize - c.OldSize
 		}
-		sure.Copies = append(sure.Copies, b)
-		more += c.NewSize - c.OldSize
 	}
-	if n := len(sure.Copies); n > 0 {
-		p.Total = fmt.Sprintf("Swapping all %d downloads would take %s.", n, moreOrLess(more))
-		if n == 1 {
-			p.Total = "Swapping your download would take " + moreOrLess(more) + "."
-		}
+	if d := difference(more); d != "" && len(sure.Copies) > 1 {
+		sure.About = "All of them: " + d
 	}
 	for _, s := range []betterShelf{sure, streams, guess} {
 		if len(s.Copies) > 0 {
@@ -109,22 +106,4 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 		}
 	}
 	return p
-}
-
-func moreOrLess(n int64) string {
-	switch {
-	case n >= 1e8:
-		return "about " + sizeOf(n) + " more space"
-	case n <= -1e8:
-		return "about " + sizeOf(-n) + " less space"
-	}
-	return "about the same space"
-}
-
-func copyLine(quality string, score int, size int64) string {
-	parts := []string{or(qualityName(quality), "unknown quality"), fmt.Sprintf("score %d", score)}
-	if s := sizeOf(size); s != "" {
-		parts = append(parts, s)
-	}
-	return strings.Join(parts, ", ")
 }

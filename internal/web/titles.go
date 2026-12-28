@@ -18,6 +18,9 @@ const (
 	inDownloads = "downloads"
 )
 
+// needsFixing is what a title with such a download says.
+const needsFixing = "Needs fixing"
+
 // needsFix is the filter for titles with a download that couldn't be imported.
 const needsFix = supervisor.Stuck
 
@@ -102,6 +105,7 @@ type titlesPart struct {
 	In, Name, About string
 	Titles          int // that match
 	List            []listed
+	Better          bool   // it has the link to the better copies
 	All             string // the page with every one, when they aren't all listed
 }
 
@@ -203,13 +207,13 @@ func newTitlesPage(st supervisor.Status, kept []supervisor.KeptTitle, top notice
 		}
 		p.Kinds = append(p.Kinds, c)
 	}
-	about := "From your Plex watchlist."
+	about := "From your watchlist"
 	if st.Streams {
-		about = "From your Plex watchlist. Nothing is stored for good."
+		about = "From your watchlist, nothing stored for good"
 	}
 	for _, part := range []titlesPart{
 		{In: inStreaming, Name: first, About: about},
-		{In: inDownloads, Name: "Downloads", About: "Yours for good."},
+		{In: inDownloads, Name: "Downloads", About: "Yours for good"},
 	} {
 		if f.In != "" && f.In != part.In {
 			continue
@@ -225,6 +229,7 @@ func newTitlesPage(st supervisor.Status, kept []supervisor.KeptTitle, top notice
 		if f.In == "" && part.Titles > shownTitles {
 			part.List, part.All = part.List[:shownTitles], one.Path()
 		}
+		part.Better = len(p.Parts) == 0
 		p.Parts = append(p.Parts, part)
 	}
 	return p
@@ -248,7 +253,7 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, f filter, now
 			continue
 		}
 		out = append(out, listed{
-			row:      row{TitleStatus: supervisor.TitleStatus{Kind: r.Kind, Title: r.Name}, Where: "Downloaded, but nobody knows which title it is", Tone: "tone-warn"},
+			row:      row{TitleStatus: supervisor.TitleStatus{Kind: r.Kind, Title: r.Name}, Where: "Which title is it?", Tone: "tone-warn"},
 			Initials: initials(r.Name), Fix: fixPath(r.Kind, r.Hash), NoPage: true, in: inDownloads, has: func(s supervisor.State) bool { return s == needsFix },
 		})
 	}
@@ -258,7 +263,7 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, f filter, now
 			l.Fix = ""
 		}
 		if l.Fix != "" {
-			l.Where, l.Tone, l.Useful, l.Again = couldNot(l.Kind), "tone-warn", false, ""
+			l.Where, l.Tone, l.Useful, l.Again = needsFixing, "tone-warn", false, ""
 		}
 		l.has = func(s supervisor.State) bool { return s == needsFix && l.Fix != "" || s != needsFix && has(s) }
 		out = append(out, l)
@@ -289,8 +294,6 @@ func lastly(l listed) int {
 	}
 	return 1
 }
-
-func couldNot(kind string) string { return "Downloaded, but " + appOf(kind) + " couldn't add it" }
 
 // newKeptListed has no buttons but the one to fix it, as the title is its app's.
 func newKeptListed(t supervisor.KeptTitle, now time.Time) listed {

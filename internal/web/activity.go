@@ -32,6 +32,9 @@ type event struct {
 
 type why struct{ At, Text string }
 
+// Preview reports whether it's only what supervisarr would do.
+func (e event) Preview() bool { return e.same.dry }
+
 // What is the whole sentence.
 func (e event) What() string { return e.Before + e.Title + e.After }
 
@@ -82,7 +85,7 @@ var said = map[string][2]string{
 	"get again":           {"Asked for what is missing of %s", "Would ask for what is missing of %s"},
 	"choose seasons":      {"Changed what Sonarr gets of %s", "Would change what Sonarr gets of %s"},
 	"follow":              {"Started following %s, as it's on your watchlist", "Would follow %s, as it's on your watchlist"},
-	"go on following":     {"Went on following %s", "Would go on following %s"},
+	"go on following":     {"Kept following %s, though it left your watchlist", "Would keep following %s, though it left your watchlist"},
 	"stop following":      {"Stopped following %s", "Would stop following %s"},
 	"swap":                {"Dropped a copy of %s, to find another", "Would drop a copy of %s, to find another"},
 	"replace":             {"Swapped %s for another copy", "Would swap %s for another copy"},

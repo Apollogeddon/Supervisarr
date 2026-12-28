@@ -161,7 +161,7 @@ func TestTitlesSections(t *testing.T) {
 	_, body, _ := send(t, &fakeSource{status: st, keptOnes: kept}, get("/titles"))
 	for _, want := range []string{
 		`>Streaming <span class="count">1</span>`, `>Downloads <span class="count">4</span>`, "20 episodes, 41 GB", "1080p Blu-ray, 9.4 GB", "Only in Plex",
-		`href="/fix/series/AB"`, `href="/fix/movie/C%2FD"`, "Sonarr couldn&#39;t add it", `Needs fixing <span>2</span>`,
+		`href="/fix/series/AB"`, `href="/fix/movie/C%2FD"`, "Needs fixing<", `Needs fixing <span>2</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)

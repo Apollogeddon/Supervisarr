@@ -27,8 +27,8 @@ type titlePage struct {
 	Facts    []fact
 	Seasons  []season
 	Key      []episodeState // the states that its episodes are in
-	Lead     string         // where the user is up to, or where a film is
-	More     []string       // what else there is to say, a sentence each
+	Badges   []badge
+	Journey  []step
 	Percent  int
 	Known    bool
 	Streams  bool // there is a stream to go on watching
@@ -40,15 +40,18 @@ type titlePage struct {
 	Starts     []pickable // the episodes of a show that are out, newest first
 	Latest     int        // the ID of the first of its latest few, or 0
 	Rest       string     // the episodes that getting the whole show adds, or "" when there are none
-	Keep       *pill      // when the user keeps it
-	KeepSays   string
-	IsKept     bool // it's its app's, so the buttons for a stream don't apply
+	IsKept     bool       // it's its app's, so the buttons for a stream don't apply
 	Waiting    []waiting
 	Missing    string      // the label of the button that has its app look for what isn't there, or ""
 	OtherCopy  bool        // a download can be replaced by another copy
 	Followed   bool        // its app goes on with it for being on the watchlist
 	Wants      *seasonPick // what Sonarr gets of a show that is kept, or nil when that can't be chosen here
-	Space      *space      // what keeping it takes, or nil when that isn't known
+	PreviewHow string      // how to turn on following, while that is only a preview
+	Fix        string      // the page that deals with a download of it, or ""
+	Main       []string    // the buttons that are most likely wanted, and Others the rest
+	Others     []string
+	Urgent     bool   // the first of them is what the title waits for
+	Space      *space // what keeping it takes, or nil when that isn't known
 }
 
 // seasonPick is the choice of what Sonarr gets of a show.
@@ -171,24 +174,17 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	p := titlePage{
 		row: newRow(d.TitleStatus, "", now), notices: notices{DryRun: d.DryRun, Notice: doneNotice(done)},
-		Initials: initials(d.Title), Info: infoOf(d.About), Facts: newFacts(d, now),
+		Initials: initials(d.Title), Info: infoOf(d.About), Facts: newFacts(d, now), Badges: badges(d), Journey: journey(d, now),
 	}
 	if d.NotLive {
 		p.Trial = &notLiveYet
 	}
 	p.StreamMode, p.Streams = d.Streams, d.Streams && d.Has(supervisor.Ready)
-	p.Keep, p.KeepSays = newKeep(d)
 	p.Space = newSpace(d.Room)
 	p.Percent, p.Known = percent(d.Download)
-	if !d.Kept {
-		p.Lead, p.More = newLead(d.TitleStatus, now)
-	} else {
-		p.IsKept = true
-		p.Lead, p.More = keptLead(d, now)
-		p.Followed = d.Follow != nil && !d.Idle && !d.NotLive
-		if p.Followed {
-			p.More = append(p.More, followSays(d))
-		}
+	p.IsKept, p.Followed = d.Kept, d.Kept && followed(d)
+	if d.Previewed && !d.NotLive {
+		p.PreviewHow = "To turn on following, set `watchlist.follow` to `on` in the configuration file."
 	}
 	p.Wants = newWants(d)
 	p.Swap = newSwapping(d, now)
@@ -200,10 +196,13 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		if free && d.Kept && !w.Refused && !w.Working {
 			one.Copies, p.OtherCopy = fixPath(w.Kind, w.Hash)+"/copies", true
 		}
+		if p.Fix == "" && !d.NotLive {
+			p.Fix = one.Fix
+		}
 		p.Waiting = append(p.Waiting, one)
 	}
 	if d.Kept && d.Missing > 0 && free {
-		if p.Missing = "Look for it now"; d.Kind != "movie" {
+		if p.Missing = "Search now"; d.Kind != "movie" {
 			p.Missing = "Get missing episodes"
 		}
 	}
@@ -242,7 +241,65 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 	}
 	p.Events = newEvents(d.History, now)
+	if !d.NotLive {
+		p.Main, p.Others, p.Urgent = p.arrange()
+	}
 	return p
+}
+
+// mostLikely is how many buttons a title has beside its menu.
+const mostLikely = 2
+
+// arrange picks which buttons there are, what matters most first. Those that few people need are in the
+// menu, unless there is nothing else.
+func (p titlePage) arrange() (first, others []string, urgent bool) {
+	deleted := p.State == supervisor.Deleted
+	for _, b := range []struct {
+		do            string
+		there, seldom bool
+		waits         bool // whether the title waits for it
+	}{
+		{"fix", p.Fix != "", false, true},
+		{"stop-swap", p.Swap != nil && p.Swap.Button != "", false, false},
+		{"search", !p.IsKept && p.CanSearch(), false, true},
+		{"again", !p.IsKept && p.Again != "", !deleted, deleted},
+		{"missing", p.Missing != "", false, p.Kind == "movie"},
+		{"keep", p.KeepsIn != "" && !p.IsKept && !p.Keeping, false, false},
+		{"seasons", p.Wants != nil, false, false},
+		{"all", p.Rest != "", false, false},
+		{"start", len(p.Starts) > 0, true, false},
+		{"swap", p.CanSwap, true, false},
+		{"unfollow", p.Followed, true, false},
+	} {
+		switch {
+		case !b.there:
+		case !b.seldom && len(first) < mostLikely:
+			urgent = urgent || len(first) == 0 && b.waits
+			first = append(first, b.do)
+		default:
+			others = append(others, b.do)
+		}
+	}
+	if len(first) == 0 && len(others) > 0 {
+		first, others = others[:1], others[1:]
+	}
+	return first, others, urgent
+}
+
+// titleButton is one of a title's buttons, with the dialog that it opens.
+type titleButton struct {
+	titlePage
+	Do     string
+	Colour string
+}
+
+// Button is for the template.
+func (p titlePage) Button(do string) titleButton {
+	b := titleButton{p, do, "btn-secondary"}
+	if p.Urgent && do == p.Main[0] {
+		b.Colour = "btn-primary"
+	}
+	return b
 }
 
 // rest is how many episodes of a season are out, but neither here nor being fetched.
@@ -256,130 +313,19 @@ func rest(s supervisor.Season) int {
 	return n
 }
 
-// newLead says where a title is up to, with what matters most first.
-func newLead(t supervisor.TitleStatus, now time.Time) (lead string, more []string) {
-	if len(t.Seasons) == 0 {
-		lead = where(t, "", now) + "."
-		if t.Runtime > 0 {
-			more = append(more, "Film, "+short(time.Duration(t.Runtime)*time.Minute))
-		}
-		if t.State == supervisor.Deleted {
-			more = append(more, "It isn't fetched again unless you ask.")
-		}
-	} else {
-		lead = upTo(t, now)
-		if n := t.Count(supervisor.Coming); n > 0 && !strings.Contains(lead, "way") {
-			more = append(more, onItsWay(t)+".")
-		}
-		if u := t.Upcoming; u != nil && u.Episode > 0 && !strings.Contains(lead, "comes") {
-			more = append(more, sentence(place{u.Season, supervisor.Episode{Number: u.Episode}}.String())+" comes out "+strings.TrimPrefix(comesOut(u, now), "Out ")+".")
-		}
-	}
-	if t.CanSearch() && (t.Reason != "" || t.NoIndexer) {
-		if part := missing(t); part != "" && !t.NoIndexer {
-			more = append(more, "Can't find "+part+" yet.")
-		}
-		more = append(more, problem(t)+" "+looksAgain(t, now))
-	}
-	return lead, more
-}
-
-// upTo says which episode of a show is next, and whether it can be watched.
-func upTo(t supervisor.TitleStatus, now time.Time) string {
-	next, ready := upNext(t)
-	switch {
-	case next == nil && t.Count(supervisor.Deleted) > 0 && t.Watched == nil:
-		return "You deleted what there was. It isn't fetched again unless you ask."
-	case next == nil:
-		return "You're up to date."
-	case ready != nil && (next != ready || t.Watched == nil):
-		return toWatch(t) + "."
-	case ready != nil:
-		return toWatch(t) + ", and it's ready."
-	}
-	name := sentence(next.String())
-	switch next.State {
-	case supervisor.Coming:
-		if how := progress(t.Download, ""); how != "" {
-			return name + " is next. It's on its way, " + how + "."
-		}
-		return name + " is next. It's on its way."
-	case supervisor.Looking:
-		return name + " is next, but isn't here yet."
-	case supervisor.Unaired:
-		if t.Watched != nil && next.Aired != nil {
-			return "You're up to date. The next one comes out " + strings.TrimPrefix(comesOut(&supervisor.Upcoming{At: *next.Aired}, now), "Out ") + "."
-		}
-		return comesOut(t.Upcoming, now) + "."
-	}
-	return name + " is next. It's fetched closer to when you need it."
-}
-
-// keptLead says what there is of a title that is kept.
-func keptLead(d supervisor.Details, now time.Time) (lead string, more []string) {
-	app := appOf(d.Kind)
-	if d.Kind == "movie" {
-		switch d.State {
-		case supervisor.Ready:
-			lead = "Ready to watch."
-		case supervisor.Coming:
-			lead = "On its way."
-		case supervisor.Unaired:
-			lead = comesOut(d.Upcoming, now) + "."
-		default:
-			if lead = app + " is looking for it."; d.Idle {
-				lead = app + " isn't looking for it."
-			}
-		}
-		if d.Runtime > 0 {
-			more = append(more, "Film, "+short(time.Duration(d.Runtime)*time.Minute))
-		}
-		return lead, more
-	}
-	ready, out := d.Count(supervisor.Ready), 0
-	for _, s := range d.Aired() {
-		out += len(s.Episodes)
-	}
-	switch {
-	case out == 0:
-		lead = "Nothing is out yet."
-	case ready == out:
-		lead = "You have every episode that is out."
-	default:
-		lead = fmt.Sprintf("You have %d of the %s that are out.", ready, plural(out, "episode"))
-	}
-	if n := d.Count(supervisor.Looking); n > 0 {
-		more = append(more, app+" is looking for "+several(n, "episode")+".")
-	}
-	if u := d.Upcoming; u != nil {
-		more = append(more, sentence(place{u.Season, supervisor.Episode{Number: u.Episode}}.String())+" comes out "+strings.TrimPrefix(comesOut(u, now), "Out ")+".")
-	}
-	return lead, more
-}
-
-// followSays says why an app goes on with a title.
+// followSays says what following a title does, and until when.
 func followSays(d supervisor.Details) string {
-	if d.Follow.Finished {
-		return "It left your watchlist, but you'd seen all of it, so it's still followed."
+	gets := "Sonarr gets new episodes"
+	if d.Kind == "movie" {
+		gets = "Radarr can get a better copy"
 	}
-	return "It's followed while it's on your watchlist."
-}
-
-// newKeep says how keeping a title is going, or nothing when the user doesn't keep it.
-func newKeep(d supervisor.Details) (*pill, string) {
 	switch {
-	case d.Kept && !d.Keeping:
-		return &keptPill, appOf(d.Kind) + " looks after it from here."
-	case d.Kept && len(d.Waiting) > 0:
-		return &keepingPill, "It's being downloaded for good."
-	case d.Kept && d.Kind == "movie":
-		return &keepingPill, "Radarr downloads it for good as soon as it finds it."
-	case d.Kept:
-		return &keepingPill, "Sonarr downloads its episodes for good as it finds them."
-	case d.Keeping:
-		return &keepingPill, "It's downloaded for good, starting in the next check."
+	case d.Follow == nil:
+		return gets + ", once it's turned on"
+	case d.Follow.Finished:
+		return gets + ". You'd seen all of it when it left your watchlist, so that goes on"
 	}
-	return nil, ""
+	return gets + " while it's on your watchlist"
 }
 
 func newEpisode(e supervisor.Episode, states []episodeState, now time.Time) episode {
@@ -428,6 +374,12 @@ func newFacts(d supervisor.Details, now time.Time) []fact {
 			out = append(out, fact{name, value})
 		}
 	}
+	if followed(d) || d.Previewed && !d.NotLive {
+		add("Following", followSays(d))
+	}
+	if d.Keeping {
+		add("Keeping", "Downloads for good, starting with the next check")
+	}
 	if words := counts(d.TitleStatus); words != "" {
 		add("Episodes", words)
 	}
@@ -445,13 +397,16 @@ func newFacts(d supervisor.Details, now time.Time) []fact {
 	add("Size", sizeOf(d.Size))
 	if d.CanSearch() && !d.Kept {
 		add("Looking for", span(now.Sub(d.Since)))
+		if d.Reason != "" || d.NoIndexer {
+			add("Not found yet", problem(d.TitleStatus)+" "+looksAgain(d.TitleStatus, now))
+		}
 		if d.Reason != "" {
 			add("Last search", sentence(strings.TrimPrefix(lastSearch(d.TitleStatus), "Last search: ")))
 		}
 	}
 	if d.Grab != nil {
 		add("Chosen", ago(now.Sub(d.Grab.At)))
-		add("Seeders when chosen", strconv.Itoa(d.Grab.Seeders))
+		add("Shared by, when chosen", people(d.Grab.Seeders))
 	}
 	if d.Took > 0 {
 		add("Took to arrive", short(d.Took))

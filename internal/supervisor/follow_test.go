@@ -159,7 +159,13 @@ func TestPreviewsFollowing(t *testing.T) {
 	t.Parallel()
 	h, f := aLongShow(t, obj{"monitored": false, "statistics": obj{"episodeFileCount": 2}}, func(c *config.Config) { c.Watchlist.Follow = config.FollowPreview })
 	h.follows(t, plex.Show, 4)
+	if d, err := h.Kept(t.Context(), kindShow, 4); err != nil || !d.Previewed || d.Follow != nil {
+		t.Errorf("says previewed %v, follow %v, %v", d.Previewed, d.Follow, err)
+	}
 	h.follows(t, plex.Show, 9)
+	if d, err := h.Kept(t.Context(), kindShow, 4); err != nil || d.Previewed {
+		t.Errorf("still previewed once it left: %v", err)
+	}
 	if len(f.writes) > 0 {
 		t.Errorf("a preview wrote %v", f.writes)
 	}

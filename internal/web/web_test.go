@@ -512,7 +512,7 @@ func TestOnlyLiveTitlesHaveButtons(t *testing.T) {
 			"titles":   {"/titles", &fakeSource{status: status}, []string{`action="/search"`, `action="/again"`}, "Rain"},
 			"film":     {"/title/movie/1", &fakeSource{details: supervisor.Details{TitleStatus: film}}, []string{`action="/search"`, `action="/keep"`, `class="title-actions"`}, "Fog"},
 			"show": {"/title/series/3", &fakeSource{details: supervisor.Details{TitleStatus: show}}, []string{
-				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Pick one to start",
+				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Press one to start there",
 			}, "Season 1"},
 			"search":  {"/new?find=sleet", &fakeSource{offers: found}, []string{`value="stream"`, `value="keep"`}, "Sleet"},
 			"for you": {"/for-you", &fakeSource{forYou: picks}, []string{`value="add"`, "puts it on your Plex watchlist"}, `value="seen"`},

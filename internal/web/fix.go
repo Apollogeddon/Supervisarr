@@ -35,7 +35,7 @@ func newWaiting(w supervisor.Waiting, notLive bool) waiting {
 	case w.Working:
 		out.Text = "Adding the files as you matched them"
 	case w.Refused:
-		out.Text, out.Tone, out.Fix = couldNot(w.Kind), "tone-warn", fixPath(w.Kind, w.Hash)
+		out.Text, out.Tone, out.Fix = needsFixing, "tone-warn", fixPath(w.Kind, w.Hash)
 	case w.Known && w.Percent == 100:
 		out.Text = "Nearly there"
 	case w.Known:
@@ -86,6 +86,32 @@ type fixPage struct {
 	Choices         []pickable
 	Matched, Unsure int    // how many files are matched, and aren't
 	Replaces        string // the episodes that are there already, and that the matched files take the place of
+}
+
+// Loose is the files to look at: those that nothing was suggested for, or all of a film's.
+func (p fixPage) Loose() []fileRow {
+	return p.rows(func(f fixFile) bool { return p.Film || f.For == "" })
+}
+
+// Sure is the rest.
+func (p fixPage) Sure() []fileRow {
+	return p.rows(func(f fixFile) bool { return !p.Film && f.For != "" })
+}
+
+func (p fixPage) rows(in func(fixFile) bool) (out []fileRow) {
+	for _, f := range p.Files {
+		if in(f) {
+			out = append(out, fileRow{f, p.Choices, p.Film})
+		}
+	}
+	return out
+}
+
+// fileRow is a file with what it can be.
+type fileRow struct {
+	fixFile
+	Choices []pickable
+	Film    bool
 }
 
 type fixFile struct {
@@ -165,9 +191,9 @@ func newFixPage(f supervisor.Fix) fixPage {
 	}
 	switch {
 	case f.FilesErr != nil:
-		p.Problem = p.App + " couldn't read the files, so they can't be matched right now."
+		p.Problem = p.App + " couldn't read the files, so they can't be matched now."
 	case len(f.Files) == 0:
-		p.Problem = p.App + " finds no video in this download, so there is nothing to match."
+		p.Problem = "There is no video in it."
 	}
 	return p
 }
@@ -313,28 +339,26 @@ type ask struct{ Asks, Tells string }
 func newAsk(what, title string, streams bool) ask {
 	switch what {
 	case "search":
-		return ask{"Search for " + title + " now?", "supervisarr asks your indexers right away, instead of waiting for the next try. If there is a good copy, it starts getting it."}
+		return ask{"Search for " + title + " now?", "Gets a good copy right away if there is one."}
 	case "missing":
-		app := "Sonarr"
-		what := "It looks for the episodes that are out and that you don't have, also any you deleted, and downloads them for good."
 		if streams {
-			app, what = "Radarr", "It downloads the film for good once it finds it."
+			return ask{"Search for " + title + " now?", "Radarr downloads it for good once it finds it."}
 		}
-		return ask{"Have " + app + " look for " + title + "?", what}
+		return ask{"Get the missing episodes of " + title + "?", "Sonarr downloads what is out for good, including any you deleted."}
 	case "again":
-		return ask{"Get " + title + " again?", "What you deleted is looked for and fetched again."}
+		return ask{"Get " + title + " again?", "Gets back what you deleted."}
 	case "unfollow":
-		app, what := "Sonarr", "It gets no new episodes"
+		what := "No new episodes"
 		if streams {
-			app, what = "Radarr", "It gets no better copy"
+			what = "No better copy"
 		}
-		return ask{"Have " + app + " stop following " + title + "?", what + ". What you have stays."}
+		return ask{"Stop following " + title + "?", what + ". What you have stays, and so does your watchlist."}
 	case "stop":
-		return ask{"Stop the swap?", "What you have stays as it is. A new copy that is still on its way is dropped."}
+		return ask{"Stop the swap?", "Yours stays. The new copy that is on its way is dropped."}
 	case "stop-looking":
-		return ask{"Stop looking for another copy?", "What you have stays as it is."}
+		return ask{"Stop looking for another copy?", "Yours stays."}
 	case "hide":
-		return ask{"Hide how the swap went?", "Nothing else changes. Logs still has it."}
+		return ask{"Hide how the swap went?", "Logs still has it."}
 	case "add":
 		if streams {
 			return ask{"Stream " + title + "?", "It goes on your Plex watchlist, and supervisarr gets it ready to stream. Nothing is stored for good."}

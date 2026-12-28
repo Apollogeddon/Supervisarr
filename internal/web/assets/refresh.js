@@ -100,6 +100,19 @@ main.addEventListener("click", (event) => {
   if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();
 });
 
+// A menu closes like any other: on Escape, or a click beside it. Not while a dialog is on top, which goes back to it.
+const menu = () => main.querySelector(".menu[open]");
+document.addEventListener("click", (event) => {
+  const open = menu();
+  if (open && !open.contains(event.target) && !event.target.closest("dialog")) open.open = false;
+});
+document.addEventListener("keydown", (event) => {
+  const open = menu();
+  if (event.key !== "Escape" || !open || document.querySelector("dialog[open]")) return;
+  open.open = false;
+  open.querySelector("summary").focus();
+});
+
 // Asks before a button does something. The answer sends the form as if nothing had come in between.
 const ask = document.getElementById("ask");
 let sure;

@@ -340,11 +340,44 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .rows .title-actions { position: relative; z-index: 1; margin-top: 0.5rem; }
 .rows .title-actions form { width: auto; margin: 0; }
 
-.better-about { display: grid; gap: 0.4rem; max-width: 65ch; }
-.versus { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 0.75rem; margin: 0.2rem 0; }
-.versus dt { color: var(--text-2); }
-.versus dd { margin: 0; }
+/* what is less likely wanted, in a list that opens over the page */
+.menu { position: relative; }
+.menu > summary { width: 100%; color: var(--text); font-size: 1rem; }
+.menu > div {
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 15; display: grid; width: max-content; min-width: 100%; max-width: calc(100vw - 2rem); padding: 0.4rem;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-lg);
+}
+.menu > div > :is(.btn, form, form > .btn) { width: 100%; }
+.menu > div > .btn, .menu > div > form > .btn { justify-content: flex-start; min-height: 44px; border-color: transparent; font-weight: 500; }
+/* apart from the rest, as it can't be taken back */
+.menu .apart { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid var(--border); }
+.menu .apart .btn { justify-content: flex-start; width: 100%; min-height: 44px; border-color: transparent; }
+@media (scripting: none) { .menu > div { position: static; margin-top: 0.4rem; } }
+
+.told { justify-content: flex-start; }
+.told > a { margin-left: auto; }
+.told > p { flex-basis: 100%; max-width: 75ch; }
+.rows details { margin-top: 0.25rem; }
+.rows summary { position: relative; z-index: 1; }
+
+.compared { max-width: 24rem; }
+.compared .quiet { margin-top: 0.4rem; }
+.compared .meter { margin: 0; }
 .rows > li:has(.versus) { align-items: start; }
+/* the user's copy, and what there is to have instead */
+.versus { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.4rem; max-width: 24rem; margin-top: 0.5rem; }
+.versus > .icon { color: var(--text-3); }
+.versus dl { height: 100%; margin: 0; padding: 0.55rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.versus .new { border-color: var(--border-strong); background: var(--surface); }
+.versus dt, .versus small { color: var(--text-2); font-size: 0.875rem; }
+.versus dd { display: grid; margin: 0; font-variant-numeric: tabular-nums; }
+.versus :is(b, dd > span) { font-weight: 600; }
+.versus small span { white-space: nowrap; }
+.versus i { margin-left: 0.3rem; color: var(--text-3); }
+.versus i .icon, .marks .icon, .rules .icon { width: 1rem; height: 1rem; vertical-align: -0.15em; }
+.versus .better, .marks .better .icon, .rules .icon { color: var(--ok); }
+.versus .worse, .marks .worse .icon { color: var(--warn); }
+.rules { display: flex; align-items: center; gap: 0.3rem; margin-top: 0.4rem; font-weight: 600; }
 .release { font-size: 0.875rem; overflow-wrap: anywhere; }
 
 .find-box { position: relative; }
@@ -470,6 +503,28 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .hero-text > .lead { margin-top: 0.4rem; font-size: 1.125rem; }
 .hero-text > .quiet { margin-top: 0.3rem; }
 .hero-text > .overview { max-width: 65ch; margin-top: 0.9rem; }
+.badges { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.hero-text > .badges { margin-top: 0.6rem; }
+.badges li { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.2rem 0.65rem; border-radius: 14px; background: var(--idle-soft); color: var(--text-2); font-size: 0.875rem; font-weight: 550; }
+.badges .icon { flex: none; width: 1rem; height: 1rem; }
+.badges .preview { border: 1px dashed var(--border-strong); background: none; }
+/* from the watchlist to being watched */
+.journey { display: flex; max-width: 34rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; line-height: 1.3; text-align: center; }
+.hero-text > .journey { margin-top: 1.4rem; }
+.journey li { position: relative; display: grid; flex: 1; grid-template-rows: auto auto 1fr; justify-items: center; padding: 0 0.2rem; }
+.journey i { position: relative; display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 0.45rem; border: 2px solid var(--border-strong); border-radius: 50%; background: var(--bg); color: var(--text-3); }
+.journey .icon { width: 1.1rem; height: 1.1rem; }
+.journey li + li::before { content: ""; position: absolute; top: 17px; right: calc(50% + 18px); width: calc(100% - 36px); height: 2px; background: var(--border-strong); }
+.journey b { font-weight: 500; color: var(--text-2); }
+.journey small { color: var(--text-2); font-size: 0.8125rem; }
+.journey .done i { border-color: transparent; background: var(--data-soft); color: var(--data); }
+.journey .now i { border-color: var(--data); color: var(--data); }
+.journey .warn i { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.journey .todo i { border-style: dashed; }
+.journey li.todo::before { height: 0; border-top: 2px dashed var(--border-strong); background: none; }
+.journey [aria-current] b { font-weight: 650; color: var(--text); }
+.journey [aria-current]:is(.done, .now) i { border-color: transparent; background: color-mix(in srgb, var(--data) 82%, #000); color: var(--surface); }
+.more .overview, .more > p { max-width: 65ch; margin-top: 0.6rem; }
 .hero-text > .title-actions { margin-top: 1.25rem; }
 .hero-text > .meter { margin-top: 0.75rem; max-width: 24rem; }
 .modal { width: min(30rem, 100% - 2rem); max-width: none; max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); overscroll-behavior: contain; }
@@ -479,6 +534,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .season button { pointer-events: none; }
   :is(#start-from, #get-show, .alone) { display: block; position: static; margin: 0; box-shadow: none; }
 }
+/* A dialog that is right on the page has no space above it, which would push its last button off a phone. */
+.content > .modal { margin: auto; }
 .modal::backdrop { background: var(--backdrop); }
 /* A finger can't scroll the page behind. With a mouse it can, as hiding the scrollbar would shift the page. */
 @media (pointer: coarse) { html:has(.modal[open]) { overflow: hidden; } }
@@ -520,13 +577,14 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .waiting > li > div:first-child { flex: 1; min-width: min(18rem, 100%); }
 .waiting h3 { font-size: 1rem; font-weight: 600; }
 .waiting .meter { max-width: 24rem; margin-block: 0.5rem; }
-.waiting .name { margin-top: 0.25rem; font-size: 0.875rem; overflow-wrap: anywhere; }
 .short { color: var(--warn); }
 .fix-facts { flex-direction: column; max-width: 70ch; margin-top: 1rem; }
 .fix-part { max-width: 60rem; padding: 1.25rem; }
 .fix-part h2 { font-size: 1.1rem; }
 .fix-part > p { max-width: 70ch; margin-top: 0.35rem; color: var(--text-2); }
-.fix-part > .title-actions { margin-top: 0.9rem; }
+.matched { width: 100%; }
+.matched summary .icon { color: var(--ok); }
+.matched .files { margin-top: 0.5rem; }
 .fix-part > form { display: grid; gap: 1rem; justify-items: start; margin-top: 0.9rem; }
 .fix-part .pick { display: flex; flex-wrap: wrap; gap: 0.6rem; width: 100%; }
 .fix-part select { min-width: 0; min-height: 44px; padding: 0 0.6rem; border: 1px solid var(--text-3); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
@@ -563,6 +621,10 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #swap .size { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #swap label small { grid-column: 2 / -1; overflow-wrap: anywhere; }
 #swap .copies .why { color: var(--warn); }
+#swap .marks { display: flex; flex-wrap: wrap; gap: 0.1rem 0.8rem; }
+.marks > span { display: inline-flex; align-items: center; gap: 0.25rem; }
+/* only of the one that is picked */
+#swap .copies label:not(:has(:checked)) .release { display: none; }
 #swap label b { margin-right: 0.5rem; }
 #swap .best { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--ok-soft); color: var(--ok); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
 #swap h3 { margin: 0; padding: 0.8rem 1.25rem 0.55rem; background: var(--bg); font-size: 0.9375rem; font-weight: 600; }
@@ -571,7 +633,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #swap .parts li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding: 0.5rem 0; font-size: 0.9375rem; }
 #swap .parts li + li { border-top: 1px solid var(--border); }
 #swap .parts li > span:first-child { flex: 1; min-width: 8rem; }
-#swap .parts small:not([hidden]) { display: block; font-size: 0.8125rem; }
+#swap .parts small[hidden] { display: none; }
+#swap .parts small { font-size: 0.8125rem; }
 #swap .scope li { display: flex; flex-wrap: wrap; align-items: center; }
 #swap .scope label { display: flex; flex: 1; gap: 0.8rem; min-height: 44px; padding: 0.8rem 1.25rem; font-weight: 400; cursor: pointer; }
 #swap .scope small { display: block; }
@@ -582,7 +645,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #seasons .scope li:has(input:checked) { background: var(--accent-soft); }
 #seasons .scope label { display: flex; gap: 0.8rem; min-height: 44px; padding: 0.7rem 0.9rem; font-weight: 400; cursor: pointer; }
 #seasons .scope small { display: block; color: var(--text-2); font-size: 0.875rem; }
-#seasons .end { padding-top: 1rem; }
+#seasons .end { display: grid; padding-top: 1rem; }
 .modal .tick { display: flex; gap: 0.7rem; align-items: flex-start; font-weight: 400; }
 .tick small { display: block; margin-top: 0.15rem; color: var(--text-2); font-size: 0.875rem; }
 #swap .wait { display: grid; place-items: center; gap: 1rem; padding: 2.5rem 1.25rem 3rem; text-align: center; }
@@ -685,7 +748,13 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   /* two to a line, as wide as the page */
   .hero-text > .title-actions > * { flex: 1 0 calc(50% - 0.2rem); }
   .hero-text form { display: grid; }
+  /* as wide as the page, whichever side its button is on */
+  .title-actions:has(> .menu) { position: relative; }
+  .menu { position: static; }
+  .menu > div { width: 100%; }
   .btn { min-height: 44px; }
+  summary, .btn-link, #swap .link { min-height: 40px; }
+  .modal .tick { min-height: 44px; }
   .switch { width: 100%; }
   .switch a { padding: 0 0.4rem; font-size: 0.9375rem; }
   .files li { grid-template-columns: minmax(0, 1fr); }
@@ -703,7 +772,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   /* only the name and summary fit beside the poster */
   .hero { display: flow-root; }
   .hero .poster { float: left; width: 110px; margin: 0 1rem 1rem 0; }
-  .hero-text > .title-actions, .hero-text > .meter, .swapping { clear: left; }
+  .hero-text > :is(.title-actions, .meter, .journey, .status), .swapping { clear: left; }
+  .journey { margin-inline: -0.4rem; }
   #swap { width: 100%; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; }
   #swap .modal-body { grid-template-rows: auto minmax(0, 1fr); height: 100%; }
   #swap .offer { display: grid; min-height: 0; }
@@ -728,6 +798,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 /* The system's own colours leave only shape to tell things apart by. */
 @media (forced-colors: active) {
   .chips a, .tag { border: 1px solid; }
+  .journey [aria-current] i { border-width: 4px; }
+  .badges li { border: 1px solid; }
   :is(.season li, .key i) { background: none !important; }
   :is(.season li, .key i).ready, .chips a[aria-current] { forced-color-adjust: none; border-color: Highlight; background: Highlight !important; color: HighlightText; }
   .season li.ready button { forced-color-adjust: none; }

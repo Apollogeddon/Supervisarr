@@ -284,6 +284,11 @@ func (s *Supervisor) followed(ctx context.Context, kind string, id int, d arr.De
 	if s.cfg.Watchlist.Follow != config.FollowOn {
 		return nil, nil
 	}
+	return s.followRecord(ctx, kind, id, d)
+}
+
+// followRecord is followed, but also for what a preview would follow.
+func (s *Supervisor) followRecord(ctx context.Context, kind string, id int, d arr.Details) (*store.Follow, error) {
 	follows, err := s.store.Follows(ctx)
 	f, ok := follows[s.key(s.following(ctx, kind, d), kind, id)]
 	if err != nil || !ok || f.Picked || f.Stopped {

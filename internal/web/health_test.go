@@ -203,8 +203,10 @@ func TestWaitsForAnIndexer(t *testing.T) {
 	if got := where(show, "", now); !strings.HasSuffix(got, "Can't look for season 1, episode 2, as no indexer works") {
 		t.Errorf("a show: %s", got)
 	}
-	_, more := newLead(film, now)
-	if got := strings.Join(more, " "); !strings.Contains(got, "None of Radarr's indexers is working") {
-		t.Errorf("on its page: %s", got)
+	for _, f := range newFacts(supervisor.Details{TitleStatus: film}, now) {
+		if strings.Contains(f.Value, "None of Radarr's indexers is working") {
+			return
+		}
 	}
+	t.Error("its page doesn't say why")
 }

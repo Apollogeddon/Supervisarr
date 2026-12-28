@@ -407,7 +407,7 @@ func doneNotice(done string) string {
 	case "seasons":
 		return "Saved. Sonarr now gets the seasons you picked."
 	case "unfollow":
-		return "Stopped following it. What you have stays, and putting it on your watchlist again follows it again."
+		return "Stopped following it. What you have stays. To follow it again, take it off your watchlist, and put it back after the next check."
 	case "remove":
 		return "Removed the download."
 	case "again":
