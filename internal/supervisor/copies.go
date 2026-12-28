@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/lang"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -22,6 +23,7 @@ type held struct {
 	channels    float64
 	quality     arr.Quality
 	languages   []byte
+	speaks      lang.Tracks
 	group       string
 	formats     []int // the IDs of its custom formats
 	nameless    bool  // the app doesn't know which release it is
@@ -60,7 +62,8 @@ func (s *Supervisor) copiesOf(ctx context.Context, kind string, id int) (copies,
 	return copies{}, ErrUnknownTitle
 }
 
-func (h *held) is(f arr.HeldFile, w arr.Weights) {
+func (h *held) is(f arr.HeldFile, w arr.Weights, original string) {
+	h.speaks = f.Speaks(original)
 	h.weight, h.score, h.size, h.channels = w.Of(f.Quality), f.Score, f.Size, f.Media.Channels
 	h.quality, h.languages, h.group, h.nameless = f.Quality, f.Languages, f.Group, f.Name == "" && f.Group == ""
 	h.formats = nil
@@ -99,7 +102,7 @@ func (s *Supervisor) filmCopies(ctx context.Context, id int) (copies, error) {
 		h := held{file: m.File.ID, quality: m.File.Quality, names: o.past.Names(0, ""), from: o.past.Origin(0)}
 		for _, f := range files {
 			if f.ID == h.file {
-				h.is(f, weights)
+				h.is(f, weights, m.Language.Name)
 			}
 		}
 		o.have = []held{h}
@@ -174,7 +177,7 @@ func (s *Supervisor) showCopies(ctx context.Context, id int) (copies, error) {
 		h := held{Episode: e, file: e.FileID, names: o.past.Names(e.ID, ""), from: o.past.Origin(e.ID)}
 		for _, f := range files {
 			if f.ID == h.file {
-				h.is(f, weights)
+				h.is(f, weights, o.Language.Name)
 			}
 		}
 		o.have = append(o.have, h)

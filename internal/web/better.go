@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/Apollogeddon/supervisarr/internal/lang"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
@@ -27,6 +28,7 @@ type betterCopy struct {
 	Kind, Title, Initials string
 	ID, Season            int
 	versus
+	Marks           []mark // of the languages
 	Points, Release string // for who wants to know more
 	Swapping        bool
 }
@@ -81,6 +83,9 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 			Kind: c.Kind, ID: c.ID, Title: c.Title, Initials: initials(c.Title), Season: c.Season, Swapping: c.Swapping, Release: c.Better.Title,
 			versus: compare(c.Quality, c.HadQuality, c.NewSize, c.OldSize),
 			Points: fmt.Sprintf("%d points, and yours %d", c.Score, c.HadScore),
+		}
+		if b.Marks = languageMarks(c.Languages); lang.Has(c.Languages, lang.Adds) && c.Score <= c.HadScore {
+			b.Rules = false // the language is all that it's better by
 		}
 		if c.Parts > 1 {
 			b.Release = plural(c.Parts, "release") + ", the first being " + b.Release

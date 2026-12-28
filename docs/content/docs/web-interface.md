@@ -125,6 +125,17 @@ With `better_copies: true`, **Better copies** in **Titles** lists the seasons an
 - **Downloads go first.** Streams started with the best copy there was, so they come after. Seasons before the one you're up to aren't compared.
 - **Can't be sure** has downloads that Radarr or Sonarr don't know the release of, such as ones you renamed. supervisarr may rate them too low, so look at both before you swap.
 
+## Languages
+
+Set `languages.audio` and `languages.subtitles` to the languages you want, such as `[original, English]`. `original` is the one that a title was made in.
+
+- **On a title:** what you can listen to and read, by season where that differs, and a mark for a language it lacks.
+- **In Swap and Better copies:** what a copy adds or loses. Copies that lack a language you want go last, and of those with the same quality the ones that have it go first. **Better copies** also lists a copy of the same quality that adds audio you lack.
+
+It only suggests. Nothing is downloaded, swapped or turned down because of a language.
+
+What a title has comes from Radarr and Sonarr, which read it in the video file. They don't open every stream, and then nothing is said unless the name of the release tells. They don't list subtitles that are in a file of their own. What another copy has comes from its name, which can leave things out, so check **May lose** before you swap.
+
 ## Quality rules
 
 With [`quality`](../configuration/#quality-rules) set, **Quality rules** in **Titles** shows how copies are chosen: the scores, which qualities win, and how long a release waits. At the top is whether Radarr and Sonarr have those rules, or what is different. The rules are changed in the configuration file.

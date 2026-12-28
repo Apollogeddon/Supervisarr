@@ -273,14 +273,13 @@ func (p Past) GrabbedFor(episode int, hash string) bool {
 
 // HeldFile is a file that an app has.
 type HeldFile struct {
-	ID      int       `json:"id"`
-	Size    int64     `json:"size"`
-	Added   time.Time `json:"dateAdded"`
-	Score   int       `json:"customFormatScore"`
-	Quality Quality   `json:"quality"`
-	Media   struct {
-		Channels float64 `json:"audioChannels"`
-	} `json:"mediaInfo"`
+	ID        int             `json:"id"`
+	Size      int64           `json:"size"`
+	Added     time.Time       `json:"dateAdded"`
+	Score     int             `json:"customFormatScore"`
+	Quality   Quality         `json:"quality"`
+	Season    int             `json:"seasonNumber"`
+	Media     Media           `json:"mediaInfo"`
 	Languages json.RawMessage `json:"languages"`
 	Formats   []struct {
 		ID int `json:"id"`

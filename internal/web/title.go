@@ -25,6 +25,7 @@ type titlePage struct {
 	Initials string
 	Info     info
 	Copy     string // the quality and size of what is there, or ""
+	Speaks   string // the languages of what is there, or "" when they aren't known or differ by season
 	Note     string // what isn't plain from the steps, or ""
 	Found    *found // the release it came from
 	Seasons  []season
@@ -130,6 +131,7 @@ func newErase(d supervisor.Details) *erase {
 
 type season struct {
 	Number   int
+	Speaks   string // its languages, when those of the seasons differ
 	Episodes []episode
 	Rest     string // the episodes that getting all of it adds, or ""
 }
@@ -329,6 +331,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 	}
 	p.about(d, now)
+	p.speaks(d)
 	p.Events = newEvents(d.History, now)
 	if d.Off != nil {
 		p.OffWhy = d.Off.Why

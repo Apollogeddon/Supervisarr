@@ -238,6 +238,7 @@ func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
 		r := c.Parts[0]
 		out.Name, out.About, out.Release, out.People = or(qualityName(r.Quality.Quality.Name), "Unknown quality"), aboutCopy(r), r.Title, r.Seeders
 		out.Marks = marksOf(r.Quality.Quality.Name, hadQuality(o, replaces))
+		out.Marks = append(out.Marks, languageMarks(c.Changes())...)
 		if o.Kind != "movie" {
 			out.Name = sentence(inside(r)) + ", " + out.Name
 		}
@@ -258,6 +259,7 @@ func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
 		out.About = "Mostly " + most
 	}
 	out.People = seeders
+	out.Marks = languageMarks(c.Changes())
 	switch {
 	case c.Each():
 		out.Name = "A pack for each season"
@@ -272,10 +274,10 @@ func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
 	for _, r := range c.Parts {
 		n := r.Replaces[0].Season
 		one := part{Season: n, Name: sentence(placeNames(r.Replaces, o.Have)), Size: sizeOf(r.Size), Bytes: r.Size}
-		one.About, one.People = copyName(r.Release), r.Seeders
+		one.About, one.People = named(r), r.Seeders
 		if c.Each() && len(c.Others[n]) > 1 {
 			for _, x := range c.Others[n] {
-				one.Others = append(one.Others, other{x.ID, copyName(x.Release) + ", " + strconv.Itoa(x.Seeders) + " sharing, " + sizeOf(x.Size), x.Size})
+				one.Others = append(one.Others, other{x.ID, named(x) + ", " + strconv.Itoa(x.Seeders) + " sharing, " + sizeOf(x.Size), x.Size})
 			}
 		}
 		out.Parts = append(out.Parts, one)
@@ -344,7 +346,7 @@ func inside(c supervisor.Copy) string {
 
 func aboutCopy(c supervisor.Copy) string {
 	parts := []string{}
-	for _, s := range []string{c.Group, languages(c.Languages), sound(c.Title)} {
+	for _, s := range []string{c.Group, languagesOf(c), sound(c.Title)} {
 		if s != "" {
 			parts = append(parts, s)
 		}
@@ -375,6 +377,11 @@ func hadQuality(o supervisor.Offered, replaces []supervisor.Held) string {
 		had = h.Quality
 	}
 	return had
+}
+
+// named is copyName with what is worse about its languages.
+func named(c supervisor.Copy) string {
+	return strings.TrimSuffix(copyName(c.Release)+", "+worseLanguages(c), ", ")
 }
 
 func copyName(r arr.Release) string {

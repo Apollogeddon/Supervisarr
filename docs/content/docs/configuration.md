@@ -34,6 +34,8 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `listen` | `:8787` | The address of the web page, the API and the health check |
 | `for_you` | `false` | Turns on [For You](../for-you/) |
 | `better_copies` | `false` | Lists the downloads and streams that have a [better copy](../web-interface/#better-copies) |
+| `languages.audio` | | The [languages](../web-interface/#languages) you want to listen to, such as `[original, English]` |
+| `languages.subtitles` | | The languages you want to read, such as `[English]` |
 | `quality` | | Sets the [quality rules](#quality-rules) in Radarr and Sonarr |
 | `home_assistant.url` | | Where Home Assistant hears that a title is ready or stuck |
 
