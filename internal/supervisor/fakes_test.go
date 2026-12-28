@@ -63,6 +63,7 @@ type fakeArr struct {
 	onAdd    func(title obj)
 	onWrite  func(path string, body obj)
 	flaky    func() (before, after bool) // whether a write fails before it does anything, or only its answer is lost
+	writing  *sync.Mutex                 // held while flaky decides on a write and it's done, as nobody may be waiting for that
 	added    int
 
 	writes   []string
@@ -287,12 +288,15 @@ func (f *fakeArr) serve(t *testing.T) string {
 		}
 		_, _ = w.Write([]byte(`{"id": 7}`))
 	})
+	f.writing = &sync.Mutex{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if f.broken[r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api/v3/")] {
 			http.Error(w, "restarting", http.StatusServiceUnavailable)
 			return
 		}
 		if f.flaky != nil && r.Method != http.MethodGet && !strings.HasSuffix(r.URL.Path, "/manualimport") {
+			f.writing.Lock()
+			defer f.writing.Unlock()
 			before, after := f.flaky()
 			if after {
 				mux.ServeHTTP(httptest.NewRecorder(), r)

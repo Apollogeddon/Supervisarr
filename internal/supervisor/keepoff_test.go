@@ -453,9 +453,11 @@ func TestGoesOnAfterARestartHalfway(t *testing.T) {
 			d.turnOff(t)
 			for range 40 {
 				d.Swaps(ctx)
+				d.writing.Lock() // a write that was given up on may still be going
 				if len(d.grabs) == 1 {
 					d.arrives("new")
 				}
+				d.writing.Unlock()
 				d.clock = d.clock.Add(15 * time.Second)
 			}
 			over := ctx.Err() == nil
