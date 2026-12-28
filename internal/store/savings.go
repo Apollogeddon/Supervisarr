@@ -27,13 +27,15 @@ const (
 
 // Saving is a title whose stream is saved for good, as the user asked to keep it.
 type Saving struct {
-	Kind     string // movie or series
-	ID       int
-	Title    string
-	Known    int       // its ID everywhere: TMDB's or TVDB's
-	At       time.Time // when that was asked
-	Stage    string
-	Tries    int // in the stage
+	Kind  string // movie or series
+	ID    int
+	Title string
+	Known int       // its ID everywhere: TMDB's or TVDB's
+	At    time.Time // when that was asked
+	Stage string
+	Tries int // in the stage
+	// Missed is since when the client doesn't list one of its torrents, or the zero time.
+	Missed   time.Time
 	Command  int // the app is at, or 0
 	Folder   string
 	Torrents []SavingTorrent
@@ -67,6 +69,7 @@ type SavingFile struct {
 	Quality   arr.Quality
 	Languages json.RawMessage
 	Group     string
+	Was       int  // the ID of the stream's file, or 0 without one
 	In        bool // its app has it for good
 	Out       bool // its app doesn't take it
 }

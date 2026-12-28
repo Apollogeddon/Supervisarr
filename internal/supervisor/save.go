@@ -22,8 +22,10 @@ import (
 // wrong only means that another copy is downloaded, as without this. Every step is saved before the next.
 
 const (
-	// saveTries is how often a step of it may go wrong. A client that is starting lists no torrents, too.
+	// saveTries is how often a step of it may go wrong.
 	saveTries = 3
+	// missFor is how long the client may not list a torrent, as when it restarts, before it's taken to be gone.
+	missFor = 10 * time.Minute
 	// saveSpare is what has to stay free on the disk beside what is saved. A client may insist on some too.
 	saveSpare = 1 << 30
 	// takeWait is how many seconds to wait for its app to take the files, before the next pass looks.
@@ -64,7 +66,7 @@ func (v *saver) save(ctx context.Context) error {
 }
 
 func (v *saver) to(ctx context.Context, stage string) error {
-	v.r.Stage, v.r.Tries, v.r.Command = stage, 0, 0
+	v.r.Stage, v.r.Tries, v.r.Command, v.r.Missed = stage, 0, 0, time.Time{}
 	return v.save(ctx)
 }
 
@@ -281,7 +283,7 @@ func (v *saver) choose(ctx context.Context) (why string, err error) {
 		seen[h.file] = len(fit)
 		fit = append(fit, store.SavingFile{
 			Episodes: []int{h.ID}, Season: h.Season, Hash: strings.ToLower(h.from.Hash), Name: h.from.Path, Size: h.size,
-			Quality: h.quality, Languages: h.languages, Group: h.group,
+			Quality: h.quality, Languages: h.languages, Group: h.group, Was: h.file,
 		})
 	}
 	before, files := v.r.Torrents, v.r.Files
@@ -304,7 +306,7 @@ func (v *saver) choose(ctx context.Context) (why string, err error) {
 			return "", err
 		}
 		if len(of) == 0 {
-			if v.r.Tries++; v.r.Tries < saveTries {
+			if !v.missing() {
 				v.r.Files, v.r.Torrents = files, before
 				return "", errors.Join(errNotYet, v.save(ctx))
 			}
@@ -313,6 +315,7 @@ func (v *saver) choose(ctx context.Context) (why string, err error) {
 		}
 		v.r.Files, v.r.Torrents = append(v.r.Files, of...), append(v.r.Torrents, t)
 	}
+	v.r.Missed = time.Time{}
 	return why, nil
 }
 
@@ -407,32 +410,22 @@ func (s *Supervisor) monitorBut(ctx context.Context, series int, episodes []arr.
 
 // goodToKeep returns whether a copy is one that its app would look no further than.
 func (v *saver) goodToKeep(ctx context.Context, profile int) (func(held) bool, error) {
-	var err error
-	if v.t.profile != "" {
-		if profile, err = v.t.client.QualityProfile(ctx, v.t.profile); err != nil {
-			return nil, err
-		}
+	profiles, err := v.t.client.Profiles(ctx)
+	if err == nil && v.t.profile != "" {
+		profile, err = profiles.Named(v.t.profile)
 	}
-	allowed, err := v.t.client.Allowed(ctx, profile)
 	if err != nil {
 		return nil, err
 	}
-	weights, err := v.t.client.Weights(ctx, profile)
-	if err != nil {
-		return nil, err
-	}
-	goals, err := v.t.client.Goals(ctx)
-	if err != nil {
-		return nil, err
-	}
-	scores, least, err := v.t.client.Scores(ctx, profile)
+	allowed, weights, goals := profiles.Allowed(profile), profiles.Weights(profile), profiles.Goals()
+	scores, least := profiles.Scores(profile)
 	return func(h held) bool {
 		score := 0
 		for _, f := range h.formats {
 			score += scores[f]
 		}
 		return allowed[h.quality.Quality.ID] && score >= least && goals[profile].Met(weights.Of(h.quality), score)
-	}, err
+	}, nil
 }
 
 // inTorrent finds the files in a torrent. What else its app is going to want of a pack comes along, as it may well
@@ -539,7 +532,7 @@ func (v *saver) saving(ctx context.Context) error {
 		t := &v.r.Torrents[i]
 		info, ok := now.Of(t.Hash)
 		if !ok {
-			if v.r.Tries++; v.r.Tries >= saveTries {
+			if v.missing() {
 				return v.giveUp(ctx, whyNoTorrent)
 			}
 			return v.save(ctx)
@@ -586,6 +579,7 @@ func (v *saver) saving(ctx context.Context) error {
 			return errors.Join(err, v.save(ctx))
 		}
 	}
+	v.r.Missed = time.Time{}
 	if left != v.r.Left || size != v.r.Size {
 		v.r.Left, v.r.Size, v.r.Moved = left, size, v.now()
 	}
@@ -598,6 +592,14 @@ func (v *saver) saving(ctx context.Context) error {
 		return v.giveUp(ctx, whySaveSlow)
 	}
 	return v.save(ctx)
+}
+
+// missing notes that the client doesn't list a torrent, and reports whether it's gone rather than restarting.
+func (v *saver) missing() bool {
+	if v.r.Missed.IsZero() {
+		v.r.Missed = v.now()
+	}
+	return v.now().Sub(v.r.Missed) >= missFor
 }
 
 // whole reports whether the client has all of the files to save of a torrent, and notes where they are.
@@ -768,7 +770,8 @@ func (v *saver) notIn(ctx context.Context) ([]arr.Take, error) {
 		f := &v.r.Files[i]
 		f.In = !slices.ContainsFunc(f.Episodes, func(id int) bool {
 			h, ok := now.of(id)
-			return !ok || h.file == 0 || h.from.Path != f.Path || !strings.EqualFold(h.from.Hash, f.Hash) || h.size != f.Size
+			// A stream that came from this very folder looks the same, but for its ID.
+			return !ok || h.file == 0 || h.file == f.Was || h.from.Path != f.Path || !strings.EqualFold(h.from.Hash, f.Hash) || h.size != f.Size
 		})
 		if !f.In && !f.Out {
 			out = append(out, v.take(*f))

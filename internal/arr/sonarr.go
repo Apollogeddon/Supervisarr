@@ -64,6 +64,13 @@ func (s *Sonarr) Series(ctx context.Context) ([]Series, error) {
 	return out, err
 }
 
+// One returns one show.
+func (s *Sonarr) One(ctx context.Context, id int) (Series, error) {
+	var out Series
+	err := s.get(ctx, "series/"+strconv.Itoa(id), nil, &out)
+	return out, err
+}
+
 // LookUp returns the details of a show, which Sonarr reads online.
 func (s *Sonarr) LookUp(ctx context.Context, tvdb int) (Details, error) {
 	var found []Details

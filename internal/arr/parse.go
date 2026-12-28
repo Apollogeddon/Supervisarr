@@ -93,37 +93,3 @@ func (c *Client) startImport(ctx context.Context, files ...map[string]any) (int,
 	err := c.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "ManualImport", "importMode": "copy", "files": files}, &started)
 	return started.ID, err
 }
-
-// Allowed returns the IDs of the qualities that a profile takes.
-func (c *Client) Allowed(ctx context.Context, profile int) (map[int]bool, error) {
-	type item struct {
-		Allowed bool `json:"allowed"`
-		Quality *struct {
-			ID int `json:"id"`
-		} `json:"quality"`
-	}
-	var profiles []struct {
-		ID    int `json:"id"`
-		Items []struct {
-			item
-			Items []item `json:"items"` // of a group, which is allowed as one
-		} `json:"items"`
-	}
-	if err := c.get(ctx, "qualityprofile", nil, &profiles); err != nil {
-		return nil, err
-	}
-	out := map[int]bool{}
-	for _, p := range profiles {
-		if p.ID != profile {
-			continue
-		}
-		for _, i := range p.Items {
-			for _, q := range append(i.Items, i.item) {
-				if i.Allowed && q.Quality != nil {
-					out[q.Quality.ID] = true
-				}
-			}
-		}
-	}
-	return out, nil
-}

@@ -211,13 +211,25 @@ type shelved struct {
 }
 
 func (s *Supervisor) readShelves(ctx context.Context, kinds ...string) (shelved, error) {
+	out, err := s.readTitles(ctx, kinds...)
+	errs := []error{err}
+	for _, kind := range kinds {
+		if c := s.client(kind); c != nil {
+			out.folders[kind], err = c.RootFolders(ctx)
+			errs = append(errs, err)
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+// readTitles is readShelves without the folders.
+func (s *Supervisor) readTitles(ctx context.Context, kinds ...string) (shelved, error) {
 	out := shelved{tag: map[string]int{}, folders: map[string][]arr.RootFolder{}}
 	var errs []error
 	read := func(kind string, c *arr.Client, titles func() error) {
-		tag, tagErr := c.Tag(ctx, s.cfg.Watchlist.Tag)
-		folders, err := c.RootFolders(ctx)
-		out.tag[kind], out.folders[kind] = tag, folders
-		errs = append(errs, tagErr, err, titles())
+		tag, err := c.Tag(ctx, s.cfg.Watchlist.Tag)
+		out.tag[kind] = tag
+		errs = append(errs, err, titles())
 	}
 	if s.radarr != nil && slices.Contains(kinds, kindFilm) {
 		read(kindFilm, &s.radarr.Client, func() (err error) { out.movies, err = s.radarr.Movies(ctx); return err })
@@ -289,12 +301,13 @@ func (h shelved) room(kind string, d arr.Details, folder string) Room {
 	return r
 }
 
-// roomFor is what keeping one of supervisarr's titles takes.
-func (s *Supervisor) roomFor(ctx context.Context, t TitleStatus) Room {
-	h, err := s.readShelves(ctx, t.Kind)
+// roomFor is what keeping one of supervisarr's titles takes, going by what else its app has.
+func (s *Supervisor) roomFor(ctx context.Context, h shelved, t TitleStatus) Room {
+	folders, err := s.client(t.Kind).RootFolders(ctx)
 	if err != nil {
 		s.log.Warn("could not work out what keeping a title takes", "title", t.Title, "err", err)
 		return Room{}
 	}
+	h.folders = map[string][]arr.RootFolder{t.Kind: folders}
 	return h.room(t.Kind, t.About, s.folderOf(t.KeepsIn))
 }

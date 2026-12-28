@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -103,8 +106,35 @@ func (s *Supervisor) announce(ctx context.Context, lib *library) {
 	}
 }
 
+// waitingTitles returns where the titles are up to that a search came to nothing for, which only a few did. An app that doesn't
+// answer is told about elsewhere.
+func (s *Supervisor) waitingTitles(ctx context.Context) ([]TitleStatus, error) {
+	decisions, err := s.Decisions(ctx, recentDecisions)
+	if err != nil {
+		return nil, err
+	}
+	why := waitReasons(decisions)
+	if !slices.ContainsFunc(slices.Collect(maps.Values(why.live)), func(reason string) bool { return reason != "" }) {
+		return nil, nil
+	}
+	var out []TitleStatus
+	if s.radarr != nil {
+		if movies, err := s.managedMovies(ctx); err == nil {
+			of, _ := s.movieStatuses(ctx, why, slices.DeleteFunc(movies, func(m arr.Movie) bool { return why.of(kindFilm, m.Title, false) == "" }))
+			out = append(out, of...)
+		}
+	}
+	if s.sonarr != nil {
+		if shows, err := s.managedShows(ctx); err == nil {
+			of, _ := s.showStatuses(ctx, why, slices.DeleteFunc(shows, func(sh arr.Series) bool { return why.of(kindShow, sh.Title, false) == "" }))
+			out = append(out, of...)
+		}
+	}
+	return out, nil
+}
+
 func (s *Supervisor) findStuck(ctx context.Context, lib *library) error {
-	st, err := s.Status(ctx)
+	titles, err := s.waitingTitles(ctx)
 	if err != nil {
 		return err
 	}
@@ -115,7 +145,7 @@ func (s *Supervisor) findStuck(ctx context.Context, lib *library) error {
 	for _, sh := range lib.series {
 		tvdb[sh.ID] = sh.TVDB
 	}
-	for _, t := range st.Titles {
+	for _, t := range titles {
 		ctx := s.forTitle(ctx, t.Kind, t.About)
 		if s.dry(ctx) || !t.Stuck(s.now()) {
 			continue

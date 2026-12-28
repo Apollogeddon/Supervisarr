@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -220,14 +221,35 @@ func plain(name string) string {
 // had returns the episodes that had a file which the user has since deleted, if it's gone, and those that weren't
 // wanted when the show became a stream.
 func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) {
+	last, err := s.sonarr.EpisodesThatHadFiles(ctx, series, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	return s.hadOf(ctx, series, last)
+}
+
+// hadAndAsked is had and askedFor in one, as both go by the show's whole history.
+func (s *Supervisor) hadAndAsked(ctx context.Context, series int) (map[int]bool, map[int]time.Time, error) {
+	last, err := s.sonarr.EpisodesThatHadFiles(ctx, series, time.Time{})
+	if err != nil {
+		return nil, nil, err
+	}
+	had, err := s.hadOf(ctx, series, last)
+	if err != nil {
+		return nil, nil, err
+	}
+	asks, err := s.store.Asks(ctx, s.key(ctx, kindShow, series))
+	return had, stillAsked(asks, last), err
+}
+
+// hadOf is had by when each episode last had a file.
+func (s *Supervisor) hadOf(ctx context.Context, series int, all map[int]time.Time) (map[int]bool, error) {
 	since, err := s.store.WantedAgain(ctx, s.key(ctx, kindShow, series))
 	if err != nil {
 		return nil, err
 	}
-	last, err := s.sonarr.EpisodesThatHadFiles(ctx, series, since)
-	if err != nil {
-		return nil, err
-	}
+	last := maps.Clone(all)
+	maps.DeleteFunc(last, func(_ int, at time.Time) bool { return at.Before(since) })
 	out := map[int]bool{}
 	for id, at := range last {
 		again, err := s.store.WantedAgain(ctx, s.key(ctx, "episode", id))
@@ -306,7 +328,7 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 		if swapping[strings.ToLower(d.hash)] {
 			// The app can't import one that it thinks less of than the old copy.
 			if !d.refused {
-				if err := s.failSwap(ctx, d.kind, d.id, d.hash, "it made no progress for "+period); err != nil {
+				if err := s.failSwap(ctx, d.kind, d.id, d.hash, "it made no progress for "+period); err != nil && !errors.Is(err, errSuperseded) {
 					return err
 				}
 			}
@@ -337,6 +359,11 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 	return nil
 }
 
+// progressKey is where it's kept how far a download was. The apps have hashes in capitals.
+func (s *Supervisor) progressKey(ctx context.Context, kind, hash string) string {
+	return s.key(ctx, kind, 0) + "/" + hash
+}
+
 // watchDownloads returns every download that should be moving or can't be imported, once each. Those that aren't
 // supervisarr's have no ID: they only help to tell a dead release from a dead connection.
 func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after time.Duration) (map[string]trying, error) {
@@ -351,7 +378,7 @@ func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after tim
 			return nil
 		}
 		ctx := s.forTitle(ctx, t.kind, t.about)
-		since, err := s.store.SeeProgress(ctx, s.key(ctx, t.kind, 0)+"/"+d.Hash, int64(d.Left), s.now(), max(3*s.cfg.Interval, longPass))
+		since, err := s.store.SeeProgress(ctx, s.progressKey(ctx, t.kind, d.Hash), int64(d.Left), s.now(), max(3*s.cfg.Interval, longPass))
 		t.stalled = s.now().Sub(since) >= after
 		if !again {
 			out[d.Hash] = t

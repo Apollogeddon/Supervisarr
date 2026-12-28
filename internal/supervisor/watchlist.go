@@ -6,6 +6,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
+	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // maxRemovals is how much smaller than the library the watchlist may be before that looks like
@@ -53,8 +54,8 @@ func (s *Supervisor) plexIDs(ctx context.Context, ratingKey string) (tmdb, tvdb 
 }
 
 // add adds the titles that Radarr and Sonarr don't have. One they have is left alone, tagged or
-// not, so a title in the permanent library stays there.
-func (s *Supervisor) add(ctx context.Context, titles []title, lib *library) {
+// not, so a title in the permanent library stays there. Those that were deleted there don't come back.
+func (s *Supervisor) add(ctx context.Context, titles []title, lib *library, deleted map[store.TitleKey]bool) {
 	have := map[string]map[int]bool{plex.Movie: {}, plex.Show: {}}
 	for _, m := range lib.movies {
 		have[plex.Movie][m.TMDB] = true
@@ -67,7 +68,7 @@ func (s *Supervisor) add(ctx context.Context, titles []title, lib *library) {
 			s.log.Warn("no TMDB or TVDB ID yet", "title", t.Title, "type", t.Type)
 			continue
 		}
-		if have[t.Type][t.id] {
+		if have[t.Type][t.id] || deleted[store.TitleKey{Kind: kindOf(t.Type), ID: t.id}] {
 			continue
 		}
 		have[t.Type][t.id] = true
@@ -86,10 +87,7 @@ func (s *Supervisor) add(ctx context.Context, titles []title, lib *library) {
 			reason += "; goes in " + on.Name
 		}
 		// Errors are logged by act, and the next pass tries again.
-		kind := kindFilm
-		if t.Type == plex.Show {
-			kind = kindShow
-		}
+		kind := kindOf(t.Type)
 		ctx := s.forID(ctx, kind, t.id, t.Title)
 		_ = s.act(ctx, "add "+t.Type, kind, t.Title, reason, func() error {
 			if t.Type == plex.Movie {
@@ -154,14 +152,25 @@ func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) (
 		if !wanted[plex.Movie][m.TMDB] && !offs[titleKey{kindFilm, m.ID}] {
 			ctx := s.forTitle(ctx, kindFilm, m.Details)
 			gone[titleKey{kindFilm, m.ID}], dry[titleKey{kindFilm, m.ID}] = true, s.dry(ctx)
-			_ = s.act(ctx, "remove movie", kindFilm, m.Title, reason, func() error { return s.radarr.RemoveMovie(ctx, m.ID) })
+			_ = s.act(ctx, "remove movie", kindFilm, m.Title, reason, func() error {
+				// First, or putting it back on the watchlist soon wouldn't add it.
+				if err := s.store.ForgetKnown(ctx, store.TitleKey{Kind: kindFilm, ID: m.TMDB}); err != nil {
+					return err
+				}
+				return s.radarr.RemoveMovie(ctx, m.ID)
+			})
 		}
 	}
 	for _, sh := range series {
 		if !wanted[plex.Show][sh.TVDB] && !offs[titleKey{kindShow, sh.ID}] {
 			ctx := s.forTitle(ctx, kindShow, sh.Details)
 			gone[titleKey{kindShow, sh.ID}], dry[titleKey{kindShow, sh.ID}] = true, s.dry(ctx)
-			_ = s.act(ctx, "remove show", kindShow, sh.Title, reason, func() error { return s.sonarr.RemoveSeries(ctx, sh.ID) })
+			_ = s.act(ctx, "remove show", kindShow, sh.Title, reason, func() error {
+				if err := s.store.ForgetKnown(ctx, store.TitleKey{Kind: kindShow, ID: sh.TVDB}); err != nil {
+					return err
+				}
+				return s.sonarr.RemoveSeries(ctx, sh.ID)
+			})
 		}
 	}
 	gone.drop(lib)

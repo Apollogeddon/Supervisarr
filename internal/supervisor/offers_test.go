@@ -52,7 +52,7 @@ func TestOffer(t *testing.T) {
 
 	// Keeping a film has nothing to do with Sonarr, so that may be down.
 	h.sonarr.broken = map[string]bool{"GET series": true}
-	if room := h.roomFor(t.Context(), TitleStatus{Kind: "movie", KeepsIn: "Films", About: d}); room.Needs != 9*gb || room.Free == nil || *room.Free != free {
+	if room := h.roomFor(t.Context(), shelves, TitleStatus{Kind: "movie", KeepsIn: "Films", About: d}); room.Needs != 9*gb || room.Free == nil || *room.Free != free {
 		t.Errorf("with Sonarr down, a film takes %+v", room)
 	}
 	h.sonarr.broken = nil

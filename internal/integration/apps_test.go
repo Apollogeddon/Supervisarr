@@ -52,7 +52,8 @@ func (b build) fetch() ([]byte, error) {
 	}
 	path := filepath.Join(cache, "supervisarr-test", b.sha256+".tar.gz")
 	data, err := os.ReadFile(path)
-	if err != nil {
+	cached := err == nil
+	if !cached {
 		client := http.Client{Timeout: 3 * time.Minute}
 		res, err := client.Get(b.url)
 		if err != nil {
@@ -68,6 +69,9 @@ func (b build) fetch() ([]byte, error) {
 	}
 	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != b.sha256 {
 		return nil, fmt.Errorf("%s: wrong hash %x", b.name, sum)
+	}
+	if cached {
+		return data, nil // another run may be reading it
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -423,7 +427,7 @@ func seedFinishedShow(t *testing.T, a *app, root string) (file string) {
 // waitFor refreshes the app's downloads until done.
 func waitFor(t *testing.T, a *app, what string, done func() bool) {
 	t.Helper()
-	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
 		a.call(t, http.MethodPost, "command", map[string]string{"name": "RefreshMonitoredDownloads"}, nil)
 		if done() {
 			return

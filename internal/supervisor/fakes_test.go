@@ -55,16 +55,18 @@ type fakeArr struct {
 	unread   bool            // it can't open the files that it's asked about
 	busy     bool            // its commands never end
 
-	tags     []obj            // beside the one called stream
-	clients  []obj            // its download clients
-	folders  map[string][]obj // what is in a folder
-	mounted  bool             // its root folders are there
-	mayErase bool             // titles may be removed with their files
-	onAdd    func(title obj)
-	onWrite  func(path string, body obj)
-	flaky    func() (before, after bool) // whether a write fails before it does anything, or only its answer is lost
-	writing  *sync.Mutex                 // held while flaky decides on a write and it's done, as nobody may be waiting for that
-	added    int
+	tags       []obj            // beside the one called stream
+	clients    []obj            // its download clients
+	folders    map[string][]obj // what is in a folder
+	mounted    bool             // its root folders are there
+	mayErase   bool             // titles may be removed with their files
+	onAdd      func(title obj)
+	commands   []obj // that it has yet to do
+	onCommands func()
+	onWrite    func(path string, body obj)
+	flaky      func() (before, after bool) // whether a write fails before it does anything, or only its answer is lost
+	writing    *sync.Mutex                 // held while flaky decides on a write and it's done, as nobody may be waiting for that
+	added      int
 
 	writes   []string
 	bodies   []obj
@@ -141,6 +143,20 @@ func (f *fakeArr) serve(t *testing.T) string {
 	reply("episode", func(*http.Request) any { return f.episodes })
 	reply("episodefile", func(*http.Request) any { return f.files })
 	reply("moviefile", func(*http.Request) any { return f.files })
+	mux.HandleFunc("GET /api/v3/movie/{id}", func(w http.ResponseWriter, r *http.Request) {
+		i := slices.IndexFunc(f.titles, func(o obj) bool { return fmt.Sprint(o["id"]) == r.PathValue("id") })
+		if i < 0 {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(f.titles[i])
+	})
+	reply("command", func(*http.Request) any {
+		if f.onCommands != nil {
+			f.onCommands()
+		}
+		return append([]obj{}, f.commands...)
+	})
 	reply("command/{id}", func(*http.Request) any { return obj{"status": map[bool]string{true: "started"}[f.busy]} })
 	mux.HandleFunc("POST /api/v3/manualimport", func(w http.ResponseWriter, _ *http.Request) {
 		if f.unread {

@@ -12,7 +12,7 @@ acceptable. supervisarr decides which release to take, and how much of a show.
 - **Waits as long as you do.** A release that is newer than the delay profile for these titles allows is left until the next search, unless it scores high enough to skip the wait.
 - **Checks what it downloads.** With `torrent` set, it looks at a download's files as soon as the client knows them. One with a program or shortcut in it, no video, or clearly another film or other episodes is dropped before anything is imported, and the next best release taken. **Logs** says why. While the client doesn't answer it waits, and it never judges a download that you or another app started. It leaves one as it is if something was imported from it, or if the client already had it.
 - **Swaps what doesn't work.** A download that makes no progress for six hours is dropped for another release (without `torrent`, a torrent stays in your client for you to remove), unless every download has stopped, as that is more likely your connection. For a copy that won't play, or to get a better one, press **Swap it** and pick another. The one you have stays until the new one has arrived, passed the same checks and been put in place.
-- **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired.
+- **Keeps trying.** When nothing is found it searches again every six hours, or every hour for an episode that has just aired. [`releases`](../configuration/) has both.
 
 ## Downloading or streaming
 
@@ -24,7 +24,8 @@ Set `watchlist.mode` to suit your torrent client:
   or first if it can choose the files, as only what you play takes space.
 
 To send these titles to a download client of their own, give that client the same tag as `watchlist.tag` in Radarr and
-Sonarr.
+Sonarr. If one client can do both, but only streams what it's told to, set
+[`torrent.stream_folder`](../configuration/#torrent-client) instead: it needs no tag, and streams only these titles.
 
 ## Shows
 
@@ -50,6 +51,6 @@ Set it to `preview` first: a title's page then says that following is only a pre
 
 - **Follows your watchlist.** New titles are added to Radarr and Sonarr. A title you already have is left alone.
 - **Keeps your favourites.** Press **Keep it** on a title's page and it moves to your permanent library. Radarr or Sonarr then downloads it for good, the whole show and new episodes included, and goes on to a better release when one turns up. Set `keep_profile` to give these titles a quality profile of their own. You can go on watching the stream until you delete it in Plex. With [`torrent.save_folder`](../configuration/#torrent-client) set, a stream that is good enough is [saved instead](../web-interface/#keep-the-copy-youre-streaming) of downloading another copy. Press **Keep it** again to [stream the title instead](../web-interface/#keep).
-- **Leaves deleting to you.** It never deletes a file you have, except to put the copy you picked with **Swap it** in its place, a stream when you turn **Keep it** off, or when you press **Remove**. It never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
+- **Leaves deleting to you.** It never deletes a file you have, except to put the copy you picked with **Swap it** in its place, a stream when you turn **Keep it** off, or when you press **Remove**. It never fetches a title again after you delete it, in Plex or anywhere else, unless you ask for it. If you deleted the whole title in Radarr or Sonarr, search for it here and add it, or take it off your watchlist and put it back a few minutes later. Taking a title off your watchlist removes it from Radarr or Sonarr and keeps its files.
 - **Is the only one to pick releases for your watchlist.** It turns off monitoring in Radarr and Sonarr for the titles with its tag, so neither fetches one by itself. Titles you keep, and those without the tag, are left as they are, except for what you ask for yourself, such as [another copy](../web-interface/#swap) or a download that you [fix or stop](../web-interface/#downloads).
 - **Is careful.** It removes nothing when the watchlist comes back empty, incomplete or suspiciously short. Every decision is logged with its reason.

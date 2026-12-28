@@ -338,7 +338,7 @@ func TestADryRunRemovesNothing(t *testing.T) {
 
 func TestDoesntSuggestARemovedTitle(t *testing.T) {
 	t.Parallel()
-	h, _, _ := aRemovable(t, nil, func(c *config.Config) { c.ForYou = true })
+	h, _, _ := aRemovable(t, nil, func(c *config.Config) { c.ForYou.Enabled = true })
 	if err := h.Remove(t.Context(), kindFilm, 1); err != nil {
 		t.Fatal(err)
 	}

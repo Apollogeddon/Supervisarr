@@ -77,15 +77,10 @@ func (s *Supervisor) filmCopies(ctx context.Context, id int) (copies, error) {
 	if err != nil {
 		return copies{}, err
 	}
-	movies, err := s.radarr.Movies(ctx)
+	m, err := s.movie(ctx, id)
 	if err != nil {
 		return copies{}, err
 	}
-	i := slices.IndexFunc(movies, func(m arr.Movie) bool { return m.ID == id })
-	if i < 0 {
-		return copies{}, ErrUnknownTitle
-	}
-	m := movies[i]
 	o := copies{Details: m.Details, kind: kindFilm, id: id, theirs: !managed(m.Tags, tag), folder: m.Path, profile: m.Profile}
 	if o.past, err = s.radarr.Past(ctx, id); err != nil {
 		return o, err
@@ -95,10 +90,11 @@ func (s *Supervisor) filmCopies(ctx context.Context, id int) (copies, error) {
 		if err != nil {
 			return o, err
 		}
-		weights, err := s.radarr.Weights(ctx, m.Profile)
+		profiles, err := s.radarr.Profiles(ctx)
 		if err != nil {
 			return o, err
 		}
+		weights := profiles.Weights(m.Profile)
 		h := held{file: m.File.ID, quality: m.File.Quality, names: o.past.Names(0, ""), from: o.past.Origin(0)}
 		for _, f := range files {
 			if f.ID == h.file {
@@ -143,7 +139,7 @@ func (s *Supervisor) showCopies(ctx context.Context, id int) (copies, error) {
 	if err != nil {
 		return o, err
 	}
-	weights, err := s.sonarr.Weights(ctx, shows[i].Profile)
+	profiles, err := s.sonarr.Profiles(ctx)
 	if err != nil {
 		return o, err
 	}
@@ -159,6 +155,7 @@ func (s *Supervisor) showCopies(ctx context.Context, id int) (copies, error) {
 	if err != nil {
 		return o, err
 	}
+	weights := profiles.Weights(o.profile)
 	slices.SortFunc(episodes, inOrder)
 	o.episodes = map[int]arr.Episode{}
 	for _, e := range episodes {

@@ -109,12 +109,13 @@ func (s shelf) seasons() string {
 
 // The new copies here are ones that Radarr and Sonarr think less of than the old, so they'd never import
 // them by themselves.
-func TestSwapsInRealApps(t *testing.T) {
-	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
-		t.Skip("set SUPERVISARR_INTEGRATION to run")
-	}
+func TestSwapsInRealApps(t *testing.T) { eachClient(t, swaps) }
+
+func swaps(t *testing.T, streams string) {
+	t.Helper()
 	media, downloads := t.TempDir(), t.TempDir()
 	r := rig{fakes: startFakes(t), torrents: true, eager: true}
+	r.fakes.streams = streams
 	r.radarr, r.sonarr = startApps(t)
 	r.radarr.configure(t, filepath.Join(media, "movies"), r.fakes.url, 2040)
 	r.sonarr.configure(t, filepath.Join(media, "tv"), r.fakes.url, 5040)
@@ -247,7 +248,7 @@ func TestSwapsInRealApps(t *testing.T) {
 			&at.radarr.Client: func() ([]arr.Release, error) { return at.radarr.SearchMovie(t.Context(), 1) },
 			&at.sonarr.Client: func() ([]arr.Release, error) { return at.sonarr.SearchSeason(t.Context(), 3, 1) },
 		} {
-			weights, err := c.Weights(t.Context(), 1)
+			profiles, err := c.Profiles(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -256,7 +257,7 @@ func TestSwapsInRealApps(t *testing.T) {
 				t.Fatalf("found %v, %v", releases, err)
 			}
 			for _, r := range releases {
-				if got := weights.Of(r.Quality); got != r.Weight {
+				if got := profiles.Weights(1).Of(r.Quality); got != r.Weight {
 					t.Errorf("%s is %d, want %d", r.Title, got, r.Weight)
 				}
 			}
@@ -325,7 +326,8 @@ func TestSwapsInRealApps(t *testing.T) {
 		for n := 1; n <= 6; n++ {
 			pack(0x50+n, n, n, "HDTV", 1)
 		}
-		r.fakes.offer(t, hash(0x54), on[hash(0x54)], downloads, video, 1, "setup.exe")
+		// With only the program, Sonarr can be the first to drop it, and a download that is gone gets 15 minutes.
+		r.fakes.offer(t, hash(0x54), on[hash(0x54)], downloads, video, 1, "setup.exe", "readme.txt")
 		o := pick("series", 3, "", 0, 0x51)
 		if len(o.Choices) != 1 || !o.Choices[0].Each() || len(o.About) != 12 {
 			t.Errorf("offered %+v", o)
@@ -382,7 +384,7 @@ func TestSwapsInRealApps(t *testing.T) {
 		step(r.radarr, "the download", func() bool { st := swapOf("movie", 1); return st != nil && st.Rows[0].Known })
 		r.fakes.finish(hash(0x33))
 		// Not by supervisarr, which hasn't had a look since.
-		files, err := at.radarr.FilesIn(t.Context(), filepath.Join(downloads, on[hash(0x33)]))
+		files, err := at.radarr.FilesIn(t.Context(), filepath.Join(r.fakes.many[hash(0x33)].folder, on[hash(0x33)]))
 		if err != nil || len(files) != 1 {
 			t.Fatalf("files %+v, %v", files, err)
 		}

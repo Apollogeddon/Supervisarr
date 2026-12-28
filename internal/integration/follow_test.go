@@ -3,7 +3,6 @@ package integration
 import (
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -12,12 +11,14 @@ import (
 )
 
 // Sonarr changes a season's episodes along with it, so only the real one shows what following leaves on.
-func TestFollowsInRealSonarr(t *testing.T) {
-	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
-		t.Skip("set SUPERVISARR_INTEGRATION to run")
-	}
+func TestFollowsInRealSonarr(t *testing.T) { eachClient(t, follows) }
+
+func follows(t *testing.T, streams string) {
+	t.Helper()
 	media := t.TempDir()
 	r := rig{fakes: startFakes(t)}
+	r.fakes.streams = streams
+	r.torrents = streams != ""
 	r.radarr, r.sonarr = startApps(t)
 	r.radarr.configure(t, filepath.Join(media, "movies"), r.fakes.url, 2040)
 	r.sonarr.configure(t, filepath.Join(media, "tv"), r.fakes.url, 5040)

@@ -150,10 +150,30 @@ func TestNewEpisodeIsRetriedSooner(t *testing.T) {
 	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, obj{"airDateUtc": aired})}}
 	h := newHarness(t, nil, s, []string{"s1"}, nil)
 	h.pass(t)
-	h.clock = h.clock.Add(retryNew)
+	h.clock = h.clock.Add(time.Hour)
 	h.pass(t)
 	if len(s.searches) != 2 {
 		t.Errorf("%d searches, want 2", len(s.searches))
+	}
+}
+
+func TestWhenToSearchAgainCanBeSet(t *testing.T) {
+	t.Parallel()
+	aired := testNow.Add(-time.Hour).Format(time.RFC3339)
+	r := &fakeArr{titles: []obj{movie(1, nil)}}
+	s := &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, obj{"airDateUtc": aired})}}
+	h := newHarness(t, r, s, []string{"m1", "s1"}, func(c *config.Config) {
+		c.Releases.RetryAfter, c.Releases.RetryNew = 12*time.Hour, 3*time.Hour
+	})
+	for _, step := range []struct {
+		after      time.Duration
+		films, eps int
+	}{{0, 1, 1}, {2 * time.Hour, 1, 1}, {time.Hour, 1, 2}, {4 * time.Hour, 1, 3}, {5 * time.Hour, 2, 4}} {
+		h.clock = h.clock.Add(step.after)
+		h.pass(t)
+		if len(r.searches) != step.films || len(s.searches) != step.eps {
+			t.Fatalf("after another %s: %d film and %d episode searches, want %d and %d", step.after, len(r.searches), len(s.searches), step.films, step.eps)
+		}
 	}
 }
 

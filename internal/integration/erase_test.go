@@ -18,21 +18,25 @@ import (
 )
 
 // The apps delete the folders, and forget the history that says which torrents were for the title.
-func TestRemovesTitlesFromRealApps(t *testing.T) {
-	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
-		t.Skip("set SUPERVISARR_INTEGRATION to run")
-	}
+func TestRemovesTitlesFromRealApps(t *testing.T) { eachClient(t, removesTitles) }
+
+func removesTitles(t *testing.T, streams string) {
+	t.Helper()
 	media, downloads := t.TempDir(), t.TempDir()
 	movies, tv := filepath.Join(media, "movies"), filepath.Join(media, "tv")
 	r := rig{fakes: startFakes(t), eager: true, torrents: true}
+	r.fakes.streams = streams
 	r.radarr, r.sonarr = startApps(t)
 	r.radarr.configure(t, movies, r.fakes.url, 2040)
 	r.sonarr.configure(t, tv, r.fakes.url, 5040)
 	seedRadarr(t, r.radarr, movies)
 	r.radarr.exec(t, `UPDATE "MovieMetadata" SET "Runtime" = 3`)
-	r.radarr.exec(t, `UPDATE "Movies" SET "Tags" = '[]'`)
 	seedLongShow(t, r.sonarr, tv)
-	r.sonarr.exec(t, `UPDATE "Series" SET "Tags" = '[]'`)
+	r.radarr.exec(t, `UPDATE "Movies" SET "Tags" = '[]' WHERE "Id" = 2`)
+	if streams == "" { // once as downloads, and once as streams
+		r.radarr.exec(t, `UPDATE "Movies" SET "Tags" = '[]'`)
+		r.sonarr.exec(t, `UPDATE "Series" SET "Tags" = '[]'`)
+	}
 	video, err := os.ReadFile("testdata/episode.mkv")
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +69,14 @@ func TestRemovesTitlesFromRealApps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if streams != "" {
+		if err := s.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	waitFor(t, r.radarr, "the film", func() bool { return at.film(1) == hash(film) })
 	waitFor(t, r.sonarr, "the season", func() bool { return strings.HasPrefix(at.seasons(), "21") })
+	r.fakes.wasTold(t, true, hash(film), hash(season))
 	beside := []string{filepath.Join(movies, "Gone Movie", "mine.txt"), filepath.Join(tv, "Another Show", "mine.txt")}
 	for _, file := range beside {
 		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte("x"), 0o600)); err != nil {

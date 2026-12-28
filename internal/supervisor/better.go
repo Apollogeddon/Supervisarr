@@ -89,10 +89,11 @@ func (s *Supervisor) comparable(ctx context.Context) (out []betterOf, err error)
 		if err != nil {
 			return nil, fmt.Errorf("radarr: %w", err)
 		}
-		goals, err := s.radarr.Goals(ctx)
+		profiles, err := s.radarr.Profiles(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("radarr: %w", err)
 		}
+		goals := profiles.Goals()
 		for _, m := range movies {
 			if m.HasFile {
 				out = append(out, betterOf{kindFilm, m.ID, 0, m.Size, m.Details, goals[m.Profile], managed(m.Tags, tag)})
@@ -108,10 +109,11 @@ func (s *Supervisor) comparable(ctx context.Context) (out []betterOf, err error)
 		if err != nil {
 			return nil, fmt.Errorf("sonarr: %w", err)
 		}
-		goals, err := s.sonarr.Goals(ctx)
+		profiles, err := s.sonarr.Profiles(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("sonarr: %w", err)
 		}
+		goals := profiles.Goals()
 		for _, sh := range shows {
 			first, ours := 1, managed(sh.Tags, tag)
 			if ours {

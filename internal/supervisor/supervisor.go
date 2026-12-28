@@ -22,13 +22,12 @@ const (
 	// searchBudget is how long a pass keeps starting searches, so a long backlog can't hold up
 	// the watchlist.
 	searchBudget = 4 * time.Minute
-	// A title without a release is searched for again after retryAfter, or after retryNew while
-	// the episode is younger than newFor and releases are still appearing.
+	// retryAfter is how long to leave something else than a search that came to nothing.
 	retryAfter = 6 * time.Hour
-	retryNew   = time.Hour
+	// newFor is how long after an episode aired releases of it still appear, so releases.retry_new goes for it.
+	newFor = 48 * time.Hour
 	// retryFailed is the wait after a search or grab that failed, as when an app is restarting.
 	retryFailed = 15 * time.Minute
-	newFor      = 48 * time.Hour
 	// maxFailedGrabs is how many releases may fail to grab before a title waits for its retry.
 	maxFailedGrabs = 3
 	// keepDecisions is how long decisions stay in the database.
@@ -56,8 +55,8 @@ type Supervisor struct {
 	known       map[string]config.Details
 	// shelves holds the temporary libraries by type, and is nil until they have been found.
 	shelves map[string][]shelf
-	// views is every episode that was watched until viewsUntil. Only a pass uses them.
-	views      []plex.Watched
+	// views is the latest episode that was watched of each show until viewsUntil. Only a pass uses them.
+	views      map[viewKey]plex.Watched
 	viewsUntil time.Time
 	// progress is what the log last said of each show. Only a pass uses it.
 	progress map[string]string
@@ -67,6 +66,10 @@ type Supervisor struct {
 	searchedAt time.Time
 	// delay is that of the app being searched. Only a pass uses it.
 	delay arr.Delay
+	// swapped is when Swaps last ran. Only the loop that runs it and the passes uses it.
+	swapped time.Time
+	// unfollowed is since when the apps don't list a title that is followed, by key. Only a pass uses it.
+	unfollowed map[string]time.Time
 	// refused is when Plex last didn't take a language for a library, by key. Only a pass uses it.
 	refused map[string]time.Time
 	// lookedForBetter is when the latest search for the list of better copies was. Only a pass uses it.
@@ -101,6 +104,10 @@ type Supervisor struct {
 	rooted []shelf
 	// onServer is what Plex had at the latest look.
 	onServer inPlex
+	// late holds what is to be streamed once the client has it, by hash.
+	late map[string]lateStream
+	// asking is the look at Plex that is under way, or nil.
+	asking *asking
 	// feedErr is why the latest try at a new feed failed.
 	feedErr error
 	// named holds which titles the names in watchlist.only turned out to be, and live how many are on the watchlist.
@@ -114,7 +121,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}}
 	if _, country, ok := strings.Cut(cfg.Plex.Language, "-"); ok && len(country) == 2 {
 		s.catalogue.Country = strings.ToUpper(country)
 	}
@@ -164,6 +171,10 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	// Before anything is imported, which would be of a copy on disk.
+	if err := s.streamQueued(ctx, lib); err != nil {
+		s.log.Warn("could not see which torrents are to be streamed, trying again in the next pass", "err", err)
+	}
 	if err := s.unmonitor(ctx, lib); err != nil {
 		s.log.Error("could not stop Radarr or Sonarr from fetching titles by themselves", "err", err)
 	}
@@ -208,7 +219,7 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 func (s *Supervisor) followTitles(ctx context.Context, titles []title, readAt time.Time) (*library, error) {
 	s.removing.Lock()
 	defer s.removing.Unlock()
-	lib, err := s.library(ctx)
+	lib, err := s.library(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -227,15 +238,22 @@ func (s *Supervisor) followTitles(ctx context.Context, titles []title, readAt ti
 	if err := s.keep(ctx, lib); err != nil {
 		s.log.Error("could not check for titles to keep", "err", err)
 	}
-	s.add(ctx, titles, lib)
+	deleted, err := s.deleted(ctx, titles, lib, gone)
+	if err != nil {
+		return nil, fmt.Errorf("read which titles were deleted: %w", err)
+	}
+	s.add(ctx, titles, lib, deleted)
 	left := s.remove(ctx, titles, lib)
 	if !s.cfg.DryRun {
 		// Read again, for what was just added and removed.
-		if lib, err = s.library(ctx); err != nil {
+		if lib, err = s.library(ctx, lib); err != nil {
 			return nil, err
 		}
 		left.drop(lib)
 		gone.drop(lib)
+	}
+	if err := s.noteKnown(ctx, titles, lib, gone); err != nil {
+		return nil, fmt.Errorf("save which titles were added: %w", err)
 	}
 	return lib, nil
 }
@@ -287,23 +305,32 @@ type library struct {
 	forMovies, forTV place
 }
 
-func (s *Supervisor) library(ctx context.Context) (*library, error) {
+// library reads what the apps have. before is what it returned earlier in the same pass, if it did, as where titles go
+// doesn't change meanwhile.
+func (s *Supervisor) library(ctx context.Context, before *library) (*library, error) {
 	lib := &library{}
+	if before != nil {
+		lib.forMovies, lib.forTV = before.forMovies, before.forTV
+	}
 	var err error
 	if s.radarr != nil {
 		if lib.movies, err = s.radarr.Movies(ctx); err != nil {
 			return nil, fmt.Errorf("radarr: %w", err)
 		}
-		if lib.forMovies, err = s.place(ctx, &s.radarr.Client, s.cfg.Radarr, s.shelves[config.Movies]); err != nil {
-			return nil, fmt.Errorf("radarr: %w", err)
+		if before == nil {
+			if lib.forMovies, err = s.place(ctx, &s.radarr.Client, s.cfg.Radarr, s.shelves[config.Movies]); err != nil {
+				return nil, fmt.Errorf("radarr: %w", err)
+			}
 		}
 	}
 	if s.sonarr != nil {
 		if lib.series, err = s.sonarr.Series(ctx); err != nil {
 			return nil, fmt.Errorf("sonarr: %w", err)
 		}
-		if lib.forTV, err = s.place(ctx, &s.sonarr.Client, s.cfg.Sonarr, s.shelves[config.Shows]); err != nil {
-			return nil, fmt.Errorf("sonarr: %w", err)
+		if before == nil {
+			if lib.forTV, err = s.place(ctx, &s.sonarr.Client, s.cfg.Sonarr, s.shelves[config.Shows]); err != nil {
+				return nil, fmt.Errorf("sonarr: %w", err)
+			}
 		}
 	}
 	return lib, nil

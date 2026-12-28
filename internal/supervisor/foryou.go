@@ -42,13 +42,10 @@ const (
 	creditStrength = 0.5
 	creditPause    = 250 * time.Millisecond
 	maxLibrary     = 150
-	// episodesLiked is how many episodes of a show someone watches once they like it. More say more,
-	// but ever less, up to likedMost.
-	episodesLiked = 6
-	likedMost     = 2.2
-	// A show was dropped if it was left for this long after so few episodes.
+	// likedMost is what a show counts for at the most, as more episodes than for_you.liked_after say ever less.
+	likedMost = 2.2
+	// A show was dropped if it was left for for_you.dropped_after_days after so few episodes, and wasn't liked by then.
 	episodesTried = 3
-	droppedAfter  = 60 * 24 * time.Hour
 	// likeMarked is for a title that was ticked as watched and not played, and likeListed for one on
 	// the watchlist.
 	likeMarked = 0.3
@@ -98,7 +95,7 @@ type savedFeed struct {
 }
 
 // ForYouOn reports whether there is a feed at all.
-func (s *Supervisor) ForYouOn() bool { return s.cfg.ForYou }
+func (s *Supervisor) ForYouOn() bool { return s.cfg.ForYou.Enabled }
 
 // ForYou returns the latest feed, without what was marked since, and with only titles of a genre
 // unless it's "" or not one of the feed's. It reads only the database.
@@ -466,8 +463,8 @@ type viewing struct {
 }
 
 // like is how much watching or rating a title says that the user liked it, or 0 when it says nothing.
-func (v viewing) like(kind string, now time.Time) float64 {
-	watched := v.depth(kind, now)
+func (v viewing) like(kind string, now time.Time, taste config.ForYou) float64 {
+	watched := v.depth(kind, now, taste)
 	switch {
 	case v.rating >= 8:
 		return max(watched, 1) + 0.5
@@ -483,7 +480,7 @@ func (v viewing) like(kind string, now time.Time) float64 {
 	return watched
 }
 
-func (v viewing) depth(kind string, now time.Time) float64 {
+func (v viewing) depth(kind string, now time.Time, taste config.ForYou) float64 {
 	if kind == kindFilm {
 		if v.views > 1 {
 			return 1.3
@@ -494,13 +491,13 @@ func (v viewing) depth(kind string, now time.Time) float64 {
 	if !v.played {
 		episodes = v.viewed
 	}
-	liked := float64(episodes) / episodesLiked
+	liked := float64(episodes) / float64(taste.LikedAfter)
 	switch {
 	case liked > 1:
 		return min(1+math.Log2(liked)/4, likedMost)
 	case v.all:
 		return 1
-	case episodes <= episodesTried && now.Sub(v.at) > droppedAfter:
+	case liked < 1 && episodes <= episodesTried && taste.DroppedAfterDays > 0 && now.Sub(v.at) > time.Duration(taste.DroppedAfterDays)*24*time.Hour:
 		return 0
 	}
 	return liked
@@ -683,7 +680,7 @@ func (l *learner) tastes() []feed.Taste {
 	now := l.now()
 	var liked, listed, disliked []feed.Taste
 	for key, v := range l.seen {
-		t := feed.Taste{Title: feed.Title{Key: key, Name: v.name}, At: v.at, Like: v.like(key.Kind, now)}
+		t := feed.Taste{Title: feed.Title{Key: key, Name: v.name}, At: v.at, Like: v.like(key.Kind, now, l.cfg.ForYou)}
 		switch _, wanted := l.wanted[key]; {
 		case v.rating > 0:
 			t.How = feed.Rated

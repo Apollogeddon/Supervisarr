@@ -24,6 +24,8 @@ func (s *Supervisor) noteTorrent(ctx context.Context, hash string, had bool) err
 	note, other := newKey(hash), hadKey(hash)
 	if had {
 		note, other = other, note
+	} else if err := s.store.SetSearched(ctx, broughtKey(hash), s.now()); err != nil {
+		return err
 	}
 	if err := s.store.ForgetSearches(ctx, other); err != nil {
 		return err

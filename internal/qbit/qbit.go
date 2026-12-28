@@ -108,10 +108,14 @@ type Info struct {
 // Failed reports whether the client gave up on it.
 func (i Info) Failed() bool { return i.State == "error" || i.State == "missingFiles" }
 
+// Busy reports whether the client is moving or checking its files, so that where they are may change.
+func (i Info) Busy() bool {
+	return i.State == "moving" || i.State == "allocating" || strings.HasPrefix(i.State, "checking")
+}
+
 // In reports whether the torrent's files are in a folder, and stay there. Those that aren't complete yet are too.
 func (i Info) In(folder string) bool {
-	busy := i.State == "moving" || i.State == "allocating" || strings.HasPrefix(i.State, "checking")
-	return !busy && !i.Failed() && path.Clean(i.SavePath) == path.Clean(folder)
+	return !i.Busy() && !i.Failed() && path.Clean(i.SavePath) == path.Clean(folder)
 }
 
 // Infos is how all of the torrents are doing.

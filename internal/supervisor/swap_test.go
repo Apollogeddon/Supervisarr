@@ -157,3 +157,28 @@ func TestSwapsAStreamThatCannotBeImported(t *testing.T) {
 		})
 	}
 }
+
+// A swap can be called off, or be of another title, by the time that its download turns out to be stuck.
+func TestASwapThatIsGoneDoesntEndTheLookForStalledDownloads(t *testing.T) {
+	t.Parallel()
+	waits := func(id int, hash string, left int) obj {
+		return obj{"id": id, "movieId": id, "downloadId": hash, "size": 100, "sizeleft": left, "status": "downloading"}
+	}
+	r := &fakeArr{titles: []obj{movie(1, nil), movie(2, nil), movie(3, nil)}, queue: []obj{waits(2, "ABC", 50), waits(3, "DEF", 50)}}
+	h := newHarness(t, r, nil, []string{"m1", "m2", "m3"}, nil)
+	of := store.Replacing{Kind: kindFilm, ID: 1, Title: "M", Known: 1, At: testNow, Parts: []store.Part{{Hash: "abc", Grabbed: testNow, Moving: []store.Moving{{File: 1}}}}}
+	if err := h.store.SetReplacing(t.Context(), h.swapKey(t.Context(), kindFilm, 1), of); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := h.library(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 40 {
+		r.queue[1]["sizeleft"] = 40 - i
+		if err := h.swapStalled(t.Context(), lib); err != nil {
+			t.Fatalf("look %d: %v", i, err)
+		}
+		h.clock = h.clock.Add(10 * time.Minute)
+	}
+}

@@ -16,12 +16,13 @@ import (
 )
 
 // A film and the first season of a show are kept, and streamed again. It restarts at every step of that.
-func TestStreamsWhatIsKeptInRealApps(t *testing.T) {
-	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
-		t.Skip("set SUPERVISARR_INTEGRATION to run")
-	}
+func TestStreamsWhatIsKeptInRealApps(t *testing.T) { eachClient(t, streamsKept) }
+
+func streamsKept(t *testing.T, streams string) {
+	t.Helper()
 	media, downloads := t.TempDir(), t.TempDir()
 	r := rig{fakes: startFakes(t), eager: true, torrents: true}
+	r.fakes.streams = streams
 	r.radarr, r.sonarr = startApps(t)
 	keptFilms, keptShows := filepath.Join(media, "kept-movies"), filepath.Join(media, "kept-tv")
 	streamFilms, streamShows := filepath.Join(media, "movies"), filepath.Join(media, "tv")
@@ -81,6 +82,7 @@ func TestStreamsWhatIsKeptInRealApps(t *testing.T) {
 	}
 	waitFor(t, r.radarr, "the film", func() bool { return at.film(1) == hash(0x20) })
 	waitFor(t, r.sonarr, "the season", func() bool { return strings.HasPrefix(at.seasons(), "21") })
+	r.fakes.wasTold(t, false, hash(0x20), hash(0x21))
 	r.fakes.takeGrabs()
 	onDisk := func(root string) int {
 		found := 0
@@ -162,6 +164,7 @@ func TestStreamsWhatIsKeptInRealApps(t *testing.T) {
 	if got := r.fakes.has(); !slices.Equal(got, []string{hash(0x30), hash(0x31)}) {
 		t.Errorf("the client has %v", got)
 	}
+	r.fakes.wasTold(t, true, hash(0x30), hash(0x31))
 	if len(r.fakes.watchlist) != 2 {
 		t.Errorf("the watchlist has %v", r.fakes.watchlist)
 	}

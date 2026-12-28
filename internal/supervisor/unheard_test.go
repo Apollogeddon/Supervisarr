@@ -3,15 +3,18 @@ package supervisor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
 )
 
 // unanswered is a swap of a film whose grab went through without supervisarr hearing of it.
@@ -91,5 +94,96 @@ func TestTellsAGrabThatFailedFromOneThatMayNotHave(t *testing.T) {
 		if got := mayHaveGrabbed(err); got != want {
 			t.Errorf("%v: %v", err, got)
 		}
+	}
+}
+
+// lostGrab is a harness whose app takes the first grab without its answer arriving.
+func lostGrab(t *testing.T, radarr, sonarr *fakeArr, on string) *harness {
+	t.Helper()
+	h := newHarness(t, radarr, sonarr, []string{on}, nil)
+	w := &wrong{how: cutOff, at: 1, only: "POST /api/v3/release"}
+	h.through(t, w)
+	w.on = true
+	return h
+}
+
+// Another release would be a second copy of the same title.
+func TestGrabsNothingElseWhenTheAnswerWasLost(t *testing.T) {
+	t.Parallel()
+	past := func(guid string, episode int) obj {
+		return event("grabbed", guid, "ABC", episode, testNow.Format(time.RFC3339))
+	}
+	for name, now := range map[string]bool{"on record at once": true, "on record later": false} {
+		for _, film := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, film %t", name, film), func(t *testing.T) {
+				t.Parallel()
+				f := &fakeArr{titles: []obj{movie(1, nil)}, single: map[string][]obj{"movie": {release("a", 50), release("b", 40)}}}
+				queue := []obj{{"id": 5, "movieId": 1, "downloadId": "ABC", "size": 100, "sizeleft": 50, "status": "downloading"}}
+				history := []obj{past("a", 0)}
+				var h *harness
+				if film {
+					h = lostGrab(t, f, nil, "m1")
+				} else {
+					f.titles, f.single = []obj{series(1, nil)}, nil
+					f.episodes = []obj{episode(1, nil), episode(2, nil)}
+					f.season = []obj{pack("a", 50, 1, 2), pack("b", 40, 1, 2)}
+					queue, history = nil, nil
+					for _, id := range []int{1, 2} {
+						queue = append(queue, obj{"id": id, "seriesId": 1, "episodeId": id, "downloadId": "ABC", "size": 100, "sizeleft": 50, "status": "downloading"})
+						history = append(history, past("a", id))
+					}
+					h = lostGrab(t, nil, f, "s1")
+				}
+				f.onGrab = func(string) {
+					if now {
+						f.queue, f.history = queue, history
+					}
+				}
+				h.pass(t)
+				equal(t, "grabs", f.grabs, []string{"a"})
+				grabs, err := h.store.LatestGrabs(t.Context())
+				if err != nil || len(grabs) > 0 != now {
+					t.Errorf("noted %v, %v", grabs, err)
+				}
+				f.queue, f.history = queue, history
+				for range 4 {
+					h.clock = h.clock.Add(5 * time.Minute)
+					h.pass(t)
+				}
+				equal(t, "grabs once it's in the queue", f.grabs, []string{"a"})
+			})
+		}
+	}
+}
+
+func TestTriesAgainWhenAnUnheardGrabCameToNothing(t *testing.T) {
+	t.Parallel()
+	r := &fakeArr{titles: []obj{movie(1, nil)}, single: map[string][]obj{"movie": {release("a", 50), release("b", 40)}}}
+	h := lostGrab(t, r, nil, "m1")
+	h.pass(t)
+	h.clock = h.clock.Add(5 * time.Minute)
+	h.pass(t)
+	equal(t, "grabs meanwhile", r.grabs, []string{"a"})
+	h.clock = h.clock.Add(retryFailed)
+	h.pass(t)
+	equal(t, "grabs", r.grabs, []string{"a", "a"})
+}
+
+// Its files are checked like those of any other grab, once it turns up.
+func TestChecksADownloadWhoseGrabWentUnheard(t *testing.T) {
+	t.Parallel()
+	client := &fakeTorrents{files: []obj{file(0, "setup.exe", 1)}}
+	r := &fakeArr{titles: []obj{movie(1, nil)}, single: map[string][]obj{"movie": {with(release("a", 50), obj{"infoHash": "abc"})}}}
+	h := newHarness(t, r, nil, []string{"m1"}, func(c *config.Config) { c.Torrent.URL = client.serve(t) })
+	w := &wrong{how: cutOff, at: 1, only: "POST /api/v3/release"}
+	h.through(t, w)
+	w.on = true
+	h.pass(t)
+	r.queue = []obj{{"id": 5, "movieId": 1, "downloadId": "ABC", "status": "downloading"}}
+	r.history = []obj{event("grabbed", "a", "ABC", 0, testNow.Format(time.RFC3339))}
+	h.clock = h.clock.Add(5 * time.Minute)
+	h.pass(t)
+	if got := h.reasons(t); !strings.Contains(got, "turn down: ") {
+		t.Errorf("said %s", got)
 	}
 }

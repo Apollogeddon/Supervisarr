@@ -16,7 +16,7 @@ func followOn(c *config.Config) { c.Watchlist.Follow = config.FollowOn }
 // follows is one look at the watchlist, which has shows by TVDB ID, or films by TMDB ID.
 func (h *harness) follows(t *testing.T, of string, ids ...int) {
 	t.Helper()
-	lib, err := h.library(t.Context())
+	lib, err := h.library(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

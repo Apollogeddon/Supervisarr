@@ -572,14 +572,11 @@ func (o *turner) asStreams(ctx context.Context, all []found) ([]found, error) {
 	if err != nil || to.Profile == o.t.profile {
 		return all, err
 	}
-	allowed, err := o.client.Allowed(ctx, to.Profile)
+	profiles, err := o.client.Profiles(ctx)
 	if err != nil {
 		return nil, err
 	}
-	weights, err := o.client.Weights(ctx, to.Profile)
-	if err != nil {
-		return nil, err
-	}
+	allowed, weights := profiles.Allowed(to.Profile), profiles.Weights(to.Profile)
 	const unwanted = "not wanted in profile"
 	out := make([]found, 0, len(all))
 	for _, f := range all {

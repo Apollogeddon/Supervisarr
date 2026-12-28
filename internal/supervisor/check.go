@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"path"
 	"regexp"
 	"slices"
@@ -138,15 +139,12 @@ func (s *Supervisor) filmFault(ctx context.Context, movie int, release string, f
 }
 
 func (s *Supervisor) movie(ctx context.Context, id int) (arr.Movie, error) {
-	movies, err := s.radarr.Movies(ctx)
-	if err != nil {
-		return arr.Movie{}, err
-	}
-	i := slices.IndexFunc(movies, func(m arr.Movie) bool { return m.ID == id })
-	if i < 0 {
+	m, err := s.radarr.Movie(ctx, id)
+	var status *arr.StatusError
+	if errors.As(err, &status) && status.Code == http.StatusNotFound {
 		return arr.Movie{}, ErrUnknownTitle
 	}
-	return movies[i], nil
+	return m, err
 }
 
 // anotherFilm reports whether a name that Radarr can't place is clearly not of a movie: neither its
@@ -254,6 +252,8 @@ func (s *Supervisor) settleFiles(ctx context.Context, t store.Target, r arr.Rele
 			return err
 		}
 	}
+	// First, as until then all of it is downloaded.
+	s.streamGrabbed(ctx, t.Kind, t.ID, hash, tellTries)
 	files, err := s.newFiles(ctx, hash)
 	if err != nil || len(files) == 0 {
 		return err
@@ -596,7 +596,8 @@ func (s *Supervisor) checkOne(ctx context.Context, d grabbed) error {
 // somebody else did. The torrent itself often has another name.
 func (s *Supervisor) grabbedBySupervisarr(ctx context.Context, d grabbed) (string, error) {
 	ours, err := s.store.GrabbedReleases(ctx, d.kind, d.id)
-	if err != nil || len(ours) == 0 {
+	unheard, err2 := s.store.SwappedOut(ctx, s.unheardKey(ctx, d.kind, d.id))
+	if err, ours = errors.Join(err, err2), append(ours, unheard...); err != nil || len(ours) == 0 {
 		return "", err
 	}
 	var names []string

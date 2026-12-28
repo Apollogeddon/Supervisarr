@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/qbit"
 )
 
 // fakeTorrents is a torrent client with one torrent, whose hash is abc.
@@ -36,6 +38,17 @@ type fakeTorrents struct {
 	places []string       // where each was to be saved
 	refuse int            // the status of its answer to that
 	onSave func()
+
+	streamsFrom string            // the folder that it streams from what is moved there, while it downloads the rest
+	told        map[string]string // where each is by now, if not in /downloads
+}
+
+// place is where a torrent is.
+func (f *fakeTorrents) place(o obj) obj {
+	if f.streamsFrom != "" && o["save_path"] == nil {
+		o["save_path"] = cmp.Or(f.told[fmt.Sprint(o["hash"])], "/downloads")
+	}
+	return o
 }
 
 // fakeClients are the clients by address, for the harness to tie to its apps.
@@ -84,11 +97,11 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 		}
 		out := []obj{}
 		for _, hash := range f.had {
-			out = append(out, obj{"hash": hash})
+			out = append(out, f.place(obj{"hash": hash}))
 		}
 		for hash, info := range f.infos {
 			if _, there := f.more[hash]; there {
-				out = append(out, with(obj{"hash": hash}, info))
+				out = append(out, f.place(with(obj{"hash": hash}, info)))
 			}
 		}
 		for _, a := range f.apps {
@@ -96,7 +109,7 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 				if hash := strings.ToLower(fmt.Sprint(o["downloadId"])); f.infos != nil && (f.infos[hash] != nil || f.more[hash] == nil) {
 					continue
 				}
-				out = append(out, obj{"hash": strings.ToLower(fmt.Sprint(o["downloadId"]))})
+				out = append(out, f.place(obj{"hash": strings.ToLower(fmt.Sprint(o["downloadId"]))}))
 			}
 		}
 		_ = json.NewEncoder(w).Encode(out)
@@ -137,6 +150,16 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 		}
 		hash := r.FormValue("hashes")
 		f.places = append(f.places, hash+" "+r.FormValue("location"))
+		if f.streamsFrom != "" && r.FormValue("location") == f.streamsFrom {
+			if f.told == nil {
+				f.told = map[string]string{}
+			}
+			f.told[hash] = f.streamsFrom
+			if info := f.infos[hash]; info != nil {
+				info["save_path"], info["state"] = f.streamsFrom, "stalledUP"
+			}
+			return
+		}
 		if f.infos[hash] == nil {
 			f.infos[hash] = obj{}
 		}
@@ -485,5 +508,23 @@ func TestTakesAPackAgainOnceItsTorrentIsGone(t *testing.T) {
 			h.pass(t)
 			equal(t, "grabs", s.grabs, tt.want)
 		})
+	}
+}
+
+func TestFindsAFileOfADownload(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, seen, want string }{
+		{"Film.mkv", "/dl/Film.mkv", "/dl/Film.mkv"},
+		{"Film/Film.mkv", "/dl/Film", "/dl/Film/Film.mkv"},
+		{"Film/Film.mkv", "/dl/Film/Film.mkv", "/dl/Film/Film.mkv"},
+		{"Film/sub/Film.mkv", "/dl/Film/sub/Film.mkv", "/dl/Film/sub/Film.mkv"},
+		{"Film.mkv/Film.mkv", "/dl/Film.mkv", "/dl/Film.mkv/Film.mkv"},
+		{"Film.mkv/Film.mkv", "/dl/Film.mkv/Film.mkv", "/dl/Film.mkv/Film.mkv"},
+		{"Film/Film.mkv", "/dl/Film.mkv", "/dl/Film.mkv"},
+		{"Show/S01/E01.mkv", "/dl/renamed", "/dl/renamed/Show/S01/E01.mkv"},
+	} {
+		if got := (torrentFile{File: qbit.File{Name: tt.name}}).at(tt.seen); got != tt.want {
+			t.Errorf("%s in %s is at %s, want %s", tt.name, tt.seen, got, tt.want)
+		}
 	}
 }

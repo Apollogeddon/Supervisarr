@@ -52,8 +52,20 @@ var (
 	errSuperseded = errors.New("the swap was dropped")
 )
 
+// SwapEvery is how often to look at the swaps that are on their way.
+const SwapEvery = 15 * time.Second
+
+// swapsInPass has the swaps go on during a pass, which can be long. No sooner than between passes, as how often a step is
+// tried stands for the time that an app gets.
+func (s *Supervisor) swapsInPass(ctx context.Context) {
+	if since := s.now().Sub(s.swapped); since < 0 || since >= SwapEvery {
+		s.Swaps(ctx)
+	}
+}
+
 // Swaps takes every swap on its way as far as it goes for now.
 func (s *Supervisor) Swaps(ctx context.Context) {
+	defer func() { s.swapped = s.now() }()
 	defer s.keepOffs(ctx)
 	swaps, err := s.store.Replacing(ctx)
 	unreadable, err2 := s.store.Unreadable(ctx)
@@ -64,6 +76,7 @@ func (s *Supervisor) Swaps(ctx context.Context) {
 	if len(unreadable) > 0 {
 		s.warnOnce("a swap could not be read, so it's left out, and its torrents are kept. Another swap of the title takes its place", "swaps", slices.Sorted(maps.Keys(unreadable)))
 	}
+	s.streamLate(ctx, len(swaps) > 0)
 	if len(swaps) == 0 {
 		return
 	}
@@ -300,6 +313,7 @@ func (m *mover) part(ctx context.Context, p *store.Part) error {
 		// The answer to its grab was lost, or the indexer didn't say its hash. Before the look below, as the
 		// app may have imported it by now.
 		p.Hash = m.grabbedAs(p, o)
+		m.streamGrabbed(ctx, m.swap.Kind, m.swap.ID, p.Hash, 1)
 	}
 	for i := range p.Moving {
 		if err := m.look(ctx, p, &p.Moving[i], o); err != nil {
@@ -949,14 +963,12 @@ func (s *Supervisor) fileAndPast(ctx context.Context, kind string, id, episode i
 	var past arr.Past
 	var err error
 	if kind == kindFilm {
-		movies, err := s.radarr.Movies(ctx)
-		if err != nil {
+		m, err := s.movie(ctx, id)
+		if err != nil && !errors.Is(err, ErrUnknownTitle) {
 			return 0, arr.Past{}, err
 		}
-		for _, m := range movies {
-			if m.ID == id && m.HasFile {
-				file = m.File.ID
-			}
+		if m.HasFile {
+			file = m.File.ID
 		}
 		past, err = s.radarr.Past(ctx, id)
 		return file, past, err

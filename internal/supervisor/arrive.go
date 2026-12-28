@@ -502,7 +502,7 @@ func (m *mover) outcome(ctx context.Context, p *store.Part, u *store.Moving) err
 	switch {
 	case u.State == store.Importing && file != 0 && file != u.File:
 		return m.moved(ctx, u)
-	case u.State == store.Importing && file != 0 && strings.EqualFold(past.Origin(u.Episode).Hash, p.Hash):
+	case u.State == store.Importing && file != 0 && past.Took(u.Episode, p.Hash).After(u.Last):
 		return m.moved(ctx, u)
 	case u.State == store.Restoring && file != 0:
 		u.State, u.Why = store.Kept, "your app couldn't put the new copy in its place"

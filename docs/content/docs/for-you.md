@@ -5,7 +5,11 @@ weight: 5
 
 {{< screenshot name="for-you" alt="For You, with a row of shows and one of films" >}}
 
-Set `for_you: true` for a page of suggestions. It needs no key beyond the ones you have. Set `plex.url` as well, so that it learns from your watch history and ratings, and not only your watchlist. The rows are:
+Set `for_you: true` for a page of suggestions. It needs no key beyond the ones you have. Set `plex.url` as well, so that it learns from your watch history and ratings, and not only your watchlist.
+
+You like a show once you've watched six episodes, and dropped it if you left it for 60 days after three or fewer. [`for_you`](../configuration/) can change both.
+
+The rows are:
 
 - **Shows for you** and **Films for you**, the best picks of each
 - **New and popular**, for the half of it that suits you the most

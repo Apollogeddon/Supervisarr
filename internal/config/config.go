@@ -39,7 +39,7 @@ type Config struct {
 	// Torrent is the one that Radarr and Sonarr send managed titles to. It's optional.
 	Torrent Torrent `yaml:"torrent"`
 	// ForYou turns on the page of suggestions.
-	ForYou bool `yaml:"for_you"`
+	ForYou ForYou `yaml:"for_you"`
 	// BetterCopies turns on the page of kept titles that there is a better copy of. It only searches.
 	BetterCopies  bool          `yaml:"better_copies"`
 	Languages     Languages     `yaml:"languages"`
@@ -122,6 +122,8 @@ type Torrent struct {
 	Password string `yaml:"password"`
 	// SaveFolder is where the client saves the copy of a stream that is kept, or "" to download another.
 	SaveFolder string `yaml:"save_folder"`
+	// StreamFolder is where a torrent goes for the client to stream it, or "" for one that needs no telling.
+	StreamFolder string `yaml:"stream_folder"`
 }
 
 // Enabled reports whether the server is in use.
@@ -149,6 +151,24 @@ const (
 	FollowOn      Follow = "on"
 )
 
+// ForYou is the page of suggestions, and when a show counts as liked or not. It can be just true or false.
+type ForYou struct {
+	Enabled bool `yaml:"enabled"`
+	// LikedAfter is how many episodes someone watches of a show once they like it.
+	LikedAfter int `yaml:"liked_after"`
+	// DroppedAfterDays is how long a show may be left after its first few episodes before it counts as dropped, or 0 for ever.
+	DroppedAfterDays int `yaml:"dropped_after_days"`
+}
+
+// UnmarshalYAML reads either form.
+func (f *ForYou) UnmarshalYAML(unmarshal func(any) error) error {
+	if unmarshal(&f.Enabled) == nil {
+		return nil
+	}
+	type plain ForYou
+	return unmarshal((*plain)(f))
+}
+
 // Releases is how one release is chosen over another.
 type Releases struct {
 	MinSeeders int `yaml:"min_seeders"`
@@ -156,6 +176,10 @@ type Releases struct {
 	StalledAfter time.Duration `yaml:"stalled_after"`
 	// SearchGap is the least time between two searches, as some indexers block an address that asks too often.
 	SearchGap time.Duration `yaml:"search_gap"`
+	// RetryAfter is when a title that nothing was found for is searched for again, and RetryNew the same for an
+	// episode that has just aired, while releases are still appearing.
+	RetryAfter time.Duration `yaml:"retry_after"`
+	RetryNew   time.Duration `yaml:"retry_new"`
 }
 
 // DownloadRules apply in download mode only, where every episode costs disk space.
@@ -179,7 +203,8 @@ func Default() Config {
 		DataDir:   "/data",
 		Listen:    ":8787",
 		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr", Follow: FollowOff},
-		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour, SearchGap: 30 * time.Second},
+		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour, SearchGap: 30 * time.Second, RetryAfter: 6 * time.Hour, RetryNew: time.Hour},
+		ForYou:    ForYou{LikedAfter: 6, DroppedAfterDays: 60},
 		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
 		Stream:    StreamRules{Ahead: 3},
 	}
@@ -276,9 +301,12 @@ func (c Config) validate() error {
 	check(c.Torrent.URL == "" || isServer(c.Torrent.URL), "torrent.url is not an address such as http://qbittorrent:8080")
 	check(c.Torrent.URL != "" || c.Torrent == Torrent{}, "torrent needs a url")
 	check(c.Torrent.SaveFolder == "" || path.IsAbs(c.Torrent.SaveFolder), "torrent.save_folder is not a full path such as /media/saved")
+	check(c.Torrent.StreamFolder == "" || path.IsAbs(c.Torrent.StreamFolder), "torrent.stream_folder is not a full path such as /media/streams")
+	check(c.Torrent.StreamFolder == "" || c.Torrent.SaveFolder == "" || !within(c.Torrent.StreamFolder, c.Torrent.SaveFolder) && !within(c.Torrent.SaveFolder, c.Torrent.StreamFolder),
+		"torrent.stream_folder and torrent.save_folder can't be the same, or one in the other")
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
-	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
+	check(!c.ForYou.Enabled || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	check(!c.BetterCopies || c.Web.Password != "", "better_copies needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	c.Languages.check(check)
 	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
@@ -299,8 +327,18 @@ func (c Config) validate() error {
 	check(c.Releases.StalledAfter == 0 || c.Releases.StalledAfter >= time.Hour,
 		"releases.stalled_after is %s, under the minimum of 1h; 0 turns it off", c.Releases.StalledAfter)
 	check(c.Releases.SearchGap >= 0 && c.Releases.SearchGap <= time.Minute, "releases.search_gap is %s, outside 0 to 1m", c.Releases.SearchGap)
+	check(c.Releases.RetryAfter >= time.Hour, "releases.retry_after is %s, under the minimum of 1h", c.Releases.RetryAfter)
+	check(c.Releases.RetryNew >= 15*time.Minute && c.Releases.RetryNew <= c.Releases.RetryAfter,
+		"releases.retry_new is %s, outside 15m to releases.retry_after", c.Releases.RetryNew)
+	check(c.ForYou.LikedAfter >= 1, "for_you.liked_after is %d, under the minimum of 1", c.ForYou.LikedAfter)
+	check(c.ForYou.DroppedAfterDays >= 0, "for_you.dropped_after_days is negative; 0 never counts a show as dropped")
 	check(c.Download.Ahead >= 1, "download.ahead is %d, under the minimum of 1", c.Download.Ahead)
 	check(c.Stream.Ahead >= 0, "stream.ahead is negative; 0 gets the whole show")
 	check(c.Download.MinFreeSpaceGB >= 0, "download.min_free_space_gb is negative")
 	return errors.Join(append(errs, c.Quality.validate(c.Radarr.Enabled(), c.Sonarr.Enabled()))...)
+}
+
+// within reports whether a folder is another, or in it.
+func within(folder, other string) bool {
+	return strings.HasPrefix(path.Clean(folder)+"/", strings.TrimSuffix(path.Clean(other), "/")+"/")
 }

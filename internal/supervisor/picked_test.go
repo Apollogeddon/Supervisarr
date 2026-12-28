@@ -129,7 +129,7 @@ func TestNoRoomKnownWhenAnAppIsDown(t *testing.T) {
 	t.Parallel()
 	h := finds(t)
 	h.radarr.broken = map[string]bool{"GET rootfolder": true}
-	if room := h.roomFor(t.Context(), TitleStatus{Kind: kindFilm, KeepsIn: "Films"}); room != (Room{}) {
+	if room := h.roomFor(t.Context(), shelved{}, TitleStatus{Kind: kindFilm, KeepsIn: "Films"}); room != (Room{}) {
 		t.Errorf("room %+v", room)
 	}
 }

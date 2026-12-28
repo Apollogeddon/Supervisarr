@@ -40,6 +40,7 @@ type season struct {
 	min      int                    // how many seeders are enough
 	whole    bool                   // whether to search for the season before its episodes
 	found    map[string]arr.Release // the series packs that this pass found for the show, by GUID
+	unheard  map[int]bool           // episodes whose release may be on its way
 }
 
 // withPacks adds the series packs found for other seasons, as a search for season 2 often misses a

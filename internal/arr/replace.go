@@ -183,6 +183,31 @@ func (c *Client) Busy(ctx context.Context, command int) (bool, error) {
 	return got.Status == "queued" || got.Status == "started", err
 }
 
+// Scanning reports whether the app has yet to look, or is looking, for the files of a title on disk. It does for one that
+// was just added, and doesn't know of any until then.
+func (c *Client) Scanning(ctx context.Context, id int) (bool, error) {
+	var all []struct {
+		Name   string `json:"name"`
+		Status string `json:"status"`
+		Body   struct {
+			Movie  int   `json:"movieId"`
+			Movies []int `json:"movieIds"`
+			Series int   `json:"seriesId"`
+			Shows  []int `json:"seriesIds"`
+		} `json:"body"`
+	}
+	err := c.get(ctx, "command", nil, &all)
+	for _, one := range all {
+		if one.Status != "queued" && one.Status != "started" || !strings.HasPrefix(one.Name, "Refresh") && !strings.HasPrefix(one.Name, "Rescan") {
+			continue
+		}
+		if b := one.Body; b.Movie == id || b.Series == id || slices.Contains(b.Movies, id) || slices.Contains(b.Shows, id) {
+			return true, err
+		}
+	}
+	return false, err
+}
+
 // Past is the history of a title.
 type Past struct{ records []historyRecord }
 
@@ -302,113 +327,6 @@ func (s *Sonarr) Files(ctx context.Context, series int) ([]HeldFile, error) {
 	var out []HeldFile
 	err := s.get(ctx, "episodefile", idQuery("seriesId", series), &out)
 	return out, err
-}
-
-// Weights is the place of each quality in a profile, by its ID.
-type Weights map[int]int
-
-// Of returns what a release of that quality has as its Weight.
-func (w Weights) Of(q Quality) int {
-	var revision struct{ Version, Real int }
-	_ = json.Unmarshal(q.Revision, &revision) // one that is missing is no revision
-	return w[q.Quality.ID]*100 + revision.Real*10 + revision.Version
-}
-
-// Weights returns the place of each quality in a profile, which those of a group share.
-func (c *Client) Weights(ctx context.Context, profile int) (Weights, error) {
-	type quality struct {
-		ID int `json:"id"`
-	}
-	var profiles []struct {
-		ID    int `json:"id"`
-		Items []struct {
-			Quality *quality `json:"quality"`
-			Items   []struct {
-				Quality *quality `json:"quality"`
-			} `json:"items"`
-		} `json:"items"`
-	}
-	if err := c.get(ctx, "qualityprofile", nil, &profiles); err != nil {
-		return nil, err
-	}
-	out := Weights{}
-	for _, p := range profiles {
-		if p.ID != profile {
-			continue
-		}
-		for i, item := range p.Items {
-			if item.Quality != nil {
-				out[item.Quality.ID] = i
-			}
-			for _, q := range item.Items {
-				if q.Quality != nil {
-					out[q.Quality.ID] = i
-				}
-			}
-		}
-	}
-	return out, nil
-}
-
-// Goal is what is good enough for a profile.
-type Goal struct{ Weight, Score int }
-
-// Met reports whether a copy needs no better one.
-func (g Goal) Met(weight, score int) bool { return weight/100 >= g.Weight && score >= g.Score }
-
-// Goals returns what each profile is after, by its ID.
-func (c *Client) Goals(ctx context.Context) (map[int]Goal, error) {
-	var profiles []struct {
-		ID     int `json:"id"`
-		Cutoff int `json:"cutoff"` // the ID of a quality or a group
-		Score  int `json:"cutoffFormatScore"`
-		Items  []struct {
-			ID      int `json:"id"`
-			Quality struct {
-				ID int `json:"id"`
-			} `json:"quality"`
-		} `json:"items"`
-	}
-	if err := c.get(ctx, "qualityprofile", nil, &profiles); err != nil {
-		return nil, err
-	}
-	out := map[int]Goal{}
-	for _, p := range profiles {
-		g := Goal{Score: p.Score}
-		for i, item := range p.Items {
-			if p.Cutoff != 0 && (item.ID == p.Cutoff || item.ID == 0 && item.Quality.ID == p.Cutoff) {
-				g.Weight = i
-			}
-		}
-		out[p.ID] = g
-	}
-	return out, nil
-}
-
-// Scores returns what a profile gives each custom format, by its ID, and the least that it takes in all.
-func (c *Client) Scores(ctx context.Context, profile int) (by map[int]int, least int, err error) {
-	var profiles []struct {
-		ID      int `json:"id"`
-		Least   int `json:"minFormatScore"`
-		Formats []struct {
-			ID    int `json:"format"`
-			Score int `json:"score"`
-		} `json:"formatItems"`
-	}
-	if err := c.get(ctx, "qualityprofile", nil, &profiles); err != nil {
-		return nil, 0, err
-	}
-	by = map[int]int{}
-	for _, p := range profiles {
-		if p.ID != profile {
-			continue
-		}
-		least = p.Least
-		for _, f := range p.Formats {
-			by[f.ID] = f.Score
-		}
-	}
-	return by, least, nil
 }
 
 // besideASwap starts the reasons against a release that have to do with the copy that is there, or
