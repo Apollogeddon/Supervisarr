@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.29.0](https://github.com/Apollogeddon/supervisarr/compare/v0.28.0...v0.29.0) (2026-12-28)
+
+
+### Features
+
+* set when to search again, and when a show counts as liked or dropped ([22448cc](https://github.com/Apollogeddon/supervisarr/commit/22448cc66f361801d5efd6c225ef96ef784a605f))
+* stream from a client that has to be told what to stream ([#89](https://github.com/Apollogeddon/supervisarr/issues/89)) ([22448cc](https://github.com/Apollogeddon/supervisarr/commit/22448cc66f361801d5efd6c225ef96ef784a605f))
+
+
+### Bug Fixes
+
+* download nothing twice, and nothing that was deleted in Radarr or Sonarr ([22448cc](https://github.com/Apollogeddon/supervisarr/commit/22448cc66f361801d5efd6c225ef96ef784a605f))
+* find the file of a download that is only one file ([22448cc](https://github.com/Apollogeddon/supervisarr/commit/22448cc66f361801d5efd6c225ef96ef784a605f))
+* import what is kept, also when its stream came from the folder for saving ([22448cc](https://github.com/Apollogeddon/supervisarr/commit/22448cc66f361801d5efd6c225ef96ef784a605f))
+
+
+### Performance Improvements
+
+* ask Radarr, Sonarr and Plex for the same thing only once ([22448cc](https://github.com/Apollogeddon/supervisarr/commit/22448cc66f361801d5efd6c225ef96ef784a605f))
+
 ## [0.28.0](https://github.com/Apollogeddon/supervisarr/compare/v0.27.0...v0.28.0) (2026-12-28)
 
 
