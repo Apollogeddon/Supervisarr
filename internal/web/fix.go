@@ -84,7 +84,8 @@ type fixPage struct {
 	Problem         string // why the files can't be matched
 	Film            bool
 	Choices         []pickable
-	Matched, Unsure int // how many files are matched, and aren't
+	Matched, Unsure int    // how many files are matched, and aren't
+	Replaces        string // the episodes that are there already, and that the matched files take the place of
 }
 
 type fixFile struct {
@@ -135,6 +136,7 @@ func newFixPage(f supervisor.Fix) fixPage {
 		}
 		p.Choices = append(p.Choices, pickable{e.ID, name})
 	}
+	var had []arr.Episode
 	for _, x := range f.Files {
 		one := fixFile{Name: x.Name, Size: sizeOf(x.Size), Field: "file-" + x.ID, For: joined(x.For)}
 		if len(x.For) > 1 {
@@ -146,12 +148,20 @@ func newFixPage(f supervisor.Fix) fixPage {
 			}
 			one.Pair = &other{ID: one.For, Name: sentence(placeNames(in, nil))}
 		}
+		for _, e := range f.Choices {
+			if e.HasFile && slices.Contains(x.For, e.ID) {
+				had = append(had, e)
+			}
+		}
 		if len(x.For) > 0 {
 			p.Matched++
 		} else {
 			p.Unsure++
 		}
 		p.Files = append(p.Files, one)
+	}
+	if len(had) > 0 {
+		p.Replaces = episodesNamed(had)
 	}
 	switch {
 	case f.FilesErr != nil:

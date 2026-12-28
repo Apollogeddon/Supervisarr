@@ -35,7 +35,7 @@ func TestFixPage(t *testing.T) {
 	}
 	has(t, body, true, "<h1>Fix Harbour Lights</h1>", `href="/title/series/4"`, "Episode 1x01 was &lt;i&gt;unexpected", "One &lt;b&gt;01.mkv", "1.2 GB",
 		`<option value="21" selected>S2, episode 1: Fog</option>`, "S2, episode 2 (you have it)", "Special 5", `<option value="22,23" selected>Season 2, episodes 2 and 3</option>`,
-		"could match 2 of the 3 files", `data-asks="Add these files to Harbour Lights?"`, `data-from="/fix/series/AB/copies"`, "Never pick this copy again", "may download the same copy again later")
+		"could match 2 of the 3 files", "Already in your library: Season 2, episode 2. These files", `data-asks="Add these files to Harbour Lights?"`, `data-from="/fix/series/AB/copies"`, "Never pick this copy again", "may download the same copy again later")
 	has(t, body, false, "Which title is it?", "name=\"never\" value=\"yes\" checked", " checked")
 
 	change := func(edit func(*supervisor.Fix)) string {
@@ -53,6 +53,7 @@ func TestFixPage(t *testing.T) {
 		x.ID, x.Title, x.Chosen, x.CanReplace, x.Titles = 9, "Tidewater", true, false, []supervisor.Page{{Kind: "series", ID: 9, Title: "Tidewater"}}
 	})
 	has(t, chosen, true, `<option value="9" selected>Tidewater</option>`, "Match the files", `name="id" value="9"`, `name="id" value="0"`)
+	has(t, change(func(x *supervisor.Fix) { x.Files = x.Files[:1] }), false, "Already in your library")
 	has(t, change(func(x *supervisor.Fix) { x.Files, x.FilesErr = nil, errors.New("no") }), true, "couldn&#39;t read the files")
 	has(t, change(func(x *supervisor.Fix) { x.Files = nil }), true, "finds no video")
 	working := change(func(x *supervisor.Fix) { x.Working = true })

@@ -333,13 +333,15 @@ func suggestFilm(files []FixFile) {
 }
 
 // suggest matches files to the episodes that the download was grabbed for. The app may number them from the
-// first season, or from the start of the show, when their names don't have the season.
+// first season, or from the start of the show, when their names don't have the season. Episodes that are there
+// already are matched too, as the user looks at it before this copy takes their place, but not when nobody
+// knows what it was grabbed for: a season that was read wrongly would replace another.
 func suggest(files []FixFile, wanted []arr.Episode) {
 	taken := map[int]bool{}
 	give := func(f *FixFile, episodes []arr.Episode) {
 		var ids []int
 		for _, e := range episodes {
-			if e.ID == 0 || taken[e.ID] || e.HasFile {
+			if e.ID == 0 || taken[e.ID] || e.HasFile && len(wanted) == 0 {
 				return
 			}
 			ids = append(ids, e.ID)
