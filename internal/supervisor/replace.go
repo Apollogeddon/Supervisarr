@@ -511,7 +511,11 @@ func (s *Supervisor) searchFor(ctx context.Context, kind string, id, season, epi
 	case episode != 0:
 		return s.sonarr.SearchEpisode(ctx, episode)
 	}
-	return s.sonarr.SearchSeason(ctx, id, season)
+	found, err := s.sonarr.SearchSeason(ctx, id, season)
+	if err != nil {
+		return nil, err
+	}
+	return s.readAgain(ctx, id, found), nil
 }
 
 // mayHaveGrabbed reports whether an app could have grabbed a release all the same, as its answer was lost.

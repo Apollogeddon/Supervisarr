@@ -20,6 +20,12 @@ type Parsed struct {
 	// Titles and Year are what the name says of a film, whether the app has that film or not.
 	Titles []string
 	Year   int
+	// Show and FullSeason are what the name of a release says of a show, whether Sonarr has it or not.
+	Show       string
+	FullSeason bool
+	// Score is what the title's profile gives it, for the custom formats in Formats.
+	Score   int
+	Formats []string
 }
 
 type parsedInfo struct {
@@ -27,6 +33,8 @@ type parsedInfo struct {
 	Year    int      `json:"year"`
 	Quality Quality  `json:"quality"`
 	Group   string   `json:"releaseGroup"`
+	Show    string   `json:"seriesTitle"`
+	Full    bool     `json:"fullSeason"`
 }
 
 // Parse reads the name of a release or file, without its extension, which would pass for a quality.
@@ -39,13 +47,20 @@ func (c *Client) Parse(ctx context.Context, name string) (Parsed, error) {
 		Series    *title          `json:"series"`
 		Episodes  []title         `json:"episodes"`
 		Languages json.RawMessage `json:"languages"`
-		ForMovie  *parsedInfo     `json:"parsedMovieInfo"`
-		ForShow   *parsedInfo     `json:"parsedEpisodeInfo"`
+		Score     int             `json:"customFormatScore"`
+		Formats   []struct {
+			Name string `json:"name"`
+		} `json:"customFormats"`
+		ForMovie *parsedInfo `json:"parsedMovieInfo"`
+		ForShow  *parsedInfo `json:"parsedEpisodeInfo"`
 	}
 	if err := c.get(ctx, "parse", url.Values{"title": {name}}, &got); err != nil {
 		return Parsed{}, err
 	}
-	p := Parsed{Languages: got.Languages}
+	p := Parsed{Languages: got.Languages, Score: got.Score}
+	for _, f := range got.Formats {
+		p.Formats = append(p.Formats, f.Name)
+	}
 	if got.Movie != nil {
 		p.Movie = got.Movie.ID
 	}
@@ -58,6 +73,7 @@ func (c *Client) Parse(ctx context.Context, name string) (Parsed, error) {
 	for _, info := range []*parsedInfo{got.ForMovie, got.ForShow} {
 		if info != nil {
 			p.Quality, p.Group, p.Titles, p.Year = info.Quality, info.Group, info.Titles, info.Year
+			p.Show, p.FullSeason = info.Show, info.Full
 		}
 	}
 	return p, nil

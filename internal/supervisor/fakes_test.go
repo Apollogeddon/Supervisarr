@@ -48,6 +48,7 @@ type fakeArr struct {
 	onSearch func()
 	onDelete func() // of a file or download
 	onGrab   func(guid string)
+	onSend   func(body obj)  // a release to grab
 	onImport func(file obj)  // by hand
 	onClear  func(id string) // of a queue entry, however it's removed
 	broken   map[string]bool // "METHOD path" of the calls that fail
@@ -256,6 +257,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 			guid, _ := body["guid"].(string)
 			f.grabs = append(f.grabs, guid)
 			f.wanted = append(f.wanted, body["episodeIds"])
+			if f.onSend != nil {
+				f.onSend(body)
+			}
 			if f.refuse[guid] {
 				w.WriteHeader(http.StatusConflict)
 			} else if f.onGrab != nil {

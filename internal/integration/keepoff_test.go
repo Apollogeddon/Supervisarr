@@ -58,7 +58,8 @@ func streamsKept(t *testing.T, streams string) {
 		on[hash(film)] = name
 		r.fakes.offer(t, hash(film), name, downloads, video, 1, name+".mkv")
 		name = fmt.Sprintf("Long Show S01 1080p %s x265-G%02d", quality, season)
-		on[hash(season)] = name
+		// Sonarr takes it for a special by the end, and says that it can't tell which episodes it has.
+		on[hash(season)] = name + map[bool]string{true: " | Lange Serie (Seasons 1 + Specials)"}[quality == "WEB-DL"]
 		r.fakes.offer(t, hash(season), name, downloads, video, 1, fmt.Sprintf("Long.Show.S01E01.1080p.%s.x265-G%02d.mkv", quality, season), fmt.Sprintf("Long.Show.S01E02.1080p.%s.x265-G%02d.mkv", quality, season))
 	}
 	r.fakes.addLibrary("Kept Shows", "show", keptShows)
@@ -136,7 +137,7 @@ func streamsKept(t *testing.T, streams string) {
 	clear(on)
 	offer(0x30, 0x31, "WEB-DL")
 	seeders = 1
-	if why := turnOff(); len(why) != 2 {
+	if why := turnOff(); len(why) != 2 || !strings.HasPrefix(why[0], "Too few people share the best stream: 1,") || !strings.HasPrefix(why[1], "Too few people share the best stream: 1,") {
 		t.Errorf("without a stream it says %q", why)
 	}
 	if path, tags, monitored := where("movie"); path != keptFilms || tags != 0 || !monitored || at.film(1) != hash(0x20) || onDisk(keptShows) != 2 {

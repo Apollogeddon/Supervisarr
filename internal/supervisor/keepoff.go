@@ -529,13 +529,15 @@ func (o *turner) looking(ctx context.Context) error {
 	if err := o.offers(theirs, &p, all); err != nil {
 		return err
 	}
-	good, _ := p.choices()
+	good, turnedDown := p.choices()
 	i := slices.IndexFunc(good, func(c Choice) bool {
 		return len(c.Missing) == 0 && p.enough(c) == 1 && !slices.ContainsFunc(c.Parts, func(p Copy) bool { return p.Protocol == "usenet" })
 	})
 	delete(o.streams, o.key)
 	if i < 0 {
-		return o.undo(ctx, whyNoStream)
+		why, closest := p.noStream(len(all), good, turnedDown)
+		o.log.Info("no stream will do", "title", o.k.Title, "found", len(all), "closest", closest.Title, "against", closest.why)
+		return o.undo(ctx, why)
 	}
 	o.k.Parts = p.parts(good[i])
 	for i := range o.k.Parts {

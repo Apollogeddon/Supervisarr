@@ -363,15 +363,19 @@ func TestKeepsWhatHasNoGoodStream(t *testing.T) {
 		find func(*disked)
 		why  string
 	}{
-		"nothing":         {func(*disked) {}, whyNoStream},
-		"few seeders":     {func(d *disked) { d.finds("new", 1, nil) }, whyNoStream},
+		"nothing":       {func(*disked) {}, "No stream of it was found. Try again another day."},
+		"few seeders":   {func(d *disked) { d.finds("new", 1, nil) }, "Too few people share the best stream: 1, and your settings ask for 10. Try again another day."},
+		"a bad quality": {func(d *disked) { d.finds("new", 50, obj{"quality": obj{"quality": obj{"id": 1, "name": "SDTV"}}}) }, "The best stream was turned down: not one of the qualities you use. Try again another day."},
+		"a bad score": {func(d *disked) {
+			d.finds("new", 50, obj{"rejections": []string{"Custom Formats [French] have score -9 below Series' profile minimum 0"}})
+		}, "The best stream was turned down: marked down by your profile: French. Try again another day."},
 		"the wrong kind":  {func(d *disked) { d.finds("new", 50, obj{"quality": obj{"quality": obj{"id": 1, "name": "CAM"}}}) }, whyNoStream},
 		"the same as now": {func(d *disked) { d.finds("old", 50, nil) }, whyNoStream},
 		"usenet":          {func(d *disked) { d.finds("new", 50, obj{"protocol": "usenet"}) }, whyNoStream},
 		"not all of it": {func(d *disked) {
 			d.finds("new", 50, nil)
-			d.season = []obj{with(pack("new", 50, 101), obj{"infoHash": "new"})}
-		}, whyNoStream},
+			d.season = []obj{with(pack("new", 50, 101), obj{"infoHash": "new", "quality": obj{"quality": obj{"id": 3}}})}
+		}, "No stream has everything you have: 1 of 2 episodes are missing. Try again another day."},
 		"not on Plex": {func(d *disked) { d.finds("new", 50, nil); d.titles[0]["tvdbId"] = 3 }, whyNotOnPlex},
 	} {
 		d := newDisked(t, false, true, map[int]string{101: "old", 102: "old"}, nil)
