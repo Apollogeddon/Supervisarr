@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.1](https://github.com/Apollogeddon/supervisarr/compare/v0.24.0...v0.24.1) (2026-12-28)
+
+
+### Tests
+
+* keep connections open between requests ([#75](https://github.com/Apollogeddon/supervisarr/issues/75)) ([c6bea4d](https://github.com/Apollogeddon/supervisarr/commit/c6bea4d20ed02095f14959e2bfd1acab7eeef55a))
+
 ## [0.24.0](https://github.com/Apollogeddon/supervisarr/compare/v0.23.0...v0.24.0) (2026-12-28)
 
 
