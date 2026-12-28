@@ -55,7 +55,7 @@ The page of a title you download has every episode too, and lists what is on its
 
 **Fix** is there when a download has finished, but Radarr or Sonarr can't tell what is in it. It's in **Titles**, on the title's page and under **Needs a look**, for any title that Radarr or Sonarr has. If they can't tell which title it is, pick that first. Then there are three ways out:
 
-- **Match the files.** supervisarr suggests which file is which episode. Change what's wrong and add them. The download goes on seeding.
+- **Match the files.** supervisarr suggests which file is which episode. Change what's wrong and add them. Files for episodes that you have already are matched too, and take the place of the old ones, so leave out any that you'd rather keep. The download goes on seeding.
 - **Try another copy.** It lists other copies, as **Swap** does. The faulty download is only removed once the new one is on its way. If there is none, it can keep looking.
 - **Remove the download.** Nothing else is searched for.
 

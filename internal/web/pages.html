@@ -430,6 +430,7 @@
 {{if .ID}}<section class="card fix-part">
 <h2>Match the files</h2>
 {{if .Problem}}<p>{{.Problem}}</p>{{else}}<p>{{if .Film}}Pick the file that is the film.{{else if .Unsure}}{{if .Matched}}supervisarr could match {{.Matched}} of the {{len .Files}} files. Pick an episode for the rest, or leave them out.{{else}}supervisarr can't tell which episode each file is. Pick them here.{{end}}{{else}}This is what supervisarr thinks each file is. Change any that are wrong.{{end}}</p>
+{{with .Replaces}}<p>Already in your library: {{.}}. These files take their place, so leave out any that you'd rather keep.</p>{{end}}
 <form method="post" action="/fix/match"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="hash" value="{{.Hash}}"><input type="hidden" name="id" value="{{.ID}}">
 <ol class="files">
 {{range $f := .Files}}<li><label for="{{.Field}}">{{.Name}}{{with .Size}} <small>{{.}}</small>{{end}}</label>

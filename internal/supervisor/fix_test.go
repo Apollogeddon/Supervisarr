@@ -340,6 +340,10 @@ func TestSuggest(t *testing.T) {
 	t.Parallel()
 	e := func(id, season, number int) arr.Episode { return arr.Episode{ID: id, Season: season, Number: number} }
 	two := []arr.Episode{e(21, 2, 1), e(22, 2, 2), e(23, 2, 3)}
+	have := slices.Clone(two)
+	for i := range have {
+		have[i].HasFile = true
+	}
 	for name, c := range map[string]struct {
 		found  [][]arr.Episode
 		wanted []arr.Episode
@@ -352,7 +356,9 @@ func TestSuggest(t *testing.T) {
 		"in order":                 {[][]arr.Episode{nil, nil, nil}, two, "[21] [22] [23]"},
 		"two files of one episode": {[][]arr.Episode{{two[0]}, {two[0]}}, two, "[21] []"},
 		"nobody knows what for":    {[][]arr.Episode{{two[0]}}, nil, "[21]"},
-		"there already":            {[][]arr.Episode{{{ID: 21, Season: 2, Number: 1, HasFile: true}}}, nil, "[]"},
+		"there, for nobody knows":  {[][]arr.Episode{{have[0]}}, nil, "[]"},
+		"there already":            {[][]arr.Episode{{have[0]}, {have[1]}, {have[2]}}, have, "[21] [22] [23]"},
+		"there, as the first":      {[][]arr.Episode{{e(11, 1, 1)}, {e(12, 1, 2)}, {e(13, 1, 3)}}, have, "[21] [22] [23]"},
 	} {
 		files := make([]FixFile, len(c.found))
 		for i := range files {
