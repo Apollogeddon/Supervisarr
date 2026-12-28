@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/Apollogeddon/supervisarr/compare/v0.27.0...v0.28.0) (2026-12-28)
+
+
+### Features
+
+* show the languages of a title, and what another copy adds or loses ([#86](https://github.com/Apollogeddon/supervisarr/issues/86)) ([3f30b85](https://github.com/Apollogeddon/supervisarr/commit/3f30b8521cff0bc054641f470c7cf958d069690c))
+
 ## [0.27.0](https://github.com/Apollogeddon/supervisarr/compare/v0.26.1...v0.27.0) (2026-12-28)
 
 
