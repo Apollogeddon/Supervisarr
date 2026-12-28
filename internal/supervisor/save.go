@@ -283,7 +283,7 @@ func (v *saver) choose(ctx context.Context) (why string, err error) {
 		seen[h.file] = len(fit)
 		fit = append(fit, store.SavingFile{
 			Episodes: []int{h.ID}, Season: h.Season, Hash: strings.ToLower(h.from.Hash), Name: h.from.Path, Size: h.size,
-			Quality: h.quality, Languages: h.languages, Group: h.group,
+			Quality: h.quality, Languages: h.languages, Group: h.group, Was: h.file,
 		})
 	}
 	before, files := v.r.Torrents, v.r.Files
@@ -770,7 +770,8 @@ func (v *saver) notIn(ctx context.Context) ([]arr.Take, error) {
 		f := &v.r.Files[i]
 		f.In = !slices.ContainsFunc(f.Episodes, func(id int) bool {
 			h, ok := now.of(id)
-			return !ok || h.file == 0 || h.from.Path != f.Path || !strings.EqualFold(h.from.Hash, f.Hash) || h.size != f.Size
+			// A stream that came from this very folder looks the same, but for its ID.
+			return !ok || h.file == 0 || h.file == f.Was || h.from.Path != f.Path || !strings.EqualFold(h.from.Hash, f.Hash) || h.size != f.Size
 		})
 		if !f.In && !f.Out {
 			out = append(out, v.take(*f))

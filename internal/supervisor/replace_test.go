@@ -624,3 +624,32 @@ func TestAPassTakesASwapOneStepFurther(t *testing.T) {
 		t.Errorf("%d reads for one title, %d for twenty", one, many)
 	}
 }
+
+// An indexer that gives no hash can offer the torrent that is there under another name.
+func TestASwapToTheSameTorrentIsOnlyDoneOnceItsImported(t *testing.T) {
+	t.Parallel()
+	for _, works := range []bool{true, false} {
+		l := newLiving(t, true, true, map[int]string{0: "old"})
+		l.names["other"] = obj{"title": "other", "movie": obj{"id": 1}}
+		l.inPack = []obj{{"path": "/dl/old/x.mkv", "movie": obj{"id": 1}, "size": 5}}
+		l.onGrab = func(string) {
+			l.past("grabbed", "other", "old", 0, "")
+			l.queue = []obj{with(onItsWay(5, 0, "old", "other"), obj{"trackedDownloadState": "importPending", "status": "completed", "sizeleft": 0, "outputPath": "/dl/old"})}
+		}
+		if !works {
+			l.onImport = nil
+		}
+		file := l.fileID
+		p := partOf("other", 0)
+		p.Release.Hash = ""
+		key := l.swapTo(t, p)
+		l.goOn(4 * time.Hour)
+		r, there := l.pending(t, key)
+		if moved := !there || r.Parts[0].Moving[0].State == store.Moved; moved != works || (l.fileID != file) != works {
+			t.Errorf("works %t: called moved %t with file %d, was %d: %+v", works, moved, l.fileID, file, r.Parts)
+		}
+		if l.from(t, 0) != "old" || len(l.client.deleted) != 0 {
+			t.Errorf("works %t: has %q, deleted %v", works, l.from(t, 0), l.client.deleted)
+		}
+	}
+}

@@ -162,6 +162,48 @@ func TestKeepsTheCopyThatIsStreamed(t *testing.T) {
 	}
 }
 
+// A client whose own folder is the one to save in has nothing to move, and its app took the stream from there.
+func TestImportsAStreamFromTheFolderForSaving(t *testing.T) {
+	t.Parallel()
+	for _, film := range []bool{true, false} {
+		for _, restart := range []bool{false, true} {
+			name := fmt.Sprintf("film %t, restart %t", film, restart)
+			had, want := map[int]string{0: "old"}, "/films/Signal Hill/0.mkv=old /streams/Signal Hill/0.mkv=old"
+			if !film {
+				had = map[int]string{101: "old", 102: "old"}
+				want = "/series/Signal Hill/101.mkv=old /series/Signal Hill/102.mkv=old /streams/Signal Hill/101.mkv=old /streams/Signal Hill/102.mkv=old"
+			}
+			d := newStreamed(t, film, had, nil)
+			with(d.client.infos["old"], obj{"save_path": savedIn, "content_path": savedIn + "/Old old"})
+			d.history = nil
+			for id := range had {
+				d.past("downloadFolderImported", "Old old", "old", id, fmt.Sprintf("%s/Old old/%d.mkv", savedIn, id))
+			}
+			imports, take := 0, d.onImport
+			d.onImport = func(f obj) {
+				if imports++; restart && imports == 1 {
+					return // it was stopped halfway
+				}
+				take(f)
+			}
+			d.keepIt(t)
+			for range 6 {
+				d.passes(t, 1)
+				if restart {
+					d.restarts()
+				}
+				if keeps, _ := d.store.Keeps(t.Context()); len(keeps) == 0 && d.holds() != want {
+					t.Fatalf("%s: called kept with %s", name, d.holds())
+				}
+			}
+			if imports == 0 || d.holds() != want || len(d.client.places) != 0 {
+				t.Errorf("%s: asked for %d imports, has %s, moved %v: %q", name, imports, d.holds(), d.client.places, d.told(t))
+			}
+			d.isDone(t, name)
+		}
+	}
+}
+
 // What wasn't streamed is downloaded, and what the user deleted isn't.
 func TestKeepsAShowThatIsPartlyStreamed(t *testing.T) {
 	t.Parallel()

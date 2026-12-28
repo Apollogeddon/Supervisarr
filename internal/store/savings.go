@@ -69,6 +69,7 @@ type SavingFile struct {
 	Quality   arr.Quality
 	Languages json.RawMessage
 	Group     string
+	Was       int  // the ID of the stream's file, or 0 without one
 	In        bool // its app has it for good
 	Out       bool // its app doesn't take it
 }
