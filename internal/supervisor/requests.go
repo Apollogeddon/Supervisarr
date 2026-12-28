@@ -181,7 +181,10 @@ func (s *Supervisor) request(ctx context.Context, kind string, tmdb int, why str
 	if err != nil {
 		return f, err
 	}
-	return f, s.act(ctx, "request", kind, f.Title, why, func() error { return s.plex.AddToWatchlist(ctx, key) })
+	if err := s.act(ctx, "request", kind, f.Title, why, func() error { return s.plex.AddToWatchlist(ctx, key) }); err != nil {
+		return f, err
+	}
+	return f, s.wantBack(ctx, kind, appID(kind, f.Details))
 }
 
 // idOf returns the ID that Radarr or Sonarr has a title by, or 0 when it isn't there.

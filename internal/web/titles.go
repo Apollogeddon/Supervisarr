@@ -155,8 +155,25 @@ func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 		if done := r.URL.Query().Get("new"); done != "" {
 			top.Notice, top.Undo = offerNotice(done, r.URL.Query().Get("on"), f)
 		}
+		if r.URL.Query().Get("done") == "erase" {
+			top.Notice = h.removedNotice(ctx)
+		}
 		return newTitlesPage(st, kept.titles, top, f, h.now())
 	})
+}
+
+// removedNotice names the title that was just removed, which only the decisions still know.
+func (h *handler) removedNotice(ctx context.Context) string {
+	latest, err := h.source.Decisions(ctx, 50)
+	if err != nil {
+		h.log.Warn("could not read which title was removed", "err", err)
+	}
+	for _, d := range latest {
+		if d.Action == "delete" && !d.DryRun {
+			return "Removed " + d.Title + "."
+		}
+	}
+	return doneNotice("erase")
 }
 
 func newTitlesPage(st supervisor.Status, kept []supervisor.KeptTitle, top notices, f filter, now time.Time) titlesPage {

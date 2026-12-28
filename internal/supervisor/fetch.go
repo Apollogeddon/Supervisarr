@@ -482,6 +482,9 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 		// Nothing removes an old copy between a look at what the client has and the grab of it.
 		s.useLock.Lock()
 		defer s.useLock.Unlock()
+		if going, err := s.beingRemoved(ctx, t.Kind, t.ID); err != nil || going {
+			return cmp.Or(err, errRemoved)
+		}
 		if !s.dry(ctx) && s.torrentsOf(ctx) != nil && r.Protocol != "usenet" {
 			if had = s.before(ctx, r); r.Hash != "" {
 				if err := s.noteTorrent(ctx, r.Hash, had(r.Hash)); err != nil {

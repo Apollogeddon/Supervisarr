@@ -592,5 +592,9 @@ func (c *Client) ImportsFrom(ctx context.Context, hash string) ([]Import, error)
 
 func idQuery(name string, id int) url.Values { return url.Values{name: {strconv.Itoa(id)}} }
 
-// keepFiles is how a title is removed: its files are the user's to delete.
-var keepFiles = url.Values{"deleteFiles": {"false"}, "addImportListExclusion": {"false"}}
+// keepFiles is how a title is removed: its files are the user's to delete. deleteFiles is for when the user
+// does just that. Neither keeps the title from being added again.
+var (
+	keepFiles   = url.Values{"deleteFiles": {"false"}, "addImportListExclusion": {"false"}}
+	deleteFiles = url.Values{"deleteFiles": {"true"}, "addImportListExclusion": {"false"}}
+)

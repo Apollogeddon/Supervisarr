@@ -96,6 +96,11 @@ func (r *Radarr) RemoveMovie(ctx context.Context, id int) error {
 	return r.do(ctx, callTimeout, http.MethodDelete, "movie/"+strconv.Itoa(id), keepFiles, nil, nil)
 }
 
+// DeleteMovie removes a movie along with its folder.
+func (r *Radarr) DeleteMovie(ctx context.Context, id int) error {
+	return r.do(ctx, callTimeout, http.MethodDelete, "movie/"+strconv.Itoa(id), deleteFiles, nil, nil)
+}
+
 // Move changes where a movie goes, without p's tag and with its profile if it has one.
 func (r *Radarr) Move(ctx context.Context, id int, p Placement, files bool) error {
 	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, p.edit("movieIds", id, files), nil)

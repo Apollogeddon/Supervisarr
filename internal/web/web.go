@@ -81,6 +81,7 @@ type Source interface {
 	RemoveDownload(ctx context.Context, kind, hash string, never bool) error
 	SetWants(ctx context.Context, id int, seasons []int, fresh bool) error
 	StopFollowing(ctx context.Context, kind string, id int) error
+	Remove(ctx context.Context, kind string, id int) error
 	KeptTitles(ctx context.Context) ([]supervisor.KeptTitle, error)
 	Pages(ctx context.Context) []supervisor.Page
 	Offer(ctx context.Context, term string) (supervisor.Offers, error)
@@ -138,6 +139,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(oneOf(source.StartFrom), "start")))
 	mux.HandleFunc("POST /seasons", h.guard.protect(h.act(chosenSeasons(source.SetWants), "seasons")))
 	mux.HandleFunc("POST /unfollow", h.guard.protect(h.act(whole(source.StopFollowing), "unfollow")))
+	mux.HandleFunc("POST /remove", h.guard.protect(h.act(whole(source.Remove), "erase")))
 	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
@@ -280,6 +282,20 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case errors.Is(err, supervisor.ErrNowhereToKeep):
 			refuse(http.StatusConflict, nowhereToKeep)
 			return
+		case errors.Is(err, supervisor.ErrNoPlex):
+			h.log.Error("could not take a title off the watchlist", "err", err)
+			refuse(http.StatusBadGateway, noPlex)
+			return
+		case errors.Is(err, supervisor.ErrSharedFolder):
+			refuse(http.StatusConflict, sharedFolder)
+			return
+		case name == "erase" && errors.Is(err, supervisor.ErrDryRun):
+			refuse(http.StatusConflict, failure{What: "This is a dry run", Instead: "Nothing was removed."})
+			return
+		case errors.Is(err, supervisor.ErrRemovingLater):
+			h.wake()
+			http.Redirect(w, r, path, http.StatusSeeOther) // which says so
+			return
 		case err != nil:
 			h.log.Error("could not do what the page asked", "action", name, "err", err)
 			refuse(http.StatusBadGateway, noAnswer(appOf(r.PostFormValue("kind"))))
@@ -292,6 +308,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			page, query = "/titles", readFilter(r.PostFormValue("filter")).query()
 		case "title":
 			page = titlePath(r.PostFormValue("kind"), id)
+		}
+		if name == "erase" {
+			page = "/titles" // as its own is gone
 		}
 		query.Set("done", name)
 		http.Redirect(w, r, page+"?"+query.Encode(), http.StatusSeeOther)
@@ -408,6 +427,8 @@ func doneNotice(done string) string {
 		return "Saved. Sonarr now gets the seasons you picked."
 	case "unfollow":
 		return "Stopped following it. What you have stays, and putting it on your watchlist again follows it again."
+	case "erase":
+		return "Removed."
 	case "remove":
 		return "Removed the download."
 	case "again":

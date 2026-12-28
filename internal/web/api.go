@@ -54,6 +54,7 @@ type APISource interface {
 	LookUp(ctx context.Context, kind string, tmdb int) (supervisor.Found, error)
 	Request(ctx context.Context, kind string, tmdb int) (supervisor.Found, error)
 	SearchNow(ctx context.Context, kind string, id int) error
+	Unrequest(ctx context.Context, kind string, known int) error
 }
 
 // maxBody is ample for the settings of a webhook, the largest thing that is sent.
@@ -90,6 +91,8 @@ func newAPI(a *api, key string) http.Handler {
 		"GET /request/count":            a.counts(func(r requestCount, _ issueCount) any { return r }),
 		"GET /request/{id}":             a.oneRequest,
 		"POST /request/{id}/retry":      a.retry,
+		"DELETE /request/{id}":          a.unrequest("Request not found."),
+		"DELETE /media/{id}":            a.unrequest("Media not found."),
 		"GET /issue":                    a.listIssues,
 		"GET /issue/count":              a.counts(func(_ requestCount, i issueCount) any { return i }),
 		"GET /issue/{id}":               a.oneIssue,

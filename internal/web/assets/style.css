@@ -488,6 +488,10 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .modal-close { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin: -0.5rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); cursor: pointer; }
 .modal-close:hover { background: var(--surface-2); color: var(--text); }
 .modal form { display: grid; gap: 0.6rem; }
+.goes { display: grid; gap: 0.75rem; margin: 0 0 1.1rem; padding: 0; list-style: none; }
+.goes li { display: flex; gap: 0.7rem; align-items: center; }
+.goes svg { flex: none; color: var(--text-3); }
+.modal form.choice { display: flex; justify-content: flex-end; }
 .modal form .space { margin-block: 0.4rem; }
 .modal .facts { display: flex; gap: 0.75rem 1.25rem; }
 .modal .meter { height: 8px; margin: 0 0 0.8rem; }

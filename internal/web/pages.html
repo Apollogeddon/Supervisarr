@@ -408,7 +408,20 @@
 <dl class="facts">{{range .}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl></details>{{end}}
 <details class="more" data-key="history"><summary>What happened</summary>
 {{if .Events}}{{template "events" .Events}}{{else}}<p class="quiet">Nothing in the last 90 days.</p>{{end}}</details>
+{{with .Erase}}<div class="title-actions erase">{{template "erase" .}}</div>{{end}}
 {{template "bottom" "Titles"}}{{end}}
+
+{{define "erase"}}<button type="button" class="btn btn-danger" aria-haspopup="dialog" data-opens="erase">{{icon "trash-2"}}Remove</button>
+<dialog class="modal" id="erase" aria-labelledby="erase-title" aria-describedby="erase-what"><div class="modal-body">
+<header><h2 id="erase-title">Remove {{.Title}}?</h2></header>
+<div id="erase-what"><ul class="goes">
+<li>{{icon "hard-drive"}}{{.Files}}</li>
+<li>{{icon "download"}}Downloads nothing else uses</li>
+<li>{{icon "bookmark"}}Your watchlist entry</li></ul>
+<p>This can't be undone.</p></div>
+<form method="post" action="/remove" class="choice"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<button type="button" class="btn btn-secondary modal-close-too" autofocus>Cancel</button><button class="btn btn-danger">Remove</button></form>
+</div></dialog>{{end}}
 
 {{define "swap"}}<div class="offer" data-title="{{.Title}}"{{if .Looking}} data-looking{{end}}>
 {{if .Looking}}<div class="wait"><progress class="meter"{{if gt .Of 1}} value="{{.Done}}" max="{{.Of}}"{{end}} aria-label="Searching"></progress><p class="says">{{.Wait}}</p><p>You can close this and come back.</p></div>

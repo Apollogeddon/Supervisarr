@@ -809,8 +809,9 @@ func (m *mover) dropOld(ctx context.Context, hash string) (done bool, err error)
 type leftover struct {
 	kind, title string
 	hash, name  string
-	past        arr.Past // of the title, if its app looks after it
-	key         string   // what the packs of the title are kept under
+	past        arr.Past  // of the title, if its app looks after it
+	key         string    // what the packs of the title are kept under
+	brought     time.Time // when it was added, for a title whose app has forgotten it
 }
 
 // dropUnused removes a torrent if supervisarr brought it and nothing uses it. mayUse has the last word on
@@ -826,6 +827,12 @@ func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(o
 	defer s.useLock.Unlock()
 	hash := old.hash
 	ours, err := s.broughtAt(ctx, old.past, hash)
+	if err == nil && ours.IsZero() && isTheirs(ctx) {
+		var had time.Time
+		if had, err = s.store.LastSearch(ctx, s.hadKey(ctx, hash)); had.IsZero() {
+			ours = old.brought
+		}
+	}
 	if err != nil || ours.IsZero() {
 		return err == nil, err
 	}

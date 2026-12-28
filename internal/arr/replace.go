@@ -235,6 +235,17 @@ func (p Past) GrabbedAs(release string, since time.Time) string {
 	return grabbedAs(slices.DeleteFunc(slices.Clone(p.records), func(h historyRecord) bool { return h.Date.Before(since) }), release)
 }
 
+// Downloads returns the downloads that the app grabbed or imported from, with the name of the release.
+func (p Past) Downloads() map[string]string {
+	out := map[string]string{}
+	for _, h := range p.records {
+		if hash := strings.ToLower(h.Hash); hash != "" && (h.EventType == "grabbed" || out[hash] == "") {
+			out[hash] = h.Source
+		}
+	}
+	return out
+}
+
 // GrabbedAt returns when the app last grabbed a download, or the zero time when it didn't.
 func (p Past) GrabbedAt(hash string) time.Time {
 	var out time.Time

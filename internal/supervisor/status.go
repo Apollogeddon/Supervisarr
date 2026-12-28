@@ -96,6 +96,7 @@ type TitleStatus struct {
 	NoIndexer bool
 	Added     time.Time
 	About     arr.Details
+	OnDisk    int64 // what its files take, as its app sees them
 }
 
 // Upcoming is the next movie release or episode. Season and Episode are 0 for a movie.
@@ -206,19 +207,20 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 // Details is everything about one title.
 type Details struct {
 	TitleStatus
-	DryRun  bool
-	Kept    bool             // Radarr or Sonarr has it for good, and supervisarr leaves it alone
-	Streams bool             // whether files are streams, which stay behind when the title is kept
-	Room    Room             // what keeping it takes
-	Took    time.Duration    // until it could first be watched, or 0 if that wasn't recorded
-	History []store.Decision // newest first
-	Swap    *SwapState       // nil without a swap
-	Size    int64            // of the files of a title that is kept
-	Idle    bool             // its app doesn't look for it
-	Waiting []Waiting        // its downloads that are on their way, or can't be imported
-	Missing int              // how much of a title that is kept getting it again would look for
-	Follow  *store.Follow    // nil when it isn't followed for being on the watchlist
-	Wants   *Wants           // what Sonarr is to have of a show that it looks after
+	DryRun   bool
+	Kept     bool             // Radarr or Sonarr has it for good, and supervisarr leaves it alone
+	Streams  bool             // whether files are streams, which stay behind when the title is kept
+	Room     Room             // what keeping it takes
+	Took     time.Duration    // until it could first be watched, or 0 if that wasn't recorded
+	History  []store.Decision // newest first
+	Swap     *SwapState       // nil without a swap
+	Size     int64            // of the files of a title that is kept
+	Idle     bool             // its app doesn't look for it
+	Waiting  []Waiting        // its downloads that are on their way, or can't be imported
+	Missing  int              // how much of a title that is kept getting it again would look for
+	Follow   *store.Follow    // nil when it isn't followed for being on the watchlist
+	Removing bool             // the user removed it, and it goes at the next pass
+	Wants    *Wants           // what Sonarr is to have of a show that it looks after
 }
 
 // Details reads where one title is up to and what was done about it.
@@ -251,6 +253,9 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	}
 	out.TitleStatus = st.Titles[0]
 	ctx = s.forTitle(ctx, kind, out.About)
+	if out.Removing, err = s.beingRemoved(ctx, kind, id); err != nil {
+		return out, err
+	}
 	waits, err := s.store.Waits(ctx)
 	if err != nil {
 		return out, err
@@ -406,7 +411,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) (
 	var out []TitleStatus
 	for _, m := range movies {
 		ctx := s.forTitle(ctx, kindFilm, m.Details)
-		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, KeepsIn: s.keepsIn(kindFilm, m.Details), About: m.Details}
+		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, KeepsIn: s.keepsIn(kindFilm, m.Details), About: m.Details, OnDisk: m.Size}
 		switch {
 		case m.HasFile:
 			t.State, t.Quality, t.Arrived = Ready, m.File.Quality.Quality.Name, m.File.Added
@@ -480,7 +485,7 @@ func (s *Supervisor) showStatuses(ctx context.Context, why reasons, only int) ([
 }
 
 func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Queue) (TitleStatus, error) {
-	t := TitleStatus{Kind: kindShow, ID: sh.ID, Title: sh.Title, State: Unaired, Added: sh.Added, Since: sh.Added, KeepsIn: s.keepsIn(kindShow, sh.Details), About: sh.Details}
+	t := TitleStatus{Kind: kindShow, ID: sh.ID, Title: sh.Title, State: Unaired, Added: sh.Added, Since: sh.Added, KeepsIn: s.keepsIn(kindShow, sh.Details), About: sh.Details, OnDisk: sh.Statistics.Size}
 	episodes, err := s.sonarr.Episodes(ctx, sh.ID)
 	if err != nil {
 		return t, err

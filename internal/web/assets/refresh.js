@@ -97,7 +97,7 @@ main.addEventListener("click", (event) => {
     }
     return dialog.showModal();
   }
-  if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();
+  if (event.target.matches("dialog") || event.target.closest(".modal-close, .modal-close-too")) event.target.closest("dialog").close();
 });
 
 // Asks before a button does something. The answer sends the form as if nothing had come in between.
