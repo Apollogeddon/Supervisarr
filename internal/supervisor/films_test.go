@@ -48,7 +48,7 @@ func TestTakesFilmsFromACollection(t *testing.T) {
 	h.pass(t) // Radarr takes a moment, and isn't asked twice
 	equal(t, "writes", r.writes, []string{"POST command", "DELETE queue/5?blocklist=false&removeFromClient=false&skipRedownload=true"})
 	got, _ := json.Marshal(r.bodies[0]["files"])
-	if want := `[{"downloadId":"abc","movieId":1,"path":"/downloads/Films/One 2001.mkv","quality":{"quality":{"id":7,"name":""}}}]`; string(got) != want {
+	if want := `[{"downloadId":"ABC","movieId":1,"path":"/downloads/Films/One 2001.mkv","quality":{"quality":{"id":7,"name":""}}}]`; string(got) != want {
 		t.Errorf("imported %s\nwant     %s", got, want)
 	}
 

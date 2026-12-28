@@ -457,8 +457,8 @@ func TestGoesOnAfterARestartHalfway(t *testing.T) {
 				if len(d.grabs) == 1 {
 					d.arrives("new")
 				}
-				d.writing.Unlock()
 				d.clock = d.clock.Add(15 * time.Second)
+				d.writing.Unlock()
 			}
 			over := ctx.Err() == nil
 			cancel()
