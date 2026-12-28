@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.1](https://github.com/Apollogeddon/supervisarr/compare/v0.29.0...v0.29.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* compare everything again once the quality rules change ([#92](https://github.com/Apollogeddon/supervisarr/issues/92)) ([e3429df](https://github.com/Apollogeddon/supervisarr/commit/e3429dff75aa73c5e0c085cd3f24ceee4d35c9f1))
+
 ## [0.29.0](https://github.com/Apollogeddon/supervisarr/compare/v0.28.0...v0.29.0) (2026-12-28)
 
 
