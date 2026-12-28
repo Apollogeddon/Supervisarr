@@ -49,15 +49,20 @@ type Decision struct {
 	Reason string
 }
 
-// Open opens the database in dir, creating it if needed.
-func Open(ctx context.Context, dir string) (*Store, error) {
-	db, err := sql.Open("sqlite", filepath.Join(dir, "supervisarr.db")+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+// Open opens the database in dir, creating it if needed. A test can pass "synchronous(OFF)" to not wait for the disk.
+func Open(ctx context.Context, dir string, pragmas ...string) (*Store, error) {
+	file := filepath.Join(dir, "supervisarr.db") + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	for _, p := range pragmas {
+		file += "&_pragma=" + p
+	}
+	db, err := sql.Open("sqlite", file)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	// SQLite takes one writer at a time.
 	db.SetMaxOpenConns(1)
-	if _, err := db.ExecContext(ctx, schema); err != nil {
+	// Together, as each on its own waits for the disk.
+	if _, err := db.ExecContext(ctx, "BEGIN;"+schema+";COMMIT;"); err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare database in %s: %w", dir, err), db.Close())
 	}
 	if err := upgrade(ctx, db); err != nil {

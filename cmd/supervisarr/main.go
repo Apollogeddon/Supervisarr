@@ -32,6 +32,7 @@ func main() {
 	path := flag.String("config", "/config/supervisarr.yaml", "path of the config file")
 	once := flag.Bool("once", false, "run one pass, then exit")
 	check := flag.Bool("check", false, "check the config file without connecting to anything, then exit")
+	healthy := flag.Bool("healthcheck", false, "ask the supervisarr running on this host whether it's healthy, then exit")
 	showVersion := flag.Bool("version", false, "print the version, then exit")
 	flag.Parse()
 	if *showVersion {
@@ -44,6 +45,13 @@ func main() {
 			os.Exit(1)
 		}
 		_, _ = fmt.Fprintf(os.Stdout, "%s is valid. Secrets that aren't set here were not checked.\n", *path)
+		return
+	}
+	if *healthy {
+		if err := healthcheck(*path); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "unhealthy: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -104,7 +105,8 @@ func TestStaysSmall(t *testing.T) {
 		t.Fatalf("files %v, error %v", files, err)
 	}
 	for _, f := range files {
-		if info, err := f.Info(); err != nil || info.Size() > maxFile || info.Mode().Perm() != 0o600 {
+		// Windows has no such permissions, and always says 0666.
+		if info, err := f.Info(); err != nil || info.Size() > maxFile || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %d bytes, %v, error %v", f.Name(), info.Size(), info.Mode(), err)
 		}
 	}

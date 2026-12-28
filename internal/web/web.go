@@ -148,7 +148,7 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 		setCookie(w, r, "")
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 	})
-	mux.Handle("GET /assets/", http.FileServerFS(assets))
+	mux.HandleFunc("GET /assets/", serveAsset)
 	// Browsers send the cookie along with some requests that other sites make.
 	return secure(http.NewCrossOriginProtection().Handler(mux))
 }
@@ -451,4 +451,13 @@ func plural(n int, noun string) string {
 		noun += "s"
 	}
 	return fmt.Sprintf("%d %s", n, noun)
+}
+
+// serveAsset names the type of a script itself, as on Windows other programs can change what .js is, and a browser won't
+// run one that's called something else.
+func serveAsset(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, ".js") {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	}
+	http.FileServerFS(assets).ServeHTTP(w, r)
 }

@@ -428,6 +428,8 @@ func TestRealApps(t *testing.T) {
 				t.Skipf("the metadata service can't be reached (status %d)", code)
 			}
 		}
+		// The gap between searches, which the tests before this one keep to, would take five minutes here.
+		r.eager = true
 		s, _ := r.supervisor(t, true, config.Stream)
 		for term, want := range map[string]func(supervisor.Found) bool{
 			"Fight Club":      func(f supervisor.Found) bool { return f.TMDB == 550 && f.TMDBImage("poster") != "" },

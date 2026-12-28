@@ -54,11 +54,11 @@ tasks:
     cmds:
       - '{{.GOTESTSUM}} --junitfile junit-report.xml -- -timeout=20m -coverprofile=coverage.out -covermode=atomic ./...'
   test:integration:
-    desc: Run supervisarr against real Radarr and Sonarr servers (Linux on x86-64)
+    desc: Run supervisarr against real Radarr and Sonarr servers (Linux on x86-64); -- -run or -skip with a pattern picks tests
     env:
       SUPERVISARR_INTEGRATION: "1"
     cmds:
-      - go test -count=1 -timeout 20m -v ./internal/integration
+      - go test -count=1 -timeout 20m -v {{.CLI_ARGS}} ./internal/integration
   test:clients:
     desc: Run the Seerr API against the client library that Home Assistant uses, which this installs into bin/clients (needs Python 3.13 or later)
     env:

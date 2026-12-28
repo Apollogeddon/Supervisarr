@@ -116,7 +116,10 @@ func unpack(data []byte, dir string) error {
 	}
 }
 
-type app struct{ name, url, data string }
+type app struct {
+	name, url, data string
+	refused         []byte // what it said to the last request that it turned down
+}
 
 // startApps starts Radarr and Sonarr, side by side as each takes a while.
 func startApps(t *testing.T) (radarr, sonarr *app) {
@@ -198,6 +201,9 @@ func (a *app) request(method, path string, in, out any) (int, error) {
 	if out != nil && res.StatusCode < 300 {
 		return res.StatusCode, json.NewDecoder(res.Body).Decode(out)
 	}
+	if res.StatusCode >= 300 {
+		a.refused, _ = io.ReadAll(io.LimitReader(res.Body, 2000))
+	}
 	return res.StatusCode, nil
 }
 
@@ -206,6 +212,9 @@ func (a *app) call(t *testing.T, method, path string, in, out any) int {
 	code, err := a.request(method, path, in, out)
 	if err != nil {
 		t.Fatalf("%s: %s %s: %v", a.name, method, path, err)
+	}
+	if code >= 300 {
+		t.Logf("%s: %s %s: status %d: %s", a.name, method, path, code, a.refused)
 	}
 	return code
 }

@@ -23,6 +23,28 @@ concurrency:
 permissions: {}
 
 jobs:
+  # Whether a pull request changes more than the docs. When it can't tell, everything runs.
+  changes:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the merge commit and main, its first parent
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        run: |
+          files=$(git diff --name-only HEAD^1 HEAD)
+          printf '%s\n' "$files"
+          if grep -qvE '^(docs/|[^/]*\.md$)' <<< "$files"; then code=true; else code=false; fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   # release-please, on main; a GitHub App's token, when one is set, lets its release pull request run the checks
   version:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'schedule' }}
@@ -37,20 +59,39 @@ jobs:
 
   # a pull request's checks, and on main a release's, before it ships
   service:
-    needs: version
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.version.outputs.new_release_published == 'true') }}
+    needs: [version, changes]
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.changes.outputs.code != 'false') || needs.version.outputs.new_release_published == 'true') }}
     uses: apollogeddon/forgego/.github/workflows/service.yml@main
+    with:
+      setup_script: .github/setup.sh
+      # without cgo, as the binaries are released; macOS only for a release, as its runners are slow to start
+      test_windows: '{"runs_on": "windows-latest", "env": {"CGO_ENABLED": "0"}}'
+      test_macos: >-
+        ${{ needs.version.outputs.new_release_published == 'true' && '{"runs_on": "macos-latest", "env": {"CGO_ENABLED": "0"}}' || '' }}
     permissions:
       contents: read
       pull-requests: write
 
   # supervisarr against real Radarr and Sonarr servers, which the service pipeline's tests only fake
   integration:
-    if: ${{ github.event_name == 'pull_request' }}
+    name: integration (${{ matrix.name }})
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      # the slowest tests by name; the rest skips just those, so a new or renamed test always runs
+      matrix:
+        include:
+          - name: swaps
+            tests: -run '^TestSwapsInRealApps$'
+          - name: passes
+            tests: -run '^(TestRealApps|TestReadsHealthOfRealApps|TestFixesDownloadsInRealSonarr)$'
+          - name: rest
+            tests: -skip '^(TestSwapsInRealApps|TestRealApps|TestReadsHealthOfRealApps|TestFixesDownloadsInRealSonarr)$'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,11 +99,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go tool -modfile=.forgego/task/go.mod task test:integration
+      - run: go tool -modfile=.forgego/task/go.mod task test:integration -- ${{ matrix.tests }}
 
   # the Seerr API against the client library that Home Assistant uses
   clients:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -79,12 +121,24 @@ jobs:
           python-version: '3.13'
       - run: go tool -modfile=.forgego/task/go.mod task test:clients
 
-  docker:
-    needs: [version, service]
-    if: ${{ !cancelled() && needs.service.result == 'success' }}
+  # a pull request's image, only built, beside the other checks
+  image:
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
     uses: apollogeddon/forgego/.github/workflows/docker.yml@main
     with:
-      push: ${{ needs.version.outputs.new_release_published == 'true' }}
+      push: false
+    permissions:
+      contents: read
+      packages: write
+
+  # a release's, pushed once the checks have passed
+  docker:
+    needs: [version, service]
+    if: ${{ !cancelled() && needs.service.result == 'success' && needs.version.outputs.new_release_published == 'true' }}
+    uses: apollogeddon/forgego/.github/workflows/docker.yml@main
+    with:
+      push: true
       version: ${{ needs.version.outputs.version }}
     permissions:
       contents: read
@@ -105,12 +159,13 @@ jobs:
 
   # the site in docs/, a module of its own: checked and built on every change, and deployed to GitHub Pages from main
   website:
-    if: ${{ github.event_name != 'schedule' }}
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
     uses: apollogeddon/forgego/.github/workflows/website.yml@main
     with:
       working_directory: docs
-      # the service's scan already checks the repository for secrets
-      enable_secrets: false
+      # the service's scan checks the whole repository for secrets, but doesn't run when only the docs change
+      enable_secrets: ${{ github.event_name == 'pull_request' && needs.changes.outputs.code == 'false' }}
       artifact_name: pages-dist
     permissions:
       contents: read
@@ -118,7 +173,7 @@ jobs:
 
   pages:
     needs: website
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.website.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     uses: apollogeddon/forgego/.github/workflows/pages.yml@main
     with:
       artifact_name: pages-dist
@@ -153,13 +208,27 @@ jobs:
       contents: write
       pull-requests: write
 
+  # every check in one, for main's branch protection to require
+  passed:
+    needs: [changes, service, image, integration, clients, website]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$RESULTS"
+
   # Dependabot's pull requests: a review request, and a squash merge when the checks passed
   merge:
-    needs: [service, docker, integration, clients, website]
+    needs: passed
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
     uses: apollogeddon/forgego/.github/workflows/merge.yml@main
     with:
-      checks_passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+      checks_passed: ${{ needs.passed.result == 'success' }}
     permissions:
       contents: write
       pull-requests: write

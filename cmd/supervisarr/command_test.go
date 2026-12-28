@@ -6,7 +6,9 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,6 +83,48 @@ func TestChecksAConfigFile(t *testing.T) {
 	out, errs, code := command(t, "-check", "-config", bad)
 	if code != 1 || out != "" || !strings.Contains(errs, bad+" has mistakes") {
 		t.Errorf("exit code %d, said %q and %q", code, out, errs)
+	}
+}
+
+func TestHealthcheckAsksTheOneThatRuns(t *testing.T) {
+	config, _, listen, _, _ := setup(t)
+	if err := healthcheck(config); err == nil {
+		t.Error("healthy with nothing running")
+	}
+	code := http.StatusOK
+	l, err := net.Listen("tcp", listen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(code)
+	}))
+	_ = srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	defer srv.Close()
+	if err := healthcheck(config); err != nil {
+		t.Error(err)
+	}
+	// one that listens on every address
+	text, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(listen)
+	if err := os.WriteFile(config, bytes.Replace(text, []byte(listen), []byte(":"+port), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := healthcheck(config); err != nil {
+		t.Error(err)
+	}
+	code = http.StatusServiceUnavailable
+	if err := healthcheck(config); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Errorf("unhealthy one: %v", err)
 	}
 }
 

@@ -207,9 +207,17 @@ func partOf(hash string, ids ...int) store.Part {
 }
 
 // goOn lets some time go by, with a step now and then.
+// goOn looks as often as supervisarr does for ten minutes, and then every five: what is left by then only
+// waits for hours to go by, and days of it at 15 seconds each took minutes.
 func (l *living) goOn(d time.Duration) {
-	for end := l.clock.Add(d); l.clock.Before(end); l.clock = l.clock.Add(15 * time.Second) {
+	start := l.clock
+	for end := start.Add(d); l.clock.Before(end); {
 		l.Swaps(context.Background())
+		step := 15 * time.Second
+		if l.clock.Sub(start) >= 10*time.Minute {
+			step = min(5*time.Minute, end.Sub(l.clock))
+		}
+		l.clock = l.clock.Add(step)
 	}
 }
 
@@ -309,6 +317,7 @@ func TestKeepsTheOldCopyWhenTheNewOneFails(t *testing.T) {
 		}, "no progress"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			l := newLiving(t, true, true, map[int]string{0: "old"})
 			l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
 			l.sends("new", 0.5, []int{0}, "new/new.mkv")
