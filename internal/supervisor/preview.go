@@ -110,7 +110,7 @@ func (s *Supervisor) Result(ctx context.Context, kind string, tmdb int) (Result,
 		var p Preview
 		p, err = s.preview(ctx, feed.Key{Kind: kind, ID: id})
 		out.Seasons, out.On = p.Seasons, p.On
-		out.Overview, out.Score = cmp.Or(out.Overview, p.Overview), cmp.Or(out.Score, p.Score)
+		out.Overview, out.Score = cmp.Or(out.Overview, p.Overview), cmp.Or(p.Score, out.Score)
 	}
 	if err != nil && !errors.Is(err, ErrNotOnPlex) {
 		s.log.Warn("could not read the episodes of a show from Plex", "title", f.Title, "err", err)
@@ -208,7 +208,7 @@ func (s *Supervisor) preview(ctx context.Context, key feed.Key) (Preview, error)
 		}
 	}
 	return Preview{
-		Overview: a.Summary, Genres: sameNames(a.GenreNames()), Score: a.AnyScore(), Certification: a.Certification,
+		Overview: a.Summary, Genres: sameNames(a.GenreNames()), Score: a.AnyScore(), Certification: a.Suits(),
 		Runtime: int(time.Duration(a.Duration) * time.Millisecond / time.Minute), Seasons: seasonsOf(episodes, s.now()), On: key.ID,
 	}, nil
 }

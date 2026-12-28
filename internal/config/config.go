@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,6 +118,8 @@ type Torrent struct {
 	URL      string `yaml:"url"`
 	Username string `yaml:"username"`
 	Password string `yaml:"password"`
+	// SaveFolder is where the client saves the copy of a stream that is kept, or "" to download another.
+	SaveFolder string `yaml:"save_folder"`
 }
 
 // Enabled reports whether the server is in use.
@@ -270,6 +273,7 @@ func (c Config) validate() error {
 		"web.api_key is under the minimum of %d characters", minAPIKey)
 	check(c.Torrent.URL == "" || isServer(c.Torrent.URL), "torrent.url is not an address such as http://qbittorrent:8080")
 	check(c.Torrent.URL != "" || c.Torrent == Torrent{}, "torrent needs a url")
+	check(c.Torrent.SaveFolder == "" || path.IsAbs(c.Torrent.SaveFolder), "torrent.save_folder is not a full path such as /media/saved")
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")

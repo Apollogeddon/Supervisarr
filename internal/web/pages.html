@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{.}} · supervisarr</title>
-<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/icon-180.png">
-<link rel="manifest" href="/assets/manifest.json">
-<link rel="stylesheet" href="/assets/style.css">
-{{if ne . "Log in"}}<script src="/assets/refresh.js" defer></script>
-{{end}}{{if eq . "Logs"}}<script src="/assets/logs.js" defer></script>
+<link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{asset "icon-180.png"}}">
+<link rel="manifest" href="{{asset "manifest.json"}}">
+<link rel="stylesheet" href="{{asset "style.css"}}">
+{{if ne . "Log in"}}<script src="{{asset "refresh.js"}}" defer></script>
+{{end}}{{if eq . "Logs"}}<script src="{{asset "logs.js"}}" defer></script>
 {{end}}</head>{{end}}
 
 {{define "brand"}}<span class="brand-mark">{{icon "clipboard-check"}}</span> supervisarr{{end}}
@@ -185,7 +185,7 @@
 <header class="section-top"><h2>{{.Name}} <span class="count">{{.Titles}}</span></h2>{{with .All}}<a href="{{.}}">See all</a>{{end}}</header>
 <ul class="shelf six">
 {{range .List}}<li>
-{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span></div>{{else}}{{template "poster" .}}{{end}}
+{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span>{{with .Key}}<img src="/plex/poster/{{.}}" alt="" loading="lazy">{{end}}</div>{{else}}{{template "poster" .}}{{end}}
 <h3 class="poster-name">{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</h3>
 {{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}
 <p class="status {{.Tone}}">{{.Says}}</p>
@@ -201,7 +201,7 @@
 <div>{{range .Sorts}}<a class="btn" href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
 {{end}}</div></details>{{end}}</header>
 {{if .Grid}}<ul class="grid">
-{{range .Grid}}{{with .Heading}}<li class="group"><h3>{{.}}</h3></li>{{end}}<li>{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span></div>{{else}}{{template "poster" .}}{{end}}<p class="poster-name">{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</p>{{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Mark}}<span class="corner {{.Tone}}" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Rated}}<span class="rated"><span class="sr-only">Score </span>{{.}}</span>{{end}}</li>
+{{range .Grid}}{{with .Heading}}<li class="group"><h3>{{.}}</h3></li>{{end}}<li>{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span>{{with .Key}}<img src="/plex/poster/{{.}}" alt="" loading="lazy">{{end}}</div>{{else}}{{template "poster" .}}{{end}}<p class="poster-name">{{if .NoPage}}{{.Title}}{{else}}<a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a>{{end}}</p>{{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Mark}}<span class="corner {{.Tone}}" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Rated}}<span class="rated"><span class="sr-only">Score </span>{{.}}</span>{{end}}</li>
 {{end}}</ul>
 {{with .More}}<p class="see-all"><a class="btn btn-secondary" data-more href="{{.}}">Show more</a></p>{{end}}
 {{else}}<p class="quiet">No titles match.{{if .Chips}} <a href="{{.Filter.Clear}}">Clear the filters</a>{{end}}</p>{{end}}
@@ -346,7 +346,7 @@
 <ol class="journey" aria-label="Where it is">{{range .Journey}}<li class="{{.Mark}}"{{if .Current}} aria-current="step"{{end}}><i>{{icon .Icon}}</i><b>{{.Name}}</b><span class="sr-only">: {{.Spoken}}</span>{{with .Says}} <small>{{.}}</small>{{end}}</li>
 {{end}}</ol>
 {{with .OffWhy}}<p class="status tone-warn">{{.}}</p>{{end}}{{with .Note}}<p class="status tone-wait">{{.}}</p>{{end}}
-{{if and .Known (not .Swap) (or .Turning (not .IsKept))}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}
+{{if and .Known (not .Swap) (or .Turning (not .IsKept))}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="{{if .Saving}}Saved{{else}}Downloaded{{end}}"></progress>{{end}}
 {{with .Swap}}{{with .Text}}<p class="status {{$.Swap.Tone}}">{{.}}</p>{{end}}{{if .Known}}<progress class="meter" value="{{.Percent}}" max="100" aria-label="Downloaded"></progress>{{end}}{{with .Rows}}<ul class="swapping" aria-label="The swap">{{range .}}<li><span>{{.Name}}</span><span class="status {{.Tone}}">{{.Text}}</span></li>{{end}}</ul>{{end}}{{end}}
 {{with .Doing}}<p class="status tone-wait">{{.}}</p>{{end}}
 {{if or .Main .Erase}}<div class="title-actions">
@@ -430,7 +430,7 @@
 <dialog class="modal" id="keep" aria-labelledby="keep-title"><div class="modal-body">
 <header><h2 id="keep-title">Keep {{.Title}}?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <form method="post" action="/keep"><input type="hidden" name="from" value="titles"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-<p>{{if .Seasons}}Downloads every episode to {{.KeepsIn}} for good, and new ones as they air.{{else}}Downloads it to {{.KeepsIn}} for good.{{end}}{{if .Streams}} The stream stays until you delete it in Plex.{{end}}</p>
+<p>{{if and .Saves .Seasons}}Saves what you have to {{.KeepsIn}} for good, and downloads the rest.{{else if .Saves}}Saves your copy to {{.KeepsIn}} for good, or downloads a better one.{{else if .Seasons}}Downloads every episode to {{.KeepsIn}} for good, and new ones as they air.{{else}}Downloads it to {{.KeepsIn}} for good.{{end}}{{if .Streams}} The stream stays until you delete it in Plex.{{end}}</p>
 {{template "space" .Space}}
 <button class="btn btn-primary">Keep it</button></form></div></dialog>
 {{else if eq .Do "missing"}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn {{.Colour}}"{{with asks "missing" .Title (not .Seasons)}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "search"}}{{.Missing}}</button></form>

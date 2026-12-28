@@ -27,9 +27,23 @@ func TestKeepIsAToggle(t *testing.T) {
 		change    func(*supervisor.Details)
 		want, not []string
 	}{
-		"kept":             {nil, []string{pressed, "Stream Film instead?", "Frees 21 GB", "then deletes your copy"}, []string{open, "Freeing space"}},
-		"other client":     {func(d *supervisor.Details) { d.Frees = false }, []string{pressed, "stays until you remove it yourself"}, []string{"Frees"}},
-		"nothing yet":      {func(d *supervisor.Details) { d.Keeping = true }, []string{pressed, "The stream stays", "Stops its download"}, []string{"deletes the copy"}},
+		"kept":         {nil, []string{pressed, "Stream Film instead?", "Frees 21 GB", "then deletes your copy"}, []string{open, "Freeing space"}},
+		"other client": {func(d *supervisor.Details) { d.Frees = false }, []string{pressed, "stays until you remove it yourself"}, []string{"Frees"}},
+		"nothing yet":  {func(d *supervisor.Details) { d.Keeping = true }, []string{pressed, "The stream stays", "Stops its download"}, []string{"deletes the copy"}},
+		"saving": {
+			func(d *supervisor.Details) {
+				d.Keeping, d.Saving = true, &supervisor.Saving{Known: true, Percent: 42}
+				d.Kept = false
+			},
+			[]string{pressed, "Stops saving your copy", "Saving your copy</b><span class=\"sr-only\">: now", `value="42" max="100" aria-label="Saved"`},
+			[]string{"Stops its download", `data-opens="swap"`},
+		},
+		"adding":    {func(d *supervisor.Details) { d.Keeping, d.Saving = true, &supervisor.Saving{Adding: true} }, []string{"Adding it to your library</b><span class=\"sr-only\">: now"}, []string{pressed, open}},
+		"not saved": {func(d *supervisor.Details) { d.Keeping, d.Saving = true, &supervisor.Saving{Why: "Not good enough."} }, []string{pressed, "Stops its download", "Not good enough."}, []string{"Saving your copy"}},
+		"no room": {func(d *supervisor.Details) {
+			d.Kept, d.KeepsIn, d.Saving = false, "Films", &supervisor.Saving{Why: "Too full.", Stopped: true}
+		}, []string{`data-opens="keep"`, "Too full."}, []string{"Saving your copy", pressed}},
+		"could be saved":   {func(d *supervisor.Details) { d.Kept, d.Saves, d.KeepsIn = false, true, "Films" }, []string{"Saves your copy to Films for good, or downloads a better one. The stream stays"}, []string{"Downloads it"}},
 		"in download mode": {func(d *supervisor.Details) { d.Streams = false }, nil, []string{"keep-off"}},
 		"not live":         {func(d *supervisor.Details) { d.NotLive = true }, nil, []string{"keep-off"}},
 		"finding":          {at(supervisor.Off{Step: supervisor.OffFinding}), []string{open, `data-asks="Keep Film?"`, "Finding a stream</b><span class=\"sr-only\">: now"}, []string{pressed, `data-opens="swap"`}},

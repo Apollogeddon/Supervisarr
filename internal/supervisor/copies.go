@@ -22,7 +22,9 @@ type held struct {
 	channels    float64
 	quality     arr.Quality
 	languages   []byte
-	nameless    bool // the app doesn't know which release it is
+	group       string
+	formats     []int // the IDs of its custom formats
+	nameless    bool  // the app doesn't know which release it is
 }
 
 // copies is what there is of a title.
@@ -35,6 +37,7 @@ type copies struct {
 	episodes map[int]arr.Episode // all there are of a show, by ID
 	theirs   bool                // its app looks after it
 	folder   string
+	profile  int
 }
 
 // of returns the copy of an episode, or of a film with 0.
@@ -59,7 +62,11 @@ func (s *Supervisor) copiesOf(ctx context.Context, kind string, id int) (copies,
 
 func (h *held) is(f arr.HeldFile, w arr.Weights) {
 	h.weight, h.score, h.size, h.channels = w.Of(f.Quality), f.Score, f.Size, f.Media.Channels
-	h.quality, h.languages, h.nameless = f.Quality, f.Languages, f.Name == "" && f.Group == ""
+	h.quality, h.languages, h.group, h.nameless = f.Quality, f.Languages, f.Group, f.Name == "" && f.Group == ""
+	h.formats = nil
+	for _, one := range f.Formats {
+		h.formats = append(h.formats, one.ID)
+	}
 }
 
 func (s *Supervisor) filmCopies(ctx context.Context, id int) (copies, error) {
@@ -76,7 +83,7 @@ func (s *Supervisor) filmCopies(ctx context.Context, id int) (copies, error) {
 		return copies{}, ErrUnknownTitle
 	}
 	m := movies[i]
-	o := copies{Details: m.Details, kind: kindFilm, id: id, theirs: !managed(m.Tags, tag), folder: m.Path}
+	o := copies{Details: m.Details, kind: kindFilm, id: id, theirs: !managed(m.Tags, tag), folder: m.Path, profile: m.Profile}
 	if o.past, err = s.radarr.Past(ctx, id); err != nil {
 		return o, err
 	}
@@ -125,7 +132,7 @@ func (s *Supervisor) showCopies(ctx context.Context, id int) (copies, error) {
 	if i < 0 {
 		return copies{}, ErrUnknownTitle
 	}
-	o := copies{Details: shows[i].Details, kind: kindShow, id: id, theirs: !managed(shows[i].Tags, tag), folder: shows[i].Path}
+	o := copies{Details: shows[i].Details, kind: kindShow, id: id, theirs: !managed(shows[i].Tags, tag), folder: shows[i].Path, profile: shows[i].Profile}
 	if o.past, err = s.sonarr.Past(ctx, id); err != nil {
 		return o, err
 	}

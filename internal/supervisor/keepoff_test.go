@@ -25,6 +25,8 @@ type disked struct {
 	last    int
 	film    bool
 	checks  func(deleted string)
+	about   obj // more about every file, as its app has it
+	size    int // of what it imports
 }
 
 type onFile struct {
@@ -102,10 +104,14 @@ func newDisked(t *testing.T, film, apart bool, episodes map[int]string, change f
 		}
 		for p := range d.records {
 			if slices.ContainsFunc(d.disk[p].ids, func(id int) bool { return slices.Contains(has, id) }) {
+				if !strings.HasPrefix(p, d.folder()+"/") {
+					delete(d.records, p) // it only looks for the old file in the title's folder
+					continue
+				}
 				d.erase(p)
 			}
 		}
-		d.disk[path.Join(d.folder(), path.Base(fmt.Sprint(f["path"])))] = onFile{has, strings.ToLower(hash), 1}
+		d.disk[path.Join(d.folder(), path.Base(fmt.Sprint(f["path"])))] = onFile{has, strings.ToLower(hash), max(d.size, 1)}
 		d.scan()
 	}
 	clears := d.onClear
@@ -169,7 +175,7 @@ func (d *disked) list() {
 			d.records[p] = d.last
 		}
 		id := d.records[p]
-		d.files = append(d.files, obj{"id": id, "relativePath": strings.TrimPrefix(p, folder), "size": f.size, "dateAdded": d.clock.Format(time.RFC3339)})
+		d.files = append(d.files, with(obj{"id": id, "relativePath": strings.TrimPrefix(p, folder), "size": f.size, "dateAdded": d.clock.Format(time.RFC3339)}, d.about))
 		d.titles[0]["hasFile"], d.titles[0]["movieFile"] = true, obj{"id": id}
 		for _, e := range d.episodes {
 			if n, _ := e["id"].(int); slices.Contains(f.ids, n) {
@@ -451,8 +457,8 @@ func TestGoesOnAfterARestartHalfway(t *testing.T) {
 				if len(d.grabs) == 1 {
 					d.arrives("new")
 				}
-				d.writing.Unlock()
 				d.clock = d.clock.Add(15 * time.Second)
+				d.writing.Unlock()
 			}
 			over := ctx.Err() == nil
 			cancel()

@@ -388,7 +388,7 @@ func TestSaysWhenAnAppDoesntAnswer(t *testing.T) {
 			return err
 		}, tables: []string{"packs"}},
 		"the files of a new download": {ask: func(ctx context.Context, h *harness) error { _, err := h.newFiles(ctx, "abc"); return err }},
-		"fetching all of the packs":   {ask: func(ctx context.Context, h *harness) error { return h.wholeAgain(ctx, 2) }, tables: []string{"packs"}},
+		"fetching all of the packs":   {ask: func(ctx context.Context, h *harness) error { return h.wholeAgain(ctx, 2, nil) }, tables: []string{"packs"}},
 		"episodes from a pack": {ask: func(ctx context.Context, h *harness) error {
 			_, err := h.fromTorrent(ctx, arr.Series{ID: 1, Details: arr.Details{Title: "S"}}, storePack("s1", "/x"), map[int]string{1: "S S01E01", 2: "S S01E02", 3: "S S01E03"}, map[int]bool{1: true})
 			return err

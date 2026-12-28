@@ -58,7 +58,8 @@ type listed struct {
 	placed
 	Initials string
 	Fix      string // the page that deals with its download, or ""
-	NoPage   bool   // it has no page of its own, nor a poster
+	NoPage   bool   // it has no page of its own
+	Key      string // of its poster on the Plex server, when only that has it
 	Home     badge  // where its files are
 	Genres   []string
 	Score    float64
@@ -394,7 +395,7 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]
 	for _, t := range kept {
 		add(listed{
 			TitleStatus: supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added, Library: t.Library}, placed: placeOfKept(t, now),
-			Initials: initials(t.Title), NoPage: t.OnlyPlex, Home: home, Genres: t.Genres, Score: t.Score, Size: t.Size, in: inDownloads,
+			Initials: initials(t.Title), NoPage: t.OnlyPlex, Key: t.Key, Home: home, Genres: t.Genres, Score: t.Score, Size: t.Size, in: inDownloads,
 		}, t.Has)
 	}
 	out = slices.DeleteFunc(out, func(l listed) bool { return !f.named(l) })

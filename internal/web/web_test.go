@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,13 @@ func (f *fakeSource) GetAll(_ context.Context, kind string, id, season int) erro
 }
 
 func (f *fakeSource) SeenFilms(context.Context) map[int]time.Time { return f.seen }
+
+func (f *fakeSource) PlexPoster(_ context.Context, key string) ([]byte, error) {
+	if key != "5" {
+		return nil, supervisor.ErrUnknownTitle
+	}
+	return []byte("\x89PNG\r\n\x1a\n"), nil
+}
 
 func (f *fakeSource) Pages(context.Context) []supervisor.Page { return f.pages }
 
@@ -606,4 +614,33 @@ func (f *fakeSource) KeepFixing(_ context.Context, kind, hash string, pick super
 func (f *fakeSource) RemoveDownload(_ context.Context, kind, hash string, never bool) error {
 	f.calls = append(f.calls, fmt.Sprintf("remove %s %s %v", kind, hash, never))
 	return f.refuse
+}
+
+// Browsers keep an asset for a while, so its address has to change with it.
+func TestAsksForThisReleasesAssets(t *testing.T) {
+	_, page, _ := send(t, &fakeSource{}, get("/logs"))
+	found := regexp.MustCompile(`(?:href|src)="(/assets/[^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(found) < 4 {
+		t.Fatalf("found only %v", found)
+	}
+	for _, f := range found {
+		if !strings.HasSuffix(f[1], "?v="+assetsVersion) {
+			t.Errorf("%s has no version", f[1])
+		}
+		if res, _, _ := send(t, &fakeSource{}, get(f[1])); res.Code != http.StatusOK {
+			t.Errorf("%s is a %d", f[1], res.Code)
+		}
+	}
+}
+
+func TestShowsThePosterFromPlex(t *testing.T) {
+	for key, want := range map[string]string{"5": "image/png", "6": "image/gif"} {
+		if res, _, _ := send(t, &fakeSource{}, get("/plex/poster/"+key)); res.Code != http.StatusOK || res.Header().Get("Content-Type") != want {
+			t.Errorf("%s is a %d, %s", key, res.Code, res.Header().Get("Content-Type"))
+		}
+	}
+	f := &fakeSource{keptOnes: []supervisor.KeptTitle{{Kind: "movie", Title: "Home Film", State: supervisor.Ready, OnlyPlex: true, Key: "5"}}}
+	if _, body, _ := send(t, f, get("/titles?view=library")); !strings.Contains(body, `<img src="/plex/poster/5"`) {
+		t.Error("the page doesn't ask for it")
+	}
 }

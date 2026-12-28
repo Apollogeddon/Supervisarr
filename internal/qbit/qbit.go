@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +24,8 @@ var (
 	ErrNotFound = errors.New("the torrent client doesn't have it")
 	// ErrLogin means that the client turned the username or password down.
 	ErrLogin = errors.New("the torrent client turned the login down")
+	// ErrFolder means that the client can't save to a folder, or not at all.
+	ErrFolder = errors.New("the torrent client can't save there")
 )
 
 // Client is a torrent client.
@@ -90,6 +94,76 @@ func (c *Client) Hashes(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// Info is how a torrent is doing.
+type Info struct {
+	Hash     string  `json:"hash"`
+	V1       string  `json:"infohash_v1"`
+	State    string  `json:"state"`
+	SavePath string  `json:"save_path"`
+	Content  string  `json:"content_path"` // its folder, or its only file
+	Size     int64   `json:"size"`         // of the files that are wanted
+	Progress float64 `json:"progress"`
+}
+
+// Failed reports whether the client gave up on it.
+func (i Info) Failed() bool { return i.State == "error" || i.State == "missingFiles" }
+
+// In reports whether the torrent's files are in a folder, and stay there. Those that aren't complete yet are too.
+func (i Info) In(folder string) bool {
+	busy := i.State == "moving" || i.State == "allocating" || strings.HasPrefix(i.State, "checking")
+	return !busy && !i.Failed() && path.Clean(i.SavePath) == path.Clean(folder)
+}
+
+// Infos is how all of the torrents are doing.
+type Infos []Info
+
+// Of returns one by either of its hashes.
+func (all Infos) Of(hash string) (Info, bool) {
+	i := slices.IndexFunc(all, func(t Info) bool {
+		return hash != "" && (strings.EqualFold(t.Hash, hash) || strings.EqualFold(t.V1, hash))
+	})
+	if i < 0 {
+		return Info{}, false
+	}
+	return all[i], true
+}
+
+// All returns how all of the torrents are doing.
+func (c *Client) All(ctx context.Context) (Infos, error) {
+	b, err := c.call(ctx, http.MethodGet, "torrents/info", nil)
+	if err != nil {
+		return nil, err
+	}
+	var all Infos
+	if err := json.Unmarshal(b, &all); err != nil {
+		return nil, fmt.Errorf("torrents/info: %w", err)
+	}
+	return all, nil
+}
+
+// SetLocation has the client save a torrent to a folder. It answers before that is done.
+func (c *Client) SetLocation(ctx context.Context, hash, folder string) error {
+	if c.Allow != nil {
+		if err := c.Allow(ctx); err != nil {
+			return fmt.Errorf("torrents/setLocation: %w", err)
+		}
+	}
+	_, err := c.call(ctx, http.MethodPost, "torrents/setLocation", url.Values{"hashes": {strings.ToLower(hash)}, "location": {folder}})
+	var status *statusError
+	switch {
+	case errors.Is(err, ErrLogin):
+		// The same answer is for a folder that it can't write to.
+		if _, again := c.Version(ctx); again == nil {
+			return fmt.Errorf("%w: it isn't allowed to", ErrFolder)
+		}
+	case errors.Is(err, ErrNotFound):
+		return fmt.Errorf("%w: it doesn't know how", ErrFolder)
+	case errors.As(err, &status) && status.code < http.StatusInternalServerError:
+		return fmt.Errorf("%w: %w", ErrFolder, err)
+	}
+	return err
+}
+
 // Want has the client fetch the files with those indexes, or leave them out.
 func (c *Client) Want(ctx context.Context, hash string, indexes []int, want bool) error {
 	if len(indexes) == 0 {
@@ -129,9 +203,19 @@ func (c *Client) Version(ctx context.Context) (string, error) {
 	return strings.TrimPrefix(string(b), "v"), err
 }
 
+type statusError struct {
+	what string
+	code int
+	body string
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("%s: status %d: %.200s", e.what, e.code, e.body)
+}
+
 // call makes a request, and logs in first if the client asks for that.
-func (c *Client) call(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
-	b, code, err := c.send(ctx, method, path, form)
+func (c *Client) call(ctx context.Context, method, at string, form url.Values) ([]byte, error) {
+	b, code, err := c.send(ctx, method, at, form)
 	if err != nil {
 		return nil, err
 	}
@@ -144,28 +228,28 @@ func (c *Client) call(ctx context.Context, method, path string, form url.Values)
 		if status > 299 || strings.HasPrefix(string(answer), "Fails") {
 			return nil, ErrLogin
 		}
-		if b, code, err = c.send(ctx, method, path, form); err != nil {
+		if b, code, err = c.send(ctx, method, at, form); err != nil {
 			return nil, err
 		}
 	}
-	what, _, _ := strings.Cut(path, "?")
+	what, _, _ := strings.Cut(at, "?")
 	switch {
 	case code == http.StatusForbidden || code == http.StatusUnauthorized:
 		return nil, ErrLogin
 	case code == http.StatusNotFound:
 		return nil, fmt.Errorf("%s: %w", what, ErrNotFound)
 	case code > 299:
-		return nil, fmt.Errorf("%s: status %d: %.200s", what, code, b)
+		return nil, &statusError{what, code, string(b)}
 	}
 	return b, nil
 }
 
-func (c *Client) send(ctx context.Context, method, path string, form url.Values) ([]byte, int, error) {
+func (c *Client) send(ctx context.Context, method, at string, form url.Values) ([]byte, int, error) {
 	var body io.Reader
 	if form != nil {
 		body = strings.NewReader(form.Encode())
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+"/api/v2/"+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+"/api/v2/"+at, body)
 	if err != nil {
 		return nil, 0, err
 	}

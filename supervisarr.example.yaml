@@ -44,8 +44,12 @@ sonarr:
 # drops a download with a program in it, no video, or clearly the wrong episodes or film. A download that
 # Radarr or Sonarr send elsewhere stays there, for you to remove. If it has a login, set it with
 # SUPERVISARR_TORRENT_USERNAME and SUPERVISARR_TORRENT_PASSWORD, or here as username and password.
+# With save_folder, Keep it keeps the copy you're streaming when it's good enough, instead of downloading
+# another. The client saves it there, and Radarr or Sonarr take it from there, so all three have to see the
+# folder under this path. Put it on the same disk as your permanent libraries, or it takes the space twice.
 # torrent:
 #   url: http://qbittorrent:8080
+#   save_folder: /media/saved
 
 # Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
 # folder, which must also be a root folder in Radarr or Sonarr, under the same path.

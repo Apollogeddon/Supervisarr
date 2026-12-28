@@ -41,7 +41,7 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
 
-Search looks through everything. **Filter** picks by genre, by state, and by where it is, and what is on can be taken off under the search box. A show with some episodes ready and more on the way counts as both. The posters can be in order of name, genre, score, when they were added or size, which is only known for what you keep. The score is the one Radarr or Sonarr has.
+Search looks through everything. **Filter** picks by genre, by state, and by where it is, and what is on can be taken off under the search box. A show with some episodes ready and more on the way counts as both. The posters can be in order of name, genre, score, when they were added or size, which is only known for what you keep. The score is TMDB's, or IMDb's when it has none. A show that isn't in Plex yet has the one from Sonarr. Who a title is suitable for goes by the country of your Plex library.
 
 What only Plex has is there to look at only. Radarr and Sonarr look after what you keep themselves, and neither the overview nor the API counts it.
 
@@ -105,6 +105,14 @@ The heart is filled on the page of a title that is in your permanent library, or
 The page shows how far it is. Press **Keep it** meanwhile to have it stay after all, until the old files are being deleted. Episodes you deleted or never had aren't fetched, unless you ask for them.
 
 It waits for you to deal with a few things first: a download of the title that is still on its way, a swap, and specials, which can't be streamed. A show is streamed as a whole, not by season. The old download is removed from your torrent client when supervisarr or your apps started it, and it's in the client you set as [`torrent`](../configuration/). Until it's gone, the space may not be free yet. A recycle bin in Radarr or Sonarr holds on to the files too.
+
+### Keep the copy you're streaming
+
+With [`torrent.save_folder`](../configuration/#torrent-client) set, keeping a title you're streaming saves the copy you have. It has to be good enough for your `keep_profile`: an allowed quality, at or above its cutoff and its custom format score. The page shows how much is saved, and you can go on watching. Press **Keep it** again before it's done to stop.
+
+- **Films:** if your copy isn't good enough, or can't be saved, another one is downloaded as usual and the page says why.
+- **No space:** if your copy doesn't fit with 1 GiB to spare, nothing is saved or downloaded. It stays a stream and the page says so.
+- **Shows:** the episodes you have that are good enough are saved, and Sonarr gets the rest and new ones as they air. Episodes you deleted stay deleted. Sonarr then doesn't take a pack of their season, only its other episodes one by one. If none can be saved, it downloads the show without those.
 
 ## Better copies
 

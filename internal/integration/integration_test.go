@@ -389,6 +389,12 @@ func TestRealApps(t *testing.T) {
 		if err := errors.Join(s.Keep(t.Context(), "series", 2), s.Keep(t.Context(), "movie", 2)); err != nil {
 			t.Fatal(err)
 		}
+		second := hash(0x18)
+		r.fakes.results = func(url.Values) string {
+			packs := result("Finished Show S01 1080p WEB-DL x265-GRP", 9, hash(8), 5040) + result("Finished Show S02 1080p WEB-DL x265-GRP", 9, second, 5040)
+			return strings.ReplaceAll(packs, "1500000000", "300000000")
+		}
+		defer func() { r.fakes.results = nil }()
 		var got []string
 		waitFor(t, r.sonarr, "its own search", func() bool {
 			if err := s.Pass(t.Context()); err != nil {
@@ -397,8 +403,8 @@ func TestRealApps(t *testing.T) {
 			got = append(got, r.fakes.takeGrabs()...)
 			return len(got) > 0
 		})
-		// Sonarr's own search doesn't take the series pack.
-		if want := []string{hash(8)}; !slices.Equal(got, want) {
+		// Sonarr takes no pack with the episode that was deleted.
+		if want := []string{second}; !slices.Equal(got, want) {
 			t.Errorf("grabbed %v, want %v", got, want)
 		}
 		type title struct {
@@ -415,6 +421,10 @@ func TestRealApps(t *testing.T) {
 		}
 		// The streams stay where they were, and aren't copied.
 		time.Sleep(3 * time.Second)
+		if n := r.monitoredEpisodes(t, 2); n != 8 {
+			t.Errorf("%d episodes are monitored, and not all but the deleted one", n)
+		}
+		r.wantGrabs(t)
 		streams, _ := filepath.Glob(filepath.Join(media, "tv", "Finished Show", "*", "*.mkv"))
 		copies, _ := filepath.Glob(filepath.Join(kept[r.sonarr], "*", "*", "*"))
 		if len(streams) != 5 || len(copies) > 0 {

@@ -144,7 +144,7 @@ func TestKeepsAnOldPackThatMayBeInUse(t *testing.T) {
 		put := l.onImport
 		var slow obj
 		l.onImport = func(f obj) {
-			if f["downloadId"] == "old" {
+			if f["downloadId"] == "OLD" {
 				slow = f // the app takes a while
 				return
 			}
@@ -237,7 +237,7 @@ func sharing(t *testing.T) (*living, string) {
 	key := l.swapTo(t, partOf("a", 101), partOf("b", 102))
 	put := l.onImport
 	l.onImport = func(f obj) {
-		if f["downloadId"] == "b" { // which is done first, as the other had to wait for it
+		if f["downloadId"] == "B" { // which is done first, as the other had to wait for it
 			l.past("episodeFileDeleted", "x", "", 101, "")
 			l.past("episodeFileDeleted", "x", "", 102, "")
 			put(f)
@@ -328,7 +328,7 @@ func TestADeletionByTheUserWins(t *testing.T) {
 		put := l.onImport
 		l.onImport = func(f obj) {
 			put(f)
-			if f["downloadId"] == "new" {
+			if f["downloadId"] == "NEW" {
 				l.deletes(id)
 			}
 		}

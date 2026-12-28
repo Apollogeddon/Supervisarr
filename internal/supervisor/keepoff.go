@@ -172,6 +172,9 @@ func (s *Supervisor) KeepOff(ctx context.Context, kind string, id int) error {
 		// The next pass would have moved it.
 		return s.act(ctx, "stream again", kind, t.Title, why, func() error { return s.store.DropKeep(ctx, key) })
 	}
+	if _, saving, err := s.savingNow(ctx, kind, id); err != nil || saving {
+		return cmp.Or(err, ErrStillComing) // its app is taking the files
+	}
 	k := store.KeepOff{Kind: kind, ID: id, Title: t.Title, Known: appID(kind, t.Details), At: s.now().UTC().Round(0), Since: s.now(), Stage: store.OffCancel}
 	if !s.keeping(ctx, keeps, kind, id, t.files) {
 		k.Stage = store.OffLooking

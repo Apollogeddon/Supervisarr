@@ -170,6 +170,13 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	if out.Off, err = s.offState(ctx, kind, id); err != nil {
 		return out, err
 	}
+	if out.Saving, err = s.savingState(ctx, kind, id); err != nil {
+		return out, err
+	}
+	if out.Saving != nil {
+		out.KeepsIn = s.keepsIn(kind, out.About)
+	}
+	out.About = s.asPlexShows(ctx, kind, out.About)
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
 }
@@ -280,6 +287,9 @@ type keeper interface {
 // to Radarr and Sonarr, which then find the best release and later ones that are better. It takes them
 // out of lib's managed ones.
 func (s *Supervisor) keep(ctx context.Context, lib *library) error {
+	if err := s.endSavings(ctx); err != nil {
+		return err
+	}
 	keeps, err := s.store.Keeps(ctx)
 	if err != nil {
 		return err
@@ -320,7 +330,12 @@ func (s *Supervisor) keepStill(ctx context.Context, key string, k store.Keep, t 
 	if _, ok := keeps[key]; err != nil || !ok {
 		return err == nil, err
 	}
-	return s.keepOne(ctx, k, t, lib)
+	if !s.dry(ctx) {
+		if done, instead, err := s.saveCopy(ctx, key, k, t, lib); err != nil || !instead {
+			return done, err
+		}
+	}
+	return s.keepOne(ctx, key, k, t, lib)
 }
 
 func (s *Supervisor) toKeep(k store.Keep, lib *library) (kept, bool) {
@@ -341,13 +356,18 @@ func (s *Supervisor) toKeep(k store.Keep, lib *library) (kept, bool) {
 }
 
 // keepOne takes a title one step further, and reports whether that was the last.
-func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *library) (done bool, err error) {
+func (s *Supervisor) keepOne(ctx context.Context, key string, k store.Keep, t kept, lib *library) (done bool, err error) {
 	streams := s.cfg.Watchlist.Mode == config.Stream
 	if s.dry(ctx) && !t.managed {
 		return true, nil // it was let go some other way
 	}
 	if t.managed {
 		name := s.keepsIn(k.Kind, t.Details)
+		if k.Kind == kindShow && !s.dry(ctx) {
+			if err := s.noteGone(ctx, key, k, t); err != nil {
+				return false, err
+			}
+		}
 		if err := s.act(ctx, "keep", k.Kind, t.Title, "you asked to; goes in "+name, func() error { return s.move(ctx, k, t, lib, name, !streams) }); err != nil {
 			return false, err
 		}
@@ -355,7 +375,7 @@ func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *lib
 			return true, nil // and not when it goes live, by surprise
 		}
 		if k.Kind == kindShow {
-			if err := s.wholeAgain(ctx, k.ID); err != nil {
+			if err := s.wholeAgain(ctx, k.ID, nil); err != nil {
 				s.log.Warn("could not get the rest of a pack", "title", t.Title, "err", err)
 			}
 		}
@@ -369,7 +389,7 @@ func (s *Supervisor) keepOne(ctx context.Context, k store.Keep, t kept, lib *lib
 		}
 		s.log.Warn("its app still counts the streams, so it will only fetch something better; is the permanent library empty?", "title", t.Title)
 	}
-	if err := t.GetBest(ctx, t.id); err != nil {
+	if err := s.getBest(ctx, key, k, t); err != nil {
 		return false, err
 	}
 	s.log.Info("handed over a title to keep", "title", t.Title)

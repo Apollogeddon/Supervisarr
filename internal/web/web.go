@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"embed"
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -33,7 +35,28 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "field": newOptions, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"asset": asset, "icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "field": newOptions, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }}).Parse(pagesHTML))
+
+// assetsVersion changes with any of the assets.
+var assetsVersion = func() string {
+	sum := sha256.New()
+	err := fs.WalkDir(assets, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := assets.ReadFile(name)
+		_, _ = fmt.Fprintf(sum, "%s %d ", name, len(b))
+		_, _ = sum.Write(b)
+		return err
+	})
+	if err != nil {
+		panic(err) // they are built in
+	}
+	return fmt.Sprintf("%x", sum.Sum(nil)[:6])
+}()
+
+// asset is the address of an asset. A browser that kept the last release's would show this one's pages with it.
+func asset(name string) string { return "/assets/" + name + "?v=" + assetsVersion }
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
@@ -93,6 +116,7 @@ type Source interface {
 	KeepNew(ctx context.Context, kind string, tmdb int) error
 	FoundPoster(ctx context.Context, kind string, tmdb int) ([]byte, error)
 	SeenFilms(ctx context.Context) map[int]time.Time
+	PlexPoster(ctx context.Context, key string) ([]byte, error)
 	BetterCopiesOn() bool
 	BetterCopies(ctx context.Context) (supervisor.BetterCopies, error)
 	ForYouOn() bool
@@ -128,6 +152,10 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /new", h.guard.protect(h.pickOffer))
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
+	mux.HandleFunc("GET /plex/poster/{key}", h.guard.protect(func(w http.ResponseWriter, r *http.Request) {
+		image, err := h.source.PlexPoster(r.Context(), r.PathValue("key"))
+		h.sendPoster(w, r, image, err)
+	}))
 	mux.HandleFunc("GET /logs", h.guard.protect(h.logs))
 	mux.HandleFunc("GET /activity", h.guard.protect(movedActivity))
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))
@@ -438,7 +466,7 @@ func doneNotice(done string) string {
 	case "all":
 		return "Getting them all. Episodes are looked for in the next check, which can take a few minutes."
 	case "keep":
-		return "Keeping it. It moves in the next check, and then downloads for good."
+		return "Keeping it. It starts in the next check."
 	case "kept":
 		return "Keep is on."
 	case "stream":

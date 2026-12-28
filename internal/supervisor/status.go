@@ -204,7 +204,13 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	}
 	slices.SortStableFunc(out.Titles, func(a, b TitleStatus) int { return b.Added.Compare(a.Added) })
 	out.Connections = <-connections
-	return out, s.addRecords(ctx, &out)
+	if err := s.addRecords(ctx, &out); err != nil {
+		return out, err
+	}
+	for i := range out.Titles {
+		out.Titles[i].About = s.asPlexShows(ctx, out.Titles[i].Kind, out.Titles[i].About)
+	}
+	return out, nil
 }
 
 // Details is everything about one title.
@@ -223,6 +229,8 @@ type Details struct {
 	Missing int              // how much of a title that is kept getting it again would look for
 	Follow  *store.Follow    // nil when it isn't followed for being on the watchlist
 	Off     *Off             // how turning Keep off goes, or nil
+	Saves   bool             // whether keeping it can keep the copy that is there
+	Saving  *Saving          // how that goes, or nil
 	Frees   bool             // whether turning it off removes the download too
 	// Previewed is set for one that would be followed, while watchlist.follow is only a preview.
 	Previewed bool
@@ -279,9 +287,14 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	if out.Off, err = s.offState(ctx, kind, id); err != nil {
 		return out, err
 	}
+	if out.Saving, err = s.savingState(ctx, kind, id); err != nil {
+		return out, err
+	}
+	out.Saves = s.saves() && out.OnDisk > 0
 	if out.Waiting, err = s.stuck(ctx, out.TitleStatus); err != nil {
 		return out, err
 	}
+	out.About = s.asPlexShows(ctx, kind, out.About)
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
 }

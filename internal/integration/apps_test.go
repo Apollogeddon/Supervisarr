@@ -136,6 +136,17 @@ func startApps(t *testing.T) (radarr, sonarr *app) {
 			t.Fatal(err)
 		}
 	}
+	// What goes missing from the disk is no longer monitored, as many have it, and moving a title looks just like that.
+	for i, key := range []string{"autoUnmonitorPreviouslyDownloadedMovies", "autoUnmonitorPreviouslyDownloadedEpisodes"} {
+		const path = "config/mediamanagement"
+		cfg := map[string]any{}
+		apps[i].call(t, http.MethodGet, path, nil, &cfg)
+		if _, ok := cfg[key]; !ok {
+			t.Fatalf("%s has no %s", apps[i].name, key)
+		}
+		cfg[key] = true
+		apps[i].call(t, http.MethodPut, fmt.Sprintf("%s/%v", path, cfg["id"]), cfg, nil)
+	}
 	return apps[0], apps[1]
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // Parsed is what an app makes of the name of a file. It doesn't open the file for that.
@@ -62,9 +63,10 @@ func (c *Client) Parse(ctx context.Context, name string) (Parsed, error) {
 	return p, nil
 }
 
-// file is what a manual import needs to know about a file, the way the app has it.
+// file is what a manual import needs to know about a file, the way the app has it. It keeps the hash as it's
+// given, and only knows the release by the one it wrote itself, which is in capitals.
 func (p Parsed) file(path, hash string) map[string]any {
-	f := map[string]any{"path": path, "downloadId": hash, "quality": p.Quality}
+	f := map[string]any{"path": path, "downloadId": strings.ToUpper(hash), "quality": p.Quality}
 	if len(p.Languages) > 0 {
 		f["languages"] = p.Languages
 	}

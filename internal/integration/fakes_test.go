@@ -18,12 +18,12 @@ import (
 
 // The info hashes of the releases that should win.
 const (
-	episode1   = "0000000000000000000000000000000000000003"
-	episode2   = "0000000000000000000000000000000000000004"
-	movieWeb   = "0000000000000000000000000000000000000006"
-	wholeShow  = "0000000000000000000000000000000000000007"
-	collection = "0000000000000000000000000000000000000010"
-	wrongPack  = "0000000000000000000000000000000000000011"
+	episode1   = "abcdef0000000000000000000000000000000003"
+	episode2   = "abcdef0000000000000000000000000000000004"
+	movieWeb   = "abcdef0000000000000000000000000000000006"
+	wholeShow  = "abcdef0000000000000000000000000000000007"
+	collection = "abcdef0000000000000000000000000000000010"
+	wrongPack  = "abcdef0000000000000000000000000000000011"
 )
 
 const caps = `<caps><server/><limits max="100" default="100"/><searching><search available="yes" supportedParams="q"/>` +
@@ -61,6 +61,7 @@ type torrent struct {
 	files    []map[string]any
 	category string
 	added    bool
+	to       string // the folder that it's being moved to
 }
 
 // offer has a torrent with those files ready for when it's added. done is how far it then is.
@@ -144,6 +145,9 @@ func (x *torrent) info(hash string) map[string]any {
 	if got == size {
 		state = "uploading"
 	}
+	if x.to != "" {
+		state = "moving"
+	}
 	return map[string]any{
 		"hash": hash, "name": x.name, "category": x.category, "state": state, "size": size, "progress": got / max(size, 1), "eta": 60,
 		"save_path": x.folder, "content_path": filepath.Join(x.folder, x.name), "ratio": 0, "seeding_time": 0,
@@ -216,7 +220,8 @@ func result(title string, seeders int, id string, category int) string {
 		attr("category", category) + attr("seeders", seeders) + attr("peers", seeders+1) + attr("infohash", id) + `</item>`
 }
 
-func hash(n int) string { return fmt.Sprintf("%040x", n) }
+// hash has letters, as the apps write those as capitals and a torrent client doesn't.
+func hash(n int) string { return fmt.Sprintf("abcdef%034x", n) }
 
 func startFakes(t *testing.T) *fakes {
 	t.Helper()
@@ -350,6 +355,12 @@ func startFakes(t *testing.T) *fakes {
 		for hash, x := range f.many {
 			if want := r.FormValue("category"); x.added && (want == "" || want == x.category) {
 				out = append(out, x.info(hash))
+				if x.to != "" { // so it has by the next time
+					if err := errors.Join(os.MkdirAll(x.to, 0o755), os.Rename(filepath.Join(x.folder, x.name), filepath.Join(x.to, x.name))); err != nil {
+						t.Error(err)
+					}
+					x.folder, x.to = x.to, ""
+				}
 			}
 		}
 		write(w, out)
@@ -387,6 +398,14 @@ func startFakes(t *testing.T) *fakes {
 				t.Error(err)
 			}
 		}
+	})
+	mux.HandleFunc("/api/v2/torrents/setLocation", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if x := f.many[r.FormValue("hashes")]; x != nil && x.folder != r.FormValue("location") {
+			x.to = r.FormValue("location")
+		}
+		_, _ = w.Write([]byte("Ok."))
 	})
 	mux.HandleFunc("/api/v2/torrents/delete", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()

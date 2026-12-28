@@ -76,6 +76,9 @@ func (s *Supervisor) takes(ctx context.Context, hash string, do func() error) er
 
 // taking reports whether an app may still be importing from a torrent.
 func (s *Supervisor) taking(ctx context.Context, hash string) (bool, error) {
+	if saving, err := s.inSaving(ctx, hash); err != nil || saving {
+		return true, err
+	}
 	at, err := s.store.LastSearch(ctx, takingKey(hash))
 	return err != nil || s.now().Sub(at) < takingFor, err
 }

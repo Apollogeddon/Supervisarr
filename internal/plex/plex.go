@@ -29,6 +29,8 @@ type Client struct {
 	base  string
 	token string
 	http  *http.Client
+	// Country is whose ratings of who a title suits plex.tv gives, such as AU, or "" for the American ones.
+	Country string
 }
 
 // StatusError is a reply that says a request failed.
@@ -124,6 +126,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values) 
 	req.Header.Set("Accept", "application/json")
 	// In a header, as an error quotes the URL.
 	req.Header.Set("X-Plex-Token", c.token)
+	if c.Country != "" {
+		req.Header.Set("X-Plex-Country", c.Country)
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		return nil, err

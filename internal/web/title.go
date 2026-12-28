@@ -57,8 +57,10 @@ type titlePage struct {
 	Erase      *erase   // what removing it deletes, or nil when it can't be
 	Doing      string   // what is being done to the whole title, in place of buttons
 	Off        *keepOff // what turning Keep off does, or nil when it can't be
-	OffWhy     string   // why that didn't work
+	OffWhy     string   // why that didn't work, or why the copy that was there isn't kept
 	Turning    bool     // whether it's going on
+	Saves      bool     // whether keeping it can keep the copy that is there
+	Saving     bool     // whether that is going on
 }
 
 // found is the release that was chosen last, and how that went.
@@ -331,8 +333,12 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	if d.Off != nil {
 		p.OffWhy = d.Off.Why
 	}
+	if d.Saving != nil && d.Keeping != d.Saving.Stopped && p.OffWhy == "" {
+		p.OffWhy = d.Saving.Why
+	}
+	p.Saves = d.Saves
 	p.Off = newKeepOff(d)
-	if p.turn(d.Off) {
+	if p.turn(d.Off) || p.saving(d) {
 		return p
 	}
 	if !d.NotLive {
