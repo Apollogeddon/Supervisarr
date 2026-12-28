@@ -503,7 +503,9 @@ type historyRecord struct {
 	EventType string    `json:"eventType"`
 	Date      time.Time `json:"date"`
 	Data      struct {
-		Dropped string `json:"droppedPath"` // where the file of an import was in its download
+		Dropped  string `json:"droppedPath"`  // where the file of an import was in its download
+		Imported string `json:"importedPath"` // where it went
+		Size     string `json:"size"`
 	} `json:"data"`
 }
 

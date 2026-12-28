@@ -276,6 +276,8 @@ func (s *Supervisor) betterThan(ctx context.Context, b betterOf) (out store.Bett
 		return out, false, err
 	}
 	p.wanted = s.cfg.Languages.Of(p.Language.Name)
+	rating := p.ratedNow(b.season)
+	defer func() { out.Rated = rating }()
 	short := false
 	for _, h := range p.have {
 		if !p.first[h.ID] {

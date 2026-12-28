@@ -72,6 +72,8 @@ type Supervisor struct {
 	unfollowed map[string]time.Time
 	// refused is when Plex last didn't take a language for a library, by key. Only a pass uses it.
 	refused map[string]time.Time
+	// checked is the last look at the files of each title. Only a pass uses it.
+	checked map[titleKey]labelled
 	// lookedForBetter is when the latest search for the list of better copies was. Only a pass uses it.
 	lookedForBetter time.Time
 	// rulesNext is when to look at the quality rules of an app again, by name. Only a pass uses it.
@@ -121,7 +123,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, checked: map[titleKey]labelled{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}}
 	if _, country, ok := strings.Cut(cfg.Plex.Language, "-"); ok && len(country) == 2 {
 		s.catalogue.Country = strings.ToUpper(country)
 	}
@@ -208,7 +210,10 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err := s.fetch(ctx, lib); err != nil {
 		return full, err
 	}
-	// Last, as nothing waits for it.
+	// Last, as nothing waits for them. What a file is comes first, as the other goes by it.
+	if err := s.labelFiles(ctx, lib); err != nil {
+		s.log.Error("could not check what the files are", "err", err)
+	}
 	if err := s.lookForBetter(ctx); err != nil {
 		s.log.Error("could not look for better copies", "err", err)
 	}
