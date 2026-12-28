@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0](https://github.com/Apollogeddon/supervisarr/compare/v0.26.1...v0.27.0) (2026-12-28)
+
+
+### Features
+
+* set the quality rules in Radarr and Sonarr ([#85](https://github.com/Apollogeddon/supervisarr/issues/85)) ([0d21159](https://github.com/Apollogeddon/supervisarr/commit/0d211596d8329be9dcaf4ac8a4ff1ceb1c8e6917))
+
 ## [0.26.1](https://github.com/Apollogeddon/supervisarr/compare/v0.26.0...v0.26.1) (2026-12-28)
 
 
