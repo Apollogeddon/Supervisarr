@@ -61,6 +61,7 @@ type torrent struct {
 	files    []map[string]any
 	category string
 	added    bool
+	to       string // the folder that it's being moved to
 }
 
 // offer has a torrent with those files ready for when it's added. done is how far it then is.
@@ -143,6 +144,9 @@ func (x *torrent) info(hash string) map[string]any {
 	state := "downloading"
 	if got == size {
 		state = "uploading"
+	}
+	if x.to != "" {
+		state = "moving"
 	}
 	return map[string]any{
 		"hash": hash, "name": x.name, "category": x.category, "state": state, "size": size, "progress": got / max(size, 1), "eta": 60,
@@ -350,6 +354,12 @@ func startFakes(t *testing.T) *fakes {
 		for hash, x := range f.many {
 			if want := r.FormValue("category"); x.added && (want == "" || want == x.category) {
 				out = append(out, x.info(hash))
+				if x.to != "" { // so it has by the next time
+					if err := errors.Join(os.MkdirAll(x.to, 0o755), os.Rename(filepath.Join(x.folder, x.name), filepath.Join(x.to, x.name))); err != nil {
+						t.Error(err)
+					}
+					x.folder, x.to = x.to, ""
+				}
 			}
 		}
 		write(w, out)
@@ -387,6 +397,14 @@ func startFakes(t *testing.T) *fakes {
 				t.Error(err)
 			}
 		}
+	})
+	mux.HandleFunc("/api/v2/torrents/setLocation", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if x := f.many[r.FormValue("hashes")]; x != nil && x.folder != r.FormValue("location") {
+			x.to = r.FormValue("location")
+		}
+		_, _ = w.Write([]byte("Ok."))
 	})
 	mux.HandleFunc("/api/v2/torrents/delete", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()

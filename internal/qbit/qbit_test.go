@@ -1,6 +1,7 @@
 package qbit
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -97,5 +98,46 @@ func TestListsTorrents(t *testing.T) {
 	got, err := New(srv.URL, "", "").Hashes(t.Context())
 	if want := []string{"aa", "cut", "bb", "cc"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("got %v, %v, want %v", got, err, want)
+	}
+}
+
+func TestSavesElsewhere(t *testing.T) {
+	status, got := http.StatusOK, ""
+	url := serve(t, false, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/torrents/info":
+			_, _ = w.Write([]byte(`[{"hash": "cut", "infohash_v1": "BB", "state": "moving", "save_path": "/a", "progress": 0.5, "size": 10}]`))
+		case "/api/v2/torrents/setLocation":
+			got = r.Method + " " + r.FormValue("hashes") + " " + r.FormValue("location")
+			w.WriteHeader(status)
+		}
+	})
+	c := New(url, "me", "a&b")
+	all, err := c.All(t.Context())
+	one, ok := all.Of("bb")
+	if err != nil || !ok || one.In("/a") || one.Failed() || one.Size != 10 {
+		t.Errorf("got %+v, %v, %v", one, ok, err)
+	}
+	if _, ok := all.Of(""); ok {
+		t.Error("found one without a hash")
+	}
+	for state, want := range map[string]bool{"uploading": true, "stalledUP": true, "downloading": true, "moving": false, "checkingUP": false, "error": false, "missingFiles": false} {
+		if in := (Info{State: state, SavePath: "/a/"}).In("/a"); in != want {
+			t.Errorf("%s: is in it %v", state, in)
+		}
+	}
+	for code, refused := range map[int]bool{http.StatusOK: false, http.StatusForbidden: true, http.StatusConflict: true, http.StatusNotFound: true, http.StatusBadGateway: false} {
+		status = code
+		if err := c.SetLocation(t.Context(), "CUT", "/b"); errors.Is(err, ErrFolder) != refused || (err == nil) != (code == http.StatusOK) || got != "POST cut /b" {
+			t.Errorf("status %d: %v after %s", code, err, got)
+		}
+	}
+	// A login that doesn't work any more isn't about the folder.
+	if err := New(url, "me", "wrong").SetLocation(t.Context(), "cut", "/b"); !errors.Is(err, ErrLogin) || errors.Is(err, ErrFolder) {
+		t.Errorf("with a wrong login: %v", err)
+	}
+	c.Allow = func(context.Context) error { return errors.New("not now") }
+	if got = ""; c.SetLocation(t.Context(), "cut", "/b") == nil || got != "" {
+		t.Errorf("sent %q in a dry run", got)
 	}
 }

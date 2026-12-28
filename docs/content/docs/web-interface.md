@@ -106,6 +106,13 @@ The page shows how far it is. Press **Keep it** meanwhile to have it stay after 
 
 It waits for you to deal with a few things first: a download of the title that is still on its way, a swap, and specials, which can't be streamed. A show is streamed as a whole, not by season. The old download is removed from your torrent client when supervisarr or your apps started it, and it's in the client you set as [`torrent`](../configuration/). Until it's gone, the space may not be free yet. A recycle bin in Radarr or Sonarr holds on to the files too.
 
+### Keep the copy you're streaming
+
+With [`torrent.save_folder`](../configuration/#torrent-client) set, keeping a title you're streaming saves the copy you have. It has to be good enough for your `keep_profile`: an allowed quality, at or above its cutoff and its custom format score. The page shows how much is saved, and you can go on watching. Press **Keep it** again before it's done to stop.
+
+- **Films:** if your copy isn't good enough, or can't be saved, another one is downloaded as usual and the page says why.
+- **Shows:** the episodes you have that are good enough are saved, and Sonarr gets the rest and new ones as they air. Episodes you deleted stay deleted. If none can be saved, it downloads the whole show.
+
 ## Better copies
 
 With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. **Better version** means that only your rules tell them apart. **Details** has the scores and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy.

@@ -52,6 +52,13 @@ Both `radarr` and `sonarr` have these. Leave one out to do without films or show
 Set `torrent.url` to have supervisarr choose the files in a pack, check what it downloads and remove what it swapped.
 It works with qBittorrent, and with others that have its API.
 
+Set `torrent.save_folder` to keep the copy you're streaming when you press **Keep it**, instead of downloading another. It's off without it.
+Your torrent client saves the files there, and Radarr or Sonarr import them into your permanent library. What the folder needs:
+
+- **The same path** in your torrent client, Radarr and Sonarr, and all three can use it.
+- **The same disk and mount** as your permanent libraries, with hard links on. Otherwise each file takes its space twice.
+- **To be allowed,** if your client has a setting for which folders it may save to.
+
 One client is enough. If Radarr or Sonarr send the titles you keep to another one, supervisarr leaves those torrents to you: swapping and turning **Keep it** off still work, but the old torrent stays there until you remove it.
 
 ## Plex and libraries

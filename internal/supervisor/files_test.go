@@ -31,6 +31,11 @@ type fakeTorrents struct {
 	noList bool       // it can't say what it has
 
 	deleted []string
+
+	infos  map[string]obj // more about a torrent, by hash
+	places []string       // where each was to be saved
+	refuse int            // the status of its answer to that
+	onSave func()
 }
 
 // fakeClients are the clients by address, for the harness to tie to its apps.
@@ -81,8 +86,16 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 		for _, hash := range f.had {
 			out = append(out, obj{"hash": hash})
 		}
+		for hash, info := range f.infos {
+			if _, there := f.more[hash]; there {
+				out = append(out, with(obj{"hash": hash}, info))
+			}
+		}
 		for _, a := range f.apps {
 			for _, o := range slices.Concat(a.queue, a.history, a.others) {
+				if hash := strings.ToLower(fmt.Sprint(o["downloadId"])); f.infos != nil && (f.infos[hash] != nil || f.more[hash] == nil) {
+					continue
+				}
 				out = append(out, obj{"hash": strings.ToLower(fmt.Sprint(o["downloadId"]))})
 			}
 		}
@@ -115,6 +128,22 @@ func (f *fakeTorrents) serve(t *testing.T) string {
 	mux.HandleFunc("POST /api/v2/torrents/delete", func(_ http.ResponseWriter, r *http.Request) {
 		f.deleted = append(f.deleted, r.FormValue("hashes"))
 		delete(f.more, r.FormValue("hashes"))
+	})
+	mux.HandleFunc("GET /api/v2/app/version", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("v5.0.0")) })
+	mux.HandleFunc("POST /api/v2/torrents/setLocation", func(w http.ResponseWriter, r *http.Request) {
+		if f.refuse != 0 {
+			w.WriteHeader(f.refuse)
+			return
+		}
+		hash := r.FormValue("hashes")
+		f.places = append(f.places, hash+" "+r.FormValue("location"))
+		if f.infos[hash] == nil {
+			f.infos[hash] = obj{}
+		}
+		with(f.infos[hash], obj{"state": "moving", "to": r.FormValue("location"), "progress": 0.25})
+		if f.onSave != nil {
+			f.onSave()
+		}
 	})
 	mux.HandleFunc("POST /api/v2/torrents/filePrio", func(_ http.ResponseWriter, r *http.Request) {
 		f.calls++
@@ -378,7 +407,7 @@ func TestKeepingAShowGetsTheRestOfItsPacks(t *testing.T) {
 	if err := h.store.KeepPack(t.Context(), h.key(t.Context(), kindShow, 1), storePack("s1", "/downloads/Pack")); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.wholeAgain(t.Context(), 1); err != nil {
+	if err := h.wholeAgain(t.Context(), 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(torrents.chosen()) != len(torrents.files) {

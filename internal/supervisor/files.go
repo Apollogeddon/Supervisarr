@@ -384,13 +384,16 @@ func (s *Supervisor) arriving(ctx context.Context, episodes []int, names map[int
 }
 
 // wholeAgain has the torrent client fetch all of the packs of a show that is to be kept. Sonarr may
-// choose one of them again, and would only find the files chosen before.
-func (s *Supervisor) wholeAgain(ctx context.Context, series int) error {
+// choose one of them again, and would only find the files chosen before. Those that are saved stay as they are.
+func (s *Supervisor) wholeAgain(ctx context.Context, series int, saved func(hash string) bool) error {
 	packs, err := s.store.Packs(ctx, s.key(ctx, kindShow, series))
 	if err != nil || s.torrents == nil {
 		return err
 	}
 	for _, p := range packs {
+		if saved != nil && saved(p.Hash) {
+			continue
+		}
 		files, err := s.torrents.Files(ctx, p.Hash)
 		if errors.Is(err, qbit.ErrNotFound) {
 			continue

@@ -223,6 +223,8 @@ type Details struct {
 	Missing int              // how much of a title that is kept getting it again would look for
 	Follow  *store.Follow    // nil when it isn't followed for being on the watchlist
 	Off     *Off             // how turning Keep off goes, or nil
+	Saves   bool             // whether keeping it can keep the copy that is there
+	Saving  *Saving          // how that goes, or nil
 	Frees   bool             // whether turning it off removes the download too
 	// Previewed is set for one that would be followed, while watchlist.follow is only a preview.
 	Previewed bool
@@ -279,6 +281,10 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	if out.Off, err = s.offState(ctx, kind, id); err != nil {
 		return out, err
 	}
+	if out.Saving, err = s.savingState(ctx, kind, id); err != nil {
+		return out, err
+	}
+	out.Saves = s.saves() && out.OnDisk > 0
 	if out.Waiting, err = s.stuck(ctx, out.TitleStatus); err != nil {
 		return out, err
 	}

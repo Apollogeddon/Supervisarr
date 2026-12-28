@@ -438,7 +438,7 @@ func doneNotice(done string) string {
 	case "all":
 		return "Getting them all. Episodes are looked for in the next check, which can take a few minutes."
 	case "keep":
-		return "Keeping it. It moves in the next check, and then downloads for good."
+		return "Keeping it. It starts in the next check."
 	case "kept":
 		return "Keep is on."
 	case "stream":

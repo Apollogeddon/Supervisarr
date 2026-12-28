@@ -136,6 +136,17 @@ func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) (
 		s.log.Error("not removing anything: could not see what is on its way to being a stream", "err", err)
 		return nil
 	}
+	// One that is kept is only out of supervisarr's hands once its copy is saved.
+	savings, err := s.store.Savings(ctx)
+	if err != nil {
+		s.log.Error("not removing anything: could not see what is being saved", "err", err)
+		return nil
+	}
+	for _, r := range savings {
+		if r.Active() {
+			offs[titleKey{r.Kind, r.ID}] = true
+		}
+	}
 
 	const reason = "no longer on the watchlist; files kept"
 	gone, dry := leftOver{}, leftOver{}

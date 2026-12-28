@@ -282,6 +282,9 @@ type HeldFile struct {
 		Channels float64 `json:"audioChannels"`
 	} `json:"mediaInfo"`
 	Languages json.RawMessage `json:"languages"`
+	Formats   []struct {
+		ID int `json:"id"`
+	} `json:"customFormats"`
 	// Name and Group are of the release that it's from, as far as the app knows.
 	Name  string `json:"sceneName"`
 	Group string `json:"releaseGroup"`
@@ -381,6 +384,32 @@ func (c *Client) Goals(ctx context.Context) (map[int]Goal, error) {
 		out[p.ID] = g
 	}
 	return out, nil
+}
+
+// Scores returns what a profile gives each custom format, by its ID, and the least that it takes in all.
+func (c *Client) Scores(ctx context.Context, profile int) (by map[int]int, least int, err error) {
+	var profiles []struct {
+		ID      int `json:"id"`
+		Least   int `json:"minFormatScore"`
+		Formats []struct {
+			ID    int `json:"format"`
+			Score int `json:"score"`
+		} `json:"formatItems"`
+	}
+	if err := c.get(ctx, "qualityprofile", nil, &profiles); err != nil {
+		return nil, 0, err
+	}
+	by = map[int]int{}
+	for _, p := range profiles {
+		if p.ID != profile {
+			continue
+		}
+		least = p.Least
+		for _, f := range p.Formats {
+			by[f.ID] = f.Score
+		}
+	}
+	return by, least, nil
 }
 
 // besideASwap starts the reasons against a release that have to do with the copy that is there, or
