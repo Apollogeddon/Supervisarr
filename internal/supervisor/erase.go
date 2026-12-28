@@ -127,6 +127,9 @@ func (s *Supervisor) finishRemoval(ctx context.Context, key string, r *store.Rem
 		if err := s.erase(ctx, key, r); err != nil {
 			return err
 		}
+		if err := s.store.ForgetKnown(ctx, store.TitleKey{Kind: r.Kind, ID: r.Known}); err != nil {
+			return err
+		}
 		r.Gone = s.now()
 		if err := s.store.SetRemoval(ctx, key, *r); err != nil {
 			return err
@@ -548,6 +551,16 @@ func (r removals) recent(one store.Removal) bool {
 func (r removals) hides(t title) bool {
 	for _, one := range r.all {
 		if plexTypeOf(one.Kind) == t.Type && one.Known == t.id && !one.Back && r.recent(one) {
+			return true
+		}
+	}
+	return false
+}
+
+// has reports whether a title is one that was removed, by its ID everywhere.
+func (r removals) has(title store.TitleKey) bool {
+	for _, one := range r.all {
+		if one.Kind == title.Kind && one.Known == title.ID {
 			return true
 		}
 	}

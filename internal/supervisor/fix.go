@@ -758,7 +758,9 @@ func (s *Supervisor) replaceDownload(ctx context.Context, p picker, c Choice, q 
 			}
 		}
 		why := fmt.Sprintf("in place of %s: %s (%d seeders)", q.Name, r.Title, r.Seeders)
-		if err := s.act(ctx, "grab", p.kind, of.Title, why, func() error { return s.sendFor(ctx, p.kind, of.id, part, r) }); err != nil {
+		if err := s.act(ctx, "grab", p.kind, of.Title, why, func() error {
+			return s.grabOnce(ctx, p.kind, of.id, r, func() error { return s.sendFor(ctx, p.kind, of.id, part, r) })
+		}); err != nil {
 			return err
 		}
 	}

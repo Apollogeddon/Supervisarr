@@ -9,6 +9,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/plex"
+	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // Why a request is refused.
@@ -179,6 +180,10 @@ func (s *Supervisor) request(ctx context.Context, kind string, tmdb int, why str
 	}
 	key, err := s.onPlex(ctx, f)
 	if err != nil {
+		return f, err
+	}
+	// It may be on the watchlist still, and not be added as it was deleted.
+	if err := s.store.ForgetKnown(ctx, store.TitleKey{Kind: kind, ID: appID(kind, f.Details)}); err != nil {
 		return f, err
 	}
 	if err := s.act(ctx, "request", kind, f.Title, why, func() error { return s.plex.AddToWatchlist(ctx, key) }); err != nil {

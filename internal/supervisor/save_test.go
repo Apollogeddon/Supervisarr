@@ -518,3 +518,29 @@ func TestLeavesATorrentThatAnotherTitleNeeds(t *testing.T) {
 	}
 	equal(t, "places", d.client.places, []string{"old /saved"})
 }
+
+// A client that restarts lists no torrents for a while, however often that is.
+func TestGoesOnSavingWhenTheClientRestarts(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		good, times int
+		over        bool
+	}{"now and then": {2, 5, false}, "clicked meanwhile": {0, 5, false}, "for good": {0, 50, true}} {
+		d := newStreamed(t, true, map[int]string{0: "old"}, nil)
+		d.keepIt(t)
+		d.passes(t, 2)
+		info, files, apps := d.client.infos["old"], d.client.more["old"], d.client.apps
+		for range c.times {
+			d.client.apps, d.client.infos, d.client.more = nil, map[string]obj{}, map[string][]obj{}
+			d.pass(t)
+			d.clock = d.clock.Add(20 * time.Second)
+			if c.good > 0 {
+				d.client.apps, d.client.infos["old"], d.client.more["old"] = apps, info, files
+				d.passes(t, c.good)
+			}
+		}
+		if over := strings.Contains(d.reasons(t), "not save: "); over != c.over {
+			t.Errorf("%s: gave up %t: %s", name, over, d.reasons(t))
+		}
+	}
+}

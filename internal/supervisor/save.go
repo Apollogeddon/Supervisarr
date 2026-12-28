@@ -22,8 +22,10 @@ import (
 // wrong only means that another copy is downloaded, as without this. Every step is saved before the next.
 
 const (
-	// saveTries is how often a step of it may go wrong. A client that is starting lists no torrents, too.
+	// saveTries is how often a step of it may go wrong.
 	saveTries = 3
+	// missFor is how long the client may not list a torrent, as when it restarts, before it's taken to be gone.
+	missFor = 10 * time.Minute
 	// saveSpare is what has to stay free on the disk beside what is saved. A client may insist on some too.
 	saveSpare = 1 << 30
 	// takeWait is how many seconds to wait for its app to take the files, before the next pass looks.
@@ -64,7 +66,7 @@ func (v *saver) save(ctx context.Context) error {
 }
 
 func (v *saver) to(ctx context.Context, stage string) error {
-	v.r.Stage, v.r.Tries, v.r.Command = stage, 0, 0
+	v.r.Stage, v.r.Tries, v.r.Command, v.r.Missed = stage, 0, 0, time.Time{}
 	return v.save(ctx)
 }
 
@@ -304,7 +306,7 @@ func (v *saver) choose(ctx context.Context) (why string, err error) {
 			return "", err
 		}
 		if len(of) == 0 {
-			if v.r.Tries++; v.r.Tries < saveTries {
+			if !v.missing() {
 				v.r.Files, v.r.Torrents = files, before
 				return "", errors.Join(errNotYet, v.save(ctx))
 			}
@@ -313,6 +315,7 @@ func (v *saver) choose(ctx context.Context) (why string, err error) {
 		}
 		v.r.Files, v.r.Torrents = append(v.r.Files, of...), append(v.r.Torrents, t)
 	}
+	v.r.Missed = time.Time{}
 	return why, nil
 }
 
@@ -539,7 +542,7 @@ func (v *saver) saving(ctx context.Context) error {
 		t := &v.r.Torrents[i]
 		info, ok := now.Of(t.Hash)
 		if !ok {
-			if v.r.Tries++; v.r.Tries >= saveTries {
+			if v.missing() {
 				return v.giveUp(ctx, whyNoTorrent)
 			}
 			return v.save(ctx)
@@ -586,6 +589,7 @@ func (v *saver) saving(ctx context.Context) error {
 			return errors.Join(err, v.save(ctx))
 		}
 	}
+	v.r.Missed = time.Time{}
 	if left != v.r.Left || size != v.r.Size {
 		v.r.Left, v.r.Size, v.r.Moved = left, size, v.now()
 	}
@@ -598,6 +602,14 @@ func (v *saver) saving(ctx context.Context) error {
 		return v.giveUp(ctx, whySaveSlow)
 	}
 	return v.save(ctx)
+}
+
+// missing notes that the client doesn't list a torrent, and reports whether it's gone rather than restarting.
+func (v *saver) missing() bool {
+	if v.r.Missed.IsZero() {
+		v.r.Missed = v.now()
+	}
+	return v.now().Sub(v.r.Missed) >= missFor
 }
 
 // whole reports whether the client has all of the files to save of a torrent, and notes where they are.

@@ -599,3 +599,28 @@ func TestGivesUpOnASwapThatStalls(t *testing.T) {
 		t.Errorf("left %+v, grabbed %v", r, l.grabs)
 	}
 }
+
+// How often a step is tried stands for the time that an app gets, so a pass over many titles doesn't try more often.
+func TestAPassTakesASwapOneStepFurther(t *testing.T) {
+	t.Parallel()
+	steps := func(titles int) int {
+		s := &fakeArr{episodes: []obj{episode(1, obj{"hasFile": true, "episodeFileId": 1})}}
+		var keys []string
+		for id := 1; id <= titles; id++ {
+			s.titles, keys = append(s.titles, series(id, nil)), append(keys, "s"+strconv.Itoa(id))
+		}
+		s.queue = []obj{{"id": 9, "seriesId": 1, "episodeId": 1, "downloadId": "ABC", "size": 100, "sizeleft": 50, "status": "downloading"}}
+		h := newHarness(t, nil, s, keys, nil)
+		r := store.Replacing{Kind: kindShow, ID: 1, Title: "S", Known: 1, At: testNow, Parts: []store.Part{{Hash: "abc", Grabbed: testNow, Moving: []store.Moving{{Episode: 1, Season: 1, Number: 1, File: 1}}}}}
+		if err := h.store.SetReplacing(t.Context(), h.swapKey(t.Context(), kindShow, 1), r); err != nil {
+			t.Fatal(err)
+		}
+		w := &wrong{how: refused, only: "GET /api/v3/episodefile"} // only a step of a swap reads those
+		h.through(t, w)
+		h.pass(t)
+		return w.count
+	}
+	if one, many := steps(1), steps(20); one == 0 || many != one {
+		t.Errorf("%d reads for one title, %d for twenty", one, many)
+	}
+}

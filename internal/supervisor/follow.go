@@ -106,7 +106,14 @@ func (s *Supervisor) followWatchlist(ctx context.Context, titles []title, lib *l
 		}
 	}
 	for key, f := range follows {
-		if !there[titleKey{f.Kind, f.ID}] {
+		since, missed := s.unfollowed[key]
+		switch {
+		case there[titleKey{f.Kind, f.ID}]:
+			delete(s.unfollowed, key)
+		case !missed:
+			s.unfollowed[key] = s.now()
+		case s.now().Sub(since) >= offFor:
+			delete(s.unfollowed, key)
 			if err := s.store.DropFollow(ctx, key); err != nil {
 				return err
 			}

@@ -59,10 +59,11 @@ func (s *Supervisor) collections(ctx context.Context, m arr.Movie, releases []ar
 
 // grabFilms grabs a collection for a movie.
 func (s *Supervisor) grabFilms(ctx context.Context, m store.Target, r arr.Release) error {
-	if err := s.radarr.GrabFor(ctx, r, m.ID); err != nil {
+	err := s.radarr.GrabFor(ctx, r, m.ID)
+	if err != nil && !mayHaveGrabbed(err) {
 		return err
 	}
-	return s.store.KeepPack(ctx, s.key(ctx, kindFilm, m.ID), store.Pack{Hash: strings.ToLower(r.Hash), Name: r.Title})
+	return errors.Join(err, s.store.KeepPack(ctx, s.key(ctx, kindFilm, m.ID), store.Pack{Hash: strings.ToLower(r.Hash), Name: r.Title}))
 }
 
 // fromCollection gets a movie out of a collection that was grabbed for it, or for another. It

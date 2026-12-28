@@ -54,7 +54,7 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, de
 		return err
 	}
 	for _, m := range movies {
-		s.Swaps(ctx)
+		s.swapsInPass(ctx)
 		if !s.now().Before(deadline) {
 			return nil
 		}
@@ -74,11 +74,47 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, de
 		if swapping, err := s.swappingNow(ctx, kindFilm, m.ID); err != nil || swapping[0] {
 			continue
 		}
+		if known, err := s.filesKnown(ctx, &s.radarr.Client, m.ID, m.Added); err != nil || !known {
+			s.notYet(m.Title, err)
+			continue
+		}
 		if err := s.fetchMovie(ctx, m); err != nil {
 			s.log.Error("could not search", "title", m.Title, "err", err)
 		}
 	}
 	return ctx.Err()
+}
+
+const (
+	// scanWait is how many seconds an app gets to look for the files of a new title, before the next pass asks again.
+	scanWait = 30
+	// scanFor is how old a title is that it surely did that for.
+	scanFor = time.Hour
+)
+
+// filesKnown reports whether an app knows by now which files it has of a title. One that is put back on the watchlist has
+// its old ones, and would be downloaded over them.
+func (s *Supervisor) filesKnown(ctx context.Context, c *arr.Client, id int, added time.Time) (bool, error) {
+	if s.now().Sub(added) >= scanFor {
+		return true, nil
+	}
+	for try := 0; ; try++ {
+		scanning, err := c.Scanning(ctx, id)
+		if err != nil || !scanning || try == scanWait {
+			return !scanning, err
+		}
+		if err := s.sleep(ctx, time.Second); err != nil {
+			return false, err
+		}
+	}
+}
+
+func (s *Supervisor) notYet(title string, err error) {
+	if err != nil {
+		s.log.Error("could not see whether a new title has files already", "title", title, "err", err)
+		return
+	}
+	s.log.Info("its app is still looking for the files of a new title, searching for it later", "title", title)
 }
 
 func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
@@ -118,6 +154,12 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		return err
 	}
 	ranked := rank(found, s.cfg.Releases.MinSeeders)
+	if len(ranked) > 0 {
+		// A search can take minutes, and the library was read before it.
+		if m, err = s.radarr.Movie(ctx, m.ID); err != nil || m.HasFile {
+			return err
+		}
+	}
 	failed := 0
 	for _, r := range ranked {
 		if failed == maxFailedGrabs {
@@ -126,11 +168,18 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		if s.lacks(ctx, target, r) {
 			continue
 		}
-		if s.grab(ctx, &s.radarr.Client, target, r, "") == nil {
+		err := s.grab(ctx, &s.radarr.Client, target, r, "")
+		if err == nil {
 			s.logSearch(ctx, target, found, 1, failed, nil)
 			return nil
 		}
 		failed++
+		if errors.Is(err, errUnheard) {
+			// Another would be a second copy.
+			s.logSearch(ctx, target, found, 0, failed, nil)
+			s.retrySoon(ctx, key, nil)
+			return s.act(ctx, "wait", kindFilm, m.Title, "Radarr didn't answer, so "+r.Title+" may be on its way", nil)
+		}
 	}
 	s.logSearch(ctx, target, found, 0, failed, nil)
 	if failed > 0 {
@@ -155,11 +204,15 @@ func (s *Supervisor) fetchShows(ctx context.Context, lib *library, dry bool, dea
 		return err
 	}
 	for _, sh := range shows {
-		s.Swaps(ctx)
+		s.swapsInPass(ctx)
 		if !s.now().Before(deadline) {
 			return nil
 		}
 		if off, err := s.turningOff(s.forTitle(ctx, kindShow, sh.Details), kindShow, sh.ID); err != nil || off {
+			continue
+		}
+		if known, err := s.filesKnown(ctx, &s.sonarr.Client, sh.ID, sh.Added); err != nil || !known {
+			s.notYet(sh.Title, err)
 			continue
 		}
 		if err := s.fetchShow(s.forTitle(ctx, kindShow, sh.Details), sh, queued, deadline); err != nil {
@@ -235,7 +288,14 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 		}
 		first[e.Season] = first[e.Season] || last.IsZero()
 	}
-	packs := map[string]arr.Release{}
+	packs, unheard := map[string]arr.Release{}, map[int]bool{}
+	defer func() {
+		for _, e := range p.missing {
+			if unheard[e.ID] {
+				s.retrySoon(ctx, s.key(ctx, "episode", e.ID), e.Aired)
+			}
+		}
+	}()
 	for _, n := range order {
 		if !s.now().Before(deadline) {
 			return nil
@@ -246,7 +306,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 			continue
 		}
 		want := season{
-			wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need, found: packs,
+			wanted: map[int]bool{}, deleted: p.deleted, packs: s.worthIt(len(episodes), p.aired[n]), need: need, found: packs, unheard: unheard,
 			part:   s.ahead() > 0 && len(episodes) < p.aired[n],
 			choosy: s.ahead() > 0 && first[n],
 			choose: s.torrents != nil, min: s.cfg.Releases.MinSeeders,
@@ -452,11 +512,18 @@ func (s *Supervisor) grabSeason(ctx context.Context, t store.Target, want season
 		default:
 			because = "pack, as not every episode has a release of its own with enough seeders"
 		}
-		if s.grab(ctx, &s.sonarr.Client, t, r, because) != nil {
+		if err := s.grab(ctx, &s.sonarr.Client, t, r, because); err != nil {
 			failed[r.GUID] = true
-			continue
+			if !errors.Is(err, errUnheard) {
+				continue
+			}
+			// Another would be a second copy, so what it has waits as if it was grabbed.
+			for _, e := range r.Episodes {
+				want.unheard[e.ID] = true
+			}
+		} else {
+			grabbed++
 		}
-		grabbed++
 		if r.Wanted != nil {
 			s.cover(ctx, r.Wanted, left, want.need)
 			continue
@@ -474,14 +541,18 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 	if r.Seeders < s.cfg.Releases.MinSeeders && because != youChose {
 		why = "most seeders, as no release has enough"
 	}
-	do := func() error { return c.Grab(ctx, r) }
+	send := func() error { return c.Grab(ctx, r) }
 	switch {
 	case r.Films:
 		why = "a collection with it, as it has no release of its own with enough seeders"
-		do = func() error { return s.grabFilms(ctx, t, r) }
+		send = func() error { return s.grabFilms(ctx, t, r) }
 	case r.Wanted != nil:
 		why += fmt.Sprintf(", for %d of its %d episodes", len(r.Wanted), len(r.Episodes))
-		do = func() error { return s.sonarr.GrabWanted(ctx, r, t.ID) }
+		send = func() error { return s.sonarr.GrabWanted(ctx, r, t.ID) }
+	}
+	do := send
+	if because != youChose { // a swap looks for its download by itself
+		do = func() error { return s.grabOnce(ctx, t.Kind, t.ID, r, send) }
 	}
 	var had func(string) bool
 	err := func() error {

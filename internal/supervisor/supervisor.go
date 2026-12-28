@@ -67,6 +67,10 @@ type Supervisor struct {
 	searchedAt time.Time
 	// delay is that of the app being searched. Only a pass uses it.
 	delay arr.Delay
+	// swapped is when Swaps last ran. Only the loop that runs it and the passes uses it.
+	swapped time.Time
+	// unfollowed is since when the apps don't list a title that is followed, by key. Only a pass uses it.
+	unfollowed map[string]time.Time
 	// refused is when Plex last didn't take a language for a library, by key. Only a pass uses it.
 	refused map[string]time.Time
 	// lookedForBetter is when the latest search for the list of better copies was. Only a pass uses it.
@@ -114,7 +118,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}}
 	if _, country, ok := strings.Cut(cfg.Plex.Language, "-"); ok && len(country) == 2 {
 		s.catalogue.Country = strings.ToUpper(country)
 	}
@@ -227,7 +231,11 @@ func (s *Supervisor) followTitles(ctx context.Context, titles []title, readAt ti
 	if err := s.keep(ctx, lib); err != nil {
 		s.log.Error("could not check for titles to keep", "err", err)
 	}
-	s.add(ctx, titles, lib)
+	deleted, err := s.deleted(ctx, titles, lib, gone)
+	if err != nil {
+		return nil, fmt.Errorf("read which titles were deleted: %w", err)
+	}
+	s.add(ctx, titles, lib, deleted)
 	left := s.remove(ctx, titles, lib)
 	if !s.cfg.DryRun {
 		// Read again, for what was just added and removed.
@@ -236,6 +244,9 @@ func (s *Supervisor) followTitles(ctx context.Context, titles []title, readAt ti
 		}
 		left.drop(lib)
 		gone.drop(lib)
+	}
+	if err := s.noteKnown(ctx, titles, lib, gone); err != nil {
+		return nil, fmt.Errorf("save which titles were added: %w", err)
 	}
 	return lib, nil
 }

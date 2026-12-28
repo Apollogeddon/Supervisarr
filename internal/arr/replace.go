@@ -183,6 +183,31 @@ func (c *Client) Busy(ctx context.Context, command int) (bool, error) {
 	return got.Status == "queued" || got.Status == "started", err
 }
 
+// Scanning reports whether the app has yet to look, or is looking, for the files of a title on disk. It does for one that
+// was just added, and doesn't know of any until then.
+func (c *Client) Scanning(ctx context.Context, id int) (bool, error) {
+	var all []struct {
+		Name   string `json:"name"`
+		Status string `json:"status"`
+		Body   struct {
+			Movie  int   `json:"movieId"`
+			Movies []int `json:"movieIds"`
+			Series int   `json:"seriesId"`
+			Shows  []int `json:"seriesIds"`
+		} `json:"body"`
+	}
+	err := c.get(ctx, "command", nil, &all)
+	for _, one := range all {
+		if one.Status != "queued" && one.Status != "started" || !strings.HasPrefix(one.Name, "Refresh") && !strings.HasPrefix(one.Name, "Rescan") {
+			continue
+		}
+		if b := one.Body; b.Movie == id || b.Series == id || slices.Contains(b.Movies, id) || slices.Contains(b.Shows, id) {
+			return true, err
+		}
+	}
+	return false, err
+}
+
 // Past is the history of a title.
 type Past struct{ records []historyRecord }
 

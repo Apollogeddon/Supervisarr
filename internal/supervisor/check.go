@@ -596,7 +596,8 @@ func (s *Supervisor) checkOne(ctx context.Context, d grabbed) error {
 // somebody else did. The torrent itself often has another name.
 func (s *Supervisor) grabbedBySupervisarr(ctx context.Context, d grabbed) (string, error) {
 	ours, err := s.store.GrabbedReleases(ctx, d.kind, d.id)
-	if err != nil || len(ours) == 0 {
+	unheard, err2 := s.store.SwappedOut(ctx, s.unheardKey(ctx, d.kind, d.id))
+	if err, ours = errors.Join(err, err2), append(ours, unheard...); err != nil || len(ours) == 0 {
 		return "", err
 	}
 	var names []string

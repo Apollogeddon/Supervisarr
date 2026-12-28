@@ -67,6 +67,13 @@ func (r *Radarr) Movies(ctx context.Context) ([]Movie, error) {
 	return out, err
 }
 
+// Movie returns one movie.
+func (r *Radarr) Movie(ctx context.Context, id int) (Movie, error) {
+	var out Movie
+	err := r.get(ctx, "movie/"+strconv.Itoa(id), nil, &out)
+	return out, err
+}
+
 // LookUp returns the details of a movie, which Radarr reads online.
 func (r *Radarr) LookUp(ctx context.Context, tmdb int) (Details, error) {
 	var out Details

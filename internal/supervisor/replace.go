@@ -52,8 +52,20 @@ var (
 	errSuperseded = errors.New("the swap was dropped")
 )
 
+// SwapEvery is how often to look at the swaps that are on their way.
+const SwapEvery = 15 * time.Second
+
+// swapsInPass has the swaps go on during a pass, which can be long. No sooner than between passes, as how often a step is
+// tried stands for the time that an app gets.
+func (s *Supervisor) swapsInPass(ctx context.Context) {
+	if since := s.now().Sub(s.swapped); since < 0 || since >= SwapEvery {
+		s.Swaps(ctx)
+	}
+}
+
 // Swaps takes every swap on its way as far as it goes for now.
 func (s *Supervisor) Swaps(ctx context.Context) {
+	defer func() { s.swapped = s.now() }()
 	defer s.keepOffs(ctx)
 	swaps, err := s.store.Replacing(ctx)
 	unreadable, err2 := s.store.Unreadable(ctx)

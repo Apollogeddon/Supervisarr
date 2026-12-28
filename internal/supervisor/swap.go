@@ -306,7 +306,7 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 		if swapping[strings.ToLower(d.hash)] {
 			// The app can't import one that it thinks less of than the old copy.
 			if !d.refused {
-				if err := s.failSwap(ctx, d.kind, d.id, d.hash, "it made no progress for "+period); err != nil {
+				if err := s.failSwap(ctx, d.kind, d.id, d.hash, "it made no progress for "+period); err != nil && !errors.Is(err, errSuperseded) {
 					return err
 				}
 			}
