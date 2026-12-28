@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/Apollogeddon/supervisarr/compare/v0.30.0...v0.31.0) (2026-12-28)
+
+
+### Features
+
+* tell Radarr and Sonarr again which release a file is from ([#96](https://github.com/Apollogeddon/supervisarr/issues/96)) ([eb4c906](https://github.com/Apollogeddon/supervisarr/commit/eb4c9068dec69ebb53ffbbee99e5a41c33e6ea5d))
+
 ## [0.30.0](https://github.com/Apollogeddon/supervisarr/compare/v0.29.1...v0.30.0) (2026-12-28)
 
 
