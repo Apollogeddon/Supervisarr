@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.1](https://github.com/Apollogeddon/supervisarr/compare/v0.26.0...v0.26.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* stream with the right client when Keep is turned off ([#83](https://github.com/Apollogeddon/supervisarr/issues/83)) ([b508fc1](https://github.com/Apollogeddon/supervisarr/commit/b508fc1e999de8cd1433699405849701c94db55c))
+
 ## [0.26.0](https://github.com/Apollogeddon/supervisarr/compare/v0.25.0...v0.26.0) (2026-12-28)
 
 
