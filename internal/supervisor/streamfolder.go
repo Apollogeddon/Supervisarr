@@ -109,8 +109,14 @@ func (s *Supervisor) streamGrabbed(ctx context.Context, kind string, id int, has
 	}
 }
 
-// streamLate is streamGrabbed for what wasn't in the client yet, so that little of it is downloaded.
-func (s *Supervisor) streamLate(ctx context.Context) {
+// streamLate is streamGrabbed for what wasn't in the client yet, so that little of it is downloaded. After a restart, a
+// swap can grab before a pass has found the libraries.
+func (s *Supervisor) streamLate(ctx context.Context, swapping bool) {
+	if s.tellsStreams() && swapping {
+		if err := s.findLibraries(serverWide(ctx)); err != nil {
+			s.warnOnce("could not find the libraries to have a swap streamed, trying again soon", "err", err)
+		}
+	}
 	s.mu.Lock()
 	late := map[string]lateStream{}
 	for hash, l := range s.late {
@@ -128,6 +134,12 @@ func (s *Supervisor) streamLate(ctx context.Context) {
 
 // streamedTitle reads a title, and reports whether it's one that is streamed.
 func (s *Supervisor) streamedTitle(ctx context.Context, kind string, id int) (streamed, bool, error) {
+	s.mu.Lock()
+	known := s.rooted != nil || s.cfg.Libraries.Empty()
+	s.mu.Unlock()
+	if !known {
+		return streamed{}, false, errors.New("the folders of the libraries aren't known yet")
+	}
 	tag, err := s.client(kind).Tag(ctx, s.cfg.Watchlist.Tag)
 	if err != nil {
 		return streamed{}, false, err

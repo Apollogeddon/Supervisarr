@@ -67,7 +67,6 @@ func (s *Supervisor) swapsInPass(ctx context.Context) {
 func (s *Supervisor) Swaps(ctx context.Context) {
 	defer func() { s.swapped = s.now() }()
 	defer s.keepOffs(ctx)
-	s.streamLate(ctx)
 	swaps, err := s.store.Replacing(ctx)
 	unreadable, err2 := s.store.Unreadable(ctx)
 	if err := errors.Join(err, err2); err != nil {
@@ -77,6 +76,7 @@ func (s *Supervisor) Swaps(ctx context.Context) {
 	if len(unreadable) > 0 {
 		s.warnOnce("a swap could not be read, so it's left out, and its torrents are kept. Another swap of the title takes its place", "swaps", slices.Sorted(maps.Keys(unreadable)))
 	}
+	s.streamLate(ctx, len(swaps) > 0)
 	if len(swaps) == 0 {
 		return
 	}
