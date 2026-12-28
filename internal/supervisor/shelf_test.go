@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -77,5 +80,66 @@ func TestKeptTitles(t *testing.T) {
 	r.broken = map[string]bool{"GET movie": true}
 	if got, err := h.KeptTitles(t.Context()); err == nil || len(got) != 3 {
 		t.Errorf("with Radarr down: %d titles, error %v", len(got), err)
+	}
+}
+
+func TestLibraryOfATitle(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeArr{}, &fakeArr{}, nil, func(c *config.Config) {
+		c.Libraries = config.Libraries{
+			Temporary: []config.Library{{Name: "Streamed", Type: config.Movies}},
+			Permanent: []config.Library{{Name: "Anime", Type: config.Movies, Match: config.Match{Genre: []string{"Anime"}}}, {Name: "Films", Type: config.Movies}},
+		}
+	})
+	if got := h.libraryNames(); !slices.Equal(got, []string{"Streamed", "Anime", "Films"}) {
+		t.Errorf("libraries %q", got)
+	}
+	among := h.cfg.Libraries.Permanent
+	// The folders aren't known yet.
+	for genre, want := range map[string]string{"Anime": "Anime", "Drama": "Films"} {
+		if got := h.libraryOf(kindFilm, arr.Details{Genres: []string{genre}}, "/x/One", among); got != want {
+			t.Errorf("%s would be in %q", genre, got)
+		}
+	}
+	h.rooted = []shelf{{Library: among[1], root: "/media/films/"}, {Library: among[0], root: "/media/films/anime"}}
+	for path, want := range map[string]string{"/media/films/One": "Films", "/media/films/anime/One": "Anime", "/media/films2/One": "", "": ""} {
+		if got := h.libraryOf(kindFilm, arr.Details{}, path, among); got != want {
+			t.Errorf("%s is in %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestWhatPlexSaysOfKeptTitles(t *testing.T) {
+	t.Parallel()
+	seen := testNow.Add(-time.Hour)
+	guid := func(id string) []struct {
+		ID string `json:"id"`
+	} {
+		return []struct {
+			ID string `json:"id"`
+		}{{id}}
+	}
+	show := func(id int) obj {
+		return series(id, obj{"tags": []int{}, "monitored": true, "tvdbId": id, "genres": []string{"Drama"}, "ratings": obj{"value": 7.5}, "statistics": obj{"episodeFileCount": 8, "episodeCount": 8}})
+	}
+	h := newHarness(t, &fakeArr{}, &fakeArr{titles: []obj{show(1), show(2)}}, nil, func(c *config.Config) {
+		c.Libraries.Permanent = []config.Library{{Name: "Films", Type: config.Movies}}
+	})
+	h.onServer = inPlex{at: testNow, in: map[string]string{"5": "films", "6": "Other"}, has: map[string][]plex.Held{
+		kindFilm: {{RatingKey: "5", Title: "Home Film", Episodes: 1, GUIDs: guid("tmdb://7"), Views: 1, LastViewed: seen.Unix()}, {RatingKey: "6", Title: "Zed", Episodes: 1, GUIDs: guid("tmdb://8")}},
+		kindShow: {{GUIDs: guid("tvdb://1"), Episodes: 8, Viewed: 3, LastViewed: seen.Unix()}, {GUIDs: guid("tvdb://2"), Episodes: 8, Viewed: 8, LastViewed: seen.Unix()}},
+	}}
+	titles, err := h.KeptTitles(t.Context())
+	if err != nil || len(titles) != 4 {
+		t.Fatalf("%+v, %v", titles, err)
+	}
+	if a, b := titles[0], titles[1]; !a.Watching.Equal(seen) || !b.Watching.IsZero() || a.Score != 7.5 || !slices.Equal(a.Genres, []string{"Drama"}) {
+		t.Errorf("shows %+v and %+v", a, b)
+	}
+	if titles[2].Library != "Films" || titles[3].Library != "" {
+		t.Errorf("only in Plex: %+v", titles[2:])
+	}
+	if got := h.SeenFilms(t.Context()); len(got) != 1 || !got[7].Equal(seen) {
+		t.Errorf("seen %v", got)
 	}
 }

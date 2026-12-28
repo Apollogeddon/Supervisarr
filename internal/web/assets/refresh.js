@@ -5,7 +5,7 @@ const busy = () => document.hidden || document.querySelector("dialog[open]") || 
 
 // Shows a page's new content, with each shelf still scrolled to where it was.
 function show(next) {
-  const name = (shelf) => shelf.closest("section").querySelector("h2").textContent;
+  const name = (shelf) => shelf.closest("section").querySelector("h2").firstChild.textContent;
   const at = new Map([...main.querySelectorAll(".shelf")].map((shelf) => [name(shelf), shelf.scrollLeft]));
   // What was found online stays, as looking again takes a while and asks Radarr and Sonarr to.
   const found = main.querySelector("#new[data-from]"), again = next.querySelector("#new");
@@ -22,6 +22,7 @@ function show(next) {
     main.querySelector(`details[data-key="${CSS.escape(reading)}"] > summary`)?.focus({ preventScroll: true });
   }
   for (const shelf of main.querySelectorAll(".shelf")) shelf.scrollLeft = at.get(name(shelf)) ?? 0;
+  toLibrary();
 }
 
 async function refresh() {
@@ -64,6 +65,38 @@ async function findNew() {
 }
 findNew();
 
+// The library that is shown may be further along its row.
+function toLibrary() {
+  const row = main.querySelector(".libraries"), on = row?.querySelector("[aria-current]");
+  if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+}
+toLibrary();
+
+// Adds more posters under the ones there are. Without this the link opens a longer page.
+main.addEventListener("click", async (event) => {
+  const link = event.target.closest("[data-more]");
+  if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  if (link.ariaBusy) return;
+  link.ariaBusy = "true";
+  try {
+    const res = await fetch(link.href);
+    if (res.redirected) return location.reload(); // logged out
+    const next = new DOMParser().parseFromString(await res.text(), "text/html").getElementById("main");
+    const grid = main.querySelector(".grid"), more = [...next.querySelectorAll(".grid > li")].slice(grid.children.length);
+    grid.append(...more);
+    history.replaceState(null, "", link.href); // which a refresh asks for from now on
+    more.find((el) => el.querySelector("a"))?.querySelector("a").focus({ preventScroll: true });
+    const then = next.querySelector("[data-more]");
+    if (then) link.href = then.href;
+    else link.parentElement.remove();
+  } catch {
+    location.href = link.href;
+  } finally {
+    link.ariaBusy = null;
+  }
+});
+
 // A link that leads to the search box is there to type in it.
 if (location.hash === "#find") document.getElementById("find")?.focus();
 
@@ -76,9 +109,9 @@ main.addEventListener("click", (event) => {
   if (opener) {
     const dialog = document.getElementById(opener.dataset.opens);
     // Every episode shares one dialog, and so does every season.
-    const { name, episode, season, adds } = opener.dataset;
+    const { name, episode, season, adds, whole } = opener.dataset;
     if (name) dialog.querySelector(".asks").textContent = name;
-    if (episode && dialog.id !== "swap") dialog.querySelector("[name=episode]").value = episode;
+    if (dialog.id === "episode") about(dialog, opener.dataset);
     if (season) dialog.querySelector("[name=season]").value = season;
     if (adds) dialog.querySelector(".adds").textContent = adds;
     const swap = dialog.querySelector("[data-opens=swap]");
@@ -93,12 +126,43 @@ main.addEventListener("click", (event) => {
       dialog.dataset.named ??= title.textContent;
       dialog.dataset.from = opener.dataset.from ?? dialog.dataset.own;
       title.textContent = opener.dataset.title ?? dialog.dataset.named;
-      offer(dialog, new URLSearchParams(episode ? { episode } : {}));
+      offer(dialog, new URLSearchParams(episode ? { episode } : whole > 0 ? { scope: "season", season: whole } : {}));
     }
     return dialog.showModal();
   }
-  if (event.target.matches("dialog") || event.target.closest(".modal-close")) event.target.closest("dialog").close();
+  if (event.target.matches("dialog") || event.target.closest(".modal-close, .modal-close-too")) event.target.closest("dialog").close();
 });
+
+// A menu closes like any other: on Escape, or a click beside it. Not while a dialog is on top, which goes back to it.
+const menu = () => main.querySelector(".menu[open]");
+document.addEventListener("click", (event) => {
+  const open = menu();
+  if (open && !open.contains(event.target) && !event.target.closest("dialog")) open.open = false;
+});
+document.addEventListener("keydown", (event) => {
+  const open = menu();
+  if (event.key !== "Escape" || !open || document.querySelector("dialog[open]")) return;
+  open.open = false;
+  open.querySelector("summary").focus();
+});
+
+// Says what an episode is about, and what can be done with it.
+async function about(dialog, { episode, about, starts }) {
+  const start = dialog.querySelector("form"), info = () => dialog.querySelector(".episode-info");
+  dialog.dataset.episode = episode;
+  dialog.querySelector(".about").textContent = about;
+  info().textContent = "Loading…";
+  if (start) [start.hidden, start.querySelector("[name=episode]").value] = [starts === undefined, episode];
+  let next;
+  try {
+    const res = await fetch(`${dialog.dataset.from}/${episode}`);
+    if (res.redirected) return location.reload(); // logged out
+    next = new DOMParser().parseFromString(await res.text(), "text/html").querySelector(".episode-info");
+  } catch { /* it says so below */ }
+  if (dialog.dataset.episode !== episode) return;
+  if (next) info().replaceChildren(...next.childNodes);
+  else info().textContent = "supervisarr didn't answer. Close this and try again in a moment.";
+}
 
 // Asks before a button does something. The answer sends the form as if nothing had come in between.
 const ask = document.getElementById("ask");

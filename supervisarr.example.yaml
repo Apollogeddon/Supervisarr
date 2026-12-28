@@ -39,17 +39,12 @@ sonarr:
   # root_folder: /tv
   # keep_profile: Best
 
-# Optional: the client that Radarr and Sonarr send these titles to, if it's qBittorrent or distribyted.
+# Optional: the client that Radarr and Sonarr send these titles to, if it's qBittorrent or has the same API.
 # supervisarr then chooses the files in a pack, so you only get the episodes or the film you want, and
-# drops a download with a program in it, no video, or clearly the wrong episodes or film. If it has a login, set it with SUPERVISARR_TORRENT_USERNAME and SUPERVISARR_TORRENT_PASSWORD, or here as
-# username and password.
-# torrent_client:
-#   url: http://qbittorrent:8080
-
-# Optional: the client that the titles you keep come from, if it's another one than above. supervisarr
-# removes a download there once you've swapped it for another copy. Its login can be set with
-# SUPERVISARR_PERMANENT_TORRENT_USERNAME and SUPERVISARR_PERMANENT_TORRENT_PASSWORD.
-# permanent_torrent_client:
+# drops a download with a program in it, no video, or clearly the wrong episodes or film. A download that
+# Radarr or Sonarr send elsewhere stays there, for you to remove. If it has a login, set it with
+# SUPERVISARR_TORRENT_USERNAME and SUPERVISARR_TORRENT_PASSWORD, or here as username and password.
+# torrent:
 #   url: http://qbittorrent:8080
 
 # Optional: your Plex libraries, in place of root_folder above. supervisarr looks up each one's
@@ -114,9 +109,13 @@ sonarr:
 # other key. Set plex.url too, or it only knows what is on your watchlist, not what you've watched.
 for_you: false
 
+# List the downloads and streams that your indexers have a better copy of, on a page where you can swap them one by one.
+# It searches for one season or film every five minutes, and never replaces anything by itself.
+better_copies: false
+
 watchlist:
   # download, for a client such as qBittorrent: stops when disk space runs low.
-  # stream, for a client such as distribyted: can take whole packs, as only what you play takes space.
+  # stream, for a client that plays a torrent without downloading all of it: can take whole packs, as only what you play takes space.
   mode: download
   # Marks the titles supervisarr manages; it never touches one without it. Those with it are
   # unmonitored in Radarr and Sonarr, so that only supervisarr picks what to download. Give a download client
@@ -129,6 +128,11 @@ watchlist:
   # only:
   #   - Harbour Lights
   #   - tvdb:123456
+
+  # What Radarr and Sonarr do with a download, a title without the tag, that is on the watchlist: get new
+  # episodes for as long as it's there, and better copies if its quality profile takes those. Once it's taken
+  # off they stop, and the files stay. off, preview, which only logs what it would do, or on.
+  follow: off
 
 releases:
   # The best release with at least this many seeders wins, or the most seeded if none has.

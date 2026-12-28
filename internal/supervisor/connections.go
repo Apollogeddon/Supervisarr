@@ -80,9 +80,6 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 	if s.torrents != nil {
 		askClient("Torrent", s.torrents)
 	}
-	if s.keepsFrom != s.torrents {
-		askClient("Downloads", s.keepsFrom)
-	}
 	if s.radarr != nil {
 		ask("Radarr", s.radarr.Version)
 	}

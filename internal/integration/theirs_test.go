@@ -61,7 +61,7 @@ func TestSwapsWhatIsKeptInRealApps(t *testing.T) {
 		r.fakes.offer(t, hash(id), name, downloads, video, 1, fmt.Sprintf("Long.Show.S01E01.1080p.%s.x265-G%02d.mkv", quality, id), fmt.Sprintf("Long.Show.S01E02.1080p.%s.x265-G%02d.mkv", quality, id))
 	}
 	cfg := r.config(false, config.Stream)
-	cfg.PermanentTorrentClient = config.TorrentClient{URL: r.fakes.url}
+	cfg.Torrent = config.Torrent{URL: r.fakes.url}
 	r.fakes.setWatchlist()
 	s := r.start(t, cfg, t.TempDir())
 	at := shelf{t, arr.NewRadarr(r.radarr.url, apiKey), arr.NewSonarr(r.sonarr.url, apiKey)}
@@ -122,5 +122,46 @@ func TestSwapsWhatIsKeptInRealApps(t *testing.T) {
 	settled("after the apps looked again")
 	if n := r.monitoredEpisodes(t, 3); n != 10 {
 		t.Errorf("%d episodes are monitored, want those of the other seasons", n)
+	}
+
+	// Both are listed as having a better copy, which is what the user swapped them from, and nothing gets it.
+	for _, a := range []*app{r.radarr, r.sonarr} {
+		var profile map[string]any
+		a.call(t, http.MethodGet, "qualityprofile/1", nil, &profile)
+		profile["cutoff"] = 7 // Bluray-1080p
+		a.call(t, http.MethodPut, "qualityprofile/1", profile, nil)
+	}
+	cfg.BetterCopies = true
+	dir := t.TempDir()
+	var found supervisor.BetterCopies
+	for range 2 { // each start searches at once, and then not for minutes
+		s = r.start(t, cfg, dir)
+		if err := s.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found, err = s.BetterCopies(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if found.Looked != 2 || found.Of != 2 || len(found.Copies) != 2 {
+		t.Fatalf("the better copies are %+v", found)
+	}
+	for _, c := range found.Copies {
+		if c.Stream || c.Quality != "Bluray-1080p" || c.HadQuality != "WEBDL-1080p" || c.Guess || c.OldSize == 0 {
+			t.Errorf("a better copy is %+v", c)
+		}
+	}
+	settled("after looking for better copies")
+	// The same goes for streams, and an indexer that is off is noted.
+	r.radarr.exec(t, `UPDATE "Movies" SET "Tags" = (SELECT '[' || "Id" || ']' FROM "Tags" WHERE "Label" = '`+tag+`')`)
+	s = r.start(t, cfg, t.TempDir())
+	if err := s.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if found, err = s.BetterCopies(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if found.Of != 2 || found.Partly != 0 {
+		t.Errorf("with a stream, the better copies are %+v", found)
 	}
 }

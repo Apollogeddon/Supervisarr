@@ -35,6 +35,7 @@ type fakeArr struct {
 	single   map[string][]obj // by episode ID, or by "movie"
 	refuse   map[string]bool  // release GUIDs that fail to grab
 	free     int64
+	off      string   // an indexer that is switched off
 	roots    []string // root folders, or only /tv
 	noTag    bool
 	copies   bool     // hard links are off
@@ -60,6 +61,9 @@ type fakeArr struct {
 	mounted  bool             // its root folders are there
 	mayErase bool             // titles may be removed with their files
 	onAdd    func(title obj)
+	onWrite  func(path string, body obj)
+	flaky    func() (before, after bool) // whether a write fails before it does anything, or only its answer is lost
+	writing  *sync.Mutex                 // held while flaky decides on a write and it's done, as nobody may be waiting for that
 	added    int
 
 	writes   []string
@@ -86,6 +90,18 @@ func (f *fakeArr) serve(t *testing.T) string {
 			_ = json.NewEncoder(w).Encode(body(r))
 		})
 	}
+	reply("indexer", func(*http.Request) any {
+		return []obj{
+			{"name": "One", "enableInteractiveSearch": true, "supportsSearch": true},
+			{"name": "Two", "enableInteractiveSearch": true, "supportsSearch": true},
+		}
+	})
+	reply("health", func(*http.Request) any {
+		if f.off == "" {
+			return []obj{}
+		}
+		return []obj{{"source": "IndexerStatusCheck", "type": "warning", "message": "Indexers unavailable due to failures: " + f.off}}
+	})
 	titles := func(*http.Request) any { return f.titles }
 	reply("movie", titles)
 	reply("series", titles)
@@ -147,7 +163,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 	})
 	reply("delayprofile", func(*http.Request) any { return append([]obj{}, f.delays...) })
 	reply("qualityprofile", func(*http.Request) any {
-		return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default", "items": []obj{
+		return []obj{{"id": 1, "name": "other"}, {"id": 2, "name": "default", "cutoff": 3, "cutoffFormatScore": 150, "items": []obj{
 			{"allowed": true, "quality": obj{"id": 7}},
 			{"allowed": false, "quality": obj{"id": 1}},
 			{"allowed": true, "items": []obj{{"allowed": true, "quality": obj{"id": 3}}}},
@@ -261,6 +277,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 		}
 		f.writes = append(f.writes, r.Method+" "+path)
 		f.bodies = append(f.bodies, body)
+		if f.onWrite != nil {
+			f.onWrite(path, body)
+		}
 		if files, _ := body["files"].([]any); body["name"] == "ManualImport" && f.onImport != nil {
 			for _, one := range files {
 				file, _ := one.(obj)
@@ -269,10 +288,23 @@ func (f *fakeArr) serve(t *testing.T) string {
 		}
 		_, _ = w.Write([]byte(`{"id": 7}`))
 	})
+	f.writing = &sync.Mutex{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if f.broken[r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api/v3/")] {
 			http.Error(w, "restarting", http.StatusServiceUnavailable)
 			return
+		}
+		if f.flaky != nil && r.Method != http.MethodGet && !strings.HasSuffix(r.URL.Path, "/manualimport") {
+			f.writing.Lock()
+			defer f.writing.Unlock()
+			before, after := f.flaky()
+			if after {
+				mux.ServeHTTP(httptest.NewRecorder(), r)
+			}
+			if before || after {
+				http.Error(w, "restarting", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		mux.ServeHTTP(w, r)
 	}))
@@ -359,7 +391,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 	t.Helper()
 	cfg := config.Default()
 	cfg.DryRun = false
-	cfg.Watchlist = config.Watchlist{Mode: config.Stream, Tag: "stream"}
+	cfg.Watchlist = config.Watchlist{Mode: config.Stream, Tag: "stream", Follow: config.FollowOff}
 	cfg.Stream.Ahead = 0
 	cfg.Releases.SearchGap = 0
 	for _, a := range []struct {
@@ -373,7 +405,7 @@ func newHarness(t *testing.T, radarr, sonarr *fakeArr, watchlist []string, chang
 	if change != nil {
 		change(&cfg)
 	}
-	if f, ok := fakeClients.Load(cfg.TorrentClient.URL); ok {
+	if f, ok := fakeClients.Load(cfg.Torrent.URL); ok {
 		client, _ := f.(*fakeTorrents)
 		client.apps = slices.DeleteFunc([]*fakeArr{radarr, sonarr}, func(a *fakeArr) bool { return a == nil })
 	}

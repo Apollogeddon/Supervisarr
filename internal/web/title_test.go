@@ -39,9 +39,9 @@ func TestShowPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<title>A &amp; B · supervisarr", `href="/titles" aria-current="page"`, "This is a dry run", "Searching now",
-		"Season 1, episode 1 is ready.", "One more episode, 75% downloaded.", "Can&#39;t find season 1, episode 2 yet.", "Nothing usable.", "1 ready, 1 on the way", "Bluray-1080p", ">54<", "A.and.B.S01", "12 min",
-		airs.Format("2 January 2006") + ", season 2 episode 1", "Episode 1: Pilot, Ready, aired 3 May 2020", "Episode 2, Still looking",
-		"Not out yet, airs " + airs.Format("2 January 2006"), "Get deleted episodes again", "Couldn&#39;t find season 1, episode 2 of A &amp; B yet",
+		`<b>On its way</b><span class="sr-only">: now</span> <small>75%</small>`, "<small>1 of 4</small>", "<b>Not started</b>", "No good copy has turned up yet.", `<p class="quiet">1080p Blu-ray</p>`, `<span class="release">A.and.B.S01</span>`, "shared by 54 people, took 12 min",
+		"Not out yet, next one out on " + airs.Format("2 January 2006"), "Episode 1: Pilot, Ready, aired 3 May 2020", "Episode 2, Still looking",
+		"Not out yet, airs " + airs.Format("2 January 2006"), "Restore", "Couldn&#39;t find season 1, episode 2 of A &amp; B yet",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -69,21 +69,35 @@ func TestDialogs(t *testing.T) {
 		}
 	}
 	// One for every episode, which share a dialog.
-	if strings.Count(body, `data-opens="start-here"`) != 2 || strings.Count(body, `id="start-here"`) != 1 {
+	if strings.Count(body, `data-opens="episode"`) != 2 || strings.Count(body, `id="episode"`) != 1 {
 		t.Error("not one dialog for both episodes")
 	}
 }
 
 func TestFilmPage(t *testing.T) {
-	f := &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, Runtime: 112, Quality: "WEBDL-1080p"}}}
+	f := &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, Runtime: 112, Quality: "1080p web copy"}}}
 	_, body, _ := send(t, f, get("/title/movie/2"))
-	for _, want := range []string{">Ready to watch.<", "1 h 52 min", "WEBDL-1080p", "Nothing in the last 90 days"} {
+	for _, want := range []string{`aria-current="step"><i><svg`, "<b>Ready</b>", "1 h 52 min", "1080p web copy", "Nothing in the last 90 days"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}
 	}
 	if strings.Contains(body, "Episodes") || strings.Contains(body, `action="/search"`) {
 		t.Error("shows something that isn't for a film that is ready")
+	}
+}
+
+// The size is there without the quality, the other way around, or neither.
+func TestSaysWhatCopyThereIs(t *testing.T) {
+	for want, d := range map[string]struct {
+		quality string
+		size    int64
+	}{
+		"": {}, "38 GB": {size: 38e9}, "1080p Blu-ray": {quality: "Bluray-1080p"}, "1080p Blu-ray, 38 GB": {"Bluray-1080p", 38e9},
+	} {
+		if got := newTitlePage(supervisor.Details{Size: d.size, TitleStatus: supervisor.TitleStatus{Quality: d.quality}}, "", time.Now()).Copy; got != want {
+			t.Errorf("%q, not %q", got, want)
+		}
 	}
 }
 
@@ -109,22 +123,26 @@ func TestPageOfAKeptTitle(t *testing.T) {
 	page := func() string {
 		t.Helper()
 		res, body, _ := send(t, f, get("/title/movie/2"))
-		if res.Code != http.StatusOK || strings.Contains(body, `class="title-actions"`) {
-			t.Errorf("status %d, or buttons for a title that isn't supervisarr's", res.Code)
+		if res.Code != http.StatusOK || strings.Count(body, `aria-haspopup="dialog"`) != 1 {
+			t.Errorf("status %d, or buttons other than Remove for a title that isn't supervisarr's", res.Code)
 		}
 		return body
 	}
-	if body := page(); !strings.Contains(body, ">Keeping<") || strings.Contains(body, "In Plex") {
+	if body := page(); !strings.Contains(body, "</svg>Keeping</li>") || strings.Contains(body, "Downloaded</li>") {
 		t.Error("it isn't being kept before anything was downloaded")
 	}
 	kept.Keeping = false
-	if body := page(); !strings.Contains(body, ">In Plex<") || strings.Contains(body, ">Keeping<") {
+	if body := page(); !strings.Contains(body, "</svg>Download</li>") {
+		t.Error("says that it's downloaded when nothing was")
+	}
+	kept.State = supervisor.Ready
+	if _, body, _ := send(t, f, get("/title/movie/2")); !strings.Contains(body, "</svg>Downloaded</li>") || strings.Contains(body, "Keeping<") {
 		t.Error("it isn't in the library once something was downloaded")
 	}
 
 	// From the button until the next check, it is still one of supervisarr's.
 	f = &fakeSource{details: supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, KeepsIn: "Films", Keeping: true}}}
-	if _, body, _ := send(t, f, get("/title/movie/2")); !strings.Contains(body, ">Keeping<") || strings.Contains(body, `data-opens="keep"`) {
+	if _, body, _ := send(t, f, get("/title/movie/2")); !strings.Contains(body, "</svg>Keeping</li>") || strings.Contains(body, `data-opens="keep"`) {
 		t.Error("asks to keep it a second time")
 	}
 }
@@ -142,15 +160,16 @@ func TestStartFrom(t *testing.T) {
 	}}}
 	_, body, _ := send(t, f, get("/title/series/4"))
 	for _, want := range []string{
-		`data-opens="start-here" data-episode="22" data-name="season 2, episode 2" aria-label="Season 2, Episode 2, For later">2</button>`,
-		`name="episode" value="21"><button class="btn btn-primary">Latest 3 episodes`, `<option value="23">Season 2, episode 3</option><option value="22">`,
-		"Last watched", "Season 1, episode 2", "Before where you&#39;re up to", "2 before where you are",
+		`data-opens="episode" data-episode="22" data-name="Episode 2" data-about="Season 2, episode 2" data-starts aria-label="Season 2, Episode 2, For later">2</button>`,
+		`data-episode="29" data-name="Episode 4" data-about="Season 2, episode 4" aria-label=`,
+		`name="episode" value="21"><button class="btn btn-primary">Latest 3`, `<option value="23">Season 2, episode 3</option><option value="22">`,
+		"Before where you&#39;re up to",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}
 	}
-	if strings.Contains(body, `<option value="29"`) || strings.Contains(body, `data-episode="29"`) {
+	if strings.Contains(body, `<option value="29"`) {
 		t.Error("offers to start from an episode that isn't out")
 	}
 	f.calls = nil
@@ -159,7 +178,7 @@ func TestStartFrom(t *testing.T) {
 		t.Errorf("status %d, calls %v", res.Code, f.calls)
 	}
 	f.details.CanStart = false
-	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, "Start from") || strings.Contains(body, "data-episode") {
+	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, "Start from") || strings.Contains(body, "data-starts") {
 		t.Error("offers a start when whole shows are fetched")
 	}
 }
@@ -188,14 +207,14 @@ func TestGetAll(t *testing.T) {
 		`data-season="3" data-name="season 3" data-adds="one episode" aria-label="Get all of season 3"`:  true,
 		// All that is out of these is here, or being fetched.
 		`data-season="2"`: false, `data-season="4"`: false,
-		"This gets three episodes now": true, "only what you play takes space": true, "All of them are downloaded": false, "in the best quality, use Keep": true,
+		"Gets three episodes now": true, "They take disk space": false,
 	} {
 		if strings.Contains(body, want) != there {
 			t.Errorf("%q in the page: %v", want, !there)
 		}
 	}
 	f.details.Streams = false
-	if body := page(); !strings.Contains(body, "All of them are downloaded") || strings.Contains(body, "only what you play") {
+	if body := page(); !strings.Contains(body, "They take disk space") {
 		t.Error("doesn't say that all of it is downloaded")
 	}
 
@@ -247,7 +266,7 @@ func TestGetAll(t *testing.T) {
 func TestKeep(t *testing.T) {
 	f := &fakeSource{details: supervisor.Details{Streams: true, TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, KeepsIn: "Films"}}}
 	_, body, _ := send(t, f, get("/title/movie/2"))
-	for _, want := range []string{"Keep in Films", "Moves this film to Films", "go on watching the stream"} {
+	for _, want := range []string{">Keep it</button>", "Downloads it to Films for good", "The stream stays until you delete it"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}
@@ -311,6 +330,132 @@ func TestChoosingSeasons(t *testing.T) {
 		res, _, _ := send(t, source, r)
 		if got := strings.Join(source.calls, ";"); res.Code != c.status || got != c.call {
 			t.Errorf("%s: status %d, called %q", c.form, res.Code, got)
+		}
+	}
+}
+
+func TestStopFollowingButton(t *testing.T) {
+	d := supervisor.Details{Kept: true, Follow: &store.Follow{}}
+	d.Kind, d.ID, d.Title = "series", 4, "A Show"
+	f := &fakeSource{details: d}
+	_, body, _ := send(t, f, get("/title/series/4"))
+	wants(t, "a followed show", body, `action="/unfollow"`, "Unfollow A Show?", `</svg>Following</li>`)
+	f.details.Follow = &store.Follow{Finished: true}
+	_, body, _ = send(t, f, get("/title/series/4"))
+	wants(t, "one that was watched to the end", body, "so it stays followed", `action="/unfollow"`)
+	for name, change := range map[string]func(*supervisor.Details){
+		"not followed": func(d *supervisor.Details) { d.Follow = nil }, "not monitored": func(d *supervisor.Details) { d.Idle = true },
+	} {
+		other := f.details
+		change(&other)
+		if _, body, _ := send(t, &fakeSource{details: other}, get("/title/series/4")); strings.Contains(body, "/unfollow") {
+			t.Errorf("%s: has the button", name)
+		}
+	}
+	in := url.Values{"kind": {"series"}, "id": {"4"}, "from": {"title"}}
+	if res, _, _ := send(t, f, form("/unfollow", in)); res.Code != http.StatusSeeOther || !slices.Contains(f.calls, "unfollow series 4") {
+		t.Errorf("status %d, called %v", res.Code, f.calls)
+	}
+	f.refuse = supervisor.ErrNotFollowed
+	if res, _, _ := send(t, f, form("/unfollow", in)); res.Code != http.StatusConflict {
+		t.Errorf("status %d", res.Code)
+	}
+}
+
+// The buttons that matter most are beside the menu, and only what the title waits for stands out.
+func TestArrangesButtons(t *testing.T) {
+	refused := []supervisor.Waiting{{Kind: "series", Hash: "AB", Refused: true}}
+	following := &store.Follow{}
+	of := func(kind string, state supervisor.State, d supervisor.Details) supervisor.Details {
+		d.Kind, d.ID, d.Title, d.State = kind, 4, "T", state
+		return d
+	}
+	show := supervisor.TitleStatus{CanStart: true, KeepsIn: "Shows", Seasons: []supervisor.Season{{Number: 1, Episodes: episodes(supervisor.Ready, supervisor.Later)}}}
+	looking := show
+	looking.Seasons = []supervisor.Season{{Number: 1, Episodes: episodes(supervisor.Ready, supervisor.Looking, supervisor.Later, supervisor.Deleted)}}
+	wants := &supervisor.Wants{}
+	for name, c := range map[string]struct {
+		d            supervisor.Details
+		main, others string
+		urgent       bool
+	}{
+		"a film that is ready":        {of("movie", supervisor.Ready, supervisor.Details{TitleStatus: supervisor.TitleStatus{KeepsIn: "Films"}}), "keep", "swap", false},
+		"one that can't be found":     {of("movie", supervisor.Looking, supervisor.Details{TitleStatus: supervisor.TitleStatus{KeepsIn: "Films"}}), "search keep", "", true},
+		"one that was deleted":        {of("movie", supervisor.Deleted, supervisor.Details{TitleStatus: supervisor.TitleStatus{KeepsIn: "Films"}}), "again keep", "", true},
+		"a show that is ready":        {of("series", supervisor.Ready, supervisor.Details{TitleStatus: show}), "keep all", "start swap", false},
+		"a show with missing parts":   {of("series", supervisor.Ready, supervisor.Details{TitleStatus: looking}), "search keep", "again all start swap", true},
+		"a download":                  {of("movie", supervisor.Ready, supervisor.Details{Kept: true, Follow: following}), "swap", "unfollow", false},
+		"a download that isn't there": {of("movie", supervisor.Looking, supervisor.Details{Kept: true, Missing: 1, Follow: following}), "missing", "unfollow", true},
+		"a show with a bad download":  {of("series", supervisor.Ready, supervisor.Details{Kept: true, Wants: wants, Missing: 2, Waiting: refused, Follow: following}), "fix missing", "seasons swap unfollow", true},
+		"one that is being swapped":   {of("movie", supervisor.Ready, supervisor.Details{Kept: true, Swap: &supervisor.SwapState{Looking: true}}), "stop-swap", "", false},
+		"one that isn't live":         {of("movie", supervisor.Ready, supervisor.Details{TitleStatus: supervisor.TitleStatus{NotLive: true, KeepsIn: "Films"}}), "", "", false},
+	} {
+		p := newTitlePage(c.d, "", time.Now())
+		if first, others := strings.Join(p.Main, " "), strings.Join(p.Others, " "); first != c.main || others != c.others || p.Urgent != c.urgent {
+			t.Errorf("%s: %q, then %q, urgent %v", name, first, others, p.Urgent)
+		}
+		_, body, _ := send(t, &fakeSource{details: c.d}, get("/title/"+c.d.Kind+"/4"))
+		hero, _, _ := strings.Cut(body, "</section>")
+		if strings.Contains(hero, `<details class="menu"`) == c.d.NotLive { // Remove is always in it
+			t.Errorf("%s: a menu when there is nothing for it, or none", name)
+		}
+	}
+}
+
+func TestSaysThatFollowingIsAPreview(t *testing.T) {
+	d := supervisor.Details{Kept: true, Previewed: true}
+	d.Kind, d.ID, d.Title = "series", 4, "A Show"
+	d.History = []store.Decision{{At: time.Now(), Action: "follow", Kind: "series", Title: "A Show", DryRun: true}}
+	f := &fakeSource{details: d, decisions: d.History}
+	_, body, _ := send(t, f, get("/title/series/4"))
+	wants(t, "the title", body, "Following is a preview: nothing changed", "<code>watchlist.follow</code>", `title="Nothing was changed">Preview</span>`)
+	if strings.Contains(body, "/unfollow") {
+		t.Error("offers to stop what hasn't started")
+	}
+	_, body, _ = send(t, f, get("/logs"))
+	wants(t, "the log", body, "<b>Preview</b>: nothing was changed", `<span class="tag ">Preview</span>`)
+	f.decisions = []store.Decision{{At: time.Now(), Action: "follow", Kind: "series", Title: "A Show"}}
+	if _, body, _ = send(t, f, get("/logs")); strings.Contains(body, "Preview") {
+		t.Error("says that something that was done is a preview")
+	}
+}
+
+func TestSaysWhatAnEpisodeIsAbout(t *testing.T) {
+	for name, c := range map[string]struct {
+		path  string
+		about supervisor.EpisodeInfo
+		err   error
+		code  int
+		want  []string
+	}{
+		"both":                 {"/episode/4/22", supervisor.EpisodeInfo{Overview: "The lamp <goes> out.", Score: 8.14}, nil, http.StatusOK, []string{"Rated 8.1", "The lamp &lt;goes&gt; out."}},
+		"no rating":            {"/episode/4/22", supervisor.EpisodeInfo{Overview: "The lamp goes out."}, nil, http.StatusOK, []string{"The lamp goes out."}},
+		"nothing":              {"/episode/4/22", supervisor.EpisodeInfo{}, nil, http.StatusOK, []string{"No description yet."}},
+		"gone":                 {"/episode/4/22", supervisor.EpisodeInfo{}, supervisor.ErrUnknownTitle, http.StatusNotFound, []string{"doesn&#39;t know this episode"}},
+		"Sonarr is off":        {"/episode/4/22", supervisor.EpisodeInfo{}, errors.New("refused"), http.StatusOK, []string{"Sonarr didn&#39;t answer"}},
+		"on Plex":              {"/episode/plex/x1/2/3", supervisor.EpisodeInfo{Overview: "The lamp.", Score: 7}, nil, http.StatusOK, []string{"Rated 7.0", "The lamp."}},
+		"Plex is off":          {"/episode/plex/x1/2/3", supervisor.EpisodeInfo{}, errors.New("refused"), http.StatusOK, []string{"Plex didn&#39;t answer"}},
+		"not a number on Plex": {"/episode/plex/x1/2/x", supervisor.EpisodeInfo{}, nil, http.StatusNotFound, []string{"doesn&#39;t know this episode"}},
+		"not a number":         {"/episode/4/x", supervisor.EpisodeInfo{}, nil, http.StatusNotFound, []string{"doesn&#39;t know this episode"}},
+	} {
+		f := &fakeSource{about: c.about, aboutErr: c.err}
+		res, body, _ := send(t, f, get(c.path))
+		if res.Code != c.code {
+			t.Errorf("%s: status %d", name, res.Code)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: no %q in %s", name, want, body)
+			}
+		}
+		if c.about.Score == 0 && strings.Contains(body, "Rated") {
+			t.Errorf("%s: gives a rating", name)
+		}
+		if name == "on Plex" && f.asked != "episode 3 of season 2 of x1" {
+			t.Errorf("asked for %q", f.asked)
+		}
+		if name == "both" && f.asked != "episode 22 of 4" {
+			t.Errorf("asked for %q", f.asked)
 		}
 	}
 }

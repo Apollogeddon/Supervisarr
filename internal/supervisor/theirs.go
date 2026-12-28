@@ -9,12 +9,11 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
-	"github.com/Apollogeddon/supervisarr/internal/qbit"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
-// What differs for a title that its app looks after: its downloads can be in a client of their own, and the
-// app picks its releases by itself, so it has to be told to leave alone what the user picked.
+// What differs for a title that its app looks after: the app may send its downloads to a client that supervisarr
+// doesn't know, and picks its releases by itself, so it has to be told to leave alone what the user picked.
 
 type theirsKey struct{}
 
@@ -28,41 +27,20 @@ func isTheirs(ctx context.Context) bool {
 	return theirs
 }
 
-// torrentsOf returns the client that has the downloads of the title that ctx is for, or nil.
-func (s *Supervisor) torrentsOf(ctx context.Context) *qbit.Client {
-	if isTheirs(ctx) {
-		return s.keepsFrom
-	}
-	return s.torrents
-}
+// newKey and hadKey are where it's noted when a torrent was grabbed, by whether the client had it before.
+func newKey(hash string) string { return "torrent/new/" + strings.ToLower(hash) }
+func hadKey(hash string) string { return "torrent/had/" + strings.ToLower(hash) }
 
-// newKey and hadKey are where it's noted when a torrent was grabbed, by whether the client had it before. Two
-// clients can have the same torrent.
-func (s *Supervisor) newKey(ctx context.Context, hash string) string {
-	return "torrent/new/" + s.inClient(ctx) + strings.ToLower(hash)
-}
-
-func (s *Supervisor) hadKey(ctx context.Context, hash string) string {
-	return "torrent/had/" + s.inClient(ctx) + strings.ToLower(hash)
-}
-
-func (s *Supervisor) inClient(ctx context.Context) string {
-	if isTheirs(ctx) && s.keepsFrom != s.torrents {
-		return "permanent/"
-	}
-	return ""
-}
-
-// inTheirClient returns whether the client of a title that its app looks after has a torrent, so that it can go.
+// inTheirClient returns whether the client has a torrent of a title that its app looks after, so that it can go.
 func (s *Supervisor) inTheirClient(ctx context.Context) func(hash string) bool {
 	if !isTheirs(ctx) {
 		return func(string) bool { return true }
 	}
 	var hashes []string
-	if client := s.torrentsOf(ctx); client != nil {
+	if s.torrents != nil {
 		var err error
-		if hashes, err = client.Hashes(ctx); err != nil {
-			s.log.Warn("could not see what the client of your downloads has", "err", err)
+		if hashes, err = s.torrents.Hashes(ctx); err != nil {
+			s.log.Warn("could not see what the torrent client has", "err", err)
 		}
 	}
 	return func(hash string) bool {
@@ -73,11 +51,11 @@ func (s *Supervisor) inTheirClient(ctx context.Context) func(hash string) bool {
 // broughtAt returns when a torrent was added for a title, or the zero time when the client had it before or
 // nobody knows. An app also says what it grabbed by itself.
 func (s *Supervisor) broughtAt(ctx context.Context, past arr.Past, hash string) (time.Time, error) {
-	at, err := s.store.LastSearch(ctx, s.newKey(ctx, hash))
+	at, err := s.store.LastSearch(ctx, newKey(hash))
 	if err != nil || !at.IsZero() || !isTheirs(ctx) {
 		return at, err
 	}
-	if had, err := s.store.LastSearch(ctx, s.hadKey(ctx, hash)); err != nil || !had.IsZero() {
+	if had, err := s.store.LastSearch(ctx, hadKey(hash)); err != nil || !had.IsZero() {
 		return time.Time{}, err
 	}
 	return past.GrabbedAt(hash), nil
@@ -86,6 +64,10 @@ func (s *Supervisor) broughtAt(ctx context.Context, past arr.Past, hash string) 
 // leaveAlone has an app keep the copy that the user picked, which it may think less of than of another.
 func (m *mover) leaveAlone(ctx context.Context, u store.Moving) error {
 	if m.swap.Kind == kindFilm {
+		// Or being on the watchlist would undo it.
+		if err := m.store.SetFollow(ctx, m.Supervisor.key(ctx, kindFilm, m.swap.ID), store.Follow{Kind: kindFilm, ID: m.swap.ID, Picked: true}); err != nil {
+			return err
+		}
 		return m.radarr.Unmonitor(ctx, []int{m.swap.ID})
 	}
 	return m.sonarr.MonitorEpisodes(ctx, []int{u.Episode}, false)

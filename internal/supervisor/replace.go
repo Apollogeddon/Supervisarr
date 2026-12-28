@@ -54,6 +54,7 @@ var (
 
 // Swaps takes every swap on its way as far as it goes for now.
 func (s *Supervisor) Swaps(ctx context.Context) {
+	defer s.keepOffs(ctx)
 	swaps, err := s.store.Replacing(ctx)
 	unreadable, err2 := s.store.Unreadable(ctx)
 	if err := errors.Join(err, err2); err != nil {
@@ -104,6 +105,9 @@ func (s *Supervisor) editSwap(ctx context.Context, key string, change func(*stor
 // begin starts a swap, unless one is on its way.
 func (s *Supervisor) begin(ctx context.Context, r store.Replacing) error {
 	key := s.swapKey(ctx, r.Kind, r.ID)
+	if off, err := s.turningOff(ctx, r.Kind, r.ID); err != nil || off && !r.Left {
+		return cmp.Or(err, ErrSwapping)
+	}
 	s.swapLock.Lock()
 	defer s.swapLock.Unlock()
 	swaps, err := s.store.Replacing(ctx)
@@ -348,6 +352,8 @@ func (m *mover) look(ctx context.Context, p *store.Part, u *store.Moving, o copi
 		return m.moved(ctx, u) // the app took it by itself, as it's better
 	case h.file == u.File:
 		return nil
+	case h.file == 0 && m.swap.Left: // the app has noticed that it isn't in the title's folder any more
+		u.File = 0
 	case h.file != 0 && u.File == 0: // the old one got here first
 		u.File, u.Old, u.Hash, u.Path, u.Quality, u.Languages = h.file, h.names, h.from.Hash, h.from.Path, h.quality, h.languages
 	case h.file != 0:
@@ -363,6 +369,9 @@ func (m *mover) look(ctx context.Context, p *store.Part, u *store.Moving, o copi
 
 // went reports whether the old file of an episode is gone for the sake of another episode in it.
 func (m *mover) went(u *store.Moving) bool {
+	if m.swap.Left {
+		return false
+	}
 	return u.Went || m.shared(u, store.Moved, store.Importing, store.Restoring, store.Lost) || u.File != 0 && slices.ContainsFunc(m.swap.Parts, func(p store.Part) bool {
 		return slices.ContainsFunc(p.Moving, func(other store.Moving) bool {
 			return other.Episode != u.Episode && other.File == u.File && other.Took
@@ -399,6 +408,9 @@ func (m *mover) moved(ctx context.Context, u *store.Moving) error {
 
 // leave has a torrent go once nothing uses it.
 func (m *mover) leave(hash string) {
+	if slices.ContainsFunc(m.swap.Stay, func(h string) bool { return strings.EqualFold(h, hash) }) {
+		return
+	}
 	if hash != "" && !slices.ContainsFunc(m.swap.Leave, func(h string) bool { return strings.EqualFold(h, hash) }) {
 		m.swap.Leave = append(m.swap.Leave, hash)
 	}
@@ -694,11 +706,11 @@ func (m *mover) dropNew(ctx context.Context, p *store.Part, o copies) error {
 	if stays, err := m.mustStay(ctx, m.swap.Kind, m.swap.ID, d.hash); err != nil || stays {
 		return err
 	}
-	ours, err := m.store.LastSearch(ctx, m.newKey(ctx, d.hash))
+	ours, err := m.store.LastSearch(ctx, newKey(d.hash))
 	if err != nil || ours.IsZero() {
 		return err
 	}
-	return m.torrentsOf(ctx).Delete(ctx, d.hash)
+	return m.torrents.Delete(ctx, d.hash)
 }
 
 // abandon drops a swap of a title that supervisarr doesn't manage any more. The old torrents stay, and so
@@ -750,7 +762,7 @@ func (m *mover) finish(ctx context.Context) error {
 	if len(later) > 0 && m.now().Sub(m.swap.Waited) < leaveFor {
 		return m.save(ctx)
 	}
-	if m.swap.Troubled() {
+	if m.swap.Troubled() || m.swap.Left {
 		m.swap.Ended = m.now()
 		return m.save(ctx)
 	}
@@ -809,15 +821,16 @@ func (m *mover) dropOld(ctx context.Context, hash string) (done bool, err error)
 type leftover struct {
 	kind, title string
 	hash, name  string
-	past        arr.Past // of the title, if its app looks after it
-	key         string   // what the packs of the title are kept under
+	past        arr.Past  // of the title, if its app looks after it
+	key         string    // what the packs of the title are kept under
+	brought     time.Time // when it was added, for a title whose app has forgotten it
 }
 
 // dropUnused removes a torrent if supervisarr brought it and nothing uses it. mayUse has the last word on
 // whether the title still does, given when the torrent was grabbed. It reports whether that is settled,
 // either way.
 func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(ours time.Time) (bool, error)) (done bool, err error) {
-	if s.torrentsOf(ctx) == nil {
+	if s.torrents == nil {
 		return true, nil
 	}
 	if !s.useLock.TryLock() {
@@ -826,6 +839,12 @@ func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(o
 	defer s.useLock.Unlock()
 	hash := old.hash
 	ours, err := s.broughtAt(ctx, old.past, hash)
+	if err == nil && ours.IsZero() && isTheirs(ctx) {
+		var had time.Time
+		if had, err = s.store.LastSearch(ctx, hadKey(hash)); had.IsZero() {
+			ours = old.brought
+		}
+	}
 	if err != nil || ours.IsZero() {
 		return err == nil, err
 	}
@@ -857,13 +876,13 @@ func (s *Supervisor) dropUnused(ctx context.Context, old leftover, mayUse func(o
 	if elsewhere, err := s.store.PackElsewhere(ctx, hash, old.key); err != nil || elsewhere {
 		return err == nil, err
 	}
-	if _, err := s.torrentsOf(ctx).Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
+	if _, err := s.torrents.Files(ctx, hash); errors.Is(err, qbit.ErrNotFound) {
 		return true, s.store.ForgetPack(ctx, hash)
 	} else if err != nil {
 		return false, err
 	}
 	err = s.act(ctx, "remove old", old.kind, old.title, "nothing uses it any more: "+old.name, func() error {
-		return errors.Join(s.torrentsOf(ctx).Delete(ctx, hash), s.store.ForgetPack(ctx, hash))
+		return errors.Join(s.torrents.Delete(ctx, hash), s.store.ForgetPack(ctx, hash))
 	})
 	return err == nil, err
 }

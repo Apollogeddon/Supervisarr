@@ -32,6 +32,9 @@ type event struct {
 
 type why struct{ At, Text string }
 
+// Preview reports whether it's only what supervisarr would do.
+func (e event) Preview() bool { return e.same.dry }
+
 // What is the whole sentence.
 func (e event) What() string { return e.Before + e.Title + e.After }
 
@@ -65,6 +68,8 @@ func link(days []events, pages []supervisor.Page) {
 var said = map[string][2]string{
 	"add movie":           {"Added %s from your watchlist", "Would add %s from your watchlist"},
 	"add show":            {"Added %s from your watchlist", "Would add %s from your watchlist"},
+	"unlist":              {"Took %s off your watchlist", "Would take %s off your watchlist"},
+	"delete":              {"Removed %s and its files", "Would remove %s and its files"},
 	"undo":                {"Took %s off your watchlist again", "Would take %s off your watchlist"},
 	"request":             {"Put %s on your watchlist", "Would put %s on your watchlist"},
 	"remove movie":        {"Let go of %s, as it left your watchlist", "Would let go of %s, as it left your watchlist"},
@@ -79,8 +84,13 @@ var said = map[string][2]string{
 	"match":               {"Added a download of %s, as you matched its files", "Would add a download of %s, as you matched its files"},
 	"remove download":     {"Removed a download of %s", "Would remove a download of %s"},
 	"keep":                {"Started keeping %s for good", "Would keep %s for good"},
+	"stream again":        {"Made %s a stream again", "Would make %s a stream again"},
+	"not stream again":    {"Went on keeping %s, as it couldn't be streamed", "Would go on keeping %s"},
 	"get again":           {"Asked for what is missing of %s", "Would ask for what is missing of %s"},
 	"choose seasons":      {"Changed what Sonarr gets of %s", "Would change what Sonarr gets of %s"},
+	"follow":              {"Started following %s, as it's on your watchlist", "Would follow %s, as it's on your watchlist"},
+	"go on following":     {"Kept following %s, though it left your watchlist", "Would keep following %s, though it left your watchlist"},
+	"stop following":      {"Stopped following %s", "Would stop following %s"},
 	"swap":                {"Dropped a copy of %s, to find another", "Would drop a copy of %s, to find another"},
 	"replace":             {"Swapped %s for another copy", "Would swap %s for another copy"},
 	"not swap":            {"Kept your copy of %s, as the new one didn't work", "Would keep your copy of %s"},

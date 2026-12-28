@@ -96,6 +96,11 @@ func (r *Radarr) RemoveMovie(ctx context.Context, id int) error {
 	return r.do(ctx, callTimeout, http.MethodDelete, "movie/"+strconv.Itoa(id), keepFiles, nil, nil)
 }
 
+// DeleteMovie removes a movie along with its folder.
+func (r *Radarr) DeleteMovie(ctx context.Context, id int) error {
+	return r.do(ctx, callTimeout, http.MethodDelete, "movie/"+strconv.Itoa(id), deleteFiles, nil, nil)
+}
+
 // Move changes where a movie goes, without p's tag and with its profile if it has one.
 func (r *Radarr) Move(ctx context.Context, id int, p Placement, files bool) error {
 	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, p.edit("movieIds", id, files), nil)
@@ -108,11 +113,15 @@ func (r *Radarr) Rescan(ctx context.Context, id int) error {
 
 // GetBest has Radarr find a movie by itself, and go on looking for better.
 func (r *Radarr) GetBest(ctx context.Context, id int) error {
-	err := r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, map[string]any{"movieIds": []int{id}, "monitored": true}, nil)
-	if err != nil {
+	if err := r.Monitor(ctx, id); err != nil {
 		return err
 	}
 	return r.command(ctx, "MoviesSearch", "movieIds", []int{id})
+}
+
+// Monitor has Radarr go on looking for a movie, or for better, without a search now.
+func (r *Radarr) Monitor(ctx context.Context, id int) error {
+	return r.do(ctx, callTimeout, http.MethodPut, "movie/editor", nil, map[string]any{"movieIds": []int{id}, "monitored": true}, nil)
 }
 
 // Unmonitor stops Radarr from fetching movies by itself. It still searches when asked to, and imports.

@@ -116,3 +116,51 @@ func TestSeasonsOfNothing(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestEpisodeInfo(t *testing.T) {
+	t.Parallel()
+	rated := with(episodeOf(1, 1, "2020-01-01"), obj{
+		"summary": "Plex says so.", "Summary": []obj{{"text": "Another"}}, "rating": 6.0, "ratingImage": "imdb://image.rating",
+		"Rating": []obj{{"image": "imdb://image.rating", "value": 6.0}, {"image": "themoviedb://image.rating", "value": 8.2}},
+	})
+	alone := with(episodeOf(1, 2, "2020-01-08"), obj{"summary": "Only Plex.", "rating": 7.4, "ratingImage": "themoviedb://image.rating"})
+	f := &fakeCatalogue{episodes: map[string][]obj{"s2": {rated, alone}}}
+	ep := func(id, number int, overview string) obj {
+		return obj{"id": id, "seasonNumber": 1, "episodeNumber": number, "overview": overview}
+	}
+	s := &fakeArr{
+		titles:   []obj{series(1, obj{"title": "Title s2", "tvdbId": 2}), series(5, obj{"title": "Title s2", "tvdbId": 77})},
+		episodes: []obj{ep(11, 1, "Sonarr says so."), ep(12, 2, ""), ep(13, 3, "Not on Plex.")},
+	}
+	h := f.harness(t, nil, s, nil)
+	for _, c := range []struct {
+		series, episode int
+		want            EpisodeInfo
+		err             error
+	}{
+		{1, 11, EpisodeInfo{"Sonarr says so.", 8.2}, nil},
+		{1, 12, EpisodeInfo{"Only Plex.", 7.4}, nil},
+		{1, 13, EpisodeInfo{"Not on Plex.", 0}, nil},
+		{5, 11, EpisodeInfo{"Sonarr says so.", 0}, nil}, // a show that Plex lacks
+		{1, 99, EpisodeInfo{}, ErrUnknownTitle},
+		{9, 11, EpisodeInfo{}, ErrUnknownTitle},
+	} {
+		got, err := h.EpisodeInfo(t.Context(), c.series, c.episode)
+		if !errors.Is(err, c.err) || err == nil && got != c.want {
+			t.Errorf("%d of %d: %+v, %v", c.episode, c.series, got, err)
+		}
+	}
+	if got, err := h.PlexEpisodeInfo(t.Context(), "s2", 1, 1); err != nil || got != (EpisodeInfo{"Plex says so.", 8.2}) {
+		t.Errorf("on Plex: %+v, %v", got, err)
+	}
+	if _, err := h.PlexEpisodeInfo(t.Context(), "s2", 4, 1); !errors.Is(err, ErrUnknownTitle) {
+		t.Errorf("an episode that Plex lacks: %v", err)
+	}
+
+	// The description is worth having without the rating.
+	h = f.harness(t, nil, s, nil)
+	f.broken = "/library/search"
+	if got, err := h.EpisodeInfo(t.Context(), 1, 11); err != nil || got != (EpisodeInfo{"Sonarr says so.", 0}) {
+		t.Errorf("with Plex down: %+v, %v", got, err)
+	}
+}

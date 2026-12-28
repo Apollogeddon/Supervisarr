@@ -74,7 +74,7 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	if err != nil {
 		return err
 	}
-	kept, problem := logs.Open(cfg.DataDir, cfg.Plex.Token, cfg.Radarr.APIKey, cfg.Sonarr.APIKey, cfg.Web.Password, cfg.Web.APIKey, cfg.TorrentClient.Password, cfg.PermanentTorrentClient.Password)
+	kept, problem := logs.Open(cfg.DataDir, cfg.Plex.Token, cfg.Radarr.APIKey, cfg.Sonarr.APIKey, cfg.Web.Password, cfg.Web.APIKey, cfg.Torrent.Password)
 	defer func() {
 		if err != nil {
 			// The caller prints it, which the page would never show.

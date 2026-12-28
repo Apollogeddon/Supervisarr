@@ -44,11 +44,13 @@ type Series struct {
 
 // Episode is an episode of a show. Season 0 holds its specials.
 type Episode struct {
-	ID      int    `json:"id"`
-	Season  int    `json:"seasonNumber"`
-	Number  int    `json:"episodeNumber"`
-	Title   string `json:"title"`
-	HasFile bool   `json:"hasFile"`
+	ID     int    `json:"id"`
+	Season int    `json:"seasonNumber"`
+	Number int    `json:"episodeNumber"`
+	Title  string `json:"title"`
+	// Overview is what happens in it, or "".
+	Overview string `json:"overview"`
+	HasFile  bool   `json:"hasFile"`
 	// Monitored is whether Sonarr is to fetch it, if it does so for the show.
 	Monitored bool       `json:"monitored"`
 	FileID    int        `json:"episodeFileId"`
@@ -108,6 +110,11 @@ func (s *Sonarr) AddSeries(ctx context.Context, tvdb int, p Placement) error {
 // RemoveSeries removes a show and keeps its files.
 func (s *Sonarr) RemoveSeries(ctx context.Context, id int) error {
 	return s.do(ctx, callTimeout, http.MethodDelete, "series/"+strconv.Itoa(id), keepFiles, nil, nil)
+}
+
+// DeleteSeries removes a show along with its folder.
+func (s *Sonarr) DeleteSeries(ctx context.Context, id int) error {
+	return s.do(ctx, callTimeout, http.MethodDelete, "series/"+strconv.Itoa(id), deleteFiles, nil, nil)
 }
 
 // Move changes where a show goes, as Radarr's does for a movie.

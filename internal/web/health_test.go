@@ -197,14 +197,13 @@ func TestWaitsForAnIndexer(t *testing.T) {
 	now := time.Now()
 	film := supervisor.TitleStatus{Kind: "movie", ID: 1, Title: "A Film", State: supervisor.Looking, Reason: "nothing suitable among 0 found", NoIndexer: true, Since: now.Add(-100 * time.Hour), Next: now.Add(time.Hour)}
 	show := supervisor.TitleStatus{Kind: "series", ID: 2, Title: "A Show", NoIndexer: true, Seasons: []supervisor.Season{{Number: 1, Episodes: []supervisor.Episode{{Number: 1, State: supervisor.Ready}, {Number: 2, State: supervisor.Looking}}}}}
-	if got := where(film, "", now); got != "Can't look for it, as no indexer works" {
-		t.Errorf("a film: %s", got)
+	if p := placeOf(film, time.Time{}, now); p.Says != "No indexer works" || p.Tone != "tone-warn" {
+		t.Errorf("a film: %+v", p)
 	}
-	if got := where(show, "", now); !strings.HasSuffix(got, "Can't look for season 1, episode 2, as no indexer works") {
+	if got := told(journey(supervisor.Details{TitleStatus: show}, now)); !strings.Contains(got, "[No indexer works warn (1 episode)]") {
 		t.Errorf("a show: %s", got)
 	}
-	_, more := newLead(film, now)
-	if got := strings.Join(more, " "); !strings.Contains(got, "None of Radarr's indexers is working") {
-		t.Errorf("on its page: %s", got)
+	if p := newTitlePage(supervisor.Details{TitleStatus: film}, "", now); !strings.HasPrefix(p.Note, "None of Radarr's indexers is working") {
+		t.Errorf("its page doesn't say why: %q", p.Note)
 	}
 }

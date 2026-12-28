@@ -428,7 +428,7 @@ func TestOnlyInPlex(t *testing.T) {
 func TestATrialFixesNothingElse(t *testing.T) {
 	t.Parallel()
 	h, f := aStuckShow(t)
-	h.cfg.Watchlist = config.Watchlist{Mode: config.Stream, Tag: "stream", Only: []string{"tvdb:99"}}
+	h.cfg.Watchlist = config.Watchlist{Mode: config.Stream, Tag: "stream", Only: []string{"tvdb:99"}, Follow: config.FollowOff}
 	if err := h.RemoveDownload(t.Context(), kindShow, "AB", false); !errors.Is(err, ErrNotLive) || len(f.writes) > 0 {
 		t.Errorf("wrote %v, %v", f.writes, err)
 	}

@@ -65,13 +65,13 @@ func (r rig) supervisor(t *testing.T, dryRun bool, mode config.Mode, watchlist .
 func (r rig) config(dryRun bool, mode config.Mode) config.Config {
 	cfg := config.Default()
 	cfg.DryRun = dryRun
-	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag, Only: r.only}
+	cfg.Watchlist = config.Watchlist{Mode: mode, Tag: tag, Only: r.only, Follow: config.FollowOff}
 	cfg.Download.MinFreeSpaceGB, cfg.Stream.Ahead = 0, r.ahead
 	cfg.Libraries, cfg.Plex.URL = r.libraries, r.fakes.url
 	cfg.Radarr = config.Arr{URL: r.radarr.url, APIKey: apiKey}
 	cfg.Sonarr = config.Arr{URL: r.sonarr.url, APIKey: apiKey}
 	if r.torrents {
-		cfg.TorrentClient = config.TorrentClient{URL: r.fakes.url}
+		cfg.Torrent = config.Torrent{URL: r.fakes.url}
 	}
 	if r.eager {
 		cfg.Releases.SearchGap = 0

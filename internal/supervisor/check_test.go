@@ -102,8 +102,8 @@ func TestWhatIsWrongWithTheFilesOfAnEpisode(t *testing.T) {
 		"only a sample":                {files: []string{"a/Sample/Show.S01E01.mkv", "a/x.rar"}, want: "there is no video in it"},
 		"a title with that word":       {files: []string{"The.Sample.S01E01.mkv"}, release: "The Sample S01E01"},
 		"a disc":                       {files: []string{"VIDEO_TS/VTS_01_1.VOB"}},
-		"another episode":              {files: []string{"Show.S01E02.mkv"}, want: "going by their names, its files are other episodes"},
-		"another, by its number alone": {files: []string{"1x03.mkv"}, want: "going by their names, its files are other episodes"},
+		"another episode":              {files: []string{"Show.S01E02.mkv"}, want: "going by their names, its files are other episodes, such as Show.S01E02.mkv"},
+		"another, by its number alone": {files: []string{"1x03.mkv"}, want: "going by their names, its files are other episodes, such as 1x03.mkv"},
 		"a name that says nothing":     {files: []string{"abc123.mkv"}},
 		"one that does and one not":    {files: []string{"Show.S01E02.mkv", "extra.mkv"}},
 		"only the number":              {files: []string{"05.mkv"}},
@@ -114,7 +114,7 @@ func TestWhatIsWrongWithTheFilesOfAnEpisode(t *testing.T) {
 		"another beside a disc":        {files: []string{"Show.S01E02.mkv", "disc.iso"}},
 		"the right one among others":   {files: []string{"Show.S01E02.mkv", "Show.S01E01.mkv"}},
 		"other subtitles don't matter": {files: []string{"Show.S01E01.mkv", "Show.S01E02.srt"}},
-		"only its subtitles are right": {files: []string{"Show.S01E02.mkv", "Show.S01E01.srt"}, want: "going by their names, its files are other episodes"},
+		"only its subtitles are right": {files: []string{"Show.S01E02.mkv", "Show.S01E01.srt"}, want: "going by their names, its files are other episodes, such as Show.S01E02.mkv"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, nil, &fakeArr{names: names}, nil, nil)
@@ -213,7 +213,12 @@ func TestTakesTheNextReleaseWhenOneHasTheWrongFiles(t *testing.T) {
 		h.pass(t)
 		equal(t, "grabs", s.grabs, []string{"bad", "s1"})
 		equal(t, "files", torrents.chosen(), []string{"0", "1", "2", "8"})
-		equal(t, "turned down", h.turnedDown(t), []string{"S: going by their names, its files are other episodes: bad"})
+		equal(t, "turned down", h.turnedDown(t), []string{"S: going by their names, its files are other episodes, such as S01E05.mkv: bad"})
+		fakes, err := h.store.SwappedOut(t.Context(), h.fakeKey(t.Context(), kindShow, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "never offered again", fakes, []string{"bad"})
 	})
 	t.Run("not more than three at a time", func(t *testing.T) {
 		torrents := &fakeTorrents{more: map[string][]obj{}}
@@ -261,7 +266,7 @@ func TestChecksADownloadOnceItsFilesAreKnown(t *testing.T) {
 	}{
 		"a program":                    {files: []string{"S01E01.mkv", "setup.exe"}, want: []string{reason}, grabs: []string{"S.S01E01-B"}},
 		"no video":                     {files: []string{"x.txt"}, want: []string{"S S01E01: there is no video in it: S.S01E01-A"}, grabs: []string{"S.S01E01-B"}},
-		"wrong":                        {files: []string{"S01E04.mkv"}, want: []string{"S S01E01: going by their names, its files are other episodes: S.S01E01-A"}, grabs: []string{"S.S01E01-B"}},
+		"wrong":                        {files: []string{"S01E04.mkv"}, want: []string{"S S01E01: going by their names, its files are other episodes, such as S01E04.mkv: S.S01E01-A"}, grabs: []string{"S.S01E01-B"}},
 		"fine":                         {files: []string{"S01E01.mkv"}},
 		"unreadable":                   {files: []string{"abc.mkv"}},
 		"files not known yet":          {files: []string{"setup.exe"}, change: func(_ *testing.T, _ *harness, f *fakeTorrents, _ *fakeArr) { f.late = 99 }},
@@ -278,7 +283,7 @@ func TestChecksADownloadOnceItsFilesAreKnown(t *testing.T) {
 			s.history[0]["sourceTitle"] = "S.S01E01-Z"
 		}},
 		"not supervisarr's title": {files: []string{"setup.exe"}, change: func(_ *testing.T, _ *harness, _ *fakeTorrents, s *fakeArr) { s.titles[0]["tags"] = []int{} }},
-		"no torrent client":       {files: []string{"setup.exe"}, config: func(c *config.Config) { c.TorrentClient = config.TorrentClient{} }},
+		"no torrent client":       {files: []string{"setup.exe"}, config: func(c *config.Config) { c.Torrent = config.Torrent{} }},
 		"dry run":                 {files: []string{"S01E01.mkv", "setup.exe"}, config: func(c *config.Config) { c.DryRun = true }, want: []string{reason}},
 	} {
 		t.Run(name, func(t *testing.T) {

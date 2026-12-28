@@ -37,76 +37,89 @@ func TestWhereAShowIsUpTo(t *testing.T) {
 	friday := &supervisor.Upcoming{At: now.AddDate(0, 0, 4), Season: 3, Episode: 1}
 	for name, tt := range map[string]struct {
 		t           supervisor.TitleStatus
-		where, lead string
+		where, lead string // and its journey
 	}{
 		"next is ready": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Coming, Watched: seen(2, 1), Seasons: letters("pp", "prcc"), Download: timed},
-			"Season 2, episode 2 is next", "Season 2, episode 2 is next, and it's ready. Two more episodes, about 5 minutes.",
+			"next S2 E2", "Watchlist done, On its way now (about 5 minutes), Ready done (1 of 6), [Up to S2 E2 now]",
 		},
 		"nothing watched": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Ready, Seasons: letters("rr")},
-			"Season 1, episode 1 is ready", "Season 1, episode 1 is ready.",
+			"next S1 E1", "Watchlist done, Found done, [Ready done (2 of 2)], Not started todo",
 		},
 		"an earlier season is there too": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Ready, From: store.Place{Season: 2, Episode: 1}, Seasons: letters("rr", "rw")},
-			"Season 2, episode 1 is ready", "Season 2, episode 1 is ready.",
+			"next S2 E1", "Watchlist done, Found done, Ready done (3 of 4), [Up to S2 E1 now]",
 		},
 		"how far isn't followed": {
 			supervisor.TitleStatus{State: supervisor.Ready, Seasons: letters("rrr")},
-			"Three episodes ready", "Three episodes ready.",
+			"next 3 episodes", "Watchlist done, Found done, [Ready done (3 of 3)]",
 		},
 		"next is on its way": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Coming, Watched: seen(1, 1), Seasons: letters("pcc"), Download: half},
-			"Two episodes, 62% downloaded", "Season 1, episode 2 is next. It's on its way, 62% downloaded.",
+			"way 62%", "Watchlist done, On its way now (62%), Ready todo, [Up to S1 E2 now]",
 		},
 		"next is missing, a later one is ready": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Looking, Reason: "no usable release among 0 found", Watched: seen(1, 1), Seasons: letters("plr")},
-			"Season 1, episode 3 is ready. Can't find season 1, episode 2 yet",
-			"Season 1, episode 3 is ready. Can't find season 1, episode 2 yet. No one is sharing it yet. It looks again in the next few minutes.",
+			"next S1 E3",
+			"Watchlist done, Finding a copy now (1 episode), Ready done (1 of 3), [Up to S1 E2 now]",
 		},
 		"all watched": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Ready, Watched: seen(1, 2), Seasons: letters("rr"), Upcoming: friday},
-			"Nothing new since the last one you watched", "You're up to date. Season 3, episode 1 comes out on Friday.",
+			"finished Watched", "Watchlist done, Found done, Ready done (2 of 2), [Up to date done (Friday)]",
 		},
 		"all deleted": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Deleted, Seasons: letters("dd")},
-			"You deleted what there was", "You deleted what there was. It isn't fetched again unless you ask.",
+			"library Deleted", "Watchlist done, Found done, [Deleted now], Not started todo",
 		},
 		"not out": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Unaired, Seasons: letters("uu"), Upcoming: friday},
-			"Out on Friday", "Out on Friday. Season 3, episode 1 comes out on Friday.",
+			"library Out on Friday", "Watchlist done, [Not out yet now (Friday)], Ready todo, Not started todo",
 		},
 	} {
 		tt.t.Kind = "series"
-		lead, more := newLead(tt.t, now)
-		if got := strings.Join(append([]string{lead}, more...), " "); got != tt.lead {
+		if got := told(journey(supervisor.Details{TitleStatus: tt.t}, now)); got != tt.lead {
 			t.Errorf("%s: its page says %q", name, got)
 		}
-		if got := where(tt.t, "", now); got != tt.where {
-			t.Errorf("%s: the list says %q", name, got)
+		if p := placeOf(tt.t, time.Time{}, now); strings.TrimSpace(p.Shelf+" "+p.Says) != tt.where {
+			t.Errorf("%s: in the list it's %+v", name, p)
 		}
 	}
 }
 
-func TestWhereAFilmIs(t *testing.T) {
-	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	of := func(d arr.Download) supervisor.TitleStatus {
-		return supervisor.TitleStatus{Kind: "movie", State: supervisor.Coming, Download: d}
+// told is a journey in words, with where the title is in brackets.
+func told(steps []step) string {
+	var out []string
+	for _, s := range steps {
+		one := s.Name + " " + s.Mark
+		if s.Says != "" {
+			one += " (" + s.Says + ")"
+		}
+		if s.Current {
+			one = "[" + one + "]"
+		}
+		out = append(out, one)
 	}
-	for want, film := range map[string]supervisor.TitleStatus{
-		"On its way":                      of(arr.Download{}),
-		"Downloading, 62%":                of(arr.Download{Size: 100, Left: 38}),
-		"On its way, about 2 hours":       of(arr.Download{Size: 100, Left: 38, TimeLeft: arr.Span(2 * time.Hour)}),
-		"On its way, less than a minute":  of(arr.Download{Size: 100, Left: 38, TimeLeft: arr.Span(2 * time.Second)}),
-		"Nearly there":                    of(arr.Download{Size: 100}),
-		"Out on 20 June":                  {State: supervisor.Unaired, Upcoming: &supervisor.Upcoming{At: now.AddDate(0, 0, 19)}},
-		"Out tomorrow":                    {State: supervisor.Unaired, Upcoming: &supervisor.Upcoming{At: now.AddDate(0, 0, 1)}},
-		"Not out yet":                     {State: supervisor.Unaired},
-		"Looking for it":                  {State: supervisor.Looking},
-		"Looking for it again in 3 hours": {State: supervisor.Looking, Next: now.Add(3 * time.Hour)},
-		"Can't find it yet":               {State: supervisor.Looking, Reason: "x"},
+	return strings.Join(out, ", ")
+}
+
+func TestJourneyOfAFilm(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	for want, change := range map[string]func(*supervisor.Details){
+		"Watchlist done, Found done, [Ready done]":                            func(d *supervisor.Details) { d.State = supervisor.Ready },
+		"Watchlist done, [Finding a copy now (again in 3 hours)], Ready todo": func(d *supervisor.Details) { d.State, d.Next = supervisor.Looking, now.Add(3*time.Hour) },
+		"Watchlist done, [No indexer works warn], Ready todo":                 func(d *supervisor.Details) { d.State, d.NoIndexer = supervisor.Looking, true },
+		"Watchlist done, [Not out yet now], Ready todo":                       func(d *supervisor.Details) { d.State = supervisor.Unaired },
+		"Watchlist done, Found done, [Deleted now]":                           func(d *supervisor.Details) { d.State = supervisor.Deleted },
+		"[Added done], Not looking todo, Ready todo":                          func(d *supervisor.Details) { d.State, d.Kept, d.Idle = supervisor.Looking, true, true },
+		"Added done, [Needs fixing warn], Ready done": func(d *supervisor.Details) {
+			d.State, d.Kept, d.Waiting = supervisor.Ready, true, []supervisor.Waiting{{Refused: true}}
+		},
+		"Watchlist done, [On its way now], Ready todo": func(d *supervisor.Details) { d.State, d.Kept, d.Follow = supervisor.Coming, true, &store.Follow{} },
 	} {
-		if got := where(film, "", now); got != want {
+		d := supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie"}}
+		change(&d)
+		if got := told(journey(d, now)); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}

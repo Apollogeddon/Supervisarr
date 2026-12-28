@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -25,6 +26,7 @@ type Preview struct {
 	Certification string
 	Runtime       int      // in minutes, or 0
 	Seasons       []Season // of a show, whose episodes are Unaired or Later. None when they can't be read.
+	On            string   // the ID that Plex has a show by, to ask about its episodes with
 }
 
 // Suggestion is everything about a title of the feed.
@@ -107,13 +109,83 @@ func (s *Supervisor) Result(ctx context.Context, kind string, tmdb int) (Result,
 	if err == nil {
 		var p Preview
 		p, err = s.preview(ctx, feed.Key{Kind: kind, ID: id})
-		out.Seasons = p.Seasons
+		out.Seasons, out.On = p.Seasons, p.On
 		out.Overview, out.Score = cmp.Or(out.Overview, p.Overview), cmp.Or(out.Score, p.Score)
 	}
 	if err != nil && !errors.Is(err, ErrNotOnPlex) {
 		s.log.Warn("could not read the episodes of a show from Plex", "title", f.Title, "err", err)
 	}
 	return out, nil
+}
+
+// EpisodeInfo is what there is to know about an episode.
+type EpisodeInfo struct {
+	Overview string
+	Score    float64 // out of 10, or 0
+}
+
+// EpisodeInfo returns what an episode is about, from Sonarr, and its rating, which only Plex has.
+func (s *Supervisor) EpisodeInfo(ctx context.Context, series, episode int) (EpisodeInfo, error) {
+	var out EpisodeInfo
+	if s.sonarr == nil {
+		return out, ErrUnknownTitle
+	}
+	episodes, err := s.sonarr.Episodes(ctx, series)
+	if err != nil {
+		return out, err
+	}
+	i := slices.IndexFunc(episodes, func(e arr.Episode) bool { return e.ID == episode })
+	if i < 0 {
+		return out, ErrUnknownTitle
+	}
+	e := episodes[i]
+	out.Overview = e.Overview
+	shows, err := s.sonarr.Series(ctx)
+	if err != nil {
+		return out, err
+	}
+	i = slices.IndexFunc(shows, func(sh arr.Series) bool { return sh.ID == series })
+	if i < 0 {
+		return out, ErrUnknownTitle
+	}
+	about := shows[i].Details
+	on, err := cachedFor(ctx, s, fmt.Sprintf("show %d", about.TVDB), readPreview, func() ([]plex.Episode, error) {
+		id, err := s.onPlex(ctx, Found{Kind: kindShow, Details: about})
+		if err != nil {
+			return nil, err
+		}
+		return s.catalogue.Episodes(ctx, id)
+	})
+	if err != nil {
+		if !errors.Is(err, ErrNotOnPlex) {
+			s.log.Warn("could not read the rating of an episode from Plex", "title", about.Title, "err", err)
+		}
+		return out, nil
+	}
+	for _, p := range on {
+		if p.Season == e.Season && p.Number == e.Number {
+			out.Overview, out.Score = cmp.Or(out.Overview, p.Summary), p.AnyScore()
+		}
+	}
+	return out, nil
+}
+
+// PlexEpisodeInfo is EpisodeInfo for a show that Sonarr doesn't have, by its ID on Plex.
+func (s *Supervisor) PlexEpisodeInfo(ctx context.Context, id string, season, number int) (EpisodeInfo, error) {
+	on, err := s.episodesOf(ctx, id)
+	if err != nil {
+		return EpisodeInfo{}, err
+	}
+	i := slices.IndexFunc(on, func(e plex.Episode) bool { return e.Season == season && e.Number == number })
+	if i < 0 {
+		return EpisodeInfo{}, ErrUnknownTitle
+	}
+	return EpisodeInfo{on[i].Summary, on[i].AnyScore()}, nil
+}
+
+// episodesOf returns the episodes that Plex lists of a show.
+func (s *Supervisor) episodesOf(ctx context.Context, id string) ([]plex.Episode, error) {
+	return cachedFor(ctx, s, "episodes "+id, readPreview, func() ([]plex.Episode, error) { return s.catalogue.Episodes(ctx, id) })
 }
 
 // PreviewOf is what Radarr or Sonarr knows about a title.
@@ -130,14 +202,14 @@ func (s *Supervisor) preview(ctx context.Context, key feed.Key) (Preview, error)
 	}
 	var episodes []plex.Episode
 	if key.Kind == kindShow {
-		episodes, err = cachedFor(ctx, s, "episodes "+key.ID, readPreview, func() ([]plex.Episode, error) { return s.catalogue.Episodes(ctx, key.ID) })
+		episodes, err = s.episodesOf(ctx, key.ID)
 		if err != nil { // the rest is worth showing without them
 			s.log.Warn("could not read the episodes of a show from Plex", "title", a.Title, "err", err)
 		}
 	}
 	return Preview{
 		Overview: a.Summary, Genres: sameNames(a.GenreNames()), Score: a.AnyScore(), Certification: a.Certification,
-		Runtime: int(time.Duration(a.Duration) * time.Millisecond / time.Minute), Seasons: seasonsOf(episodes, s.now()),
+		Runtime: int(time.Duration(a.Duration) * time.Millisecond / time.Minute), Seasons: seasonsOf(episodes, s.now()), On: key.ID,
 	}, nil
 }
 

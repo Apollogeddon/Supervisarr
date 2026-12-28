@@ -130,6 +130,7 @@ type logsPage struct {
 	Problem string // why there are no decisions
 	None    string // what an empty page says
 	Count   string
+	Preview bool // whether it lists anything that wasn't done
 }
 
 // Wider is the page with everything that has the words, or all of it when a kind isn't what keeps them out.
@@ -168,6 +169,7 @@ func (h *handler) logs(w http.ResponseWriter, r *http.Request) {
 		p.Count = "1 entry"
 	}
 	for _, e := range entries {
+		p.Preview = p.Preview || e.Event != nil && e.Event.Preview()
 		day := past(e.at, h.now())
 		if len(p.Days) == 0 || p.Days[len(p.Days)-1].Day != day {
 			p.Days = append(p.Days, logDay{Day: day})
@@ -204,6 +206,9 @@ func (h *handler) decided(ctx context.Context, f logFilter) ([]entry, error) {
 	for _, day := range days {
 		for _, e := range day.List {
 			entry := entry{at: e.last, Tag: pill{"Decision", "tone-did"}, Event: &e}
+			if e.Preview() {
+				entry.Tag = pill{"Preview", ""}
+			}
 			if f.finds(entry.words()) {
 				out = append(out, entry)
 			}

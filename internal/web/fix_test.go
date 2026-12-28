@@ -35,7 +35,7 @@ func TestFixPage(t *testing.T) {
 	}
 	has(t, body, true, "<h1>Fix Harbour Lights</h1>", `href="/title/series/4"`, "Episode 1x01 was &lt;i&gt;unexpected", "One &lt;b&gt;01.mkv", "1.2 GB",
 		`<option value="21" selected>S2, episode 1: Fog</option>`, "S2, episode 2 (you have it)", "Special 5", `<option value="22,23" selected>Season 2, episodes 2 and 3</option>`,
-		"could match 2 of the 3 files", "Already in your library: Season 2, episode 2. These files", `data-asks="Add these files to Harbour Lights?"`, `data-from="/fix/series/AB/copies"`, "Never pick this copy again", "may download the same copy again later")
+		"2 matched</summary>", "Which episode is this?", "Replaces what you have of Season 2, episode 2", `data-asks="Fix Harbour Lights?"`, `data-from="/fix/series/AB/copies"`, "Never use this copy again")
 	has(t, body, false, "Which title is it?", "name=\"never\" value=\"yes\" checked", " checked")
 
 	change := func(edit func(*supervisor.Fix)) string {
@@ -48,14 +48,14 @@ func TestFixPage(t *testing.T) {
 		x.ID, x.Title, x.CanReplace, x.Files, x.Titles = 0, "", false, nil, []supervisor.Page{{Kind: "series", ID: 9, Title: "Tidewater"}}
 	})
 	has(t, unknown, true, "<h1>Fix a download</h1>", "Which title is it?", `<option value="9">Tidewater</option>`, `action="/fix/remove"`)
-	has(t, unknown, false, "Match the files", "See other copies")
+	has(t, unknown, false, "Match the files", "Swap it")
 	chosen := change(func(x *supervisor.Fix) {
 		x.ID, x.Title, x.Chosen, x.CanReplace, x.Titles = 9, "Tidewater", true, false, []supervisor.Page{{Kind: "series", ID: 9, Title: "Tidewater"}}
 	})
 	has(t, chosen, true, `<option value="9" selected>Tidewater</option>`, "Match the files", `name="id" value="9"`, `name="id" value="0"`)
-	has(t, change(func(x *supervisor.Fix) { x.Files = x.Files[:1] }), false, "Already in your library")
+	has(t, change(func(x *supervisor.Fix) { x.Files = x.Files[:1] }), false, "Replaces what you have")
 	has(t, change(func(x *supervisor.Fix) { x.Files, x.FilesErr = nil, errors.New("no") }), true, "couldn&#39;t read the files")
-	has(t, change(func(x *supervisor.Fix) { x.Files = nil }), true, "finds no video")
+	has(t, change(func(x *supervisor.Fix) { x.Files = nil }), true, "no video in it")
 	working := change(func(x *supervisor.Fix) { x.Working = true })
 	has(t, working, true, "is adding the files")
 	has(t, working, false, `action="/fix/`)
@@ -121,11 +121,11 @@ func TestFixButtons(t *testing.T) {
 func TestOfferFix(t *testing.T) {
 	f := &fakeSource{offered: aFilm()}
 	_, body, _ := send(t, f, get("/fix/movie/AB/copies"))
-	has(t, body, true, `action="/fix/copy"`, `name="hash" value="AB"`, "Get this copy", "Never pick the copy it replaces again", "Try another copy")
+	has(t, body, true, `action="/fix/copy"`, `name="hash" value="AB"`, ">Swap it</button>", "Never use this copy again", "This download stays until you do")
 	has(t, body, false, `action="/swap"`, `name="never" value="yes" checked`)
 	f.offered.Choices, f.offered.TurnedDown = nil, nil
 	_, body, _ = send(t, f, get("/fix/movie/AB/copies"))
-	has(t, body, true, `formaction="/fix/looking"`, "The download stays until then")
+	has(t, body, true, `formaction="/fix/looking"`, "The download stays until one turns up")
 	f.err = supervisor.ErrNoDownload
 	_, body, _ = send(t, f, get("/fix/movie/AB/copies"))
 	has(t, body, true, "isn&#39;t waiting any more")
@@ -143,17 +143,17 @@ func TestKeptPage(t *testing.T) {
 	}}
 	f := &fakeSource{kept: &d, err: supervisor.ErrUnknownTitle}
 	_, body, _ := send(t, f, get("/title/series/4"))
-	has(t, body, true, "You have 2 of the 6 episodes that are out.", "Sonarr is looking for one episode.", `<li class="stuck"`, `<li class="skipped"`, "Not being fetched",
-		`href="/fix/series/AB"`, "Season 2, episode 2", "On its way, 40%", "Cancel this download?", `name="hash" value="CD"`, "Adding the files as you matched them", "41 GB",
-		`id="swap"`, `>Swap</button>`, `data-opens="swap" data-from="/fix/series/CD/copies"`, "Pick one you have to swap its copy", `data-opens="swap" data-episode="0"`)
-	has(t, body, false, `action="/search"`, `action="/again"`, `/fix/series/AB/copies`, `/fix/series/EF/copies`, `data-opens="start-from"`, `data-opens="start-here"`, `name="hash" value="AB"`, `name="hash" value="EF"`)
+	has(t, body, true, "<small>2 of 6</small>", "<b>Needs fixing</b>", `<li class="stuck"`, `<li class="skipped"`, "Not being fetched",
+		`href="/fix/series/AB"`, "Season 2, episode 2", "On its way, 40%", "Stop downloading Harbour Lights?", `name="hash" value="CD"`, "Adding the files as you matched them", "41 GB",
+		`id="swap"`, `>Swap it</button>`, `data-opens="swap" data-from="/fix/series/CD/copies"`, "Press an episode for details", `data-opens="episode" data-episode="0"`, ` data-swaps `)
+	has(t, body, false, `action="/search"`, `action="/again"`, `/fix/series/AB/copies`, `/fix/series/EF/copies`, `data-opens="start-from"`, `action="/start"`, `name="hash" value="AB"`, `name="hash" value="EF"`)
 }
 
 func TestKeptPageGetsWhatIsMissing(t *testing.T) {
 	film := supervisor.Details{Kept: true, Missing: 1, TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 4, Title: "Quiet Harbour", State: supervisor.Looking}}
 	f := &fakeSource{kept: &film, err: supervisor.ErrUnknownTitle}
 	_, body, _ := send(t, f, get("/title/movie/4"))
-	has(t, body, true, `action="/again"`, "Look for it now", "Have Radarr look for Quiet Harbour?")
+	has(t, body, true, `action="/again"`, "</svg>Search</button>", "Search for Quiet Harbour?")
 	has(t, body, false, `id="swap"`)
 	film.State, film.Missing = supervisor.Ready, 0
 	_, body, _ = send(t, f, get("/title/movie/4"))
@@ -164,7 +164,7 @@ func TestKeptPageGetsWhatIsMissing(t *testing.T) {
 	}}
 	f.kept = &show
 	_, body, _ = send(t, f, get("/title/series/4"))
-	has(t, body, true, `action="/again"`, "Get missing episodes", "Have Sonarr look for Harbour Lights?", `>Swap</button>`)
+	has(t, body, true, `action="/again"`, "Downloads every missing episode", "Get all of Harbour Lights?", `>Swap it</button>`)
 	show.Swap = &supervisor.SwapState{Rows: []supervisor.SwapRow{{Going: true}}}
 	_, body, _ = send(t, f, get("/title/series/4"))
 	has(t, body, false, `id="swap"`, `data-opens="swap"`, `action="/again"`)
@@ -180,7 +180,11 @@ func TestEveryActionAsks(t *testing.T) {
 	forms := regexp.MustCompile(`(?s)<form method="post" action="([^"]+)".*?</form>`)
 	buttons := regexp.MustCompile(`<button [^>]*>`)
 	checked := map[string]int{}
-	for _, path := range []string{"/", "/titles", "/title/movie/1", "/fix/series/AB", "/for-you/series/abc"} {
+	for _, path := range []string{"/", "/titles", "/title/movie/1", "/title/movie/2", "/fix/series/AB", "/for-you/series/abc"} {
+		f.details = film
+		if path == "/title/movie/2" {
+			f.details = supervisor.Details{TitleStatus: st.Titles[1]}
+		}
 		_, body, _ := send(t, f, get(path))
 		// What is inside a dialog is the answer to one.
 		body = regexp.MustCompile(`(?s)<dialog.*?</dialog>`).ReplaceAllString(body, "")

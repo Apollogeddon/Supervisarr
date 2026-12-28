@@ -22,6 +22,7 @@ type held struct {
 	channels    float64
 	quality     arr.Quality
 	languages   []byte
+	nameless    bool // the app doesn't know which release it is
 }
 
 // copies is what there is of a title.
@@ -58,7 +59,7 @@ func (s *Supervisor) copiesOf(ctx context.Context, kind string, id int) (copies,
 
 func (h *held) is(f arr.HeldFile, w arr.Weights) {
 	h.weight, h.score, h.size, h.channels = w.Of(f.Quality), f.Score, f.Size, f.Media.Channels
-	h.quality, h.languages = f.Quality, f.Languages
+	h.quality, h.languages, h.nameless = f.Quality, f.Languages, f.Name == "" && f.Group == ""
 }
 
 func (s *Supervisor) filmCopies(ctx context.Context, id int) (copies, error) {

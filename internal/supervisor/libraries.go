@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
@@ -44,6 +45,7 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 	}
 
 	shelves := map[string][]shelf{}
+	var rooted []shelf
 	usedBy := map[string]string{}
 	var missing []shelf
 	var errs []error
@@ -71,12 +73,14 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 	for _, l := range s.cfg.Libraries.Temporary {
 		if path, ok := find(l); ok {
 			shelves[l.Type] = append(shelves[l.Type], shelf{Library: l, root: path})
+			rooted = append(rooted, shelf{Library: l, root: path})
 		}
 	}
 	permanent := map[string]string{}
 	for _, l := range s.cfg.Libraries.Permanent {
 		if path, ok := find(l); ok {
 			permanent[l.Name] = path
+			rooted = append(rooted, shelf{Library: l, root: path})
 		}
 	}
 	if len(errs) > 0 {
@@ -99,7 +103,7 @@ func (s *Supervisor) findLibraries(ctx context.Context) error {
 	}
 	s.shelves = shelves
 	s.mu.Lock()
-	s.permanent = permanent
+	s.permanent, s.rooted = permanent, rooted
 	s.mu.Unlock()
 	return nil
 }
@@ -109,6 +113,51 @@ func plexType(kind string) string {
 		return plex.Show
 	}
 	return plex.Movie
+}
+
+// libraryNames lists the configured libraries, of the apps that are in use.
+func (s *Supervisor) libraryNames() []string {
+	var out []string
+	for _, l := range slices.Concat(s.cfg.Libraries.Temporary, s.cfg.Libraries.Permanent) {
+		if l.Type == config.Movies && s.radarr != nil || l.Type == config.Shows && s.sonarr != nil {
+			out = append(out, l.Name)
+		}
+	}
+	return out
+}
+
+// libraryOf names the library whose folder a title is in, or "" when none has it. Until the folders are
+// known, it's the one of these that the title would go in.
+func (s *Supervisor) libraryOf(kind string, d arr.Details, path string, among []config.Library) string {
+	s.mu.Lock()
+	rooted := s.rooted
+	s.mu.Unlock()
+	if rooted == nil {
+		return matching(kind, d, among)
+	}
+	best := shelf{}
+	for _, l := range rooted {
+		if root := strings.TrimRight(l.root, "/"); strings.HasPrefix(path, root+"/") && len(root) >= len(best.root) {
+			best = shelf{Library: l.Library, root: root}
+		}
+	}
+	return best.Name
+}
+
+// matching names the first library that takes a title, or "" without one.
+func matching(kind string, d arr.Details, among []config.Library) string {
+	of := map[string]string{kindFilm: config.Movies, kindShow: config.Shows}[kind]
+	last := ""
+	for _, l := range among {
+		if l.Type != of {
+			continue
+		}
+		if l.Match.Matches(config.Details{Genres: d.Genres, Language: d.Language.Name, Rating: d.Certification}) {
+			return l.Name
+		}
+		last = l.Name // takes whatever is left
+	}
+	return last
 }
 
 // choose returns the shelf for a title, or false when no libraries are configured for its type.

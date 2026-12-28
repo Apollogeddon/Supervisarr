@@ -89,6 +89,7 @@ type TitleStatus struct {
 	Watched  *store.Place
 	From     store.Place // where the user is up to, watched or picked
 	CanStart bool        // whether the user can pick which episode to start from
+	Library  string      // the one that it's in, or ""
 	KeepsIn  string      // the permanent library it would go in, or ""
 	Keeping  bool        // the user asked to keep it, and nothing has been downloaded for good yet
 	NotLive  bool        // whether it is one that watchlist.only leaves out
@@ -96,6 +97,7 @@ type TitleStatus struct {
 	NoIndexer bool
 	Added     time.Time
 	About     arr.Details
+	OnDisk    int64 // what its files take, as its app sees them
 }
 
 // Upcoming is the next movie release or episode. Season and Episode are 0 for a movie.
@@ -157,12 +159,14 @@ func (t TitleStatus) CanSearch() bool { return t.Has(Looking) }
 
 // Status is what the web page shows.
 type Status struct {
-	DryRun   bool
-	Streams  bool // whether titles are streamed, and not downloaded
-	Limits   Limits
-	Last     LastPass
-	Titles   []TitleStatus // newest first
-	Problems []error       // apps that could not be read
+	DryRun  bool
+	Streams bool // whether titles are streamed, and not downloaded
+	Limits  Limits
+	Last    LastPass
+	Titles  []TitleStatus // newest first
+	// Libraries are the names of those in the configuration.
+	Libraries []string
+	Problems  []error // apps that could not be read
 	// Connections is how each app that supervisarr uses is doing.
 	Connections []Connection
 	Health      Health
@@ -176,7 +180,7 @@ func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	out := Status{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream, Last: s.last, Health: s.health}
 	s.mu.Unlock()
 	out.Health.Refused = slices.DeleteFunc(slices.Clone(out.Health.Refused), func(r Refused) bool { return s.dealtWith(r.Kind, r.Hash, out.Health.At) })
-	out.Limits = s.limits()
+	out.Limits, out.Libraries = s.limits(), s.libraryNames()
 	connections := make(chan []Connection, 1)
 	go func() { connections <- s.connections(ctx) }()
 	decisions, err := s.Decisions(ctx, recentDecisions)
@@ -217,7 +221,13 @@ type Details struct {
 	Idle    bool             // its app doesn't look for it
 	Waiting []Waiting        // its downloads that are on their way, or can't be imported
 	Missing int              // how much of a title that is kept getting it again would look for
-	Wants   *Wants           // what Sonarr is to have of a show that it looks after
+	Follow  *store.Follow    // nil when it isn't followed for being on the watchlist
+	Off     *Off             // how turning Keep off goes, or nil
+	Frees   bool             // whether turning it off removes the download too
+	// Previewed is set for one that would be followed, while watchlist.follow is only a preview.
+	Previewed bool
+	Removing  bool   // the user removed it, and it goes at the next pass
+	Wants     *Wants // what Sonarr is to have of a show that it looks after
 }
 
 // Details reads where one title is up to and what was done about it.
@@ -250,6 +260,9 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	}
 	out.TitleStatus = st.Titles[0]
 	ctx = s.forTitle(ctx, kind, out.About)
+	if out.Removing, err = s.beingRemoved(ctx, kind, id); err != nil {
+		return out, err
+	}
 	waits, err := s.store.Waits(ctx)
 	if err != nil {
 		return out, err
@@ -261,6 +274,9 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 		out.Room = s.roomFor(ctx, out.TitleStatus)
 	}
 	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
+		return out, err
+	}
+	if out.Off, err = s.offState(ctx, kind, id); err != nil {
 		return out, err
 	}
 	if out.Waiting, err = s.stuck(ctx, out.TitleStatus); err != nil {
@@ -405,7 +421,8 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, only int) (
 	var out []TitleStatus
 	for _, m := range movies {
 		ctx := s.forTitle(ctx, kindFilm, m.Details)
-		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, KeepsIn: s.keepsIn(kindFilm, m.Details), About: m.Details}
+		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, KeepsIn: s.keepsIn(kindFilm, m.Details), About: m.Details, OnDisk: m.Size}
+		t.Library = s.libraryOf(kindFilm, m.Details, m.Path, s.cfg.Libraries.Temporary)
 		switch {
 		case m.HasFile:
 			t.State, t.Quality, t.Arrived = Ready, m.File.Quality.Quality.Name, m.File.Added
@@ -479,7 +496,8 @@ func (s *Supervisor) showStatuses(ctx context.Context, why reasons, only int) ([
 }
 
 func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Queue) (TitleStatus, error) {
-	t := TitleStatus{Kind: kindShow, ID: sh.ID, Title: sh.Title, State: Unaired, Added: sh.Added, Since: sh.Added, KeepsIn: s.keepsIn(kindShow, sh.Details), About: sh.Details}
+	t := TitleStatus{Kind: kindShow, ID: sh.ID, Title: sh.Title, State: Unaired, Added: sh.Added, Since: sh.Added, KeepsIn: s.keepsIn(kindShow, sh.Details), About: sh.Details, OnDisk: sh.Statistics.Size}
+	t.Library = s.libraryOf(kindShow, sh.Details, sh.Path, s.cfg.Libraries.Temporary)
 	episodes, err := s.sonarr.Episodes(ctx, sh.ID)
 	if err != nil {
 		return t, err

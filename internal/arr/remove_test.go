@@ -19,3 +19,17 @@ func TestRemovingKeepsFiles(t *testing.T) {
 		got = ""
 	}
 }
+
+func TestDeletingDoesntKeepATitleOut(t *testing.T) {
+	var got string
+	r := server(t, func(_ http.ResponseWriter, r *http.Request) { got = r.Method + " " + r.URL.RequestURI() })
+	s := NewSonarr(r.base, key)
+	for want, remove := range map[string]func() error{
+		"movie":  func() error { return r.DeleteMovie(t.Context(), 1) },
+		"series": func() error { return s.DeleteSeries(t.Context(), 1) },
+	} {
+		if err := remove(); err != nil || got != "DELETE /api/v3/"+want+"/1?addImportListExclusion=false&deleteFiles=true" {
+			t.Errorf("%s: got %s and %v", want, got, err)
+		}
+	}
+}

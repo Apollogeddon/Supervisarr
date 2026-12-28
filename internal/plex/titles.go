@@ -50,14 +50,11 @@ type About struct {
 	// Certification is who it's suitable for, such as M or TV-14.
 	Certification string `json:"contentRating"`
 
-	Genres  []Tag `json:"Genre"`
-	Makers  []Tag `json:"Director"`
-	Cast    []Tag `json:"Role"`
-	Ratings []struct {
-		Image string  `json:"image"` // names whose it is
-		Value float64 `json:"value"`
-	} `json:"Rating"`
-	Votes       int `json:"imdbRatingCount"`
+	Genres      []Tag   `json:"Genre"`
+	Makers      []Tag   `json:"Director"`
+	Cast        []Tag   `json:"Role"`
+	Ratings     Ratings `json:"Rating"`
+	Votes       int     `json:"imdbRatingCount"`
 	Collections []struct {
 		GUID string `json:"guid"`
 	} `json:"Collection"`
@@ -93,9 +90,20 @@ func (a About) GenreNames() []string {
 	return out
 }
 
+// Ratings are what each site gives a title or an episode.
+type Ratings []struct {
+	Image string  `json:"image"` // names whose it is
+	Value float64 `json:"value"`
+}
+
 // TMDBScore returns TMDB's rating out of 10, or 0.
-func (a About) TMDBScore() float64 {
-	for _, r := range a.Ratings {
+func (a About) TMDBScore() float64 { return a.Ratings.tmdb() }
+
+// AnyScore returns TMDB's rating, or else IMDb's.
+func (a About) AnyScore() float64 { return a.Ratings.any() }
+
+func (all Ratings) tmdb() float64 {
+	for _, r := range all {
 		if strings.HasPrefix(r.Image, "themoviedb://") {
 			return r.Value
 		}
@@ -103,10 +111,9 @@ func (a About) TMDBScore() float64 {
 	return 0
 }
 
-// AnyScore returns TMDB's rating, or else IMDb's.
-func (a About) AnyScore() float64 {
-	score := a.TMDBScore()
-	for _, r := range a.Ratings {
+func (all Ratings) any() float64 {
+	score := all.tmdb()
+	for _, r := range all {
 		if score == 0 && strings.HasPrefix(r.Image, "imdb://") {
 			score = r.Value
 		}
@@ -144,6 +151,17 @@ type Episode struct {
 	Number   int    `json:"index"`
 	Title    string `json:"title"`
 	Released string `json:"originallyAvailableAt"`
+	Summary  string `json:"summary"`
+	// As with a title, there are lists by nearly the same names.
+	Summaries unread  `json:"Summary"`
+	Rating    float64 `json:"rating"`
+	Image     string  `json:"ratingImage"` // names whose Rating is
+	Ratings   Ratings `json:"Rating"`
+}
+
+// AnyScore returns TMDB's rating, or else IMDb's, or 0.
+func (e Episode) AnyScore() float64 {
+	return append(e.Ratings, Ratings{{e.Image, e.Rating}}...).any()
 }
 
 // Date returns when the episode aired or will, or the zero time when that isn't known.

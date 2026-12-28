@@ -12,19 +12,25 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
-// newKept is newLiving for a title that its app looks after, with its downloads in a client of their own.
-// The other client is returned too.
-func newKept(t *testing.T, film bool, episodes map[int]string) (*living, *fakeTorrents) {
+// newKept is newLiving for a title that its app looks after.
+func newKept(t *testing.T, film bool, episodes map[int]string) *living {
 	t.Helper()
-	streams := &fakeTorrents{more: map[string][]obj{}}
-	l := livingWith(t, film, false, episodes, obj{"tags": []int{}, "monitored": true, "path": "/tv/One"}, func(l *living, c *config.Config) {
-		c.TorrentClient.URL, c.PermanentTorrentClient.URL = streams.serve(t), l.client.serve(t)
+	return newKeptIn(t, film, episodes, nil)
+}
+
+// newKeptIn is newKept with its downloads in another client than the one that supervisarr has.
+func newKeptIn(t *testing.T, film bool, episodes map[int]string, ours *fakeTorrents) *living {
+	t.Helper()
+	l := livingWith(t, film, ours == nil, episodes, obj{"tags": []int{}, "monitored": true, "path": "/tv/One"}, func(l *living, c *config.Config) {
+		if ours != nil {
+			c.Torrent.URL = ours.serve(t)
+		}
 	})
 	l.client.apps = []*fakeArr{l.fakeArr}
 	for _, e := range l.episodes {
 		e["monitored"] = true
 	}
-	return l, streams
+	return l
 }
 
 // orders is what the app was told to do about a title, and nothing else.
@@ -44,34 +50,41 @@ func (l *living) orders() string {
 	return strings.ReplaceAll(strings.Join(out, "; "), "<nil>", "")
 }
 
+// Its old torrent goes too, unless that is in a client that only the app knows.
 func TestSwapsAFilmThatIsKept(t *testing.T) {
 	t.Parallel()
-	l, streams := newKept(t, true, map[int]string{0: "old"})
-	streams.more["old"] = lists(1, "old.mkv")
-	l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
-	l.sends("new", 0.5, []int{0}, "new/new.mkv")
-	l.inPack = []obj{{"path": "/dl/new/new.mkv", "movie": obj{"id": 1}, "size": 5}}
-	key := l.swapTo(t, partOf("new", 0))
-	l.goOn(time.Hour)
-	if l.from(t, 0) != "old" || len(l.client.deleted) != 0 || l.orders() != "" {
-		t.Fatalf("before it arrived: file from %q, deleted %v, told Radarr %q", l.from(t, 0), l.client.deleted, l.orders())
-	}
-	l.arrives("new")
-	l.goOn(time.Minute)
-	if _, there := l.pending(t, key); there || l.from(t, 0) != "new" {
-		t.Errorf("file from %q, still swapping: %v", l.from(t, 0), there)
-	}
-	if !slices.Equal(l.client.deleted, []string{"old"}) || len(streams.deleted) != 0 {
-		t.Errorf("deleted %v, and %v of the streams", l.client.deleted, streams.deleted)
-	}
-	if got := l.orders(); got != "monitored false [1]" {
-		t.Errorf("told Radarr %q", got)
+	for _, elsewhere := range []bool{false, true} {
+		var ours *fakeTorrents
+		gone := []string{"old"}
+		if elsewhere {
+			ours, gone = &fakeTorrents{more: map[string][]obj{}}, nil
+		}
+		l := newKeptIn(t, true, map[int]string{0: "old"}, ours)
+		l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
+		l.sends("new", 0.5, []int{0}, "new/new.mkv")
+		l.inPack = []obj{{"path": "/dl/new/new.mkv", "movie": obj{"id": 1}, "size": 5}}
+		key := l.swapTo(t, partOf("new", 0))
+		l.goOn(time.Hour)
+		if l.from(t, 0) != "old" || len(l.client.deleted) != 0 || l.orders() != "" {
+			t.Fatalf("elsewhere %t, before it arrived: file from %q, deleted %v, told Radarr %q", elsewhere, l.from(t, 0), l.client.deleted, l.orders())
+		}
+		l.arrives("new")
+		l.goOn(time.Minute)
+		if _, there := l.pending(t, key); there || l.from(t, 0) != "new" {
+			t.Errorf("elsewhere %t: file from %q, still swapping: %v: %q", elsewhere, l.from(t, 0), there, l.told(t))
+		}
+		if !slices.Equal(l.client.deleted, gone) || ours != nil && len(ours.deleted) != 0 {
+			t.Errorf("elsewhere %t: deleted %v", elsewhere, l.client.deleted)
+		}
+		if got := l.orders(); got != "monitored false [1]" {
+			t.Errorf("elsewhere %t: told Radarr %q", elsewhere, got)
+		}
 	}
 }
 
 func TestSwapsEpisodesThatAreKept(t *testing.T) {
 	t.Parallel()
-	l, _ := newKept(t, false, map[int]string{101: "old", 102: "old", 103: "other"})
+	l := newKept(t, false, map[int]string{101: "old", 102: "old", 103: "other"})
 	l.sends("new", 1, []int{101, 102}, "new/101.mkv", "new/102.mkv")
 	l.named(101, 102)
 	l.swapTo(t, partOf("new", 101, 102))
@@ -101,7 +114,7 @@ func TestLeavesTheTorrentsThatNoAppGrabbed(t *testing.T) {
 			}
 		},
 	} {
-		l, _ := newKept(t, true, map[int]string{0: "old"})
+		l := newKept(t, true, map[int]string{0: "old"})
 		change(l)
 		l.sends("new", 1, []int{0}, "new/new.mkv")
 		l.names["new"] = obj{"title": "new", "movie": obj{"id": 1}}
@@ -117,7 +130,7 @@ func TestLeavesTheTorrentsThatNoAppGrabbed(t *testing.T) {
 
 func TestGivesUpOnAKeptSwapThatStalls(t *testing.T) {
 	t.Parallel()
-	l, _ := newKept(t, true, map[int]string{0: "old"})
+	l := newKept(t, true, map[int]string{0: "old"})
 	l.sends("new", 0.5, []int{0}, "new/new.mkv")
 	key := l.swapTo(t, partOf("new", 0))
 	for range 80 {
@@ -133,7 +146,7 @@ func TestGivesUpOnAKeptSwapThatStalls(t *testing.T) {
 // A title that moves between the libraries has other rules from then on.
 func TestDropsASwapWhenTheTitleIsNoLongerKept(t *testing.T) {
 	t.Parallel()
-	l, _ := newKept(t, true, map[int]string{0: "old"})
+	l := newKept(t, true, map[int]string{0: "old"})
 	l.sends("new", 0.5, []int{0}, "new/new.mkv")
 	key := l.swapTo(t, partOf("new", 0))
 	l.goOn(time.Minute)
@@ -147,7 +160,7 @@ func TestDropsASwapWhenTheTitleIsNoLongerKept(t *testing.T) {
 func TestOffersCopiesOfWhatIsKept(t *testing.T) {
 	t.Parallel()
 	for free, want := range map[int64]error{1 << 40: nil, 1: ErrNoRoom} {
-		l, _ := newKept(t, true, map[int]string{0: "old"})
+		l := newKept(t, true, map[int]string{0: "old"})
 		l.free = free
 		l.single = map[string][]obj{"movie": {with(release("new", 50), obj{"infoHash": "new", "size": 5000})}}
 		var o Offered
@@ -176,7 +189,7 @@ func TestOffersCopiesOfWhatIsKept(t *testing.T) {
 func TestGetsWhatIsMissingOfATitleThatIsKept(t *testing.T) {
 	t.Parallel()
 	show := func(change func(l *living)) *living {
-		l, _ := newKept(t, false, map[int]string{101: "old", 102: "old", 103: "", 104: ""})
+		l := newKept(t, false, map[int]string{101: "old", 102: "old", 103: "", 104: ""})
 		l.episodes[1]["hasFile"], l.episodes[1]["episodeFileId"], l.episodes[1]["monitored"] = false, 0, false // deleted
 		l.episodes[3]["monitored"] = false                                                                     // never wanted
 		change(l)
@@ -208,11 +221,11 @@ func TestGetsWhatIsMissingOfATitleThatIsKept(t *testing.T) {
 			t.Errorf("%s: told the app %q", name, got)
 		}
 	}
-	l, _ := newKept(t, true, nil)
+	l := newKept(t, true, nil)
 	if err := l.GetAgain(t.Context(), kindFilm, 1); err != nil || l.orders() != "monitored true [1]; MoviesSearch [1]" {
 		t.Errorf("a film: %v, told Radarr %q", err, l.orders())
 	}
-	l, _ = newKept(t, true, map[int]string{0: "old"})
+	l = newKept(t, true, map[int]string{0: "old"})
 	if err := l.GetAgain(t.Context(), kindFilm, 1); !errors.Is(err, ErrNothingToGet) || l.orders() != "" {
 		t.Errorf("a film that is there: %v, told Radarr %q", err, l.orders())
 	}
@@ -220,7 +233,7 @@ func TestGetsWhatIsMissingOfATitleThatIsKept(t *testing.T) {
 
 func TestLooksAgainForWhatAKeptSwapLost(t *testing.T) {
 	t.Parallel()
-	l, _ := newKept(t, false, map[int]string{101: "old"})
+	l := newKept(t, false, map[int]string{101: "old"})
 	m := &mover{Supervisor: l.Supervisor, swap: store.Replacing{Kind: kindShow, ID: 1, Theirs: true}}
 	if err := m.findAgainByApp(serverWide(t.Context()), []store.Moving{{Episode: 101}}); err != nil {
 		t.Fatal(err)

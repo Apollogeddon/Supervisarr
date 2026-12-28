@@ -20,7 +20,7 @@ type Mode string
 const (
 	// Download is a client such as qBittorrent: a file takes its full size and plays once complete.
 	Download Mode = "download"
-	// Stream is a client such as distribyted: a file plays at once and takes only what is read.
+	// Stream is a client that streams torrents: a file plays at once and takes only what is read.
 	Stream Mode = "stream"
 )
 
@@ -35,12 +35,12 @@ type Config struct {
 	Radarr    Arr           `yaml:"radarr"`
 	Sonarr    Arr           `yaml:"sonarr"`
 	Libraries Libraries     `yaml:"libraries"`
-	// TorrentClient is the one that Radarr and Sonarr send managed titles to. It's optional.
-	TorrentClient TorrentClient `yaml:"torrent_client"`
-	// PermanentTorrentClient is the one that the titles you keep come from, if that's another. It's optional.
-	PermanentTorrentClient TorrentClient `yaml:"permanent_torrent_client"`
+	// Torrent is the one that Radarr and Sonarr send managed titles to. It's optional.
+	Torrent Torrent `yaml:"torrent"`
 	// ForYou turns on the page of suggestions.
-	ForYou        bool          `yaml:"for_you"`
+	ForYou bool `yaml:"for_you"`
+	// BetterCopies turns on the page of kept titles that there is a better copy of. It only searches.
+	BetterCopies  bool          `yaml:"better_copies"`
 	Watchlist     Watchlist     `yaml:"watchlist"`
 	HomeAssistant HomeAssistant `yaml:"home_assistant"`
 	Releases      Releases      `yaml:"releases"`
@@ -112,8 +112,8 @@ type Arr struct {
 	KeepProfile string `yaml:"keep_profile"`
 }
 
-// TorrentClient is qBittorrent, or another with its API, where the files of a torrent are chosen.
-type TorrentClient struct {
+// Torrent is qBittorrent, or another with its API, where the files of a torrent are chosen.
+type Torrent struct {
 	URL      string `yaml:"url"`
 	Username string `yaml:"username"`
 	Password string `yaml:"password"`
@@ -130,7 +130,19 @@ type Watchlist struct {
 	// Only is the titles to act on, by name, tmdb:ID for a movie or tvdb:ID for a show. The rest are as in
 	// a dry run. Without any it's every title.
 	Only Values `yaml:"only"`
+	// Follow is whether Radarr and Sonarr go on with a download for as long as it's on the watchlist.
+	Follow Follow `yaml:"follow"`
 }
+
+// Follow is whether downloads are followed.
+type Follow string
+
+// The ways to follow downloads. A preview only says what it would do.
+const (
+	FollowOff     Follow = "off"
+	FollowPreview Follow = "preview"
+	FollowOn      Follow = "on"
+)
 
 // Releases is how one release is chosen over another.
 type Releases struct {
@@ -161,7 +173,7 @@ func Default() Config {
 		DryRun:    true,
 		DataDir:   "/data",
 		Listen:    ":8787",
-		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr"},
+		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr", Follow: FollowOff},
 		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour, SearchGap: 30 * time.Second},
 		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
 		Stream:    StreamRules{Ahead: 3},
@@ -215,11 +227,8 @@ func read(path string) (Config, error) {
 		"SUPERVISARR_PLEX_TOKEN":       &c.Plex.Token,
 		"SUPERVISARR_RADARR_API_KEY":   &c.Radarr.APIKey,
 		"SUPERVISARR_SONARR_API_KEY":   &c.Sonarr.APIKey,
-		"SUPERVISARR_TORRENT_USERNAME": &c.TorrentClient.Username,
-		"SUPERVISARR_TORRENT_PASSWORD": &c.TorrentClient.Password,
-
-		"SUPERVISARR_PERMANENT_TORRENT_USERNAME": &c.PermanentTorrentClient.Username,
-		"SUPERVISARR_PERMANENT_TORRENT_PASSWORD": &c.PermanentTorrentClient.Password,
+		"SUPERVISARR_TORRENT_USERNAME": &c.Torrent.Username,
+		"SUPERVISARR_TORRENT_PASSWORD": &c.Torrent.Password,
 	} {
 		if v := os.Getenv(name); v != "" {
 			*field = v
@@ -259,22 +268,17 @@ func (c Config) validate() error {
 		"web.password is under the minimum of %d characters", minPassword)
 	check(c.Web.APIKey == "" || len(c.Web.APIKey) >= minAPIKey,
 		"web.api_key is under the minimum of %d characters", minAPIKey)
-	for _, client := range []struct {
-		key string
-		TorrentClient
-	}{{"torrent_client", c.TorrentClient}, {"permanent_torrent_client", c.PermanentTorrentClient}} {
-		check(client.URL == "" || isServer(client.URL), "%s.url is not an address such as http://qbittorrent:8080", client.key)
-		check(client.URL != "" || client.TorrentClient == TorrentClient{}, "%s needs a url", client.key)
-	}
-	check(c.PermanentTorrentClient.URL == "" || c.PermanentTorrentClient.URL != c.TorrentClient.URL,
-		"permanent_torrent_client is the same as torrent_client: leave it out, as one is enough for both")
+	check(c.Torrent.URL == "" || isServer(c.Torrent.URL), "torrent.url is not an address such as http://qbittorrent:8080")
+	check(c.Torrent.URL != "" || c.Torrent == Torrent{}, "torrent needs a url")
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
+	check(!c.BetterCopies || c.Web.Password != "", "better_copies needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
 	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(!c.Plex.SetUp || c.Plex.URL != "", "plex.set_up needs plex.url")
 	check(c.Plex.SetUp || !c.Plex.AllowDeleting || c.Plex.URL != "", "plex.allow_deleting needs plex.url")
+	check(slices.Contains([]Follow{FollowOff, FollowPreview, FollowOn}, c.Watchlist.Follow), "watchlist.follow is %q, not off, preview or on", c.Watchlist.Follow)
 	check(c.Watchlist.Tag != "", "watchlist.tag is required")
 	for _, entry := range c.Watchlist.Only {
 		check(strings.TrimSpace(entry) != "", "watchlist.only has an empty title")

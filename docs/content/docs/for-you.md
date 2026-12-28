@@ -27,13 +27,13 @@ Pick a title to read about it first: what it's about, its genres, TMDB's rating,
 
 ## Answering
 
-Each title says why it's there, and has three buttons. **Seen it** is the eye, and **Not interested** the thumb.
+Each title says why it's there, and has three buttons. **Seen it** is the eye, and **Skip it** the thumb.
 
-- **Stream** puts it on your Plex watchlist, and supervisarr fetches it like any other. A title that is ready to watch doesn't have this button. If you download rather than stream, the button says **Add**.
+- **Stream** puts it on your Plex watchlist, and supervisarr fetches it like any other. A title that is ready to watch doesn't have this button. If you download rather than stream, the button says **Add it**.
 - **Seen it** hides it.
-- **Not interested** hides it for good, and counts against titles like it.
+- **Skip it** hides it for good, and counts against titles like it.
 
-A title that isn't out yet says when it is. **Add** puts it on your watchlist too, and supervisarr looks for it once it's out: a film when Radarr says it can be had at home, which can be months after cinemas, and a show from its first episode. As nobody has rated these yet, they go by what you like alone.
+A title that isn't out yet says when it is. **Add it** puts it on your watchlist too, and supervisarr looks for it once it's out: a film when Radarr says it can be had at home, which can be months after cinemas, and a show from its first episode. As nobody has rated these yet, they go by what you like alone.
 
 ## How they are picked
 

@@ -109,7 +109,7 @@ func (s *Supervisor) filmFiles(ctx context.Context, movie int, files []qbit.File
 // newFiles waits for a torrent that was just added to have files.
 func (s *Supervisor) newFiles(ctx context.Context, hash string) ([]qbit.File, error) {
 	for try := 1; ; try++ {
-		files, err := s.torrentsOf(ctx).Files(ctx, hash)
+		files, err := s.torrents.Files(ctx, hash)
 		if len(files) > 0 || err != nil && !errors.Is(err, qbit.ErrNotFound) || try == fileTries {
 			return files, err
 		}
@@ -138,7 +138,7 @@ func (s *Supervisor) only(ctx context.Context, hash string, files []qbit.File, c
 			off = nil
 		}
 	}
-	return errors.Join(s.torrentsOf(ctx).Want(ctx, hash, off, false), s.torrentsOf(ctx).Want(ctx, hash, on, true))
+	return errors.Join(s.torrents.Want(ctx, hash, off, false), s.torrents.Want(ctx, hash, on, true))
 }
 
 // chosenKey is where it's noted that the files of a pack have been chosen.

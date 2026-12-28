@@ -23,7 +23,7 @@ type liveKey struct{}
 
 // dry reports whether nothing may change, for the title that ctx is for.
 func (s *Supervisor) dry(ctx context.Context) bool {
-	if s.cfg.DryRun {
+	if preview, _ := ctx.Value(previewKey{}).(bool); s.cfg.DryRun || preview {
 		return true
 	}
 	live, _ := ctx.Value(liveKey{}).(bool)

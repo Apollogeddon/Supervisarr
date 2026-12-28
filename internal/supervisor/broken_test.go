@@ -143,7 +143,7 @@ func (h *harness) restarts() {
 // through has everything but Plex go through w, and checks that no download goes that a file is from.
 func (h *harness) through(t *testing.T, w *wrong) {
 	w.t, w.dir = t, h.dir
-	h.cfg.Radarr.URL, h.cfg.Sonarr.URL, h.cfg.TorrentClient.URL = w.before(h.cfg.Radarr.URL), w.before(h.cfg.Sonarr.URL), w.before(h.cfg.TorrentClient.URL)
+	h.cfg.Radarr.URL, h.cfg.Sonarr.URL, h.cfg.Torrent.URL = w.before(h.cfg.Radarr.URL), w.before(h.cfg.Sonarr.URL), w.before(h.cfg.Torrent.URL)
 	h.restarts()
 	w.see = func(r *http.Request) {
 		var hashes []string
@@ -522,7 +522,7 @@ func TestSwapsSurviveAnythingThatGoesWrong(t *testing.T) {
 				}
 				for _, hash := range c.gone {
 					// One that it can't be sure of having brought stays, as when the client didn't say what it had.
-					if ours, err := l.store.LastSearch(t.Context(), l.newKey(t.Context(), hash)); err != nil || !ours.IsZero() && l.client.more[hash] != nil {
+					if ours, err := l.store.LastSearch(t.Context(), newKey(hash)); err != nil || !ours.IsZero() && l.client.more[hash] != nil {
 						t.Errorf("%s is still there, %v", hash, err)
 					}
 				}

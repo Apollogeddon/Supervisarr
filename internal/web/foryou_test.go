@@ -53,11 +53,11 @@ func TestForYouPage(t *testing.T) {
 
 // The button says the same as the one in a search, and what the icons mean comes before them.
 func TestForYouButtons(t *testing.T) {
-	for streams, word := range map[bool]string{true: "Stream", false: "Add"} {
+	for streams, word := range map[bool]string{true: "Stream", false: "Add it"} {
 		feed := suggestions()
 		feed.Streams = streams
 		_, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you"))
-		for _, want := range []string{`aria-label="` + word + ` Dusk"`, ">" + word + "</button>", word + " puts it on your Plex watchlist", `href="#after-row-0"`, `id="after-row-0"`} {
+		for _, want := range []string{`aria-label="` + word + `: Dusk"`, ">" + word + "</button>", word + ": puts it on your Plex watchlist", `href="#after-row-0"`, `id="after-row-0"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q on the page", want)
 			}
@@ -178,7 +178,7 @@ func TestSaysWhenATitleComesOut(t *testing.T) {
 	_, body, _ := send(t, source, get("/for-you?genre=drama"))
 	for _, want := range []string{
 		"Films to come", ">" + exact.Format("Out 2 January 2006") + "<", ">" + vague.Format("Out in 2006") + "<", ">Film from 1995<",
-		`aria-label="Add one"`, `aria-label="Stream three"`, "Stream or Add puts it on your Plex watchlist", `aria-label="Seen it: three"`,
+		`aria-label="Add it: one"`, `aria-label="Stream: three"`, "Stream or Add it: puts it on your Plex watchlist", `aria-label="Seen it: three"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q on the page", want)

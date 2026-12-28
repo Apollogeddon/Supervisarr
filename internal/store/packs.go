@@ -40,6 +40,12 @@ func (s *Store) ForgetPack(ctx context.Context, hash string) error {
 	return err
 }
 
+// ForgetPacksOf forgets what was taken from packs for a title that is gone.
+func (s *Store) ForgetPacksOf(ctx context.Context, key string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM packs WHERE key = ?`, key)
+	return err
+}
+
 // Packs returns the packs of a show, newest first.
 func (s *Store) Packs(ctx context.Context, key string) ([]Pack, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT hash, name, path FROM packs WHERE key = ? ORDER BY rowid DESC`, key)

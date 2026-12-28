@@ -59,6 +59,9 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, de
 			return nil
 		}
 		ctx := s.forTitle(ctx, kindFilm, m.Details)
+		if off, err := s.turningOff(ctx, kindFilm, m.ID); err != nil || off {
+			continue
+		}
 		if wait, err := s.fromCollection(ctx, m); err != nil || wait {
 			if err != nil {
 				s.log.Error("could not get a film from a collection", "title", m.Title, "err", err)
@@ -155,6 +158,9 @@ func (s *Supervisor) fetchShows(ctx context.Context, lib *library, dry bool, dea
 		s.Swaps(ctx)
 		if !s.now().Before(deadline) {
 			return nil
+		}
+		if off, err := s.turningOff(s.forTitle(ctx, kindShow, sh.Details), kindShow, sh.ID); err != nil || off {
+			continue
 		}
 		if err := s.fetchShow(s.forTitle(ctx, kindShow, sh.Details), sh, queued, deadline); err != nil {
 			s.log.Error("could not search", "title", sh.Title, "err", err)
@@ -482,7 +488,10 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 		// Nothing removes an old copy between a look at what the client has and the grab of it.
 		s.useLock.Lock()
 		defer s.useLock.Unlock()
-		if !s.dry(ctx) && s.torrentsOf(ctx) != nil && r.Protocol != "usenet" {
+		if going, err := s.beingRemoved(ctx, t.Kind, t.ID); err != nil || going {
+			return cmp.Or(err, errRemoved)
+		}
+		if !s.dry(ctx) && s.torrents != nil && r.Protocol != "usenet" {
 			if had = s.before(ctx, r); r.Hash != "" {
 				if err := s.noteTorrent(ctx, r.Hash, had(r.Hash)); err != nil {
 					return err

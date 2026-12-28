@@ -15,6 +15,7 @@ supervisarr answers the parts of [Seerr](https://github.com/seerr-team/seerr)'s 
 | `GET /request`, `/request/{id}`, `/request/count` | What is on the watchlist, with Seerr's filters, sorting and pages |
 | `POST /request` | Puts a title on your Plex watchlist, or gets one again that you deleted |
 | `POST /request/{id}/retry` | Searches now |
+| `DELETE /request/{id}`, `/media/{id}` | Takes a title off your Plex watchlist. Its files stay |
 | `GET /search`, `/movie/{id}`, `/tv/{id}` | Finds and describes titles, through Radarr and Sonarr |
 | `GET /issue`, `/issue/{id}`, `/issue/count` | Titles that haven't been found in two days |
 | `GET /discover/watchlist`, `/user`, `/user/{id}`, `/auth/me` | The watchlist and its one user |
@@ -32,10 +33,11 @@ Good to know:
 
 - Answers about your titles can be a minute old.
 - A dry run refuses requests, and so does a title that `watchlist.only` leaves out.
+- Deleting a request answers the same when the title was off the watchlist already. The next check then lets go of it, or stops following it if it's in your permanent library. To delete the files as well, use **Remove** on [the web page](../web-interface/).
 - A request is always for a whole show, whichever seasons were asked for.
 - A show can only be asked for after a search has found it, as Sonarr can't look one up by its TMDB ID.
 - Shows have no poster in the API, as Seerr's posters come from TMDB and Sonarr's don't.
-- The rest of Seerr's API isn't there: approving, declining and deleting requests, discovering titles, and every other setting, which belongs in the config file.
+- The rest of Seerr's API isn't there: approving and declining requests, deleting files, discovering titles, and every other setting, which belongs in the config file.
 
 ## Home Assistant
 

@@ -22,6 +22,9 @@ import (
 const password = "correct horse battery"
 
 type fakeSource struct {
+	asked      string
+	about      supervisor.EpisodeInfo
+	aboutErr   error
 	suggestion supervisor.Suggestion
 	result     supervisor.Result
 	offered    supervisor.Offered
@@ -35,11 +38,13 @@ type fakeSource struct {
 	calls      []string
 	hook       store.Webhook
 	found      []supervisor.Found
-	forYou     *supervisor.ForYou // nil when it's off
+	forYou     *supervisor.ForYou       // nil when it's off
+	better     *supervisor.BetterCopies // likewise
 	offers     supervisor.Offers
 	pages      []supervisor.Page
 	keptOnes   []supervisor.KeptTitle
 	keptErr    error
+	seen       map[int]time.Time
 	fix        supervisor.Fix
 	lines      []logs.Line
 }
@@ -51,6 +56,21 @@ func (f *fakeSource) Offer(_ context.Context, term string) (supervisor.Offers, e
 
 func (f *fakeSource) SetWants(_ context.Context, id int, seasons []int, fresh bool) error {
 	f.calls = append(f.calls, fmt.Sprintf("seasons %d %v %t", id, seasons, fresh))
+	return f.refuse
+}
+
+func (f *fakeSource) StopFollowing(_ context.Context, kind string, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("unfollow %s %d", kind, id))
+	return f.refuse
+}
+
+func (f *fakeSource) Remove(_ context.Context, kind string, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("remove title %s %d", kind, id))
+	return f.refuse
+}
+
+func (f *fakeSource) Unrequest(_ context.Context, kind string, known int) error {
+	f.calls = append(f.calls, fmt.Sprintf("unrequest %s %d", kind, known))
 	return f.refuse
 }
 
@@ -79,6 +99,11 @@ func (f *fakeSource) Keep(_ context.Context, kind string, id int) error {
 	return f.refuse
 }
 
+func (f *fakeSource) KeepOff(_ context.Context, kind string, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("keep off %s %d", kind, id))
+	return f.refuse
+}
+
 func (f *fakeSource) StartFrom(_ context.Context, kind string, id, episode int) error {
 	f.calls = append(f.calls, fmt.Sprintf("start %s %d %d", kind, id, episode))
 	return f.refuse
@@ -89,10 +114,18 @@ func (f *fakeSource) GetAll(_ context.Context, kind string, id, season int) erro
 	return f.refuse
 }
 
+func (f *fakeSource) SeenFilms(context.Context) map[int]time.Time { return f.seen }
+
 func (f *fakeSource) Pages(context.Context) []supervisor.Page { return f.pages }
 
 func (f *fakeSource) KeptTitles(context.Context) ([]supervisor.KeptTitle, error) {
 	return f.keptOnes, f.keptErr
+}
+
+func (f *fakeSource) BetterCopiesOn() bool { return f.better != nil }
+
+func (f *fakeSource) BetterCopies(context.Context) (supervisor.BetterCopies, error) {
+	return *f.better, f.err
 }
 
 func (f *fakeSource) ForYouOn() bool { return f.forYou != nil }
@@ -195,6 +228,16 @@ func episodes(states ...supervisor.State) []supervisor.Episode {
 		out = append(out, supervisor.Episode{Number: i + 1, State: s})
 	}
 	return out
+}
+
+func (f *fakeSource) PlexEpisodeInfo(_ context.Context, id string, season, number int) (supervisor.EpisodeInfo, error) {
+	f.asked = fmt.Sprintf("episode %d of season %d of %s", number, season, id)
+	return f.about, f.aboutErr
+}
+
+func (f *fakeSource) EpisodeInfo(_ context.Context, series, episode int) (supervisor.EpisodeInfo, error) {
+	f.asked = fmt.Sprintf("episode %d of %d", episode, series)
+	return f.about, f.aboutErr
 }
 
 func (f *fakeSource) OfferSwap(_ context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error) {
@@ -436,8 +479,7 @@ func TestPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"dry run", "3 minutes ago, didn&#39;t finish", "plex is down", "too little free space", "sonarr: gone", "Getting it again",
-		"&lt;script&gt;", "Can&#39;t find it yet", "One episode ready", "</svg>Get again<", "You deleted it",
-		`href="/titles?show=looking"`, "<svg",
+		"&lt;script&gt;", "Finding a copy", ">1 episode<", `<option value="looking">`, "<svg",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
@@ -445,9 +487,6 @@ func TestPage(t *testing.T) {
 	}
 	if strings.Contains(body, "<script>") {
 		t.Error("a title was not escaped")
-	}
-	if n := strings.Count(body, `action="/search"`); n != 1 {
-		t.Errorf("%d search buttons", n)
 	}
 }
 
@@ -497,10 +536,11 @@ func TestOnlyLiveTitlesHaveButtons(t *testing.T) {
 			stays   string
 		}{
 			"overview": {"/", &fakeSource{status: status}, []string{`action="/search"`}, "Fog"},
-			"titles":   {"/titles", &fakeSource{status: status}, []string{`action="/search"`, `action="/again"`}, "Rain"},
+			"titles":   {"/titles?show=deleted", &fakeSource{status: status}, nil, "Rain"},
+			"deleted":  {"/title/movie/2", &fakeSource{details: supervisor.Details{TitleStatus: gone}}, []string{`action="/again"`}, "Rain"},
 			"film":     {"/title/movie/1", &fakeSource{details: supervisor.Details{TitleStatus: film}}, []string{`action="/search"`, `action="/keep"`, `class="title-actions"`}, "Fog"},
 			"show": {"/title/series/3", &fakeSource{details: supervisor.Details{TitleStatus: show}}, []string{
-				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=", "Pick one to start",
+				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=\"start-from\"", " data-starts",
 			}, "Season 1"},
 			"search":  {"/new?find=sleet", &fakeSource{offers: found}, []string{`value="stream"`, `value="keep"`}, "Sleet"},
 			"for you": {"/for-you", &fakeSource{forYou: picks}, []string{`value="add"`, "puts it on your Plex watchlist"}, `value="seen"`},

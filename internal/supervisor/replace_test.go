@@ -52,7 +52,7 @@ func livingWith(t *testing.T, film bool, client bool, episodes map[int]string, m
 	l := &living{more: more, fakeArr: &fakeArr{names: map[string]obj{}}, client: &fakeTorrents{more: map[string][]obj{}}, fileID: 100}
 	change := func(c *config.Config) {
 		if client {
-			c.TorrentClient.URL = l.client.serve(t)
+			c.Torrent.URL = l.client.serve(t)
 		}
 		also(l, c)
 	}
@@ -81,7 +81,7 @@ func livingWith(t *testing.T, film bool, client bool, episodes map[int]string, m
 		l.past("grabbed", name, hash, id, "")
 		l.has(id, name, hash, fmt.Sprintf("/dl/%s/%d.mkv", name, id))
 		if more == nil { // its app grabs what it looks after
-			if err := l.store.SetSearched(t.Context(), l.newKey(t.Context(), hash), l.clock); err != nil {
+			if err := l.store.SetSearched(t.Context(), newKey(hash), l.clock); err != nil {
 				t.Fatal(err)
 			}
 		}

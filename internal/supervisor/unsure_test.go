@@ -288,7 +288,7 @@ func TestRemovesOnlyWhatItBrought(t *testing.T) {
 		"brought by supervisarr": {func(h *harness) error { return h.noteTorrent(ctx, "abc", false) }, true},
 		"in the client before":   {func(h *harness) error { return h.noteTorrent(ctx, "abc", true) }, false},
 		"nothing is known about it": {func(h *harness) error {
-			return h.store.ForgetSearches(ctx, h.newKey(t.Context(), "abc"), h.hadKey(t.Context(), "abc"))
+			return h.store.ForgetSearches(ctx, newKey("abc"), hadKey("abc"))
 		}, false},
 	} {
 		h, client := both(t, kindFilm)
@@ -306,7 +306,7 @@ func TestRemovesOnlyWhatItBrought(t *testing.T) {
 // client is the torrent client of a harness.
 func (h *harness) client(t *testing.T) *fakeTorrents {
 	t.Helper()
-	f, _ := fakeClients.Load(h.cfg.TorrentClient.URL)
+	f, _ := fakeClients.Load(h.cfg.Torrent.URL)
 	client, ok := f.(*fakeTorrents)
 	if !ok {
 		t.Fatal("no torrent client")

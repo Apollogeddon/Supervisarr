@@ -3,80 +3,47 @@ package web
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
-// The sections of the page: what supervisarr gets for the watchlist, and everything else.
+// A title is supervisarr's, for the watchlist, or one that is kept.
 const (
 	inStreaming = "streaming"
 	inDownloads = "downloads"
 )
 
-// needsFix is the filter for titles with a download that couldn't be imported.
+// needsFixing is what a title with a download that couldn't be imported says.
+const needsFixing = "Needs fixing"
+
+// needsFix is the filter for those titles.
 const needsFix = supervisor.Stuck
 
-// filter picks titles from the list. Empty fields leave it whole.
-type filter struct {
-	In   string
-	Show supervisor.State
-	Kind string
-	Find string
+// The shelves of the page, in order. A title is on the first one that fits, and the last has the rest.
+const (
+	onNeeds    = "needs"
+	onNext     = "next"
+	onWay      = "way"
+	onFinished = "finished"
+	onRest     = "library"
+)
+
+var shelfNames = []struct{ view, name string }{
+	{onNeeds, "Needs you"}, {onNext, "Up next"}, {onWay, "On its way"}, {onFinished, "Finished"}, {onRest, "Library"},
 }
 
-// readFilter reads a filter from the query of the page's address.
-func readFilter(query string) filter {
-	q, err := url.ParseQuery(query)
-	if err != nil {
-		return filter{}
-	}
-	f := filter{q.Get("in"), supervisor.State(q.Get("show")), q.Get("kind"), strings.TrimSpace(q.Get("find"))}
-	if f.Show == "kept" { // which older links have
-		f.In, f.Show = inDownloads, ""
-	}
-	if f.In != inStreaming && f.In != inDownloads {
-		f.In = ""
-	}
-	return f
-}
-
-func (f filter) query() url.Values {
-	q := url.Values{}
-	for name, value := range map[string]string{"in": f.In, "show": string(f.Show), "kind": f.Kind, "find": f.Find} {
-		if value != "" {
-			q.Set(name, value)
-		}
-	}
-	return q
-}
-
-// Query is the filter as the query of the page's address.
-func (f filter) Query() string { return f.query().Encode() }
-
-// Path is the page with only the titles that the filter picks.
-func (f filter) Path() string {
-	if q := f.Query(); q != "" {
-		return "/titles?" + q
-	}
-	return "/titles"
-}
-
-// named reports whether a title is of the right kind and has the right name, whatever its state.
-func (f filter) named(kind, title string) bool {
-	return (f.Kind == "" || kind == f.Kind) && strings.Contains(strings.ToLower(title), strings.ToLower(f.Find))
-}
-
-// choice is a link that changes the filter.
-type choice struct {
-	Name, Path string
-	On         bool
-	Titles     int
-}
+const (
+	// shelfTitles is how many titles a shelf has.
+	shelfTitles = 6
+	// gridTitles is how many the grid has, and gets more of at a time.
+	gridTitles = 60
+)
 
 type pill struct{ Text, Tone string }
 
@@ -87,50 +54,89 @@ var (
 )
 
 type listed struct {
-	row
+	supervisor.TitleStatus
+	placed
 	Initials string
-	Useful   bool   // whether searching now may change something
-	About    string // what there is of it
 	Fix      string // the page that deals with its download, or ""
 	NoPage   bool   // it has no page of its own, nor a poster
+	Home     badge  // where its files are
+	Genres   []string
+	Score    float64
+	Size     int64
 	in       string
 	has      func(supervisor.State) bool
 }
 
-// titlesPart is one section of the page.
-type titlesPart struct {
-	In, Name, About string
-	Titles          int // that match
-	List            []listed
-	All             string // the page with every one, when they aren't all listed
+// Genre is the one that it's grouped under.
+func (l listed) Genre() string {
+	if len(l.Genres) == 0 {
+		return ""
+	}
+	return l.Genres[0]
 }
+
+// titlesShelf is one row of the page.
+type titlesShelf struct {
+	Name, View string
+	Titles     int // that are on it
+	List       []listed
+	All        string // the page with every one, when they aren't all here
+}
+
+// cell is a title on the grid, after the heading of its genre when it's the first of that.
+type cell struct {
+	listed
+	Heading string
+	Rated   string // its score, when they go by that
+}
+
+// choice is a link that changes the filter.
+type choice struct {
+	Name, Path string
+	On         bool
+	Titles     int
+}
+
+// option is one of a list in the filter sheet.
+type option struct {
+	Value, Name string
+	On          bool
+}
+
+// field is a list of the filter sheet, with the name that the address has it by.
+type field struct {
+	Name    string
+	Options []option
+}
+
+func newOptions(name string, options []option) field { return field{name, options} }
 
 type titlesPage struct {
 	notices
-	Filter             filter
-	Any                bool
-	Ins, States, Kinds []choice
-	Parts              []titlesPart
+	Filter    filter
+	Any       bool
+	Libraries []choice // and all of them, or none when there is nothing to tell apart
+	Shelves   []titlesShelf
+	Rest      *titlesShelf // what is settled, behind one link
+	Grid      []cell
+	Heading   string // of the grid, or "" when there is none
+	Back      string // from the grid to the shelves
+	Count     int    // of the titles on the grid
+	More      string // the grid with more of them
+	Sorts     []choice
+	States    []option
+	Genres    []option
+	Homes     []option
+	Kinds     []option
+	Chips     []choice // the filters that are on, each with the page without it
 }
-
-// shownTitles is how many titles each section has when nothing was asked for, as a library can have thousands.
-const shownTitles = 24
 
 // New is where what was typed is looked for among titles that aren't here, or "" when it isn't.
 func (p titlesPage) New() string {
 	if p.Filter.Find == "" {
 		return ""
 	}
-	return "/new?" + p.Filter.Query()
-}
-
-// Wider is the page with titles in every state, but still with the name that was typed when a state
-// is all that keeps them out.
-func (p titlesPage) Wider() string {
-	if p.Filter.Show == "" && p.Filter.Find == "" && p.Filter.Kind == "" {
-		return "/titles"
-	}
-	return filter{In: p.Filter.In, Kind: p.Filter.Kind, Find: p.Filter.Find}.Path()
+	return "/new?" + filter{Kind: p.Filter.Kind, Find: p.Filter.Find}.Query()
 }
 
 func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
@@ -139,12 +145,13 @@ func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	type answer struct {
 		titles []supervisor.KeptTitle
+		seen   map[int]time.Time
 		err    error
 	}
 	asked := make(chan answer, 1)
 	go func() {
 		titles, err := h.source.KeptTitles(ctx)
-		asked <- answer{titles, err}
+		asked <- answer{titles, h.source.SeenFilms(ctx), err} // which goes by what that read
 	}()
 	h.withStatus(w, r, "titles", func(st supervisor.Status, top notices) any {
 		kept := <-asked
@@ -155,92 +162,203 @@ func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 		if done := r.URL.Query().Get("new"); done != "" {
 			top.Notice, top.Undo = offerNotice(done, r.URL.Query().Get("on"), f)
 		}
-		return newTitlesPage(st, kept.titles, top, f, h.now())
+		if r.URL.Query().Get("done") == "erase" {
+			top.Notice = h.removedNotice(ctx)
+		}
+		return newTitlesPage(st, kept.titles, kept.seen, top, f, h.now())
 	})
 }
 
-func newTitlesPage(st supervisor.Status, kept []supervisor.KeptTitle, top notices, f filter, now time.Time) titlesPage {
+// removedNotice names the title that was just removed, which only the decisions still know.
+func (h *handler) removedNotice(ctx context.Context) string {
+	latest, err := h.source.Decisions(ctx, 50)
+	if err != nil {
+		h.log.Warn("could not read which title was removed", "err", err)
+	}
+	for _, d := range latest {
+		if d.Action == "delete" && !d.DryRun {
+			return "Removed " + d.Title + "."
+		}
+	}
+	return doneNotice("erase")
+}
+
+func newTitlesPage(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]time.Time, top notices, f filter, now time.Time) titlesPage {
 	p := titlesPage{notices: top, Filter: f}
-	all := everyTitle(st, kept, f, now)
-	p.Any = len(all) > 0
-	named := slices.DeleteFunc(all, func(l listed) bool { return !f.named(l.Kind, l.Title) })
-	count := func(f filter) int {
-		n := 0
-		for _, l := range named {
-			if f.shows(l) {
-				n++
+	all := everyTitle(st, kept, seen, f, now)
+	p.Any = len(st.Titles)+len(kept)+len(st.Health.Refused) > 0
+	p.Libraries = p.libraries(st.Libraries, all)
+	p.choices(all, st)
+	var on []listed
+	byShelf := map[string][]listed{}
+	for _, l := range all {
+		if f.library(l) && f.shows(l) {
+			on = append(on, l)
+			byShelf[l.Shelf] = append(byShelf[l.Shelf], l)
+		}
+	}
+	name := "Results"
+	if !f.narrows() {
+		for _, s := range shelfNames {
+			one := titlesShelf{Name: s.name, View: s.view, List: byShelf[s.view], Titles: len(byShelf[s.view])}
+			if f.View == s.view {
+				name, on = s.name, one.List
+			}
+			to := f.at(s.view).Path()
+			switch {
+			case one.Titles == 0:
+			case s.view == onRest:
+				one.All = to
+				p.Rest = &one
+			default:
+				if one.Titles > shelfTitles {
+					one.List, one.All = one.List[:shelfTitles], to
+				}
+				p.Shelves = append(p.Shelves, one)
 			}
 		}
-		return n
-	}
-	first := "Watchlist"
-	if st.Streams {
-		first = "Streaming"
-	}
-	for _, in := range []struct{ in, name string }{{"", "All"}, {inStreaming, first}, {inDownloads, "Downloads"}} {
-		to := filter{in.in, f.Show, f.Kind, f.Find}
-		p.Ins = append(p.Ins, choice{in.name, to.Path(), in.in == f.In, count(to)})
-	}
-	for _, s := range []struct {
-		state supervisor.State
-		name  string
-	}{
-		{"", "Any state"},
-		{needsFix, "Needs fixing"},
-		{supervisor.Ready, "Ready to watch"},
-		{supervisor.Coming, "On its way"},
-		{supervisor.Looking, "Still looking"},
-		{supervisor.Unaired, "Not out yet"},
-		{supervisor.Deleted, "Deleted"},
-	} {
-		to := filter{f.In, s.state, f.Kind, f.Find}
-		p.States = append(p.States, choice{s.name, to.Path(), s.state == f.Show, count(to)})
-	}
-	for _, k := range []struct{ kind, name string }{{"movie", "Films"}, {"series", "Shows"}} {
-		c := choice{Name: k.name, Path: filter{f.In, f.Show, k.kind, f.Find}.Path(), On: k.kind == f.Kind}
-		if c.On {
-			c.Path = filter{In: f.In, Show: f.Show, Find: f.Find}.Path() // pressing it again lets go of it
+		if f.View == "" && len(p.Shelves) > 0 {
+			return p
 		}
-		p.Kinds = append(p.Kinds, c)
+		if f.View == "" { // everything is settled
+			name, p.Filter.View = shelfNames[len(shelfNames)-1].name, onRest
+		} else {
+			p.Back = f.at("").Path()
+		}
 	}
-	about := "From your Plex watchlist."
-	if st.Streams {
-		about = "From your Plex watchlist. Nothing is stored for good."
-	}
-	for _, part := range []titlesPart{
-		{In: inStreaming, Name: first, About: about},
-		{In: inDownloads, Name: "Downloads", About: "Yours for good."},
-	} {
-		if f.In != "" && f.In != part.In {
-			continue
-		}
-		one := f
-		one.In = part.In
-		for _, l := range named {
-			if one.shows(l) {
-				part.List = append(part.List, l)
-			}
-		}
-		part.Titles = len(part.List)
-		if f.In == "" && part.Titles > shownTitles {
-			part.List, part.All = part.List[:shownTitles], one.Path()
-		}
-		p.Parts = append(p.Parts, part)
+	p.Shelves, p.Rest = nil, nil
+	if p.Any {
+		p.grid(name, on)
 	}
 	return p
 }
 
-func (f filter) shows(l listed) bool {
-	return (f.In == "" || l.in == f.In) && (f.Show == "" || l.has(f.Show))
+// libraries are the links to each library that has titles.
+func (p titlesPage) libraries(names []string, all []listed) []choice {
+	count := map[string]int{}
+	total := 0
+	for _, l := range all {
+		if p.Filter.shows(l) {
+			total++
+			count[l.Library]++
+		}
+	}
+	to := p.Filter
+	to.Page = 0
+	out := []choice{{Name: "All", Path: to.in("").Path(), On: p.Filter.Library == "", Titles: total}}
+	for _, name := range names {
+		if on := name == p.Filter.Library; on || count[name] > 0 {
+			out = append(out, choice{name, to.in(name).Path(), on, count[name]})
+		}
+	}
+	if len(out) == 1 {
+		return nil
+	}
+	return out
 }
 
-// everyTitle lists each title once, newest first, with those that are only in Plex last.
-func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, f filter, now time.Time) []listed {
+// choices are what the filter sheet and the chips have.
+func (p *titlesPage) choices(all []listed, st supervisor.Status) {
+	f := p.Filter
+	pick := func(any, now string, options ...option) []option {
+		out := []option{{"", any, now == ""}}
+		for _, o := range options {
+			o.On = o.Value == now
+			out = append(out, o)
+		}
+		return out
+	}
+	p.States = pick("Any", string(f.Show),
+		option{Value: string(needsFix), Name: needsFixing}, option{Value: string(supervisor.Ready), Name: "Ready to watch"},
+		option{Value: string(supervisor.Coming), Name: "On its way"}, option{Value: string(supervisor.Looking), Name: "Still looking"},
+		option{Value: string(supervisor.Unaired), Name: "Not out yet"}, option{Value: string(supervisor.Deleted), Name: "Deleted"})
+	streams, kept := homes(st.Streams)
+	p.Homes = pick("Either", f.In, option{Value: inStreaming, Name: streams.Name}, option{Value: inDownloads, Name: kept.Name})
+	// The libraries tell films from shows, when there are any.
+	if len(st.Libraries) == 0 || f.Kind != "" {
+		p.Kinds = pick("Both", f.Kind, option{Value: "movie", Name: "Films"}, option{Value: "series", Name: "Shows"})
+	}
+	var genres []option
+	for _, l := range all {
+		for _, g := range l.Genres {
+			if !slices.ContainsFunc(genres, func(o option) bool { return o.Value == g }) {
+				genres = append(genres, option{Value: g, Name: g})
+			}
+		}
+	}
+	slices.SortFunc(genres, func(a, b option) int { return cmp.Compare(a.Name, b.Name) })
+	if len(genres) > 0 || f.Genre != "" {
+		p.Genres = pick("Any", f.Genre, genres...)
+	}
+	named := func(options []option, value string) string {
+		if i := slices.IndexFunc(options, func(o option) bool { return o.Value == value }); i >= 0 {
+			return options[i].Name
+		}
+		return value
+	}
+	without := func(name string, change func(*filter)) {
+		to := f
+		change(&to)
+		to.Page = 0
+		p.Chips = append(p.Chips, choice{Name: name, Path: to.Path()})
+	}
+	if f.Kind != "" {
+		without(named(p.Kinds, f.Kind), func(f *filter) { f.Kind = "" })
+	}
+	if f.Genre != "" {
+		without(f.Genre, func(f *filter) { f.Genre = "" })
+	}
+	if f.Show != "" {
+		without(named(p.States, string(f.Show)), func(f *filter) { f.Show = "" })
+	}
+	if f.In != "" {
+		without(named(p.Homes, f.In), func(f *filter) { f.In = "" })
+	}
+}
+
+// grid lays out titles in the order that was asked for, as many as the page goes.
+func (p *titlesPage) grid(name string, on []listed) {
+	f := p.Filter
+	p.Heading, p.Count = name, len(on)
+	for _, s := range sorts {
+		to := f
+		to.Sort, to.Page = s.sort, 0
+		p.Sorts = append(p.Sorts, choice{Name: s.name, Path: to.Path(), On: s.sort == f.Sort})
+	}
+	slices.SortStableFunc(on, order(f.Sort))
+	if n := max(f.Page, 1) * gridTitles; n < len(on) {
+		to := f
+		to.Page = max(f.Page, 1) + 1
+		on, p.More = on[:n], to.Path()
+	}
+	for i, l := range on {
+		c := cell{listed: l}
+		if f.Sort == byGenre && (i == 0 || on[i-1].Genre() != l.Genre()) {
+			c.Heading = or(l.Genre(), "No genre")
+		}
+		if f.Sort == byScore && l.Score > 0 {
+			c.Rated = strconv.FormatFloat(l.Score, 'f', 1, 64)
+		}
+		p.Grid = append(p.Grid, c)
+	}
+}
+
+// homes are where the files of a title for the watchlist are, and of one that is kept.
+func homes(streams bool) (watchlist, kept badge) {
+	if streams {
+		return badge{"tv", "Streamed", ""}, badge{"hard-drive", "On disk", ""}
+	}
+	return badge{"bookmark", "From the watchlist", ""}, badge{"hard-drive", "Kept", ""}
+}
+
+// everyTitle lists each title that has the right name and kind once, newest first, with those that are only in Plex last.
+func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]time.Time, f filter, now time.Time) []listed {
 	type key struct {
 		kind string
 		id   int
 	}
 	fixes := map[key]string{}
+	watchlist, home := homes(st.Streams)
 	var out []listed
 	for _, r := range st.Health.Refused {
 		if r.ID != 0 {
@@ -248,31 +366,38 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, f filter, now
 			continue
 		}
 		out = append(out, listed{
-			row:      row{TitleStatus: supervisor.TitleStatus{Kind: r.Kind, Title: r.Name}, Where: "Downloaded, but nobody knows which title it is", Tone: "tone-warn"},
-			Initials: initials(r.Name), Fix: fixPath(r.Kind, r.Hash), NoPage: true, in: inDownloads, has: func(s supervisor.State) bool { return s == needsFix },
+			TitleStatus: supervisor.TitleStatus{Kind: r.Kind, Title: r.Name}, placed: marked(onNeeds, "wrench", "Which title is it?", "tone-warn"),
+			Initials: initials(r.Name), Fix: fixPath(r.Kind, r.Hash), NoPage: true, Home: home, in: inDownloads,
+			has: func(s supervisor.State) bool { return s == needsFix },
 		})
 	}
 	add := func(l listed, has func(supervisor.State) bool) {
-		l.Fix = fixes[key{l.Kind, l.ID}]
-		if l.ID == 0 {
-			l.Fix = ""
+		if l.ID != 0 {
+			l.Fix = fixes[key{l.Kind, l.ID}]
 		}
 		if l.Fix != "" {
-			l.Where, l.Tone, l.Useful, l.Again = couldNot(l.Kind), "tone-warn", false, ""
+			l.placed = marked(onNeeds, "wrench", needsFixing, "tone-warn")
 		}
 		l.has = func(s supervisor.State) bool { return s == needsFix && l.Fix != "" || s != needsFix && has(s) }
 		out = append(out, l)
 	}
 	for _, t := range st.Titles {
-		l := newListed(t, f.Show, now)
-		if l.in = inStreaming; t.Keeping {
+		l := listed{
+			TitleStatus: t, placed: placeOf(t, seen[t.About.TMDB], now), Initials: initials(t.Title), Home: watchlist, in: inStreaming,
+			Genres: supervisor.PreviewOf(t.About).Genres, Score: float64(t.About.Score),
+		}
+		if t.Keeping {
 			l.in = inDownloads
 		}
 		add(l, t.Has)
 	}
 	for _, t := range kept {
-		add(newKeptListed(t, now), t.Has)
+		add(listed{
+			TitleStatus: supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added, Library: t.Library}, placed: placeOfKept(t, now),
+			Initials: initials(t.Title), NoPage: t.OnlyPlex, Home: home, Genres: t.Genres, Score: t.Score, Size: t.Size, in: inDownloads,
+		}, t.Has)
 	}
+	out = slices.DeleteFunc(out, func(l listed) bool { return !f.named(l) })
 	slices.SortStableFunc(out, func(a, b listed) int {
 		return cmp.Or(cmp.Compare(lastly(a), lastly(b)), b.Added.Compare(a.Added))
 	})
@@ -290,32 +415,79 @@ func lastly(l listed) int {
 	return 1
 }
 
-func couldNot(kind string) string { return "Downloaded, but " + appOf(kind) + " couldn't add it" }
-
-// newKeptListed has no buttons but the one to fix it, as the title is its app's.
-func newKeptListed(t supervisor.KeptTitle, now time.Time) listed {
-	text, tone := whereKept(t, now)
-	l := listed{Initials: initials(t.Title), in: inDownloads, NoPage: t.OnlyPlex, row: row{
-		TitleStatus: supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added}, Where: text, Tone: tone,
-	}}
-	var about []string
-	if t.Files > 0 {
-		about = append(about, plural(t.Files, "episode"))
-	}
-	if q := qualityName(t.Quality); q != "" {
-		about = append(about, q)
-	}
-	if t.Size > 0 {
-		about = append(about, bytesOf(rounded(t.Size)))
-	}
-	l.About = strings.Join(about, ", ")
-	return l
+// placed is where a title goes on the page.
+type placed struct {
+	Shelf      string
+	Says, Tone string // in a few words
+	Mark       *badge // what is unusual about it, for the grid
 }
 
-func newListed(t supervisor.TitleStatus, only supervisor.State, now time.Time) listed {
-	l := listed{row: newRow(t, only, now), Initials: initials(t.Title), Useful: t.CanSearch() && t.Reason != "" && !t.NotLive}
-	if t.State != supervisor.Deleted {
-		l.Again = "" // its page has that for a few episodes
+// marked is one whose mark says the same as its line.
+func marked(shelf, icon, says, tone string) placed {
+	return placed{shelf, says, tone, &badge{icon, says, strings.TrimPrefix(tone, "tone-")}}
+}
+
+// placeOf is for a title from the watchlist. seen is when a film was watched.
+func placeOf(t supervisor.TitleStatus, seen, now time.Time) placed {
+	film := len(t.Seasons) == 0
+	next, ready := upNext(t)
+	switch {
+	case t.Keeping:
+		return marked(onWay, "heart", keepingPill.Text, keepingPill.Tone)
+	case film && t.State == supervisor.Ready && seen.After(t.Arrived), next == nil && t.Watched != nil && t.Count(supervisor.Ready) > 0:
+		return placed{onFinished, "Watched", "tone-ok", nil}
+	case film && t.State == supervisor.Ready:
+		return placed{onNext, "Ready", "tone-ok", nil}
+	case ready != nil && t.Watched == nil && !t.CanStart: // nobody follows how far the user is
+		return placed{onNext, plural(t.Count(supervisor.Ready), "episode"), "tone-ok", nil}
+	case ready != nil:
+		return placed{onNext, fmt.Sprintf("S%d E%d", ready.season, ready.Number), "tone-ok", nil}
+	case t.Has(supervisor.Coming), t.Has(supervisor.Looking):
+		s := getting(supervisor.Details{TitleStatus: t}, now)
+		says, tone := s.Name, "tone-data"
+		if s.Says != "" && t.Has(supervisor.Coming) { // the shelf says the rest
+			says = sentence(s.Says)
+		} else if s.Says != "" {
+			says += ", " + s.Says
+		}
+		if s.Mark == "warn" {
+			tone = "tone-warn"
+		}
+		return marked(onWay, s.Icon, says, tone)
+	case t.State == supervisor.Deleted:
+		return marked(onRest, "trash-2", "Deleted", "tone-wait")
+	case t.State == supervisor.Unaired:
+		return marked(onRest, "calendar", comesOut(t.Upcoming, now), "tone-wait")
 	}
-	return l
+	return placed{Shelf: onRest}
+}
+
+// lately is how long ago a show can have been watched for the user to be in the middle of it.
+const lately = 30 * 24 * time.Hour
+
+// placeOfKept is for a title that its app looks after.
+func placeOfKept(t supervisor.KeptTitle, now time.Time) placed {
+	switch {
+	case t.OnlyPlex:
+		return marked(onRest, "info", "Only in Plex", "tone-wait")
+	case t.Keeping:
+		return marked(onWay, "heart", keepingPill.Text, keepingPill.Tone)
+	case t.State == supervisor.Coming:
+		return marked(onWay, "download", "On its way", "tone-data")
+	case t.State == supervisor.Looking && !t.Idle:
+		return marked(onWay, "search", "Finding a copy", "tone-data")
+	case t.State == supervisor.Looking:
+		return marked(onRest, "search", "Not looking for it", "tone-warn")
+	case t.State == supervisor.Ready && now.Sub(t.Watching) < lately:
+		return placed{onNext, "Part-way through", "tone-ok", nil}
+	case t.State == supervisor.Ready && t.Missing > 0:
+		return marked(onRest, "triangle-alert", "Without "+several(t.Missing, "episode"), "tone-warn")
+	case t.State == supervisor.Unaired:
+		var u *supervisor.Upcoming
+		if t.Next != nil {
+			u = &supervisor.Upcoming{At: *t.Next}
+		}
+		return marked(onRest, "calendar", comesOut(u, now), "tone-wait")
+	}
+	return placed{Shelf: onRest}
 }

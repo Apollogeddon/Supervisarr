@@ -43,7 +43,6 @@ type Supervisor struct {
 	radarr    *arr.Radarr  // nil when not in use
 	sonarr    *arr.Sonarr  // nil when not in use
 	torrents  *qbit.Client // nil when not in use
-	keepsFrom *qbit.Client // of the titles that are kept. The same as torrents, unless there's another
 	catalogue *plex.Client // what plex.tv knows about titles
 	account   *plex.Client // the settings of the Plex account
 	// accountNext is when to look at those again. Only a pass uses it.
@@ -69,11 +68,17 @@ type Supervisor struct {
 	delay arr.Delay
 	// refused is when Plex last didn't take a language for a library, by key. Only a pass uses it.
 	refused map[string]time.Time
+	// lookedForBetter is when the latest search for the list of better copies was. Only a pass uses it.
+	lookedForBetter time.Time
 
+	removing sync.Mutex           // held while titles are added and removed
 	stepping sync.Mutex           // held while swaps go on
 	swapLock sync.Mutex           // held to change what is saved of a swap
+	offLock  sync.Mutex           // held to change what is saved of turning Keep off, and to move a title that is kept
 	useLock  sync.Mutex           // held to start using a torrent, and to delete one that nothing uses
 	read     map[string]readFiles // of the downloads of swaps. Only the holder of stepping uses it.
+	// streams is what the searches found so far for the titles that Keep was turned off for. Only a pass uses it.
+	streams map[string]*streamHunt
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
@@ -89,6 +94,8 @@ type Supervisor struct {
 	hunts map[titleKey]*hunt
 	// fixes is what the user did about downloads, by kind and hash.
 	fixes map[string]fixing
+	// rooted is every library with its folder, once those were found.
+	rooted []shelf
 	// onServer is what Plex had at the latest look.
 	onServer inPlex
 	// feedErr is why the latest try at a new feed failed.
@@ -104,7 +111,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}}
 	if cfg.Radarr.Enabled() {
 		s.radarr = arr.NewRadarr(cfg.Radarr.URL, cfg.Radarr.APIKey)
 		s.radarr.Allow = s.mayWrite
@@ -113,14 +120,9 @@ func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *
 		s.sonarr = arr.NewSonarr(cfg.Sonarr.URL, cfg.Sonarr.APIKey)
 		s.sonarr.Allow = s.mayWrite
 	}
-	if c := cfg.TorrentClient; c.URL != "" {
+	if c := cfg.Torrent; c.URL != "" {
 		s.torrents = qbit.New(c.URL, c.Username, c.Password)
 		s.torrents.Allow = s.mayWrite
-	}
-	s.keepsFrom = s.torrents
-	if c := cfg.PermanentTorrentClient; c.URL != "" {
-		s.keepsFrom = qbit.New(c.URL, c.Username, c.Password)
-		s.keepsFrom.Allow = s.mayWrite
 	}
 	return s
 }
@@ -139,6 +141,7 @@ func (s *Supervisor) Pass(ctx context.Context) error {
 }
 
 func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
+	readAt := s.now()
 	items, err := s.plex.Watchlist(ctx)
 	s.heard(&s.plexHeard, err)
 	if err != nil {
@@ -151,26 +154,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	s.checkSettings(serverWide(ctx))
 	titles := s.resolve(ctx, items)
 	s.log.Info("read the watchlist", "titles", len(titles))
-	lib, err := s.library(ctx)
+	lib, err := s.followTitles(ctx, titles, readAt)
 	if err != nil {
 		return false, err
-	}
-	s.findLive(titles, lib)
-	s.mu.Lock()
-	s.full[kindFilm], s.full[kindShow] = lib.forMovies.full, lib.forTV.full
-	s.mu.Unlock()
-	// First, so that one that has left the watchlist isn't removed instead.
-	if err := s.keep(ctx, lib); err != nil {
-		s.log.Error("could not check for titles to keep", "err", err)
-	}
-	s.add(ctx, titles, lib)
-	left := s.remove(ctx, titles, lib)
-	if !s.cfg.DryRun {
-		// Read again, for what was just added and removed.
-		if lib, err = s.library(ctx); err != nil {
-			return false, err
-		}
-		left.drop(lib)
 	}
 	if err := s.unmonitor(ctx, lib); err != nil {
 		s.log.Error("could not stop Radarr or Sonarr from fetching titles by themselves", "err", err)
@@ -179,6 +165,9 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err := s.followProgress(ctx, lib); err != nil {
 		// What was known before still holds.
 		s.log.Warn("could not read what you watched from Plex", "err", err)
+	}
+	if err := s.followWatchlist(ctx, titles, lib); err != nil {
+		s.log.Error("could not follow the downloads on the watchlist", "err", err)
 	}
 	s.logWaits(ctx, lib)
 	s.announce(ctx, lib)
@@ -202,7 +191,47 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err := s.fetch(ctx, lib); err != nil {
 		return full, err
 	}
+	// Last, as nothing waits for it.
+	if err := s.lookForBetter(ctx); err != nil {
+		s.log.Error("could not look for better copies", "err", err)
+	}
 	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions), s.now().Add(-keepMetrics))
+}
+
+// followTitles brings what Radarr and Sonarr have in line with the watchlist, and returns that.
+func (s *Supervisor) followTitles(ctx context.Context, titles []title, readAt time.Time) (*library, error) {
+	s.removing.Lock()
+	defer s.removing.Unlock()
+	lib, err := s.library(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.findLive(titles, lib)
+	s.mu.Lock()
+	s.full[kindFilm], s.full[kindShow] = lib.forMovies.full, lib.forTV.full
+	s.mu.Unlock()
+	// Before anything else touches those titles.
+	gone, err := s.finishRemovals(ctx, titles, readAt)
+	if err != nil {
+		return nil, fmt.Errorf("read which titles were removed: %w", err)
+	}
+	gone.drop(lib)
+	titles = slices.DeleteFunc(slices.Clone(titles), gone.hides)
+	// First, so that one that has left the watchlist isn't removed instead.
+	if err := s.keep(ctx, lib); err != nil {
+		s.log.Error("could not check for titles to keep", "err", err)
+	}
+	s.add(ctx, titles, lib)
+	left := s.remove(ctx, titles, lib)
+	if !s.cfg.DryRun {
+		// Read again, for what was just added and removed.
+		if lib, err = s.library(ctx); err != nil {
+			return nil, err
+		}
+		left.drop(lib)
+		gone.drop(lib)
+	}
+	return lib, nil
 }
 
 // act records a decision and carries it out, or only records it in a dry run, which can be of only this title. kind is empty when

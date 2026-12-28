@@ -33,7 +33,7 @@ var pagesHTML string
 //go:embed assets
 var assets embed.FS
 
-var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "forYou": func() bool { return false }}).Parse(pagesHTML))
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"icon": icon, "words": words, "offered": offered, "asks": newAsk, "removal": newRemoval, "field": newOptions, "forYou": func() bool { return false }, "betterCopies": func() bool { return false }}).Parse(pagesHTML))
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` + //nolint:gosec // only fixed names from the pages
@@ -62,11 +62,14 @@ type Source interface {
 	Lines() []logs.Line
 	Redact(text string) string
 	SearchNow(ctx context.Context, kind string, id int) error
+	EpisodeInfo(ctx context.Context, series, episode int) (supervisor.EpisodeInfo, error)
+	PlexEpisodeInfo(ctx context.Context, id string, season, number int) (supervisor.EpisodeInfo, error)
 	OfferSwap(ctx context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error)
 	Swap(ctx context.Context, kind string, id int, pick supervisor.Picked) error
 	KeepLooking(ctx context.Context, kind string, id int, pick supervisor.Picked) error
 	StopSwap(ctx context.Context, kind string, id int) error
 	Keep(ctx context.Context, kind string, id int) error
+	KeepOff(ctx context.Context, kind string, id int) error
 	StartFrom(ctx context.Context, kind string, id, episode int) error
 	GetAll(ctx context.Context, kind string, id, season int) error
 	GetAgain(ctx context.Context, kind string, id int) error
@@ -80,6 +83,8 @@ type Source interface {
 	KeepFixing(ctx context.Context, kind, hash string, pick supervisor.Picked) error
 	RemoveDownload(ctx context.Context, kind, hash string, never bool) error
 	SetWants(ctx context.Context, id int, seasons []int, fresh bool) error
+	StopFollowing(ctx context.Context, kind string, id int) error
+	Remove(ctx context.Context, kind string, id int) error
 	KeptTitles(ctx context.Context) ([]supervisor.KeptTitle, error)
 	Pages(ctx context.Context) []supervisor.Page
 	Offer(ctx context.Context, term string) (supervisor.Offers, error)
@@ -87,6 +92,9 @@ type Source interface {
 	Undo(ctx context.Context, kind string, tmdb int) error
 	KeepNew(ctx context.Context, kind string, tmdb int) error
 	FoundPoster(ctx context.Context, kind string, tmdb int) ([]byte, error)
+	SeenFilms(ctx context.Context) map[int]time.Time
+	BetterCopiesOn() bool
+	BetterCopies(ctx context.Context) (supervisor.BetterCopies, error)
 	ForYouOn() bool
 	ForYou(ctx context.Context, genre string) (supervisor.ForYou, error)
 	AddSuggested(ctx context.Context, kind, id string) error
@@ -110,7 +118,7 @@ type handler struct {
 // once.
 func New(source Source, password string, log *slog.Logger, wake func()) http.Handler {
 	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: newGuard(password)}
-	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn})
+	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn, "betterCopies": source.BetterCopiesOn})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
 	mux.HandleFunc("GET /titles", h.guard.protect(h.titles))
@@ -127,19 +135,28 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /swap", h.guard.protect(h.act(picked(source.Swap), "swap")))
 	mux.HandleFunc("POST /swap/look", h.guard.protect(h.act(picked(source.KeepLooking), "look")))
 	mux.HandleFunc("POST /swap/stop", h.guard.protect(h.act(whole(source.StopSwap), "stop")))
+	mux.HandleFunc("GET /episode/plex/{id}/{season}/{episode}", h.guard.protect(h.plexEpisode))
+	mux.HandleFunc("GET /episode/{id}/{episode}", h.guard.protect(h.episode))
 	mux.HandleFunc("GET /swap/{kind}/{id}", h.guard.protect(h.offerSwap))
 	mux.HandleFunc("GET /fix/{kind}/{hash}", h.guard.protect(h.fix))
 	mux.HandleFunc("GET /fix/{kind}/{hash}/copies", h.guard.protect(h.offerFix))
 	mux.HandleFunc("POST /fix/{do}", h.guard.protect(h.doFix))
 	mux.HandleFunc("POST /keep", h.guard.protect(h.act(whole(source.Keep), "keep")))
+	mux.HandleFunc("POST /keep/on", h.guard.protect(h.act(whole(source.Keep), "kept")))
+	mux.HandleFunc("POST /keep/off", h.guard.protect(h.act(whole(source.KeepOff), "stream")))
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(oneOf(source.StartFrom), "start")))
 	mux.HandleFunc("POST /seasons", h.guard.protect(h.act(chosenSeasons(source.SetWants), "seasons")))
+	mux.HandleFunc("POST /unfollow", h.guard.protect(h.act(whole(source.StopFollowing), "unfollow")))
+	mux.HandleFunc("POST /remove", h.guard.protect(h.act(whole(source.Remove), "erase")))
 	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
 		mux.HandleFunc("GET /for-you/{kind}/{id}", h.guard.protect(h.suggestion))
 		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
 		mux.HandleFunc("POST /for-you", h.guard.protect(h.answer))
+	}
+	if source.BetterCopiesOn() {
+		mux.HandleFunc("GET /better", h.guard.protect(h.better))
 	}
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
 	mux.HandleFunc("POST /login", h.login)
@@ -264,11 +281,43 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case errors.Is(err, supervisor.ErrNoSeason):
 			refuse(http.StatusConflict, failure{What: "The show has no such season any more", Instead: "Nothing was changed. Open its page again to see what there is now."})
 			return
+		case errors.Is(err, supervisor.ErrNotFollowed):
+			refuse(http.StatusConflict, failure{What: "It isn't followed any more", Instead: "Nothing was changed. Open its page again to see how it is now."})
+			return
 		case errors.Is(err, supervisor.ErrNothingToGet):
 			refuse(http.StatusConflict, failure{What: "There is nothing more to get", Instead: "Every episode that is out is here or on its way already."})
 			return
+		case errors.Is(err, supervisor.ErrNoStreams):
+			refuse(http.StatusConflict, failure{What: "Your titles are downloaded, not streamed", Instead: "Nothing was changed. Set watchlist.mode to stream in the settings to stream them."})
+			return
+		case errors.Is(err, supervisor.ErrStillComing):
+			refuse(http.StatusConflict, failure{What: "Something is still downloading for it", Instead: "Nothing was changed. Try again once that is here, or cancel it first."})
+			return
+		case errors.Is(err, supervisor.ErrSpecials):
+			refuse(http.StatusConflict, failure{What: "It has specials, which can't be streamed", Instead: "Nothing was changed. Remove the specials first to stream the rest."})
+			return
+		case errors.Is(err, supervisor.ErrTurning):
+			refuse(http.StatusConflict, turning)
+			return
+		case errors.Is(err, supervisor.ErrTooLate):
+			refuse(http.StatusConflict, failure{What: "It's nearly a stream by now", Instead: "Wait until that is done, then turn Keep on again."})
+			return
 		case errors.Is(err, supervisor.ErrNowhereToKeep):
 			refuse(http.StatusConflict, nowhereToKeep)
+			return
+		case errors.Is(err, supervisor.ErrNoPlex):
+			h.log.Error("could not take a title off the watchlist", "err", err)
+			refuse(http.StatusBadGateway, noPlex)
+			return
+		case errors.Is(err, supervisor.ErrSharedFolder):
+			refuse(http.StatusConflict, sharedFolder)
+			return
+		case name == "erase" && errors.Is(err, supervisor.ErrDryRun):
+			refuse(http.StatusConflict, failure{What: "This is a dry run", Instead: "Nothing was removed."})
+			return
+		case errors.Is(err, supervisor.ErrRemovingLater):
+			h.wake()
+			http.Redirect(w, r, path, http.StatusSeeOther) // which says so
 			return
 		case err != nil:
 			h.log.Error("could not do what the page asked", "action", name, "err", err)
@@ -283,6 +332,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case "title":
 			page = titlePath(r.PostFormValue("kind"), id)
 		}
+		if name == "erase" {
+			page = "/titles" // as its own is gone
+		}
 		query.Set("done", name)
 		http.Redirect(w, r, page+"?"+query.Encode(), http.StatusSeeOther)
 	}
@@ -290,8 +342,7 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 
 type row struct {
 	supervisor.TitleStatus
-	Where, Tone string
-	Again       string // the label of the button that gets deleted files again
+	Again string // the label of the button that gets deleted files again
 }
 
 // notices is what the top of a page says about supervisarr itself.
@@ -388,6 +439,10 @@ func doneNotice(done string) string {
 		return "Getting them all. Episodes are looked for in the next check, which can take a few minutes."
 	case "keep":
 		return "Keeping it. It moves in the next check, and then downloads for good."
+	case "kept":
+		return "Keep is on."
+	case "stream":
+		return "Keep is off."
 	case "match":
 		return "Importing the files as you matched them. That can take a few minutes."
 	case "copy":
@@ -396,6 +451,10 @@ func doneNotice(done string) string {
 		return "Looking for another copy. The download stays until there is one."
 	case "seasons":
 		return "Saved. Sonarr now gets the seasons you picked."
+	case "unfollow":
+		return "Stopped following it. What you have stays. To follow it again, take it off your watchlist, and put it back after the next check."
+	case "erase":
+		return "Removed."
 	case "remove":
 		return "Removed the download."
 	case "again":
@@ -404,16 +463,10 @@ func doneNotice(done string) string {
 	return ""
 }
 
-func newRow(t supervisor.TitleStatus, only supervisor.State, now time.Time) row {
-	r := row{TitleStatus: t, Where: where(t, only, now), Tone: tone(t)}
-	if t.Keeping {
-		r.Where, r.Tone = keepingPill.Text, keepingPill.Tone
-	}
+func newRow(t supervisor.TitleStatus) row {
+	r := row{TitleStatus: t}
 	if t.CanGetAgain() && !t.NotLive {
-		r.Again = "Get again"
-		if len(t.Seasons) > 0 {
-			r.Again = "Get deleted episodes again"
-		}
+		r.Again = "Restore"
 	}
 	return r
 }
