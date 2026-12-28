@@ -63,13 +63,33 @@ jobs:
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.changes.outputs.code != 'false') || needs.version.outputs.new_release_published == 'true') }}
     uses: apollogeddon/forgego/.github/workflows/service.yml@main
     with:
-      # without cgo, as the binaries are released; macOS only for a release, as its runners are slow to start
+      # without cgo, as the binaries are released
       test_windows: '{"runs_on": "windows-latest", "env": {"CGO_ENABLED": "0"}}'
-      test_macos: >-
-        ${{ needs.version.outputs.new_release_published == 'true' && '{"runs_on": "macos-latest", "env": {"CGO_ENABLED": "0"}}' || '' }}
     permissions:
       contents: read
       pull-requests: write
+
+  # A release's tests on macOS, from its start, as a runner can take many minutes to come. The image doesn't
+  # wait for them, and the binaries ship without them if no runner came.
+  mac:
+    needs: version
+    if: ${{ !cancelled() && needs.version.outputs.new_release_published == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # without cgo, as the binaries are released
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go tool -modfile=.forgego/task/go.mod task test
+      - run: go tool -modfile=.forgego/task/go.mod task build
 
   # supervisarr against real Radarr and Sonarr servers, which the service pipeline's tests only fake
   integration:
@@ -143,10 +163,11 @@ jobs:
       contents: read
       packages: write
 
-  # the release's binaries, built by GoReleaser, attached to the GitHub release and attested
+  # the release's binaries, built by GoReleaser, attached to the GitHub release and attested; a failed test on
+  # macOS stops them
   publish:
-    needs: [version, service]
-    if: ${{ !cancelled() && needs.service.result == 'success' && needs.version.outputs.new_release_published == 'true' }}
+    needs: [version, service, mac]
+    if: ${{ !cancelled() && needs.service.result == 'success' && needs.mac.result != 'failure' && needs.version.outputs.new_release_published == 'true' }}
     uses: apollogeddon/forgego/.github/workflows/publish.yml@main
     with:
       tag_name: ${{ needs.version.outputs.tag_name }}
