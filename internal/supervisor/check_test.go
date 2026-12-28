@@ -214,12 +214,11 @@ func TestTakesTheNextReleaseWhenOneHasTheWrongFiles(t *testing.T) {
 		equal(t, "grabs", s.grabs, []string{"bad", "s1"})
 		equal(t, "files", torrents.chosen(), []string{"0", "1", "2", "8"})
 		equal(t, "turned down", h.turnedDown(t), []string{"S: going by their names, its files are other episodes, such as S01E05.mkv: bad"})
-		// Its names could mislead, so the user can still pick it.
 		fakes, err := h.store.SwappedOut(t.Context(), h.fakeKey(t.Context(), kindShow, 1))
 		if err != nil {
 			t.Fatal(err)
 		}
-		equal(t, "never offered again", fakes, nil)
+		equal(t, "never offered again", fakes, []string{"bad"})
 	})
 	t.Run("not more than three at a time", func(t *testing.T) {
 		torrents := &fakeTorrents{more: map[string][]obj{}}

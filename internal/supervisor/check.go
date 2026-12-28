@@ -373,10 +373,8 @@ func (s *Supervisor) turnDown(ctx context.Context, d grabbed, f fault, search bo
 	if err := s.act(ctx, "turn down", it.kind, it.title, fmt.Sprintf("%s: %s", f.why, d.name), func() error { return s.discard(ctx, it, names) }); err != nil || s.dry(ctx) {
 		return false, err
 	}
-	if f.plain { // the user can still pick one that was only judged by its names
-		if err := s.noteFake(ctx, d); err != nil {
-			return true, err
-		}
+	if err := s.noteFake(ctx, d); err != nil {
+		return true, err
 	}
 	if err := s.doubt(ctx, f); err != nil || !search {
 		return true, err
