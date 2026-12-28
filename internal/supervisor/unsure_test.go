@@ -285,9 +285,11 @@ func TestRemovesOnlyWhatItBrought(t *testing.T) {
 		note func(h *harness) error
 		goes bool
 	}{
-		"brought by supervisarr":    {func(h *harness) error { return h.noteTorrent(ctx, "abc", false) }, true},
-		"in the client before":      {func(h *harness) error { return h.noteTorrent(ctx, "abc", true) }, false},
-		"nothing is known about it": {func(h *harness) error { return h.store.ForgetSearches(ctx, newKey("abc"), hadKey("abc")) }, false},
+		"brought by supervisarr": {func(h *harness) error { return h.noteTorrent(ctx, "abc", false) }, true},
+		"in the client before":   {func(h *harness) error { return h.noteTorrent(ctx, "abc", true) }, false},
+		"nothing is known about it": {func(h *harness) error {
+			return h.store.ForgetSearches(ctx, h.newKey(t.Context(), "abc"), h.hadKey(t.Context(), "abc"))
+		}, false},
 	} {
 		h, client := both(t, kindFilm)
 		if err := c.note(h); err != nil {
@@ -444,7 +446,7 @@ func TestUnknownTitles(t *testing.T) {
 		if _, err := c.h.item(t.Context(), c.kind, c.id, c.episode); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
-		if errors.Is(c.want, ErrUnknownTitle) && c.episode != 99 {
+		if errors.Is(c.want, ErrUnknownTitle) && c.episode != 99 && !strings.Contains(name, "somebody else") {
 			if _, err := c.h.copiesOf(t.Context(), c.kind, c.id); !errors.Is(err, c.want) {
 				t.Errorf("copies of %s: %v", name, err)
 			}

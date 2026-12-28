@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -264,5 +265,52 @@ func TestKeep(t *testing.T) {
 	f.details.KeepsIn = ""
 	if _, body, _ = send(t, f, get("/title/movie/2")); strings.Contains(body, "/keep") {
 		t.Error("offers to keep it without a library for it")
+	}
+}
+
+func TestChoosingSeasons(t *testing.T) {
+	show := func(change func(*supervisor.Details)) *fakeSource {
+		d := supervisor.Details{Kept: true, Wants: &supervisor.Wants{New: true, Seasons: []supervisor.SeasonWanted{
+			{Number: 1, Out: 10, Here: 10, On: true}, {Number: 2, Out: 8}, {Number: 3, Out: 4, Here: 1, On: true}, {Number: 4, Out: 1, Here: 1},
+		}}}
+		d.Kind, d.ID, d.Title = "series", 4, "A Show"
+		change(&d)
+		return &fakeSource{details: d}
+	}
+	_, body, _ := send(t, show(func(*supervisor.Details) {}), get("/title/series/4"))
+	for _, want := range []string{
+		`name="wanted" value="1" checked><span>Season 1<small>You have all 10<`, `name="wanted" value="2"><span>Season 2<small>8 episodes, none here<`,
+		`name="wanted" value="3" checked><span>Season 3<small>You have 1 of 4 episodes<`, `name="wanted" value="4"><span>Season 4<small>You have it<`, `name="new" value="yes" checked`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %s", want)
+		}
+	}
+	for name, change := range map[string]func(*supervisor.Details){
+		"not live": func(d *supervisor.Details) { d.NotLive = true }, "a stream": func(d *supervisor.Details) { d.Wants = nil },
+	} {
+		if _, body, _ := send(t, show(change), get("/title/series/4")); strings.Contains(body, `action="/seasons"`) {
+			t.Errorf("%s: can be chosen", name)
+		}
+	}
+	for _, c := range []struct {
+		form   string
+		refuse error
+		status int
+		call   string
+	}{
+		{"kind=series&id=4&wanted=1&wanted=3&new=yes&from=title", nil, http.StatusSeeOther, "seasons 4 [1 3] true"},
+		{"kind=series&id=4&from=title", nil, http.StatusSeeOther, "seasons 4 [] false"},
+		{"kind=series&id=4&wanted=9", supervisor.ErrNoSeason, http.StatusConflict, "seasons 4 [9] false"},
+		{"kind=series&id=4&wanted=x", nil, http.StatusConflict, ""},
+		{"kind=movie&id=4&wanted=1", nil, http.StatusNotFound, ""},
+	} {
+		source := &fakeSource{refuse: c.refuse}
+		r := httptest.NewRequest(http.MethodPost, "/seasons", strings.NewReader(c.form))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		res, _, _ := send(t, source, r)
+		if got := strings.Join(source.calls, ";"); res.Code != c.status || got != c.call {
+			t.Errorf("%s: status %d, called %q", c.form, res.Code, got)
+		}
 	}
 }

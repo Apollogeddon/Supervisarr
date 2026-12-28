@@ -235,6 +235,17 @@ func (p Past) GrabbedAs(release string, since time.Time) string {
 	return grabbedAs(slices.DeleteFunc(slices.Clone(p.records), func(h historyRecord) bool { return h.Date.Before(since) }), release)
 }
 
+// GrabbedAt returns when the app last grabbed a download, or the zero time when it didn't.
+func (p Past) GrabbedAt(hash string) time.Time {
+	var out time.Time
+	for _, h := range p.records {
+		if h.EventType == "grabbed" && hash != "" && strings.EqualFold(h.Hash, hash) && h.Date.After(out) {
+			out = h.Date
+		}
+	}
+	return out
+}
+
 // GrabbedFor reports whether an episode is one that a download was grabbed for. The app lists every one that
 // its name claims. It is when nothing is known of the download.
 func (p Past) GrabbedFor(episode int, hash string) bool {

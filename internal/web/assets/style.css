@@ -570,6 +570,12 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #swap .scope small { display: block; }
 #swap .scope select { width: auto; min-width: 9rem; margin-right: 1.25rem; }
 #swap .end { display: grid; gap: 0.85rem; padding: 1rem 1.25rem 1.25rem; }
+#seasons .scope { max-height: min(25rem, 52dvh); margin: 0; padding: 0; overflow: auto; border-block: 1px solid var(--border); list-style: none; }
+#seasons .scope li + li { border-top: 1px solid var(--border); }
+#seasons .scope li:has(input:checked) { background: var(--accent-soft); }
+#seasons .scope label { display: flex; gap: 0.8rem; min-height: 44px; padding: 0.7rem 0.9rem; font-weight: 400; cursor: pointer; }
+#seasons .scope small { display: block; color: var(--text-2); font-size: 0.875rem; }
+#seasons .end { padding-top: 1rem; }
 .modal .tick { display: flex; gap: 0.7rem; align-items: flex-start; font-weight: 400; }
 .tick small { display: block; margin-top: 0.15rem; color: var(--text-2); font-size: 0.875rem; }
 #swap .wait { display: grid; place-items: center; gap: 1rem; padding: 2.5rem 1.25rem 3rem; text-align: center; }

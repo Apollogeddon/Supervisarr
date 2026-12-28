@@ -29,7 +29,10 @@ type Series struct {
 	Tags      []int     `json:"tags"`
 	Added     time.Time `json:"added"`
 	Monitored bool      `json:"monitored"`
+	Path      string    `json:"path"`
 	Profile   int       `json:"qualityProfileId"`
+	// NewItems is "none" when Sonarr is to leave out seasons that it hears of later.
+	NewItems string `json:"monitorNewItems"`
 	// NextAiring is of the next episode that Sonarr is to fetch, or nil.
 	NextAiring *time.Time `json:"nextAiring"`
 	Statistics struct {
@@ -127,6 +130,58 @@ func (s *Sonarr) GetBest(ctx context.Context, id int) error {
 		return err
 	}
 	return s.command(ctx, "SeriesSearch", "seriesId", id)
+}
+
+// Monitoring is which episodes of a show Sonarr is to download.
+type Monitoring struct {
+	On, Off []int        // episode IDs, all there are
+	Seasons map[int]bool // what goes for an episode that Sonarr hears of later, by season
+	New     bool         // the same for a season
+}
+
+// Monitor changes which episodes of a show Sonarr downloads by itself. It doesn't search for them.
+func (s *Sonarr) Monitor(ctx context.Context, id int, m Monitoring) error {
+	// Sonarr wants all of the show back, with fields that aren't modelled here.
+	var series map[string]any
+	path := "series/" + strconv.Itoa(id)
+	if err := s.get(ctx, path, nil, &series); err != nil {
+		return err
+	}
+	seasons, _ := series["seasons"].([]any)
+	for _, one := range seasons {
+		season, _ := one.(map[string]any)
+		number, _ := season["seasonNumber"].(float64)
+		if on, ok := m.Seasons[int(number)]; ok {
+			season["monitored"] = on
+		}
+	}
+	series["monitored"], series["monitorNewItems"] = len(m.On) > 0 || m.New, map[bool]string{true: "all", false: "none"}[m.New]
+	if err := s.do(ctx, callTimeout, http.MethodPut, path, nil, series, nil); err != nil {
+		return err
+	}
+	// Last, as a season that changes takes its episodes along.
+	if err := s.MonitorEpisodes(ctx, m.On, true); err != nil {
+		return err
+	}
+	return s.MonitorEpisodes(ctx, m.Off, false)
+}
+
+// MonitorEpisodes changes whether Sonarr downloads some episodes by itself.
+func (s *Sonarr) MonitorEpisodes(ctx context.Context, ids []int, on bool) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.do(ctx, callTimeout, http.MethodPut, "episode/monitor", nil, map[string]any{"episodeIds": ids, "monitored": on}, nil)
+}
+
+// StartEpisodeSearch has Sonarr find some episodes by itself.
+func (s *Sonarr) StartEpisodeSearch(ctx context.Context, ids []int) error {
+	return s.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "EpisodeSearch", "episodeIds": ids}, nil)
+}
+
+// StartSeasonSearch has Sonarr find what a season lacks by itself.
+func (s *Sonarr) StartSeasonSearch(ctx context.Context, id, season int) error {
+	return s.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "SeasonSearch", "seriesId": id, "seasonNumber": season}, nil)
 }
 
 // Unmonitor stops Sonarr from fetching shows by itself, whatever their episodes say. It still searches

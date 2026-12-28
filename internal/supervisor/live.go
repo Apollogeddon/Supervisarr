@@ -194,7 +194,7 @@ func (s *Supervisor) pressed(ctx context.Context, kind string, id int) (context.
 	var titles []arr.Details
 	switch {
 	case kind == kindFilm && s.radarr != nil:
-		movies, err := s.managedMovies(ctx)
+		movies, err := s.radarr.Movies(ctx)
 		if err != nil {
 			return ctx, err
 		}
@@ -204,7 +204,7 @@ func (s *Supervisor) pressed(ctx context.Context, kind string, id int) (context.
 			}
 		}
 	case kind == kindShow && s.sonarr != nil:
-		shows, err := s.managedShows(ctx)
+		shows, err := s.sonarr.Series(ctx)
 		if err != nil {
 			return ctx, err
 		}

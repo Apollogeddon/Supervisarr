@@ -18,14 +18,10 @@ import (
 // was grabbed for this time. Radarr and Sonarr forget what came from it along with a title that is
 // removed, so what they say isn't enough: only a torrent that was new when supervisarr grabbed it goes.
 
-// newKey and hadKey are where it's noted when a torrent was grabbed, by whether the client had it before.
-func newKey(hash string) string { return "torrent/new/" + strings.ToLower(hash) }
-func hadKey(hash string) string { return "torrent/had/" + strings.ToLower(hash) }
-
 // noteTorrent notes whether the client had a torrent before it was grabbed, for the checks of its files,
 // which can be after a restart.
 func (s *Supervisor) noteTorrent(ctx context.Context, hash string, had bool) error {
-	note, other := newKey(hash), hadKey(hash)
+	note, other := s.newKey(ctx, hash), s.hadKey(ctx, hash)
 	if had {
 		note, other = other, note
 	}
@@ -42,7 +38,7 @@ func (s *Supervisor) before(ctx context.Context, r arr.Release) func(hash string
 		gone := s.removed(ctx, r.Hash)
 		return func(string) bool { return !gone }
 	}
-	hashes, err := s.torrents.Hashes(ctx)
+	hashes, err := s.torrentsOf(ctx).Hashes(ctx)
 	if err != nil {
 		s.log.Warn("could not see what the torrent client has, so a bad download may stay there", "release", r.Title, "err", err)
 	}
@@ -54,7 +50,7 @@ func (s *Supervisor) before(ctx context.Context, r arr.Release) func(hash string
 // inUse reports whether something may play from a torrent: anything but one that was new when supervisarr
 // grabbed it, and that nothing came from.
 func (s *Supervisor) inUse(ctx context.Context, hash string) (bool, error) {
-	since, err := s.store.LastSearch(ctx, newKey(hash))
+	since, err := s.store.LastSearch(ctx, s.newKey(ctx, hash))
 	if err != nil || since.IsZero() {
 		return true, err
 	}
@@ -168,6 +164,14 @@ func (s *Supervisor) drop(ctx context.Context, kind string, id int, q arr.Downlo
 	stays := q.State == "importing"
 	switch {
 	case stays:
+	case isTheirs(ctx) && q.Protocol != "usenet":
+		// The app has it in its queue as its own, so only what came from it, or was there before, counts.
+		var had time.Time
+		if had, err = s.store.LastSearch(ctx, s.hadKey(ctx, q.Hash)); err == nil {
+			if stays = !had.IsZero(); !stays {
+				stays, err = s.imported(ctx, q.Hash, time.Time{})
+			}
+		}
 	case q.Protocol == "usenet":
 		// Each is a download of its own, so none can have been there before.
 		if stays, err = s.imported(ctx, q.Hash, time.Time{}); err == nil && !stays {
@@ -190,14 +194,14 @@ func (s *Supervisor) drop(ctx context.Context, kind string, id int, q arr.Downlo
 // mustStay reports whether a torrent for a title that is given up on stays in the client. It does unless
 // it's sure that nothing plays from it, and nobody can tell without a client.
 func (s *Supervisor) mustStay(ctx context.Context, kind string, id int, hash string) (bool, error) {
-	if s.torrents == nil || hash == "" {
+	if s.torrentsOf(ctx) == nil || hash == "" {
 		return true, nil
 	}
-	had, err := s.store.LastSearch(ctx, hadKey(hash))
+	had, err := s.store.LastSearch(ctx, s.hadKey(ctx, hash))
 	if err != nil || !had.IsZero() {
 		return true, err
 	}
-	since, err := s.store.LastSearch(ctx, newKey(hash))
+	since, err := s.store.LastSearch(ctx, s.newKey(ctx, hash))
 	if err != nil {
 		return true, err
 	}
@@ -213,7 +217,7 @@ func (s *Supervisor) mustStay(ctx context.Context, kind string, id int, hash str
 		}
 	}
 	// Nothing can have come from one that has no whole file yet.
-	files, err := s.torrents.Files(ctx, hash)
+	files, err := s.torrentsOf(ctx).Files(ctx, hash)
 	if errors.Is(err, qbit.ErrNotFound) {
 		return true, nil
 	}
@@ -309,7 +313,7 @@ func (s *Supervisor) noteLacks(ctx context.Context, d grabbed) error {
 // lacks reports whether a release is a torrent that the client has and that lacks what it would be grabbed
 // for. Grabbing it would only get the same files. When it can't tell, settle still looks afterwards.
 func (s *Supervisor) lacks(ctx context.Context, t store.Target, r arr.Release) bool {
-	if s.torrents == nil || r.Protocol == "usenet" {
+	if s.torrentsOf(ctx) == nil || r.Protocol == "usenet" {
 		return false
 	}
 	out, err := s.lacksWanted(ctx, t, r)
@@ -327,7 +331,7 @@ func (s *Supervisor) lacksWanted(ctx context.Context, t store.Target, r arr.Rele
 	if r.Hash == "" {
 		return false, nil
 	}
-	files, err := s.torrents.Files(ctx, r.Hash)
+	files, err := s.torrentsOf(ctx).Files(ctx, r.Hash)
 	if errors.Is(err, qbit.ErrNotFound) || err == nil && len(files) == 0 {
 		return false, nil
 	}

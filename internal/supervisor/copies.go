@@ -32,6 +32,8 @@ type copies struct {
 	have     []held // by season and number
 	past     arr.Past
 	episodes map[int]arr.Episode // all there are of a show, by ID
+	theirs   bool                // its app looks after it
+	folder   string
 }
 
 // of returns the copy of an episode, or of a film with 0.
@@ -43,13 +45,13 @@ func (o copies) of(episode int) (held, bool) {
 	return o.have[i], true
 }
 
-// copiesOf reads what there is of a title that supervisarr manages.
+// copiesOf reads what there is of a title.
 func (s *Supervisor) copiesOf(ctx context.Context, kind string, id int) (copies, error) {
 	switch {
 	case kind == kindFilm && s.radarr != nil:
-		return s.ownedFilm(ctx, id)
+		return s.filmCopies(ctx, id)
 	case kind == kindShow && s.sonarr != nil:
-		return s.ownedShow(ctx, id)
+		return s.showCopies(ctx, id)
 	}
 	return copies{}, ErrUnknownTitle
 }
@@ -59,8 +61,12 @@ func (h *held) is(f arr.HeldFile, w arr.Weights) {
 	h.quality, h.languages = f.Quality, f.Languages
 }
 
-func (s *Supervisor) ownedFilm(ctx context.Context, id int) (copies, error) {
-	movies, err := s.managedMovies(ctx)
+func (s *Supervisor) filmCopies(ctx context.Context, id int) (copies, error) {
+	tag, err := s.radarr.Tag(ctx, s.cfg.Watchlist.Tag)
+	if err != nil {
+		return copies{}, err
+	}
+	movies, err := s.radarr.Movies(ctx)
 	if err != nil {
 		return copies{}, err
 	}
@@ -69,7 +75,7 @@ func (s *Supervisor) ownedFilm(ctx context.Context, id int) (copies, error) {
 		return copies{}, ErrUnknownTitle
 	}
 	m := movies[i]
-	o := copies{Details: m.Details, kind: kindFilm, id: id}
+	o := copies{Details: m.Details, kind: kindFilm, id: id, theirs: !managed(m.Tags, tag), folder: m.Path}
 	if o.past, err = s.radarr.Past(ctx, id); err != nil {
 		return o, err
 	}
@@ -105,8 +111,12 @@ func stillToCome(d arr.Download, names []string) held {
 	return held{download: true, names: names, size: int64(d.Size), from: arr.Origin{Hash: d.Hash}}
 }
 
-func (s *Supervisor) ownedShow(ctx context.Context, id int) (copies, error) {
-	shows, err := s.managedShows(ctx)
+func (s *Supervisor) showCopies(ctx context.Context, id int) (copies, error) {
+	tag, err := s.sonarr.Tag(ctx, s.cfg.Watchlist.Tag)
+	if err != nil {
+		return copies{}, err
+	}
+	shows, err := s.sonarr.Series(ctx)
 	if err != nil {
 		return copies{}, err
 	}
@@ -114,7 +124,7 @@ func (s *Supervisor) ownedShow(ctx context.Context, id int) (copies, error) {
 	if i < 0 {
 		return copies{}, ErrUnknownTitle
 	}
-	o := copies{Details: shows[i].Details, kind: kindShow, id: id}
+	o := copies{Details: shows[i].Details, kind: kindShow, id: id, theirs: !managed(shows[i].Tags, tag), folder: shows[i].Path}
 	if o.past, err = s.sonarr.Past(ctx, id); err != nil {
 		return o, err
 	}

@@ -42,7 +42,7 @@ Search and filter both by where titles are up to, by films or shows, or by name.
 Each title has a page of its own, which says where you're up to and shows the state of every episode. Open **Details** there for the release that was chosen, and **What happened** for what supervisarr did about it. From either you can:
 
 - **Search now**, instead of waiting for the next search.
-- **Get again**, to bring back what you deleted.
+- **Get again**, to bring back what you deleted. For a title you keep it's **Get missing episodes**, or **Look for it now** for a film, and Sonarr or Radarr does the looking.
 - **Swap**, on the title's own page, to pick another copy of what you have.
 
 Those are for titles from your watchlist. Every button says what it will do and asks first, except for **Undo**.
@@ -61,6 +61,10 @@ The page of a title you download has every episode too, and lists what is on its
 
 Radarr or Sonarr may get the same copy again after the last two. Tick **Never pick this copy again** to stop that.
 
+## Choose seasons
+
+**Choose seasons** is on the page of a show in **Downloads**. Tick the seasons that Sonarr should download, and **New episodes** for those still to come and later seasons. A season you tick is searched for at once. Unticking one deletes nothing, and downloads that are on their way go on until you cancel them.
+
 ## Swap
 
 {{< screenshot name="swap" alt="Picking another copy of a film, best first" >}}
@@ -68,6 +72,10 @@ Radarr or Sonarr may get the same copy again after the last two. Tick **Never pi
 **Swap** searches your indexers and lists the other copies, best first by the same rules as always. The ones your rules turn down come after that with the reason, and you can still pick them. For a show it suggests replacing everything that came from the same download, and other seasons only where the new copy is better than yours. Press **Change** to replace the whole show, one season or one episode instead. It can go from a pack for each season to one pack for all of them, or the other way around, and never gets episodes you don't have.
 
 You can go on watching the old copy until the new one is ready. Old downloads that supervisarr started are removed once nothing uses them, which needs `torrent_client` set. One stays in your torrent client when supervisarr can't tell, such as after you removed its title. If a download fails, you keep the copy you have and the page says so. You can stop a swap until it's done: what hasn't moved yet stays as it was. If there is no other copy, it can keep looking and swap when one turns up. Tick **Never pick my current copy again** if there is something wrong with the one you have.
+
+It works the same for the titles you keep. Radarr or Sonarr then leaves the copy you picked alone, even if it finds one that it likes better, and still gets new episodes. If the new copy turns out to be broken and the old one is gone, the app looks for another by itself. There has to be room for both copies until the new one is in place. If those titles have a torrent client of their own, set [`permanent_torrent_client`](../configuration/) to have the old download removed.
+
+A download of a title you keep that is slow or stuck has **Try another copy** next to it. The one that is on its way is removed once the new one has been sent to your client.
 
 ## Find something new
 

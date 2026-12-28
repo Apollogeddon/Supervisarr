@@ -37,6 +37,8 @@ type Config struct {
 	Libraries Libraries     `yaml:"libraries"`
 	// TorrentClient is the one that Radarr and Sonarr send managed titles to. It's optional.
 	TorrentClient TorrentClient `yaml:"torrent_client"`
+	// PermanentTorrentClient is the one that the titles you keep come from, if that's another. It's optional.
+	PermanentTorrentClient TorrentClient `yaml:"permanent_torrent_client"`
 	// ForYou turns on the page of suggestions.
 	ForYou        bool          `yaml:"for_you"`
 	Watchlist     Watchlist     `yaml:"watchlist"`
@@ -215,6 +217,9 @@ func read(path string) (Config, error) {
 		"SUPERVISARR_SONARR_API_KEY":   &c.Sonarr.APIKey,
 		"SUPERVISARR_TORRENT_USERNAME": &c.TorrentClient.Username,
 		"SUPERVISARR_TORRENT_PASSWORD": &c.TorrentClient.Password,
+
+		"SUPERVISARR_PERMANENT_TORRENT_USERNAME": &c.PermanentTorrentClient.Username,
+		"SUPERVISARR_PERMANENT_TORRENT_PASSWORD": &c.PermanentTorrentClient.Password,
 	} {
 		if v := os.Getenv(name); v != "" {
 			*field = v
@@ -254,8 +259,15 @@ func (c Config) validate() error {
 		"web.password is under the minimum of %d characters", minPassword)
 	check(c.Web.APIKey == "" || len(c.Web.APIKey) >= minAPIKey,
 		"web.api_key is under the minimum of %d characters", minAPIKey)
-	check(c.TorrentClient.URL == "" || isServer(c.TorrentClient.URL), "torrent_client.url is not an address such as http://qbittorrent:8080")
-	check(c.TorrentClient.URL != "" || c.TorrentClient == TorrentClient{}, "torrent_client needs a url")
+	for _, client := range []struct {
+		key string
+		TorrentClient
+	}{{"torrent_client", c.TorrentClient}, {"permanent_torrent_client", c.PermanentTorrentClient}} {
+		check(client.URL == "" || isServer(client.URL), "%s.url is not an address such as http://qbittorrent:8080", client.key)
+		check(client.URL != "" || client.TorrentClient == TorrentClient{}, "%s needs a url", client.key)
+	}
+	check(c.PermanentTorrentClient.URL == "" || c.PermanentTorrentClient.URL != c.TorrentClient.URL,
+		"permanent_torrent_client is the same as torrent_client: leave it out, as one is enough for both")
 	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
 	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(!c.ForYou || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")

@@ -246,6 +246,7 @@ type trying struct {
 	hash        string
 	stalled     bool
 	refused     bool
+	theirs      int // the ID of a title that its app looks after
 }
 
 // swapStalled swaps the downloads that haven't moved for too long, and streams that can't be imported.
@@ -278,6 +279,12 @@ func (s *Supervisor) swapStalled(ctx context.Context, lib *library) error {
 		return err
 	}
 	for _, d := range downloads {
+		if d.theirs != 0 && d.stalled && !d.refused && !offline && swapping[strings.ToLower(d.hash)] {
+			ctx := forTheirs(s.forTitle(ctx, d.kind, d.about), true)
+			if err := s.failSwap(ctx, d.kind, d.theirs, d.hash, "it made no progress for "+period); err != nil && !errors.Is(err, errSuperseded) {
+				return err
+			}
+		}
 		if !d.stalled || d.id == 0 || offline && !d.refused || s.fixState(d.kind, d.hash).working {
 			continue
 		}
@@ -342,16 +349,18 @@ func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after tim
 		if err != nil {
 			return nil, fmt.Errorf("radarr: %w", err)
 		}
-		ours := map[int]arr.Details{}
+		ours, theirs := map[int]arr.Details{}, map[int]bool{}
 		for _, m := range lib.movies {
-			if managed(m.Tags, lib.forMovies.Tag) {
-				ours[m.ID] = m.Details
+			if ours[m.ID] = m.Details; !managed(m.Tags, lib.forMovies.Tag) {
+				theirs[m.ID] = true
 			}
 		}
 		for id, d := range queued {
 			t := trying{kind: kindFilm}
 			if about, ok := ours[id]; ok {
-				t.id, t.about = id, about
+				if t.id, t.about = id, about; theirs[id] {
+					t.id, t.theirs = 0, id
+				}
 			}
 			if err := see(d, t); err != nil {
 				return nil, err
@@ -363,16 +372,18 @@ func (s *Supervisor) watchDownloads(ctx context.Context, lib *library, after tim
 		if err != nil {
 			return nil, fmt.Errorf("sonarr: %w", err)
 		}
-		ours := map[int]arr.Details{}
+		ours, theirs := map[int]arr.Details{}, map[int]bool{}
 		for _, sh := range lib.series {
-			if managed(sh.Tags, lib.forTV.Tag) {
-				ours[sh.ID] = sh.Details
+			if ours[sh.ID] = sh.Details; !managed(sh.Tags, lib.forTV.Tag) {
+				theirs[sh.ID] = true
 			}
 		}
 		for id, d := range queued {
 			t := trying{kind: kindShow}
 			if about, ok := ours[d.Series]; ok {
-				t.id, t.episode, t.about = d.Series, id, about
+				if t.id, t.episode, t.about = d.Series, id, about; theirs[d.Series] {
+					t.id, t.theirs = 0, d.Series
+				}
 			}
 			if err := see(d, t); err != nil {
 				return nil, err

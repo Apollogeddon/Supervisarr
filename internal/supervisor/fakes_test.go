@@ -89,6 +89,10 @@ func (f *fakeArr) serve(t *testing.T) string {
 	titles := func(*http.Request) any { return f.titles }
 	reply("movie", titles)
 	reply("series", titles)
+	reply("series/{id}", func(r *http.Request) any {
+		i := slices.IndexFunc(f.titles, func(o obj) bool { return fmt.Sprint(o["id"]) == r.PathValue("id") })
+		return with(obj{"seasons": []obj{{"seasonNumber": 1}, {"seasonNumber": 2}}}, f.titles[max(i, 0)])
+	})
 	reply("series/lookup", func(r *http.Request) any {
 		f.lookups++
 		if f.unknown {
@@ -228,7 +232,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 		}
 		what, _, _ := strings.Cut(path, "/")
 		if r.Method == http.MethodDelete && (what == "queue" || what == "moviefile" || what == "episodefile") {
-			f.writes = append(f.writes, "DELETE "+path+"?"+r.URL.RawQuery)
+			f.writes, f.bodies = append(f.writes, "DELETE "+path+"?"+r.URL.RawQuery), append(f.bodies, nil)
 			if f.onDelete != nil {
 				f.onDelete()
 			}

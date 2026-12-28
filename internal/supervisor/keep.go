@@ -96,6 +96,7 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	}
 	var files bool
 	var episodes []arr.Episode
+	lacks := map[int]bool{}
 	switch {
 	case kind == kindFilm && s.radarr != nil:
 		movies, err := s.radarr.Movies(ctx)
@@ -121,6 +122,16 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 		if episodes, err = s.sonarr.Episodes(ctx, id); err != nil {
 			return out, err
 		}
+		w := s.wants(shows[i], episodes)
+		out.Wants = &w
+		missing, err := s.missing(ctx, shows[i], episodes)
+		if err != nil {
+			return out, err
+		}
+		out.Missing = len(missing)
+		for _, e := range missing {
+			lacks[e] = true
+		}
 	default:
 		return out, ErrUnknownTitle
 	}
@@ -130,10 +141,13 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	if out.Waiting, err = s.waitingFor(ctx, kind, id, episodes); err != nil {
 		return out, err
 	}
-	if kind == kindShow {
-		s.mapKept(&out, episodes)
-	} else if len(out.Waiting) > 0 && !files {
+	switch {
+	case kind == kindShow:
+		s.mapKept(&out, episodes, lacks)
+	case len(out.Waiting) > 0 && !files:
 		out.State = Coming
+	case !files && out.State == Looking:
+		out.Missing = 1
 	}
 	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
 		return out, err
@@ -143,7 +157,7 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 }
 
 // mapKept fills in the seasons of a show that Sonarr looks after.
-func (s *Supervisor) mapKept(out *Details, episodes []arr.Episode) {
+func (s *Supervisor) mapKept(out *Details, episodes []arr.Episode, lacks map[int]bool) {
 	coming := map[int]State{}
 	for _, w := range out.Waiting {
 		for _, e := range w.Episodes {
@@ -171,6 +185,8 @@ func (s *Supervisor) mapKept(out *Details, episodes []arr.Episode) {
 			state = Unaired
 		case e.Monitored && !out.Idle:
 			state = Looking
+		case lacks[e.ID]:
+			state = Deleted
 		}
 		if n := len(out.Seasons); n == 0 || out.Seasons[n-1].Number != e.Season {
 			out.Seasons = append(out.Seasons, Season{Number: e.Season})
@@ -179,7 +195,7 @@ func (s *Supervisor) mapKept(out *Details, episodes []arr.Episode) {
 		last.Episodes = append(last.Episodes, Episode{e.ID, e.Number, e.Title, state, e.Aired})
 	}
 	out.State = Unaired
-	for _, state := range []State{Stuck, Coming, Ready, Looking, Skipped} {
+	for _, state := range []State{Stuck, Coming, Ready, Looking, Deleted, Skipped} {
 		if out.Count(state) > 0 {
 			out.State = state
 			break

@@ -63,10 +63,10 @@ func (m *mover) arrive(ctx context.Context, p *store.Part) error {
 
 // filesOf returns the files of a part's torrent, and whether the torrent client has it.
 func (m *mover) filesOf(ctx context.Context, p *store.Part) ([]qbit.File, bool, error) {
-	if m.torrents == nil || p.Release.Protocol == "usenet" {
+	if m.torrentsOf(ctx) == nil || p.Release.Protocol == "usenet" {
 		return nil, false, nil
 	}
-	files, err := m.torrents.Files(ctx, p.Hash)
+	files, err := m.torrentsOf(ctx).Files(ctx, p.Hash)
 	if errors.Is(err, qbit.ErrNotFound) {
 		return nil, false, nil
 	}
@@ -160,7 +160,7 @@ func (m *mover) fromClient(ctx context.Context, p *store.Part, files []qbit.File
 		p.Size, p.Left = size, left
 	}
 	if len(on) > 0 {
-		if err := m.torrents.Want(ctx, p.Hash, on, true); err != nil {
+		if err := m.torrentsOf(ctx).Want(ctx, p.Hash, on, true); err != nil {
 			return nil, err
 		}
 	}
@@ -567,8 +567,14 @@ const neither = "neither copy could be put in place"
 func (m *mover) lost(ctx context.Context, u *store.Moving, why string) error {
 	u.State, u.Why = store.Lost, why
 	key, at := m.searchKey(ctx, *u), m.now().Add(afterSwap)
-	if err := errors.Join(m.store.WantAgain(ctx, key, at), m.store.ForgetSearches(ctx, key)); err != nil || m.swap.Kind == kindFilm {
+	if err := errors.Join(m.store.WantAgain(ctx, key, at), m.store.ForgetSearches(ctx, key)); err != nil {
 		return err
+	}
+	switch {
+	case m.swap.Theirs:
+		return m.findAgainByApp(ctx, []store.Moving{*u})
+	case m.swap.Kind == kindFilm:
+		return nil
 	}
 	return m.store.Ask(ctx, m.swapKey(ctx, kindShow, m.swap.ID), u.Episode, at)
 }

@@ -216,6 +216,8 @@ type Details struct {
 	Size    int64            // of the files of a title that is kept
 	Idle    bool             // its app doesn't look for it
 	Waiting []Waiting        // its downloads that are on their way, or can't be imported
+	Missing int              // how much of a title that is kept getting it again would look for
+	Wants   *Wants           // what Sonarr is to have of a show that it looks after
 }
 
 // Details reads where one title is up to and what was done about it.
@@ -655,7 +657,9 @@ func (s *Supervisor) GetAgain(ctx context.Context, kind string, id int) error {
 	if err != nil {
 		return err
 	}
-	if err := s.SearchNow(ctx, kind, id); err != nil {
+	if err := s.SearchNow(ctx, kind, id); errors.Is(err, ErrUnknownTitle) && s.client(kind) != nil {
+		return s.getMissing(ctx, kind, id)
+	} else if err != nil {
 		return err
 	}
 	if kind == kindShow {

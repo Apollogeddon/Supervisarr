@@ -22,6 +22,7 @@ type Movie struct {
 	Tags        []int     `json:"tags"`
 	Added       time.Time `json:"added"`
 	Monitored   bool      `json:"monitored"`
+	Path        string    `json:"path"`
 	HasFile     bool      `json:"hasFile"`
 	IsAvailable bool      `json:"isAvailable"`
 	Profile     int       `json:"qualityProfileId"`
