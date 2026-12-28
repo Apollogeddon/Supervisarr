@@ -18,6 +18,7 @@ import (
 
 // disked is a fake app with a disk, of which it only knows what is in a title's own folder, as the real ones.
 type disked struct {
+	t *testing.T
 	*living
 	kept    *fakeTorrents // the client of the downloads, or the same as client
 	disk    map[string]onFile
@@ -43,7 +44,7 @@ const (
 // newDisked returns one with a title that its app looks after, with those files from the hashes that they map to.
 func newDisked(t *testing.T, film, apart bool, episodes map[int]string, change func(*config.Config)) *disked {
 	t.Helper()
-	d := &disked{disk: map[string]onFile{}, records: map[string]int{}, film: film, kept: &fakeTorrents{more: map[string][]obj{}}}
+	d := &disked{t: t, disk: map[string]onFile{}, records: map[string]int{}, film: film, kept: &fakeTorrents{more: map[string][]obj{}}}
 	more := obj{"tags": []int{}, "monitored": true, "path": keptIn + "Signal Hill", "qualityProfileId": 1, "tmdbId": 2, "tvdbId": 2, "title": "Signal Hill"}
 	d.living = livingWith(t, film, true, map[int]string{}, more, func(_ *living, c *config.Config) {
 		keeping(t, func(c *config.Config) {
@@ -226,6 +227,16 @@ func (d *disked) gets(guid string, progress float64) {
 		}
 	}
 	d.sends(guid, progress, ids, files...)
+	// The apps pick the client by the tags that the title had when they searched.
+	searched := ""
+	d.onSearch = func() { searched = fmt.Sprint(d.titles[0]["tags"]) }
+	grabbed := d.onGrab
+	d.onGrab = func(guid string) {
+		if searched != "[7]" {
+			d.t.Errorf("%s went to the client for downloads", guid)
+		}
+		grabbed(guid)
+	}
 	d.inPack = []obj{{"path": "/dl/" + guid + "/" + guid + ".mkv", "movie": obj{"id": 1}, "size": 5}}
 }
 
