@@ -308,16 +308,28 @@ func (m *mover) lookAgain(ctx context.Context, p *store.Part, a *arrival) error 
 	for _, i := range a.units {
 		old[p.Moving[i].File] = true
 	}
+	type looked struct {
+		p *store.Part
+		u *store.Moving
+	}
+	var all []looked
 	for i := range m.swap.Parts {
 		other := &m.swap.Parts[i]
 		for j := range other.Moving {
 			u := &other.Moving[j]
-			if other != p && (u.File == 0 || !old[u.File]) || u.State != store.Waiting && u.State != store.Checked {
-				continue
+			if (other == p || u.File != 0 && old[u.File]) && (u.State == store.Waiting || u.State == store.Checked) {
+				all = append(all, looked{other, u})
 			}
-			if err := m.look(ctx, other, u, o); err != nil {
-				return err
-			}
+		}
+	}
+	if o, err = m.onceKnown(ctx, o, func(o copies) bool {
+		return slices.ContainsFunc(all, func(l looked) bool { return replacedOtherwise(l.p, *l.u, o) })
+	}); err != nil {
+		return err
+	}
+	for _, l := range all {
+		if err := m.look(ctx, l.p, l.u, o); err != nil {
+			return err
 		}
 	}
 	a.units = slices.DeleteFunc(a.units, func(i int) bool { return p.Moving[i].Over() })
