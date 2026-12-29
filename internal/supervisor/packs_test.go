@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // threeSeasons is a finished show with episodes 1 and 2, 3 and 4, and 5 and 6. have is what has a file.
@@ -199,5 +201,91 @@ func TestSeriesPackFoundForAnotherSeason(t *testing.T) {
 			h.pass(t)
 			equal(t, "grabs", s.grabs, tc.want)
 		})
+	}
+}
+
+// Sonarr drops a pack by itself when it can't tell the show from its name, so no pass sees that it's done.
+func TestRecallsAPackThatLeftTheQueueByItself(t *testing.T) {
+	t.Parallel()
+	from := func(hash, dropped string, hours int, ids ...int) (out []obj) {
+		for _, id := range ids {
+			out = append(out, obj{
+				"episodeId": id, "eventType": "downloadFolderImported", "downloadId": hash, "sourceTitle": "s1",
+				"date": testNow.Add(time.Duration(hours) * time.Hour), "data": obj{"droppedPath": fmt.Sprintf(dropped, id)},
+			})
+		}
+		return out
+	}
+	const there = "/downloads/Pack/S01E0%d.mkv"
+	mine := from("ABC", there, -9, 1, 2, 3)
+	for name, tt := range map[string]struct {
+		have    []int
+		history []obj
+		change  func(*fakeTorrents)
+		want    bool
+	}{
+		"its files are there":              {have: []int{1, 2, 3}, history: mine, want: true},
+		"some are deleted":                 {have: []int{3}, history: mine, want: true},
+		"all are deleted, and none newer":  {history: mine, want: true},
+		"another copy replaced it":         {have: []int{1, 2, 3}, history: slices.Concat(mine, from("def", there, -8, 1, 2, 3))},
+		"another copy replaced part of it": {have: []int{1, 2, 3}, history: slices.Concat(mine, from("def", there, -8, 2, 3)), want: true},
+		"it was moved since":               {have: []int{1, 2, 3}, history: from("ABC", "/elsewhere/%d.mkv", -9, 1, 2, 3)},
+		"it isn't known where it was":      {have: []int{1, 2, 3}, history: from("ABC", "%.0d", -9, 1, 2, 3)},
+		"the client doesn't have it":       {have: []int{1, 2, 3}, history: mine, change: func(f *fakeTorrents) { f.gone = true }},
+		"the client is down":               {have: []int{1, 2, 3}, history: mine, change: func(f *fakeTorrents) { f.down = true }},
+		"it's a single episode":            {have: []int{1, 2, 3}, history: mine, change: func(f *fakeTorrents) { f.files = f.files[:1] }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			torrents, names := oneSeason()
+			torrents.files[3]["priority"] = 0
+			address := torrents.serve(t)
+			if tt.change != nil {
+				tt.change(torrents)
+			}
+			s := &fakeArr{titles: []obj{series(1, nil)}, episodes: sixEpisodes(tt.have...), names: names, history: tt.history}
+			h := newHarness(t, nil, s, []string{"s1"}, threeAhead(address, config.Stream))
+			h.sleep = noSleep
+			if err := h.StartFrom(t.Context(), "series", 1, 4); err != nil {
+				t.Fatal(err)
+			}
+			h.pass(t)
+			packs, err := h.store.Packs(t.Context(), h.key(t.Context(), "series", 1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tt.want {
+				if len(packs) > 0 {
+					t.Errorf("remembered %v", packs)
+				}
+				return
+			}
+			if want := (store.Pack{Hash: "abc", Name: "s1", Path: "/downloads/Pack"}); len(packs) != 1 || packs[0] != want {
+				t.Fatalf("remembered %v, want %v", packs, want)
+			}
+			if !slices.Contains(torrents.chosen(), "3") {
+				t.Errorf("the next episode wasn't chosen: %v", torrents.chosen())
+			}
+			equal(t, "grabs", s.grabs, nil)
+			got, _ := json.Marshal(s.bodies)
+			if !strings.Contains(string(got), `"path":"/downloads/Pack/S01E04.mkv"`) {
+				t.Errorf("sent %s", got)
+			}
+		})
+	}
+}
+
+func TestLeavesAPackInTheQueueToBeCleared(t *testing.T) {
+	t.Parallel()
+	torrents, names := oneSeason()
+	s := &fakeArr{
+		titles: []obj{series(1, nil)}, episodes: sixEpisodes(1), names: names,
+		history: []obj{{"episodeId": 1, "eventType": "downloadFolderImported", "downloadId": "ABC", "sourceTitle": "s1", "date": testNow, "data": obj{"droppedPath": "/downloads/Pack/S01E01.mkv"}}},
+		queue:   []obj{{"id": 101, "episodeId": 6, "seriesId": 1, "seasonNumber": 1, "downloadId": "ABC", "title": "s1", "status": "downloading", "size": 100, "sizeleft": 50}},
+	}
+	h := newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream))
+	h.sleep = noSleep
+	h.pass(t)
+	if packs, err := h.store.Packs(t.Context(), h.key(t.Context(), "series", 1)); err != nil || len(packs) > 0 {
+		t.Errorf("remembered %v, %v", packs, err)
 	}
 }
