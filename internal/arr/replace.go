@@ -290,6 +290,34 @@ func (p Past) Downloads() map[string]string {
 	return out
 }
 
+// InUse returns the downloads that the latest files of a show came from: those of the episodes that has says are
+// there, and the last one of all. With each is where its latest file was in it.
+func (p Past) InUse(has func(episode int) bool) map[string]string {
+	latest, places := map[int]historyRecord{}, map[string]historyRecord{}
+	var last historyRecord
+	for _, h := range p.records {
+		if h.EventType != "downloadFolderImported" {
+			continue
+		}
+		if !h.Date.Before(latest[h.EpisodeID].Date) {
+			latest[h.EpisodeID] = h
+		}
+		if hash := strings.ToLower(h.Hash); !h.Date.Before(places[hash].Date) {
+			places[hash] = h
+		}
+		if !h.Date.Before(last.Date) {
+			last = h
+		}
+	}
+	out := map[string]string{}
+	for episode, h := range latest {
+		if hash := strings.ToLower(h.Hash); hash != "" && (has(episode) || strings.EqualFold(h.Hash, last.Hash)) {
+			out[hash] = places[hash].Data.Dropped
+		}
+	}
+	return out
+}
+
 // GrabbedAt returns when the app last grabbed a download, or the zero time when it didn't.
 func (p Past) GrabbedAt(hash string) time.Time {
 	var out time.Time

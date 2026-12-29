@@ -3,6 +3,8 @@ package supervisor
 import (
 	"context"
 	"errors"
+	"maps"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -205,6 +207,82 @@ func (s *Supervisor) stillImporting(ctx context.Context, d arr.Download, holds [
 	}
 	recent, err := s.sonarr.Grabs(ctx, d.Series, s.now().Add(-retryAfter))
 	return slices.ContainsFunc(recent, func(g arr.Grab) bool { return plain(g.Release) == plain(d.Name) && waiting[g.Episode] }), err
+}
+
+// recallPacks remembers the packs that left Sonarr's queue before clearPacks saw them. Sonarr drops one by itself
+// when it can't tell the show from its name, or had all of it before, and then turns it down in a search.
+func (s *Supervisor) recallPacks(ctx context.Context, sh arr.Series, episodes []arr.Episode, queued arr.Queue, need map[int]bool) error {
+	if s.torrents == nil || len(need) == 0 {
+		return nil
+	}
+	past, err := s.sonarr.Past(ctx, sh.ID)
+	if err != nil {
+		return err
+	}
+	there := map[int]bool{}
+	for _, e := range episodes {
+		there[e.ID] = e.HasFile
+	}
+	// A copy that was replaced isn't one to take more from, even while the client still has it.
+	forgotten := past.InUse(func(id int) bool { return there[id] })
+	for _, d := range queued {
+		delete(forgotten, strings.ToLower(d.Hash))
+	}
+	key := s.key(ctx, kindShow, sh.ID)
+	packs, err := s.store.Packs(ctx, key)
+	if err != nil {
+		return err
+	}
+	for _, p := range packs {
+		delete(forgotten, strings.ToLower(p.Hash))
+	}
+	if len(forgotten) == 0 {
+		return nil
+	}
+	swapping, err := s.inSwap(ctx)
+	if err != nil {
+		return err
+	}
+	names := past.Downloads()
+	for _, hash := range slices.Sorted(maps.Keys(forgotten)) {
+		if swapping[hash] {
+			continue
+		}
+		files, err := s.torrents.Files(ctx, hash)
+		if errors.Is(err, qbit.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if folder := packFolder(files, forgotten[hash]); folder != "" {
+			if err := s.store.KeepPack(ctx, key, store.Pack{Hash: hash, Name: names[hash], Path: folder}); err != nil {
+				return err
+			}
+			s.log.Info("remembered a pack from before", "title", sh.Title, "pack", names[hash])
+		}
+	}
+	return nil
+}
+
+// packFolder returns where a torrent with several videos is for the app, which took one of its files from there. It
+// returns "" when that can't be told.
+func packFolder(files []qbit.File, taken string) string {
+	count, folder := 0, ""
+	for _, f := range files {
+		if !slices.Contains(videos, strings.ToLower(path.Ext(f.Name))) || sampleName.MatchString(f.Name) {
+			continue
+		}
+		count++
+		top, _, inFolder := strings.Cut(f.Name, "/")
+		if parent, ok := strings.CutSuffix(taken, "/"+f.Name); ok && inFolder {
+			folder = parent + "/" + top
+		}
+	}
+	if count < 2 {
+		return ""
+	}
+	return folder
 }
 
 // fromPacks imports the episodes in need that are in a pack from before, and takes them out of need.

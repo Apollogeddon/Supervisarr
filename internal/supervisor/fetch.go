@@ -261,6 +261,9 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 			need[e.ID] = true
 		}
 	}
+	if err := s.recallPacks(ctx, sh, episodes, queued, need); err != nil {
+		s.log.Warn("could not look for packs from before", "title", sh.Title, "err", err)
+	}
 	if err := s.fromPacks(ctx, sh, p.missing, need); err != nil {
 		return err
 	}
