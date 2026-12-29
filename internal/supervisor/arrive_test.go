@@ -1,6 +1,8 @@
 package supervisor
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -270,6 +272,36 @@ func TestWaitsForASlowImport(t *testing.T) {
 	l.goOn(10 * time.Minute)
 	if _, there := l.pending(t, key); there || !kept || l.from(t, 0) != "new" {
 		t.Errorf("the old one stayed until then: %v; told %q", kept, l.told(t))
+	}
+}
+
+// An app can import the next file by itself while this one is, and only says a moment later what that is from.
+func TestWaitsForTheAppsOwnImportMeanwhile(t *testing.T) {
+	t.Parallel()
+	l := newLiving(t, false, true, map[int]string{101: "old", 102: "old"})
+	l.named(101, 102)
+	l.sends("new", 1, []int{101, 102}, "new/101.mkv", "new/102.mkv")
+	put := l.onImport
+	var late []obj
+	l.onImport = func(f obj) {
+		put(f)
+		if l.from(t, 102) == "old" {
+			l.has(102, "New", "NEW", "/dl/new/102.mkv")
+			last := len(l.history) - 1
+			late, l.history = l.history[last:], slices.Clone(l.history[:last])
+		}
+	}
+	l.sleep = func(context.Context, time.Duration) error {
+		l.history, late = append(l.history, late...), nil
+		return nil
+	}
+	key := l.swapTo(t, partOf("new", 101, 102))
+	l.goOn(10 * time.Minute)
+	if _, there := l.pending(t, key); there || l.from(t, 101) != "new" || l.from(t, 102) != "new" || !slices.Equal(l.client.deleted, []string{"old"}) {
+		t.Errorf("deleted %v, still there: %t, told %q", l.client.deleted, there, l.told(t))
+	}
+	if told := fmt.Sprint(l.told(t)); strings.Contains(told, "some other way") {
+		t.Errorf("told %s", told)
 	}
 }
 

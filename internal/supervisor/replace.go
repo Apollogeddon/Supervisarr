@@ -315,14 +315,10 @@ func (m *mover) part(ctx context.Context, p *store.Part) error {
 		p.Hash = m.grabbedAs(p, o)
 		m.streamGrabbed(ctx, m.swap.Kind, m.swap.ID, p.Hash, 1)
 	}
-	// An app that imports it by itself has a file for a moment before it says what that is from.
-	for try := 0; try < 10 && slices.ContainsFunc(p.Moving, func(u store.Moving) bool { return replacedOtherwise(p, u, o) }); try++ {
-		if err := m.sleep(ctx, time.Second); err != nil {
-			return err
-		}
-		if o, err = m.copiesOf(ctx, m.swap.Kind, m.swap.ID); err != nil {
-			return err
-		}
+	if o, err = m.onceKnown(ctx, o, func(o copies) bool {
+		return slices.ContainsFunc(p.Moving, func(u store.Moving) bool { return replacedOtherwise(p, u, o) })
+	}); err != nil {
+		return err
 	}
 	for i := range p.Moving {
 		if err := m.look(ctx, p, &p.Moving[i], o); err != nil {
@@ -361,6 +357,21 @@ func (m *mover) part(ctx context.Context, p *store.Part) error {
 		return m.end(ctx, p, o)
 	}
 	return nil
+}
+
+// onceKnown reads the copies again while any was replaced otherwise: an app that imports one by itself has a file for a
+// moment before it says what that is from.
+func (m *mover) onceKnown(ctx context.Context, o copies, otherwise func(copies) bool) (copies, error) {
+	for try := 0; try < 10 && otherwise(o); try++ {
+		err := m.sleep(ctx, time.Second)
+		if err == nil {
+			o, err = m.copiesOf(ctx, m.swap.Kind, m.swap.ID)
+		}
+		if err != nil {
+			return o, err
+		}
+	}
+	return o, nil
 }
 
 // replacedOtherwise reports whether an episode or film has another file than before, and not from the swap.

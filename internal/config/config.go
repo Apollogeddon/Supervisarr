@@ -86,7 +86,7 @@ type Plex struct {
 	Ratings Ratings `yaml:"ratings"`
 	// SetUp turns on TurnOffAnalysis, TurnOffAutoTrash, AllowDeleting and Discover, each unless the file says no.
 	SetUp bool `yaml:"set_up"`
-	// AllowDeleting lets the user delete titles in Plex.
+	// AllowDeleting lets the user delete titles in Plex, and supervisarr the streams of those that are kept.
 	AllowDeleting bool `yaml:"allow_deleting"`
 	// Discover has Plex suggest and find titles that aren't in a library, to put on the watchlist from there.
 	Discover bool `yaml:"discover"`

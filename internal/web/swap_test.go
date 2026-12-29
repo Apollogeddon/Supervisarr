@@ -283,7 +283,7 @@ func TestLogsHaveSwaps(t *testing.T) {
 	f := &fakeSource{pages: []supervisor.Page{{Kind: "movie", ID: 5, Title: "Pell"}, {Kind: "series", ID: 4, Title: "Fog & Tide"}}}
 	want := map[string]string{
 		"replace": "Swapped %s for another copy", "not swap": "Kept your copy of %s, as the new one didn&#39;t work", "stop swap": "Stopped swapping %s",
-		"lose": "Lost a copy of %s", "remove old": "Removed an old download of %s", "look for swap": "Started looking for another copy of %s",
+		"lose": "Lost a copy of %s", "remove old": "Removed an old download of %s", "remove stream": "Removed the old stream of %s", "look for swap": "Started looking for another copy of %s",
 		"wait to swap": "Couldn&#39;t find another copy of %s yet",
 	}
 	for action := range want {

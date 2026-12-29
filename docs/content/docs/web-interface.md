@@ -97,6 +97,8 @@ A download of a title you keep that is slow or stuck has **Swap it** next to it.
 
 ## Keep
 
+Press **Keep it** on a title you stream to have it for good. The stream stays until your copy is in place, and then supervisarr removes it: Plex deletes its files, and its torrent goes from your client once nothing uses it. A show's streams go one torrent at a time, each once you have a copy of every episode that is from it. While someone is watching one, it stays. Plex has to [allow deleting](../plex/) for this, or the streams stay there until you delete them yourself.
+
 The heart is filled on the page of a title that is in your permanent library, or on its way there. If you stream your titles, press it again to stream this one instead. It asks first, and says how much space that frees.
 
 - **Nothing is there for good yet:** the title stays the stream that it was, and its download is called off.

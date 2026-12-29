@@ -226,7 +226,7 @@ type Details struct {
 	TitleStatus
 	DryRun  bool
 	Kept    bool             // Radarr or Sonarr has it for good, and supervisarr leaves it alone
-	Streams bool             // whether files are streams, which stay behind when the title is kept
+	Streams bool             // whether files are streams, which stay until there is a copy to keep
 	Room    Room             // what keeping it takes
 	Took    time.Duration    // until it could first be watched, or 0 if that wasn't recorded
 	History []store.Decision // newest first

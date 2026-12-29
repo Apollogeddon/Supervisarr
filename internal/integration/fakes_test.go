@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,7 @@ type fakes struct {
 	watchlist  []string
 	findable   []string // the keys of what Plex finds, whatever it's asked
 	libraries  []any
+	lists      bool // whether the libraries show the videos in their folders
 	categories map[string]map[string]string
 	grabs      []string
 	torrents   []map[string]any // what qBittorrent has
@@ -283,8 +285,36 @@ func startFakes(t *testing.T) *fakes {
 		defer f.mu.Unlock()
 		f.watchlist = slices.DeleteFunc(slices.Clone(f.watchlist), func(k string) bool { return k == r.URL.Query().Get("ratingKey") })
 	})
-	mux.HandleFunc("GET /library/sections/{key}/all", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": 0}})
+	mux.HandleFunc("GET /library/sections/{key}/all", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		items := []any{}
+		for _, one := range f.libraries {
+			l := one.(map[string]any)
+			if !f.lists || l["key"] != r.PathValue("key") {
+				continue
+			}
+			at := l["Location"].([]any)[0].(map[string]string)["path"]
+			_ = filepath.WalkDir(at, func(p string, _ os.DirEntry, _ error) error {
+				if strings.HasSuffix(p, ".mkv") {
+					items = append(items, map[string]any{"ratingKey": hex.EncodeToString([]byte(p)), "Media": []any{map[string]any{"id": 1, "Part": []any{map[string]string{"file": p}}}}})
+				}
+				return nil
+			})
+		}
+		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": len(items), "Metadata": items}})
+	})
+	mux.HandleFunc("DELETE /library/metadata/{key}", func(w http.ResponseWriter, r *http.Request) {
+		p, err := hex.DecodeString(r.PathValue("key"))
+		if err == nil {
+			err = os.Remove(string(p))
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	})
+	mux.HandleFunc("GET /status/sessions", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"MediaContainer": map[string]any{"size": 0}})
 	})
 	mux.HandleFunc("GET /library/sections/{key}/refresh", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /status/sessions/history/all", func(w http.ResponseWriter, _ *http.Request) {

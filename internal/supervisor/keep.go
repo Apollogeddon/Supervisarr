@@ -400,7 +400,7 @@ func (s *Supervisor) keepOne(ctx context.Context, key string, k store.Keep, t ke
 }
 
 // move changes a title's folder and takes it out of supervisarr's hands. files moves its files along.
-// Those of a stream stay, as moving them would download all of them, and the user can go on watching.
+// Those of a stream stay until there are others, as moving them would download all of them, and the user can go on watching.
 func (s *Supervisor) move(ctx context.Context, k store.Keep, t kept, lib *library, name string, files bool) error {
 	root := s.folderOf(name)
 	if root == "" {
@@ -419,6 +419,9 @@ func (s *Supervisor) move(ctx context.Context, k store.Keep, t kept, lib *librar
 	if !files {
 		// Or a stream that is still on its way would be copied to the new folder.
 		if err := s.forgetDownloads(ctx, k); err != nil {
+			return err
+		}
+		if err := s.noteStreams(ctx, k, root); err != nil {
 			return err
 		}
 	}

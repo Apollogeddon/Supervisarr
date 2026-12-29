@@ -266,7 +266,7 @@ func TestGetAll(t *testing.T) {
 func TestKeep(t *testing.T) {
 	f := &fakeSource{details: supervisor.Details{Streams: true, TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Film", State: supervisor.Ready, KeepsIn: "Films"}}}
 	_, body, _ := send(t, f, get("/title/movie/2"))
-	for _, want := range []string{">Keep it</button>", "Downloads it to Films for good", "The stream stays until you delete it"} {
+	for _, want := range []string{">Keep it</button>", "Downloads it to Films for good", "The stream stays until then"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)
 		}

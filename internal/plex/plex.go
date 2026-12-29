@@ -217,14 +217,17 @@ func (c *Client) RemoveFromWatchlist(ctx context.Context, ratingKey string) erro
 
 // Library is a library on a Plex server.
 type Library struct {
-	Key      string `json:"key"`
-	Agent    string `json:"agent"`
-	Title    string `json:"title"`
-	Type     string `json:"type"` // Movie or Show, among others
-	Language string `json:"language"`
-	Location []struct {
-		Path string `json:"path"`
-	} `json:"Location"`
+	Key      string     `json:"key"`
+	Agent    string     `json:"agent"`
+	Title    string     `json:"title"`
+	Type     string     `json:"type"` // Movie or Show, among others
+	Language string     `json:"language"`
+	Location []Location `json:"Location"`
+}
+
+// Location is a folder of a library.
+type Location struct {
+	Path string `json:"path"`
 }
 
 // Shows reports whether the library shows folder.
