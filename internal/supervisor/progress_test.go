@@ -377,6 +377,23 @@ func TestTakesTheBestOfSeveralSearches(t *testing.T) {
 	equal(t, "grabs", s.grabs, []string{"best", "e2"})
 }
 
+// The profile has these as equals, whatever order of their own the apps rate them by.
+func TestTakesTheBestScoreOfEqualQualities(t *testing.T) {
+	t.Parallel()
+	scored := func(guid string, weight, score int, episodes ...int) obj {
+		return with(release(guid, 90, episodes...), obj{"qualityWeight": weight, "customFormatScore": score, "quality": obj{"quality": obj{"id": 3}}})
+	}
+	r := &fakeArr{titles: []obj{movie(1, obj{"qualityProfileId": 2})}, single: map[string][]obj{"movie": {scored("poor", 1200, 40), scored("best", 1100, 230)}}}
+	s := &fakeArr{
+		titles: []obj{series(1, obj{"qualityProfileId": 2})}, episodes: []obj{episode(1, nil)},
+		single: map[string][]obj{"1": {scored("poor", 1200, 40, 1), scored("best", 1100, 230, 1)}},
+	}
+	h := newHarness(t, r, s, []string{"m1", "s1"}, follow(&viewer{}, t, 1))
+	h.pass(t)
+	equal(t, "grabbed films", r.grabs, []string{"best"})
+	equal(t, "grabbed episodes", s.grabs, []string{"best"})
+}
+
 // Stopping between a show's episodes would repeat its searches on the next pass.
 func TestFinishesTheEpisodesOfAShowItStarted(t *testing.T) {
 	t.Parallel()

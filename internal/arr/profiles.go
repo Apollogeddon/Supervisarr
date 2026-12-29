@@ -87,6 +87,17 @@ func (w Weights) Of(q Quality) int {
 	return w[q.Quality.ID]*100 + revision.Real*10 + revision.Version
 }
 
+// Weigh rates the quality of releases by a profile. The apps go by one of their own that nobody can change, which has
+// other places for the qualities, so theirs can't be compared with a file or be told apart as the user wants.
+func (p Profiles) Weigh(releases []Release, profile int) {
+	weights := p.Weights(profile)
+	for i, r := range releases {
+		if _, ok := weights[r.Quality.Quality.ID]; ok {
+			releases[i].Weight = weights.Of(r.Quality)
+		}
+	}
+}
+
 // Weights returns the place of each quality in a profile, which those of a group share.
 func (p Profiles) Weights(id int) Weights {
 	out := Weights{}

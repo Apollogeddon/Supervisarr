@@ -95,6 +95,28 @@ func TestListsBetterCopies(t *testing.T) {
 	}
 }
 
+// The apps rate the quality of a release by an order of their own, and not by the profile.
+func TestComparesByTheProfile(t *testing.T) {
+	t.Parallel()
+	const full, upgrade = "Existing file and the Quality profile does not allow upgrades", "Season pack does not meet the upgrade criteria. Upgradable: 0/2 (0%), Mode: All, Threshold: 100%"
+	for name, tc := range map[string]struct {
+		quality, weight int
+		listed          bool
+	}{
+		"as good, and low in theirs":  {3, 100, true},
+		"worse, and high in theirs":   {7, 900, false},
+		"as good, and high in theirs": {3, 900, true},
+	} {
+		l := newCompared(t, false)
+		l.scored(3, 0, 0, 0, 0)
+		p := with(scoredPack("one", 230, 50, 101, 102), obj{"qualityWeight": tc.weight, "quality": obj{"quality": obj{"id": tc.quality}}, "rejections": []string{full, upgrade}})
+		l.seasons = map[string][]obj{"1": {p}}
+		if got := l.looks(t, 2); got.Looked != 2 || (len(got.Copies) == 1) != tc.listed {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 func TestComparesAFilm(t *testing.T) {
 	t.Parallel()
 	l := newCompared(t, true)
