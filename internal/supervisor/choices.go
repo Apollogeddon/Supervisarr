@@ -285,6 +285,33 @@ func (p picker) enough(c Choice) int {
 	return 1
 }
 
+// beats reports whether a choice is better than something that it replaces, and worse than none of it. Anything
+// beats a download, which the user only replaces when it's no good.
+func (p picker) beats(c Choice) bool {
+	if p.speaksBetter(c) {
+		return true
+	}
+	better := false
+	for _, part := range c.Parts {
+		if lang.Has(part.Changes, lang.Loses) {
+			return false
+		}
+		for _, r := range part.Replaces {
+			h, ok := p.of(r.ID)
+			if !ok || h.download {
+				better = true
+				continue
+			}
+			by := arr.Rank(part.Release, arr.Release{Weight: h.weight, Score: h.score})
+			if by < 0 {
+				return false
+			}
+			better = better || by > 0
+		}
+	}
+	return better
+}
+
 func (c Choice) worst() arr.Release {
 	out := c.Parts[0].Release
 	for _, p := range c.Parts[1:] {

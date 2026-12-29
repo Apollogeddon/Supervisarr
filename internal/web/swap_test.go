@@ -51,7 +51,7 @@ func aFilm() supervisor.Offered {
 	return supervisor.Offered{
 		TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "The Paper Moon"}, Of: 1, Done: 1,
 		Current: supervisor.Held{Quality: "WEBDL-1080p", Size: 5_200_000_000},
-		Choices: []supervisor.Choice{
+		Beats:   true, Choices: []supervisor.Choice{
 			one(copyOf("r-1", "The Paper Moon 1080p BluRay x265 10bit DTS 5.1 Tigole", "Bluray-1080p", "Tigole", 6.1, 142)),
 			one(copyOf("r-2", "The Paper Moon 1080p AMZN WEB-DL DDP5.1 H.264-FLUX", "WEBDL-1080p", "FLUX", 7.9, 211)),
 		},
@@ -85,7 +85,7 @@ func aShow(each bool) supervisor.Offered {
 	have := held(each, 1, 2, 3, 4, 5, 6)
 	o := supervisor.Offered{
 		TitleStatus: supervisor.TitleStatus{Kind: "series", ID: 4, Title: "The Long Road"}, Of: 6, Done: 6, Current: have[0], Have: have, About: have,
-		Ours: map[string]bool{"pack": true}, Scope: supervisor.ScopeShow,
+		Beats: true, Ours: map[string]bool{"pack": true}, Scope: supervisor.ScopeShow,
 	}
 	for n := 1; n <= 6; n++ {
 		o.Ours[fmt.Sprint("season ", n)] = true
@@ -141,6 +141,16 @@ func TestOffersCopies(t *testing.T) {
 		"From season 1, episode 1, where you&#39;re up to. Your pack is removed once the last season has moved.",
 		`data-does="Replaces seasons 1 to 4" data-says="From season 1, episode 1, where you&#39;re up to. Your season 5 stays, as it&#39;s as good. Your copies stay until the new ones are ready."`,
 	)
+
+	for name, o := range map[string]supervisor.Offered{"film": aFilm(), "show": aShow(true)} {
+		o.Beats = false
+		f.offered = o
+		_, body, _ := send(t, f, get("/swap/movie/2"))
+		wants(t, "no better "+name, body, "None of these beats what you have.", `name="choice"`)
+		if strings.Contains(body, "Best match") || strings.Contains(body, `data-says="" checked`) || strings.Contains(body, " checked required") {
+			t.Errorf("%s: picks a copy that is no better", name)
+		}
+	}
 
 	f.offered = aShow(true)
 	f.offered.Searching, f.offered.Done, f.offered.Left = true, 3, 3*time.Minute

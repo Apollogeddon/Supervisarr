@@ -10,6 +10,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/lang"
 )
 
 const (
@@ -100,6 +101,41 @@ func TestWidensASwapOnlyToWorseCopies(t *testing.T) {
 	all.Score = 3
 	good, _ = pick(have, "", 101, all).choices()
 	equal(t, "by score", listed(good), []string{"all[101 102 201 202 301 302 402]"})
+}
+
+func TestTellsWhetherTheBestBeatsWhatThereIs(t *testing.T) {
+	t.Parallel()
+	scored := func(name string, weight, score int) Copy {
+		c := rel(name, weight, eps(1)...)
+		c.Score = score
+		return c
+	}
+	loses := scored("loses", disc, 0)
+	loses.Changes = []lang.Change{{Effect: lang.Loses}}
+	for name, x := range map[string]struct {
+		copy Copy
+		had  [2]int // the scores of both episodes
+		want bool
+	}{
+		"better quality":      {scored("a", disc, 0), [2]int{200, 200}, true},
+		"better score":        {scored("a", web, 80), [2]int{30, 30}, true},
+		"worse score":         {scored("a", web, 80), [2]int{200, 200}, false},
+		"the same":            {scored("a", web, 80), [2]int{80, 80}, false},
+		"better for one":      {scored("a", web, 80), [2]int{80, 30}, true},
+		"worse for one":       {scored("a", web, 80), [2]int{200, 30}, false},
+		"loses your language": {loses, [2]int{0, 0}, false},
+	} {
+		have := ofSeasons("mine:web")
+		have.have[0].score, have.have[1].score = x.had[0], x.had[1]
+		p := pick(have, ScopeShow, 101, x.copy)
+		if got := p.beats(Choice{ID: x.copy.ID, Parts: p.releases}); got != x.want {
+			t.Errorf("%s: %v", name, got)
+		}
+		have.have[0].download, have.have[1].download = true, true
+		if p := pick(have, ScopeShow, 101, x.copy); name != "loses your language" && !p.beats(Choice{Parts: p.releases}) {
+			t.Errorf("%s: doesn't beat a download", name)
+		}
+	}
 }
 
 func TestOffersPacksAndMixes(t *testing.T) {
