@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/Apollogeddon/supervisarr/compare/v0.31.1...v0.32.0) (2026-12-29)
+
+
+### Features
+
+* remove the old stream once the kept copy is in place ([#100](https://github.com/Apollogeddon/supervisarr/issues/100)) ([0d4ce15](https://github.com/Apollogeddon/supervisarr/commit/0d4ce15709c373a0db4afd9a8e29b070af221d89))
+
 ## [0.31.1](https://github.com/Apollogeddon/supervisarr/compare/v0.31.0...v0.31.1) (2026-12-29)
 
 
