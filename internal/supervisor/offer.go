@@ -185,6 +185,7 @@ type Offered struct {
 	Err        error         // of a search
 	Choices    []Choice      // best first
 	TurnedDown []Choice
+	Beats      bool            // whether the first choice is better than what the user has
 	Ours       map[string]bool // the torrents that supervisarr brought, which it can remove
 }
 
@@ -269,6 +270,7 @@ func (s *Supervisor) offer(ctx context.Context, p *picker, out *Offered) error {
 	}
 	p.wanted = s.cfg.Languages.Of(p.Language.Name)
 	out.Choices, out.TurnedDown = p.choices()
+	out.Beats = len(out.Choices) > 0 && p.beats(out.Choices[0])
 	return nil
 }
 

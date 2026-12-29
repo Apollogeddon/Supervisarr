@@ -36,6 +36,7 @@ type offerPage struct {
 	Warning    string
 	Copies     []copyChoice
 	NoneGood   bool // the rules turn down all of them
+	NoneBetter bool // what the user has is as good
 
 	Seasons, Episodes   []pickable // of a show, that there is something of
 	InSeason, InEpisode int        // the one that the user asked for
@@ -180,14 +181,15 @@ func newOfferPage(o supervisor.Offered) offerPage {
 		return &p.Copies[len(p.Copies)-1]
 	}
 	for i, c := range o.Choices {
-		add(c).Best = i == 0
+		add(c).Best = i == 0 && o.Beats
 	}
 	for i, c := range o.TurnedDown {
 		add(c).Heading = i == 0
 	}
 	p.NoneGood = len(o.Choices) == 0
+	p.NoneBetter = len(o.Choices) > 0 && !o.Beats
 	p.Does, p.Says = "Replaces "+placeNames(o.About, o.Have), "Your copy stays until the new one is ready."
-	if !film && len(o.Choices) > 0 {
+	if !film && o.Beats {
 		p.Does, p.Says = p.Copies[0].Does, p.Copies[0].Says
 		if o.Scope == "" && len(o.Choices[0].Parts) > 0 {
 			p.Suggested = sentence(placeNames(o.Choices[0].Replaces(), o.Have))
