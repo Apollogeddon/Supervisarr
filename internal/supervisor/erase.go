@@ -260,7 +260,7 @@ func (s *Supervisor) erase(ctx context.Context, key string, r *store.Removal) er
 		s.log.Info("removing a title once its app is done importing", "title", r.Title)
 		return ErrRemovingLater
 	}
-	if err := errors.Join(s.store.DropKeep(ctx, key), s.store.DropReplacing(ctx, key), s.store.DropKeepOff(ctx, key), s.store.DropSaving(ctx, key)); err != nil {
+	if err := errors.Join(s.store.DropKeep(ctx, key), s.store.DropReplacing(ctx, key), s.store.DropKeepOff(ctx, key), s.store.DropSaving(ctx, key), s.store.DropLeftStreams(ctx, key)); err != nil {
 		return err
 	}
 	if err := s.dropOwn(ctx, r); err != nil {

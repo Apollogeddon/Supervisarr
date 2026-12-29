@@ -54,6 +54,9 @@ func keepsStreams(t *testing.T, streams string) {
 		}
 		return strings.ReplaceAll(out, "1500000000", strconv.Itoa(100_000_000))
 	}
+	r.fakes.lists = true
+	r.fakes.addLibrary("Streamed Shows", "show", streamShows)
+	r.fakes.addLibrary("Streamed Movies", "movie", streamFilms)
 	r.fakes.addLibrary("Kept Shows", "show", keptShows)
 	r.fakes.addLibrary("Kept Movies", "movie", keptFilms)
 	r.libraries.Permanent = []config.Library{{Name: "Kept Shows", Type: config.Shows}, {Name: "Kept Movies", Type: config.Movies}}
@@ -93,8 +96,8 @@ func keepsStreams(t *testing.T, streams string) {
 	}
 	waitFor(t, r.sonarr, "the kept copies", func() bool {
 		pass()
-		if len(videos(streamFilms)) != 1 || len(videos(streamShows)) != 2 {
-			t.Fatal("a stream is gone")
+		if len(videos(keptFilms)) == 0 && len(videos(streamFilms)) != 1 || len(videos(keptShows)) < 2 && len(videos(streamShows)) != 2 {
+			t.Fatal("a stream is gone before its copy is there")
 		}
 		for kind, id := range titles {
 			d, err := s.Kept(t.Context(), kind, id)
@@ -102,7 +105,7 @@ func keepsStreams(t *testing.T, streams string) {
 				return false
 			}
 		}
-		return true
+		return len(videos(streamFilms))+len(videos(streamShows)) == 0
 	})
 	all := videos(saved)
 	for root, want := range map[string]int{keptFilms: 1, keptShows: 2} {

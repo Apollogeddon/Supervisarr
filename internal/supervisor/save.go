@@ -683,7 +683,7 @@ func (v *saver) checking(ctx context.Context) error {
 	return v.to(ctx, store.SaveReady)
 }
 
-// moving points its app at the permanent library. The streams stay where they are.
+// moving points its app at the permanent library. The streams stay where they are until its files are there.
 func (v *saver) moving(ctx context.Context) error {
 	if v.t.managed {
 		name := v.keepsIn(v.r.Kind, v.t.Details)

@@ -243,6 +243,9 @@ func (s *Supervisor) followTitles(ctx context.Context, titles []title, readAt ti
 	if err := s.keep(ctx, lib); err != nil {
 		s.log.Error("could not check for titles to keep", "err", err)
 	}
+	if err := s.clearStreams(ctx, lib); err != nil {
+		s.log.Error("could not check for old streams of what is kept", "err", err)
+	}
 	deleted, err := s.deleted(ctx, titles, lib, gone)
 	if err != nil {
 		return nil, fmt.Errorf("read which titles were deleted: %w", err)

@@ -8,7 +8,7 @@ You can do all of it from Plex: find something in Discover, put it on your watch
 | Setting | What it changes in Plex | For |
 | :--- | :--- | :--- |
 | `discover` | Turns on Discover, and titles from anywhere in search | your account |
-| `allow_deleting` | Allows deleting titles, with their files | the whole server |
+| `allow_deleting` | Allows deleting titles, with their files. It lets supervisarr remove the stream of a title you [keep](../web-interface/#keep) | the whole server |
 | `turn_off_auto_trash` | Stops emptying the trash after every scan. In `stream` mode only | the whole server |
 | `turn_off_analysis` | Stops chapter thumbnails, loudness analysis and extensive media analysis. In `stream` mode only | the whole server |
 

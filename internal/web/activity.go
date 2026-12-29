@@ -101,6 +101,7 @@ var said = map[string][2]string{
 	"not swap":            {"Kept your copy of %s, as the new one didn't work", "Would keep your copy of %s"},
 	"stop swap":           {"Stopped swapping %s", "Would stop swapping %s"},
 	"lose":                {"Lost a copy of %s", "Would lose a copy of %s"},
+	"remove stream":       {"Removed the old stream of %s", "Would remove the old stream of %s"},
 	"remove old":          {"Removed an old download of %s", "Would remove an old download of %s"},
 	"look for swap":       {"Started looking for another copy of %s", "Would look for another copy of %s"},
 	"wait to swap":        {"Couldn't find another copy of %s yet", "Couldn't find another copy of %s yet"},
