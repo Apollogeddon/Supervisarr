@@ -304,7 +304,7 @@ type Release struct {
 	Rejections []string `json:"rejections"`
 	Minutes    float64  `json:"ageMinutes"` // since it was posted
 	Score      int      `json:"customFormatScore"`
-	Weight     int      `json:"qualityWeight"` // where its quality is in the profile, higher for better: see Rank
+	Weight     int      `json:"qualityWeight"` // how good its quality is, higher for better: see Weigh and Rank
 	Episodes   []struct {
 		ID int `json:"id"`
 	} `json:"mappedEpisodeInfo"`

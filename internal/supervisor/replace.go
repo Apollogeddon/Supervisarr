@@ -521,17 +521,53 @@ func (m *mover) findAgain(ctx context.Context, p *store.Part) error {
 
 // searchFor asks the indexers for a film, a season, or an episode.
 func (s *Supervisor) searchFor(ctx context.Context, kind string, id, season, episode int) ([]arr.Release, error) {
-	switch {
-	case kind == kindFilm:
-		return s.radarr.SearchMovie(ctx, id)
-	case episode != 0:
-		return s.sonarr.SearchEpisode(ctx, episode)
+	if kind == kindFilm {
+		m, err := s.radarr.Movie(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return s.searchMovie(ctx, id, m.Profile)
 	}
-	found, err := s.sonarr.SearchSeason(ctx, id, season)
+	show, err := s.sonarr.One(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if episode != 0 {
+		return s.searchEpisode(ctx, episode, show.Profile)
+	}
+	found, err := s.searchSeason(ctx, id, season, show.Profile)
 	if err != nil {
 		return nil, err
 	}
 	return s.readAgain(ctx, id, found), nil
+}
+
+func (s *Supervisor) searchMovie(ctx context.Context, id, profile int) ([]arr.Release, error) {
+	found, err := s.radarr.SearchMovie(ctx, id)
+	return weighed(ctx, &s.radarr.Client, profile, found, err)
+}
+
+func (s *Supervisor) searchSeason(ctx context.Context, id, season, profile int) ([]arr.Release, error) {
+	found, err := s.sonarr.SearchSeason(ctx, id, season)
+	return weighed(ctx, &s.sonarr.Client, profile, found, err)
+}
+
+func (s *Supervisor) searchEpisode(ctx context.Context, id, profile int) ([]arr.Release, error) {
+	found, err := s.sonarr.SearchEpisode(ctx, id)
+	return weighed(ctx, &s.sonarr.Client, profile, found, err)
+}
+
+// weighed rates the quality of what a search found by the profile of the title that it was for.
+func weighed(ctx context.Context, app *arr.Client, profile int, found []arr.Release, err error) ([]arr.Release, error) {
+	if err != nil || len(found) == 0 {
+		return found, err
+	}
+	profiles, err := app.Profiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	profiles.Weigh(found, profile)
+	return found, nil
 }
 
 // mayHaveGrabbed reports whether an app could have grabbed a release all the same, as its answer was lost.

@@ -129,6 +129,20 @@ func TestSwapsWhatIsKeptInRealApps(t *testing.T) {
 		var profile map[string]any
 		a.call(t, http.MethodGet, "qualityprofile/1", nil, &profile)
 		profile["cutoff"] = 7 // Bluray-1080p
+		// As the quality rules leave it: what is wanted comes last, which isn't where the apps' own order has it.
+		var others, wanted []any
+		for _, item := range profile["items"].([]any) {
+			quality, _ := item.(map[string]any)["quality"].(map[string]any)
+			if name := fmt.Sprint(item.(map[string]any)["name"], quality["name"]); strings.Contains(name, "WEB 1080p") || strings.Contains(name, "Bluray-1080p") && !strings.Contains(name, "Remux") {
+				wanted = append(wanted, item)
+			} else {
+				others = append(others, item)
+			}
+		}
+		if len(wanted) != 2 {
+			t.Fatalf("%d of the qualities are wanted", len(wanted))
+		}
+		profile["items"] = append(others, wanted...)
 		a.call(t, http.MethodPut, "qualityprofile/1", profile, nil)
 	}
 	cfg.BetterCopies = true

@@ -260,9 +260,12 @@ func (s *Supervisor) apps() map[string]*arr.Client {
 	return out
 }
 
+// betterHow changes when copies are compared in another way, so that the looks from before are done again.
+const betterHow = "2"
+
 // betterRules is what a copy is compared by: the profile, and the languages that are wanted.
 func (s *Supervisor) betterRules(p arr.Profiles, id int) string {
-	return fmt.Sprint(p.Rules(id), " ", s.cfg.Languages)
+	return fmt.Sprint(betterHow, " ", p.Rules(id), " ", s.cfg.Languages)
 }
 
 // betterThan searches for a copy that is better than each file that it would replace, unless they're all as
