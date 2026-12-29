@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.1](https://github.com/Apollogeddon/supervisarr/compare/v0.31.0...v0.31.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* rate releases by the title's own quality profile ([#98](https://github.com/Apollogeddon/supervisarr/issues/98)) ([fac4b8f](https://github.com/Apollogeddon/supervisarr/commit/fac4b8f0d9f7694cff9f7807d75827492f57d7e9))
+
 ## [0.31.0](https://github.com/Apollogeddon/supervisarr/compare/v0.30.0...v0.31.0) (2026-12-28)
 
 
