@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.1](https://github.com/Apollogeddon/supervisarr/compare/v0.32.0...v0.32.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* only call a copy the best match when it beats yours ([#102](https://github.com/Apollogeddon/supervisarr/issues/102)) ([1710b4a](https://github.com/Apollogeddon/supervisarr/commit/1710b4afa4445da68102e34a37053c23e3853dfe))
+
 ## [0.32.0](https://github.com/Apollogeddon/supervisarr/compare/v0.31.1...v0.32.0) (2026-12-29)
 
 
