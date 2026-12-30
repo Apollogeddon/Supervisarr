@@ -54,6 +54,13 @@ type Health struct {
 	Folders   []Folder
 	Refused   []Refused
 	Unknown   []Unknown
+	Versions  []Version
+}
+
+// Version is an app's version, if there's something to say about it.
+type Version struct {
+	App, Version string
+	Known        arr.Known
 }
 
 // Indexer is one that can be searched. Off is the apps that have switched it off after failures, and
@@ -199,6 +206,7 @@ type answers struct {
 	messagesErr, indexersErr, foldersErr error
 	disksErr, titlesErr, refusalsErr     error
 	emptyErr                             error
+	version                              string // or "", which only an app that is down doesn't say
 }
 
 // ask puts every question at once, so that a slow one holds nothing up but itself.
@@ -212,6 +220,7 @@ func ask(ctx context.Context, from source, tag string) *answers {
 			do(ctx)
 		})
 	}
+	question(func(ctx context.Context) { a.version, _ = from.Version(ctx) })
 	question(func(ctx context.Context) { a.messages, a.messagesErr = from.Messages(ctx) })
 	question(func(ctx context.Context) { a.indexers, a.indexersErr = from.Indexers(ctx) })
 	question(func(ctx context.Context) { a.folders, a.foldersErr = from.Folders(ctx) })
@@ -295,6 +304,11 @@ func (c *checkup) meetClient(ctx context.Context) {
 // examine makes one picture of what the apps said.
 func (c *checkup) examine(ctx context.Context, said []*answers) Health {
 	h := Health{At: c.now()}
+	for _, a := range said {
+		if known := arr.Knows(a.name, a.version); known != arr.Unread && known != arr.Tested {
+			h.Versions = append(h.Versions, Version{a.name, a.version, known})
+		}
+	}
 	was := c.since
 	c.since = map[string]time.Time{}
 	swaps, err := c.store.Replacing(ctx)
@@ -680,6 +694,14 @@ func (c *checkup) troubles(h Health) map[string]trouble {
 	}
 	for _, r := range h.Refused {
 		out[CheckDownloads+"\n"+r.App+"\n"+r.Hash] = trouble{CheckDownloads, "a finished download can't be imported", "a download that couldn't be imported is dealt with", []any{"app", r.App, "download", r.Name}, []any{"reason", strings.Join(r.Reasons, " ")}, "", nil}
+	}
+	for _, v := range h.Versions {
+		start := map[arr.Known]string{
+			arr.TooOld:  "an app is older than any version that supervisarr is tested with",
+			arr.TooNew:  "an app is newer than any version that supervisarr is tested with",
+			arr.Limited: "an app is too old for packs of several seasons, so those are passed over",
+		}[v.Known]
+		out["version\n"+v.App+"\n"+v.Version] = trouble{CheckMessages, start, "an app no longer has that version", []any{"app", v.App, "version", v.Version}, nil, "", nil}
 	}
 	for _, u := range h.Unknown {
 		out["unknown\n"+u.App] = trouble{"", "could not check how an app is doing", "an app says how it's doing again", []any{"app", u.App}, []any{"missing", strings.Join(u.Checks, ", "), "err", logs.Redact(u.Err.Error())}, "", nil}

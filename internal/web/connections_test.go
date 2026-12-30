@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
@@ -82,5 +83,25 @@ func TestAppThatOnlySaysItsThere(t *testing.T) {
 		if !slices.Contains(checks, check{markUnknown, want}) {
 			t.Errorf("no %q in %+v", want, checks)
 		}
+	}
+}
+
+func TestSaysWhatAVersionMeans(t *testing.T) {
+	t.Parallel()
+	in := []supervisor.Version{{App: "Radarr", Version: "5.28.0.1", Known: arr.TooOld}, {App: "Sonarr", Version: "6.1.0.1", Known: arr.TooNew}, {App: "Sonarr", Version: "4.0.20.1", Known: arr.Limited}}
+	var got []string
+	for _, row := range newTroubles(supervisor.Status{Health: supervisor.Health{Versions: in}}, false) {
+		got = append(got, row.Says+". "+row.Stops)
+	}
+	for _, c := range limits(in) {
+		got = append(got, c.Text)
+	}
+	want := []string{
+		"Radarr 5 is too old for supervisarr. Some things may not work. Update it to Radarr 6 or later.",
+		"Sonarr 6 is newer than supervisarr knows. Some things may not work. Look for an update of supervisarr.",
+		"Sonarr 4 can't take packs of several seasons. Sonarr 5 can",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
 	}
 }

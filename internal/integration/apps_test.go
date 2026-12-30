@@ -23,6 +23,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 )
 
 const (
@@ -33,16 +35,106 @@ const (
 // build is a release of an app, checked against its hash.
 type build struct{ name, url, sha256 string }
 
-var (
-	radarrBuild = build{
-		"Radarr", "https://github.com/Radarr/Radarr/releases/download/v7.1.2.11103/Radarr.master.7.1.2.11103.linux-core-x64.tar.gz",
-		"098be55e1fa51a23fb5aa3f8450df6c7e182b9369b02efdf214553349d429677",
+func radarr(branch, version, sha256 string) build {
+	return build{"Radarr", "https://github.com/Radarr/Radarr/releases/download/v" + version + "/Radarr." + branch + "." + version + ".linux-core-x64.tar.gz", sha256}
+}
+
+func sonarr(branch, version, sha256 string) build {
+	return build{"Sonarr", "https://github.com/Sonarr/Sonarr/releases/download/v" + version + "/Sonarr." + branch + "." + version + ".linux-x64.tar.gz", sha256}
+}
+
+// pairs are the apps to test with, by what SUPERVISARR_APPS picks.
+var pairs = map[string][2]build{
+	"": {
+		radarr("master", "7.1.2.11103", "098be55e1fa51a23fb5aa3f8450df6c7e182b9369b02efdf214553349d429677"),
+		sonarr("develop", "5.0.0.2941", "07ffb7bc6ae2f55892984785a4051bc123fa96479a01c5d96f0836bb79c3ba59"),
+	},
+	// the oldest that are supported
+	"oldest": {
+		radarr("master", "6.0.4.10291", "fa90dd9bfd060b96756739d7827b51d67d04849001aa5733c4e53c5f9a08b023"),
+		sonarr("main", "4.0.20.3014", "1fc48544b5a3401b2fc3df8d0642c1e6a73a28e41a351169edd9cd8f54770db5"),
+	},
+}
+
+// pair returns the apps to test with. SUPERVISARR_APPS=latest is whatever came out last, before most people have it.
+func pair(t *testing.T) [2]build {
+	t.Helper()
+	name := os.Getenv("SUPERVISARR_APPS")
+	if name == "latest" {
+		return [2]build{latest(t, "Radarr", ".linux-core-x64.tar.gz"), latest(t, "Sonarr", ".linux-x64.tar.gz")}
 	}
-	sonarrBuild = build{
-		"Sonarr", "https://github.com/Sonarr/Sonarr/releases/download/v5.0.0.2941/Sonarr.develop.5.0.0.2941.linux-x64.tar.gz",
-		"07ffb7bc6ae2f55892984785a4051bc123fa96479a01c5d96f0836bb79c3ba59",
+	p, ok := pairs[name]
+	if !ok {
+		t.Fatalf("there are no apps called %q", name)
 	}
-)
+	return p
+}
+
+// version is that of the build, such as 7.1.2.11103.
+func (b build) version() string {
+	_, v, _ := strings.Cut(b.url, "/download/v")
+	v, _, _ = strings.Cut(v, "/")
+	return v
+}
+
+// needsSeriesPacks skips a test on a Sonarr that doesn't know what is in a pack of several seasons.
+func needsSeriesPacks(t *testing.T) {
+	t.Helper()
+	if v := pair(t)[1].version(); arr.Knows("Sonarr", v) == arr.Limited {
+		t.Skipf("Sonarr %s can't take packs of several seasons", v)
+	}
+}
+
+type release struct {
+	Draft  bool `json:"draft"`
+	Assets []struct {
+		Name   string `json:"name"`
+		URL    string `json:"browser_download_url"`
+		Digest string `json:"digest"`
+	} `json:"assets"`
+}
+
+// newest returns the first build with that ending in a list that starts with the last release. Those that GitHub
+// has no hash of are passed over.
+func newest(app, ending string, all []release) (build, bool) {
+	for _, r := range all {
+		for _, a := range r.Assets {
+			if sum, ok := strings.CutPrefix(a.Digest, "sha256:"); ok && !r.Draft && strings.HasSuffix(a.Name, ending) && !strings.Contains(a.Name, "musl") {
+				return build{app, a.URL, sum}, true
+			}
+		}
+	}
+	return build{}, false
+}
+
+func latest(t *testing.T, app, ending string) build {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.github.com/repos/"+app+"/"+app+"/releases?per_page=20", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var all []release
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("the releases of %s: %s", app, res.Status)
+	}
+	if err := json.NewDecoder(res.Body).Decode(&all); err != nil {
+		t.Fatal(err)
+	}
+	b, ok := newest(app, ending, all)
+	if !ok {
+		t.Fatalf("no build of %s in its last releases", app)
+	}
+	t.Logf("testing with %s %s", app, b.version())
+	return b
+}
 
 // fetch returns the build's archive, from the cache when it's there.
 func (b build) fetch() ([]byte, error) {
@@ -131,7 +223,7 @@ func startApps(t *testing.T) (radarr, sonarr *app) {
 	apps, errs := make([]*app, 2), make([]error, 2)
 	dirs := []string{t.TempDir(), t.TempDir()}
 	var wg sync.WaitGroup
-	for i, b := range []build{radarrBuild, sonarrBuild} {
+	for i, b := range pair(t) {
 		wg.Go(func() { apps[i], errs[i] = start(t, b, dirs[i]) })
 	}
 	wg.Wait()

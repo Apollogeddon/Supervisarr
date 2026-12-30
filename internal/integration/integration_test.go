@@ -291,6 +291,7 @@ func TestRealApps(t *testing.T) {
 		}
 	})
 	t.Run("takes only the next episodes from a series pack, and more later", func(t *testing.T) {
+		needsSeriesPacks(t)
 		r.ahead = 3
 		kept := seedFinishedShow(t, r.sonarr, filepath.Join(media, "tv"))
 		watchlist := []string{"m604", fmt.Sprintf("s%d", finishedShow)}
@@ -372,6 +373,7 @@ func TestRealApps(t *testing.T) {
 		}
 	})
 	t.Run("keeps a show and a movie for good", func(t *testing.T) {
+		needsSeriesPacks(t)
 		kept := map[*app]string{r.sonarr: filepath.Join(media, "kept-tv"), r.radarr: filepath.Join(media, "kept-movies")}
 		for a, path := range kept {
 			// Neither app looks for what is gone in a root folder that is empty, as its disk may be missing.

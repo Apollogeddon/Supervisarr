@@ -54,7 +54,7 @@ tasks:
     cmds:
       - '{{.GOTESTSUM}} --junitfile junit-report.xml -- -timeout=20m -coverprofile=coverage.out -covermode=atomic ./...'
   test:integration:
-    desc: Run supervisarr against real Radarr and Sonarr servers (Linux on x86-64); -- -run or -skip with a pattern picks tests
+    desc: Run supervisarr against real Radarr and Sonarr servers (Linux on x86-64); -- -run or -skip with a pattern picks tests, and SUPERVISARR_APPS=oldest or latest the versions
     env:
       SUPERVISARR_INTEGRATION: "1"
     cmds:

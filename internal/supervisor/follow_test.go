@@ -46,6 +46,7 @@ func TestFollowsAShow(t *testing.T) {
 	t.Parallel()
 	h, f := aLongShow(t, obj{"monitored": false, "statistics": obj{"episodeFileCount": 2}}, followOn)
 	f.episodes[1]["monitored"] = false // the user picked its copy
+	before := f.episodes
 	h.follows(t, plex.Show, 4)
 	// Its gaps stay, even those that Sonarr had down as wanted.
 	if got, want := f.monitored(), "false [12 21 22 31 32 41 1]; show true new all; true [11 42]"; got != want {
@@ -63,7 +64,7 @@ func TestFollowsAShow(t *testing.T) {
 	if len(f.writes) > 0 {
 		t.Errorf("did it again: %v", f.writes)
 	}
-	f.titles[0]["monitored"] = true
+	f.titles[0]["monitored"], f.episodes = true, before
 	h.follows(t, plex.Show, 9)
 	if got, want := f.monitored(), "false [12 31 32 42 1]; show true new none; true [11 21 22 41]"; got != want {
 		t.Errorf("after it left: %s", got)

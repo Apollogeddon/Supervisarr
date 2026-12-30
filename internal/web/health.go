@@ -3,10 +3,12 @@ package web
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
@@ -76,6 +78,7 @@ func newTroubles(st supervisor.Status, clientDown bool) []trouble {
 	if t := refusals(h.Refused); t != nil {
 		out = append(out, *t)
 	}
+	out = append(out, versionTroubles(h.Versions)...)
 	return append(out, appErrors(h.Messages, clientDown)...)
 }
 
@@ -381,5 +384,40 @@ func newRows(st supervisor.Status, now time.Time) ([]trouble, []indicator, []che
 	if len(versions) > 0 {
 		checks = append(checks, check{markUnknown, "Versions: " + strings.Join(versions, ", ")})
 	}
-	return append(broken, newTroubles(st, at >= 0)...), services, checks
+	return append(broken, newTroubles(st, at >= 0)...), services, append(checks, limits(st.Health.Versions)...)
+}
+
+// versionTroubles has a row for each app whose version isn't one that supervisarr is tested with.
+func versionTroubles(in []supervisor.Version) (out []trouble) {
+	for _, v := range in {
+		app := majorOf(v)
+		switch v.Known {
+		case arr.TooOld:
+			out = append(out, trouble{
+				Key: "version " + v.App, Says: app + " is too old for supervisarr",
+				Stops: fmt.Sprintf("Some things may not work. Update it to %s %d or later.", v.App, arr.First(v.App)), Details: []string{"It has " + v.Version + "."},
+			})
+		case arr.TooNew:
+			out = append(out, trouble{
+				Key: "version " + v.App, Says: app + " is newer than supervisarr knows",
+				Stops: "Some things may not work. Look for an update of supervisarr.", Details: []string{"It has " + v.Version + "."},
+			})
+		}
+	}
+	return out
+}
+
+func majorOf(v supervisor.Version) string {
+	major, _, _ := strings.Cut(v.Version, ".")
+	return v.App + " " + major
+}
+
+// limits is what an app's version can't do, which is no problem.
+func limits(in []supervisor.Version) (out []check) {
+	for _, v := range in {
+		if v.Known == arr.Limited {
+			out = append(out, check{markUnknown, majorOf(v) + " can't take packs of several seasons. Sonarr 5 can"})
+		}
+	}
+	return out
 }

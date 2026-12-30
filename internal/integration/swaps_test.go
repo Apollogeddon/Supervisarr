@@ -305,7 +305,27 @@ func swaps(t *testing.T, streams string) {
 		client(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x30, 0x32)
 		quiet(r.sonarr)
 	})
+	// What there is of the show from here on depends on whether Sonarr knows what is in a pack of several seasons.
+	limited := arr.Knows("Sonarr", pair(t)[1].version()) == arr.Limited
+	fourth, torrents := "40", 1
+	after1, after2 := []int{0x30, 0x40, 0x51, 0x52, 0x53, 0x55, 0x56}, []int{0x30, 0x33, 0x40, 0x52, 0x53, 0x55, 0x56, 0x61}
+	if limited {
+		fourth, torrents = "24", 7
+		after1, after2 = []int{0x24, 0x30, 0x51, 0x52, 0x53, 0x55, 0x56}, []int{0x24, 0x30, 0x33, 0x51, 0x52, 0x53, 0x55, 0x56}
+	}
+	t.Run("turns down a pack that Sonarr would only take a season of", func(t *testing.T) {
+		if !limited {
+			t.Skip("this Sonarr takes all of it")
+		}
+		forget()
+		pack(0x40, 1, 6, "WEB-DL", 0.5)
+		o := offered(t, s, "series", 3, supervisor.ScopeShow, 0)
+		if len(o.Choices) > 0 || len(o.TurnedDown) != 1 || !strings.Contains(fmt.Sprint(o.TurnedDown[0].Against), "Multi-season") {
+			t.Errorf("offers %+v, and turns down %+v", o.Choices, o.TurnedDown)
+		}
+	})
 	t.Run("six packs to one, with a restart", func(t *testing.T) {
+		needsSeriesPacks(t)
 		forget()
 		pack(0x40, 1, 6, "WEB-DL", 0.5)
 		pick("series", 3, supervisor.ScopeShow, 0, 0x40)
@@ -332,21 +352,22 @@ func swaps(t *testing.T, streams string) {
 		if len(o.Choices) != 1 || !o.Choices[0].Each() || len(o.About) != 12 {
 			t.Errorf("offered %+v", o)
 		}
-		if torrents, goes := o.Old(o.Choices[0]); torrents != 1 || !goes {
-			t.Errorf("replaces %d torrents, which go: %v", torrents, goes)
+		if n, goes := o.Old(o.Choices[0]); n != torrents || !goes {
+			t.Errorf("replaces %d torrents, which go: %v", n, goes)
 		}
 		step(r.sonarr, "all of them", over("series", 3))
-		if got := at.seasons(); got != "51 52 53 40 55 56" {
+		if got := at.seasons(); got != "51 52 53 "+fourth+" 55 56" {
 			t.Errorf("the seasons are from %s", got)
 		}
 		st := swapOf("series", 3)
 		if st == nil || st.Rows[6].State != "kept" || st.Rows[8].State != "moved" {
 			t.Errorf("state %+v", st)
 		}
-		client(0x30, 0x40, 0x51, 0x52, 0x53, 0x55, 0x56)
+		client(after1...)
 		quiet(r.sonarr)
 	})
 	t.Run("stops a swap", func(t *testing.T) {
+		needsSeriesPacks(t)
 		forget()
 		pack(0x61, 1, 1, "BluRay", 1)
 		pack(0x62, 2, 6, "BluRay", 0.5)
@@ -398,9 +419,10 @@ func swaps(t *testing.T, streams string) {
 			t.Fatal(err)
 		}
 		settled(r.radarr)
-		client(0x30, 0x33, 0x40, 0x52, 0x53, 0x55, 0x56, 0x61)
+		client(after2...)
 	})
 	t.Run("a show that leaves with some of it moved", func(t *testing.T) {
+		needsSeriesPacks(t)
 		forget()
 		pack(0x64, 1, 6, "WEB-DL", 0.5)
 		pick("series", 3, supervisor.ScopeShow, 0, 0x64)
@@ -426,6 +448,7 @@ func swaps(t *testing.T, streams string) {
 		client(0x30, 0x33, 0x40, 0x52, 0x53, 0x55, 0x56, 0x61, 0x64)
 	})
 	t.Run("a show that leaves with an old pack still to go", func(t *testing.T) {
+		needsSeriesPacks(t)
 		forget()
 		r.fakes.forget() // or Sonarr takes them for the new show's
 		// Sonarr takes a while to forget all of it, and would do so to the new one.

@@ -18,6 +18,7 @@ func TestRecallsPacksInRealSonarr(t *testing.T) {
 	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
 		t.Skip("set SUPERVISARR_INTEGRATION to run")
 	}
+	needsSeriesPacks(t)
 	video, err := os.ReadFile("testdata/episode.mkv")
 	if err != nil {
 		t.Fatal(err)
