@@ -26,7 +26,7 @@ func onPage(p titlesPage) string {
 		line(s.Name, titles)
 	}
 	if p.Rest != nil {
-		out = append(out, fmt.Sprintf("%d more at %s", p.Rest.Titles, p.Rest.All))
+		out = append(out, fmt.Sprintf("%d in all at %s", p.Rest.Titles, p.Rest.All))
 	}
 	if p.Heading != "" {
 		var titles []string
@@ -74,17 +74,17 @@ func TestTitlesShelves(t *testing.T) {
 	now := time.Now()
 	f := aLibrary(now)
 	f.status.Titles[1].Arrived = now.Add(-time.Hour) // it was watched long before that
-	const shelves = "Needs you: some.file|Tidewater / Up next: Harbour Lights|The Lightship|Half Way / On its way: Night Porter / Finished: Seen It|All Seen / 5 more at /titles?view=library"
+	const shelves = "Needs you: some.file|Tidewater / Up next: Harbour Lights|The Lightship|Half Way / On its way: Night Porter / Finished: Seen It|All Seen / 13 in all at /titles?view=library"
 	for query, want := range map[string]string{
 		"":         shelves,
 		"find=%zz": shelves, "view=nonsense&sort=x": shelves,
 		"library=Films":               "Library: The Brook|Home Film|A Winter", // nothing else is going on there
-		"library=Streamed+films":      "Up next: The Lightship / On its way: Night Porter / Finished: Seen It / 1 more at /titles?library=Streamed+films&view=library",
-		"view=library":                "Library: The Brook|Given Up|Home Film|Marble Arch|A Winter",
+		"library=Streamed+films":      "Up next: The Lightship / On its way: Night Porter / Finished: Seen It / 4 in all at /titles?library=Streamed+films&view=library",
+		"view=library":                "Library: All Seen|The Brook|Given Up|Half Way|Harbour Lights|Home Film|The Lightship|Marble Arch|Night Porter|Seen It|some.file|Tidewater|A Winter",
 		"view=next":                   "Up next: Half Way|Harbour Lights|The Lightship",
-		"view=library&sort=genre":     "Library: [Comedy] The Brook|[Drama] A Winter|[No genre] Given Up|Home Film|Marble Arch",
-		"view=library&sort=score":     "Library: A Winter 7.5|The Brook 6.0|Given Up|Home Film|Marble Arch",
-		"view=library&sort=size":      "Library: The Brook|A Winter|Given Up|Home Film|Marble Arch",
+		"view=library&sort=genre":     "Library: [Comedy] The Brook|[Drama] Harbour Lights|A Winter|[Mystery] The Lightship|[No genre] All Seen|Given Up|Half Way|Home Film|Marble Arch|Night Porter|Seen It|some.file|Tidewater",
+		"view=library&sort=score":     "Library: Harbour Lights 8.0|A Winter 7.5|Seen It 7.0|The Lightship 6.5|The Brook 6.0|All Seen|Given Up|Half Way|Home Film|Marble Arch|Night Porter|some.file|Tidewater",
+		"view=library&sort=size":      "Library: Tidewater|The Brook|A Winter|All Seen|Given Up|Half Way|Harbour Lights|Home Film|The Lightship|Marble Arch|Night Porter|Seen It|some.file",
 		"sort=added&find=er":          "Results: A Winter|Night Porter|Tidewater",
 		"find=+LIGHT+":                "Results: Harbour Lights|The Lightship",
 		"find=light&library=Films":    "Results: ",
@@ -177,7 +177,7 @@ func TestTitlesInParts(t *testing.T) {
 		"page=3":              {len(many), ""}, "page=99": {len(many), ""}, "page=-1": {gridTitles, "/titles?page=2&view=library"},
 	} {
 		if p := newTitlesPage(supervisor.Status{}, many, nil, notices{}, readFilter(query), time.Now()); len(p.Grid) != want.titles || p.Count != len(many) || p.More != want.more {
-			t.Errorf("%q: %d of %d, more at %q", query, len(p.Grid), p.Count, p.More)
+			t.Errorf("%q: %d of %d, in all at %q", query, len(p.Grid), p.Count, p.More)
 		}
 	}
 	for i := range many {

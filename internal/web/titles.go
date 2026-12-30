@@ -28,7 +28,7 @@ const needsFix = supervisor.Stuck
 // hasWarning is the filter for titles with a warning on their card.
 const hasWarning supervisor.State = "warning"
 
-// The shelves of the page, in order. A title is on the first one that fits, and the last has the rest.
+// The shelves of the page, in order. A title is on the first one that fits, and the last has every title.
 const (
 	onNeeds    = "needs"
 	onNext     = "next"
@@ -206,6 +206,7 @@ func newTitlesPage(st supervisor.Status, kept []supervisor.KeptTitle, seen map[i
 			byShelf[l.Shelf] = append(byShelf[l.Shelf], l)
 		}
 	}
+	byShelf[onRest] = on
 	name := "Results"
 	if !f.narrows() {
 		for _, s := range shelfNames {

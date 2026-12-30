@@ -196,7 +196,7 @@
 {{end}}</ul>
 </section>
 {{end}}
-{{with .Rest}}<a class="card rest" href="{{.All}}">{{icon "library"}}<b>{{.Name}}</b> <span class="count">{{.Titles}}<span class="sr-only"> more titles, with nothing to do</span></span>{{icon "arrow-right"}}</a>{{end}}
+{{with .Rest}}<a class="card rest" href="{{.All}}">{{icon "library"}}<b>{{.Name}}</b> <span class="count">{{.Titles}}<span class="sr-only"> titles</span></span>{{icon "arrow-right"}}</a>{{end}}
 {{if .Heading}}<section>
 <header class="section-top"><h2>{{.Heading}} <span class="count">{{.Count}}</span></h2>
 {{if .Grid}}<details class="menu sort" data-key="sort"><summary class="btn btn-secondary">{{range .Sorts}}{{if .On}}<span class="sr-only">Sorted by </span>{{.Name}}{{end}}{{end}}</summary>
