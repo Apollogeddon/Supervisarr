@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,5 +43,19 @@ func TestQualityPage(t *testing.T) {
 	}
 	if res, _, _ := send(t, &fakeSource{}, get("/quality")); res.Code != http.StatusNotFound {
 		t.Errorf("when it's off: status %d", res.Code)
+	}
+}
+
+func TestTiersSayHowLargeAFileMayBe(t *testing.T) {
+	web := []string{"WEBRip-1080p", "WEBDL-1080p"}
+	if got := tiers(web, nil); !slices.Equal(got, []tier{{"1080p web copy", ""}}) {
+		t.Errorf("no limits: %+v", got)
+	}
+	// They go by one name, so the higher limit is the one to tell.
+	if got := tiers(web, map[string]config.Size{"webdl-1080p": {Max: 100}, "WEBRip-1080p": {Max: 200}}); !slices.Equal(got, []tier{{"1080p web copy", "up to 13 GB an hour"}}) {
+		t.Errorf("two limits: %+v", got)
+	}
+	if got := tiers(web, map[string]config.Size{"WEBDL-1080p": {Max: 100}}); !slices.Equal(got, []tier{{"1080p web copy", "any size"}}) {
+		t.Errorf("one without: %+v", got)
 	}
 }

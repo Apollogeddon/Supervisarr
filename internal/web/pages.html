@@ -233,10 +233,10 @@
 <h3><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
 {{with .Part}}<p class="quiet">{{.}}</p>{{end}}
 <div class="versus"><dl><dt>Your copy</dt><dd>{{with .Had}}<b>{{.Sharp}}</b> <span>{{.Source}}</span> <small>{{.Size}}</small>{{end}}</dd></dl>{{icon "arrow-right"}}<dl class="new"><dt>New copy</dt><dd><b>{{.New.Sharp}}{{template "beats" .Sharper}}</b> <span>{{.New.Source}}{{template "beats" .Source}}</span> <small><span>{{.New.Size}}</span>{{with .More}} <span>({{.}})</span>{{end}}</small></dd></dl></div>
-{{if .Rules}}<p class="rules">{{icon "arrow-up"}}Better version</p>{{end}}
+{{if .Gain}}<p class="rules{{if .Fewer}} fewer{{end}}">{{icon (or (and .Fewer "arrow-down") "arrow-up")}}{{.Gain}}</p>{{end}}
 {{with .Marks}}<p class="marks">{{range .}}<span class="{{.How}}">{{icon .Icon}}{{.Name}}</span>{{end}}</p>{{end}}
+<p class="release quiet">{{.Release}}</p>
 {{if .Swapping}}<p class="status tone-wait">Swapping</p>{{else}}<p class="title-actions needs-script"><button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-from="/swap/{{.Kind}}/{{.ID}}" data-whole="{{.Season}}" data-title="Swap {{.Title}}?">{{icon "repeat-2"}}Swap it<span class="sr-only"> {{.Title}}{{with .Part}}, {{.}}{{end}}</span></button></p>{{end}}
-<details data-key="copy {{.Kind}} {{.ID}} {{.Season}}"><summary>Details<span class="sr-only"> of the copy for {{.Title}}{{with .Part}}, {{.}}{{end}}</span></summary>{{with .Points}}<p>{{.}}</p>{{end}}<p class="release">{{.Release}}</p></details>
 </div>
 </li>
 {{end}}</ul>
@@ -261,11 +261,10 @@
 {{end}}</ul></div>{{end}}</div>
 </section>{{end}}
 {{if .Profiles}}<section>
-<header class="section-top told"><h2>Which copies</h2><p class="quiet">The best is at the top. Points decide between those on one line.</p></header>
+<header class="section-top told"><h2>Which copies</h2><p class="quiet">The best is at the top. Points decide within a group.</p></header>
 <div class="profiles">{{range .Profiles}}<div class="card"><h3>{{.Name}} <span class="quiet">{{.App}}</span></h3>
-<ol>{{range .Tiers}}<li>{{range .}}<span class="tag">{{.}}</span> {{end}}</li>{{end}}</ol>
-{{if .Leave}}<p class="quiet">Not fetched, but kept if you have it: {{range $i, $q := .Leave}}{{if $i}}, {{end}}{{$q}}{{end}}</p>{{end}}
-{{if .Sizes}}<details data-key="sizes {{.App}} {{.Name}}"><summary>Sizes<span class="sr-only"> of {{.Name}} in {{.App}}</span></summary><dl class="settings">{{range .Sizes}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl></details>{{end}}</div>
+<ol>{{range .Tiers}}<li>{{range .}}<p><span class="tag">{{.Name}}</span>{{with .Size}} <small>{{.}}</small>{{end}}</p>{{end}}</li>{{end}}</ol>
+{{if .Leave}}<p class="quiet">Not fetched, but kept if you have it: {{range $i, $q := .Leave}}{{if $i}}, {{end}}{{$q}}{{end}}</p>{{end}}</div>
 {{end}}</div>
 </section>{{end}}
 {{if .Facts}}<section>

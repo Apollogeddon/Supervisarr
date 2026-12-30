@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -45,10 +46,12 @@ type scored struct {
 
 type profileCard struct {
 	Name, App string
-	Tiers     [][]string // the best first
+	Tiers     [][]tier // the best first
 	Leave     []string
-	Sizes     []fact
 }
+
+// tier is a quality, and the largest file taken of it.
+type tier struct{ Name, Size string }
 
 type fact struct{ Name, Value string }
 
@@ -157,32 +160,43 @@ func profileCards(app string, q config.AppQuality) (out []profileCard) {
 			return out
 		}
 		for _, one := range slices.Backward(p.Better) {
-			card.Tiers = append(card.Tiers, names([]string{one}))
+			card.Tiers = append(card.Tiers, tiers([]string{one}, q.Sizes))
 		}
 		if len(p.Equal) > 0 {
-			card.Tiers = append(card.Tiers, names(p.Equal))
+			card.Tiers = append(card.Tiers, tiers(p.Equal, q.Sizes))
 		}
 		card.Leave = names(p.Leave)
-		for _, one := range slices.Concat(slices.Collect(reversed(p.Better)), p.Equal) {
-			for name, size := range q.Sizes {
-				if strings.EqualFold(name, one) && size.Max > 0 {
-					card.Sizes = append(card.Sizes, fact{sentence(qualityName(one)), "up to " + sizeOf(int64(size.Max*60)<<20) + " an hour"})
-				}
-			}
-		}
 		out = append(out, card)
 	}
 	return out
 }
 
-func reversed(values []string) func(func(string) bool) {
-	return func(yield func(string) bool) {
-		for _, v := range slices.Backward(values) {
-			if !yield(v) {
-				return
+// tiers names the qualities, each once with the highest limit of those that go by its name. Without any limits
+// there is nothing to say about size.
+func tiers(qualities []string, sizes map[string]config.Size) (out []tier) {
+	most := map[string]float64{}
+	for _, one := range qualities {
+		name, limit := sentence(qualityName(one)), math.Inf(1)
+		for of, size := range sizes {
+			if strings.EqualFold(of, one) && size.Max > 0 {
+				limit = float64(size.Max)
 			}
 		}
+		if _, ok := most[name]; !ok {
+			out = append(out, tier{Name: name})
+		}
+		most[name] = max(most[name], limit)
 	}
+	for i := range out {
+		switch limit := most[out[i].Name]; {
+		case len(sizes) == 0:
+		case math.IsInf(limit, 1):
+			out[i].Size = "any size"
+		default:
+			out[i].Size = "up to " + sizeOf(int64(limit*60)<<20) + " an hour"
+		}
+	}
+	return out
 }
 
 func facts(q config.Quality) (out []fact) {
