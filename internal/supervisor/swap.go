@@ -219,8 +219,19 @@ func plain(name string) string {
 }
 
 // had returns the episodes that had a file which the user has since deleted, if it's gone, and those that weren't
-// wanted when the show became a stream.
+// wanted when the show became a stream. Those that the user watched count as well, as they aren't wanted either.
 func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) {
+	out, err := s.hadFiles(ctx, series)
+	if err != nil {
+		return nil, err
+	}
+	seen, err := s.seen(ctx, series)
+	maps.Copy(out, seen)
+	return out, err
+}
+
+// hadFiles is had without what was only watched.
+func (s *Supervisor) hadFiles(ctx context.Context, series int) (map[int]bool, error) {
 	last, err := s.sonarr.EpisodesThatHadFiles(ctx, series, time.Time{})
 	if err != nil {
 		return nil, err
@@ -228,7 +239,7 @@ func (s *Supervisor) had(ctx context.Context, series int) (map[int]bool, error) 
 	return s.hadOf(ctx, series, last)
 }
 
-// hadAndAsked is had and askedFor in one, as both go by the show's whole history.
+// hadAndAsked is hadFiles and askedFor in one, as both go by the show's whole history.
 func (s *Supervisor) hadAndAsked(ctx context.Context, series int) (map[int]bool, map[int]time.Time, error) {
 	last, err := s.sonarr.EpisodesThatHadFiles(ctx, series, time.Time{})
 	if err != nil {
@@ -242,7 +253,7 @@ func (s *Supervisor) hadAndAsked(ctx context.Context, series int) (map[int]bool,
 	return had, stillAsked(asks, last), err
 }
 
-// hadOf is had by when each episode last had a file.
+// hadOf is hadFiles by when each episode last had a file.
 func (s *Supervisor) hadOf(ctx context.Context, series int, all map[int]time.Time) (map[int]bool, error) {
 	since, err := s.store.WantedAgain(ctx, s.key(ctx, kindShow, series))
 	if err != nil {

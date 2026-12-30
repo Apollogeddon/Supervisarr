@@ -111,6 +111,11 @@ func (f *fakeSource) StartFrom(_ context.Context, kind string, id, episode int) 
 	return f.refuse
 }
 
+func (f *fakeSource) MarkWatched(_ context.Context, kind string, id int, part supervisor.Stretch, watched bool) error {
+	f.calls = append(f.calls, fmt.Sprintf("watched %s %d %+v %t", kind, id, part, watched))
+	return f.refuse
+}
+
 func (f *fakeSource) GetAll(_ context.Context, kind string, id, season int) error {
 	f.calls = append(f.calls, fmt.Sprintf("all %s %d %d", kind, id, season))
 	return f.refuse

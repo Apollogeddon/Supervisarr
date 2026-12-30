@@ -98,6 +98,7 @@ type Source interface {
 	StartFrom(ctx context.Context, kind string, id, episode int) error
 	GetAll(ctx context.Context, kind string, id, season int) error
 	GetAgain(ctx context.Context, kind string, id int) error
+	MarkWatched(ctx context.Context, kind string, id int, part supervisor.Stretch, watched bool) error
 	Poster(ctx context.Context, kind string, id int) ([]byte, error)
 	Details(ctx context.Context, kind string, id int) (supervisor.Details, error)
 	Kept(ctx context.Context, kind string, id int) (supervisor.Details, error)
@@ -179,6 +180,8 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /keep/on", h.guard.protect(h.act(whole(source.Keep), "kept")))
 	mux.HandleFunc("POST /keep/off", h.guard.protect(h.act(whole(source.KeepOff), "stream")))
 	mux.HandleFunc("POST /start", h.guard.protect(h.act(oneOf(source.StartFrom), "start")))
+	mux.HandleFunc("POST /watched", h.guard.protect(h.act(marks(source.MarkWatched, true), "watched")))
+	mux.HandleFunc("POST /unwatched", h.guard.protect(h.act(marks(source.MarkWatched, false), "unwatched")))
 	mux.HandleFunc("POST /seasons", h.guard.protect(h.act(chosenSeasons(source.SetWants), "seasons")))
 	mux.HandleFunc("POST /unfollow", h.guard.protect(h.act(whole(source.StopFollowing), "unfollow")))
 	mux.HandleFunc("POST /remove", h.guard.protect(h.act(whole(source.Remove), "erase")))
@@ -273,6 +276,30 @@ func chosenSeasons(do func(ctx context.Context, id int, seasons []int, fresh boo
 			seasons = append(seasons, n)
 		}
 		return do(r.Context(), id, seasons, r.PostFormValue("new") != "")
+	}
+}
+
+// marks is an action for the part of a title that was picked, or one episode.
+func marks(do func(context.Context, string, int, supervisor.Stretch, bool) error, watched bool) action {
+	return func(r *http.Request, kind string, id, episode int) error {
+		var part supervisor.Stretch
+		switch r.PostFormValue("part") {
+		case "all":
+		case "season":
+			n, err := strconv.Atoi(r.PostFormValue("season"))
+			if err != nil || n <= 0 {
+				return supervisor.ErrNoSeason
+			}
+			part.Season = n
+		case "along":
+			part.Along = true
+			fallthrough
+		default:
+			if part.Episode = episode; episode <= 0 {
+				return supervisor.ErrUnknownTitle
+			}
+		}
+		return do(r.Context(), kind, id, part, watched)
 	}
 }
 
@@ -493,6 +520,10 @@ func doneNotice(done string) string {
 		return "Looking for another copy. The download stays until there is one."
 	case "seasons":
 		return "Saved. Sonarr now gets the seasons you picked."
+	case "watched":
+		return "Marked as watched. Plex hears of it in the next check."
+	case "unwatched":
+		return "Marked as unwatched. Plex hears of it in the next check."
 	case "unfollow":
 		return "Stopped following it. What you have stays. To follow it again, take it off your watchlist, and put it back after the next check."
 	case "erase":

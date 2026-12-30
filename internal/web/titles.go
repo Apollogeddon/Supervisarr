@@ -435,7 +435,8 @@ func placeOf(t supervisor.TitleStatus, seen, now time.Time) placed {
 	switch {
 	case t.Keeping:
 		return marked(onWay, "heart", keepingPill.Text, keepingPill.Tone)
-	case film && t.State == supervisor.Ready && seen.After(t.Arrived), next == nil && t.Watched != nil && t.Count(supervisor.Ready) > 0:
+	case film && t.State == supervisor.Ready && seen.After(t.Arrived), next == nil && t.Watched != nil && t.Count(supervisor.Ready) > 0,
+		finished(t) && t.Has(supervisor.Ready):
 		return placed{onFinished, "Watched", "tone-ok", nil}
 	case film && t.State == supervisor.Ready:
 		return placed{onNext, "Ready", "tone-ok", nil}
@@ -455,6 +456,8 @@ func placeOf(t supervisor.TitleStatus, seen, now time.Time) placed {
 			tone = "tone-warn"
 		}
 		return marked(onWay, s.Icon, says, tone)
+	case finished(t) && (film || t.Upcoming == nil):
+		return marked(onRest, "eye", "Watched", "tone-ok")
 	case t.State == supervisor.Deleted:
 		return marked(onRest, "trash-2", "Deleted", "tone-wait")
 	case t.State == supervisor.Unaired:

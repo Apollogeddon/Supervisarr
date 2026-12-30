@@ -407,15 +407,19 @@
 {{if .Seasons}}<section>
 <header class="section-top"><h2>Episodes</h2><span class="quiet needs-script">Press an episode for details</span></header>
 <div class="episodes{{if .Rest}} more-to-get{{end}}">
-{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get all</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Open}}<button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}"{{if .Open.Starts}} data-starts{{end}}{{if .Open.Swaps}} data-swaps{{end}}{{if .Open.Picks}} data-picks{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol>{{with .Speaks}}<p class="quiet">{{.}}</p>{{end}}</div>
+{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get all</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Open}}<button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}"{{if .Open.Starts}} data-starts{{end}}{{if .Open.Swaps}} data-swaps{{end}}{{if .Open.Picks}} data-picks{{end}}{{with .Open.Marks}} data-{{.}}{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol>{{with .Speaks}}<p class="quiet">{{.}}</p>{{end}}</div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
 <dialog class="modal" id="episode" aria-labelledby="episode-title" data-from="/episode/{{.ID}}"><div class="modal-body">
 {{template "episode-head"}}
-{{if .Starts}}<form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
+{{if .Starts}}<form method="post" action="/start" data-for="starts"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
 <button class="btn btn-primary">{{icon "play"}}Start</button><p class="quiet">Gets this episode and the next few, then more as you watch.</p></form>{{end}}
 {{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-for="swaps" data-episode="">{{icon "repeat-2"}}Swap it</button>{{end}}
 {{if .CanPick}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-from="/pick/{{.Kind}}/{{.ID}}" data-title="Pick a copy of {{.Title}}?" data-for="picks" data-episode="">{{icon "list-checks"}}Pick it</button>{{end}}
+{{if .Marks}}<form method="post" action="/watched" data-for="watch"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
+<button class="btn btn-secondary">{{icon "eye"}}Watched</button><label class="tick"><input type="checkbox" name="part" value="along"><span>And everything before it</span></label></form>
+<form method="post" action="/unwatched" data-for="unwatch"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
+<button class="btn btn-secondary">{{icon "eye"}}Unwatch</button><label class="tick"><input type="checkbox" name="part" value="along"><span>And everything after it</span></label></form>{{end}}
 </div></dialog>
 {{if .Rest}}<dialog class="modal" id="get-season" aria-labelledby="get-season-title"><div class="modal-body">
 <header><h2 id="get-season-title">Get all of <span class="asks">this season</span>?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
@@ -463,6 +467,17 @@
 {{template "space" .Space}}
 <button class="btn btn-primary">Keep it</button></form></div></dialog>
 {{else if eq .Do "missing"}}<form method="post" action="/again"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn {{.Colour}}"{{with asks "missing" .Title (not .Seasons)}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "search"}}{{.Missing}}</button></form>
+{{else if eq .Do "watched"}}{{if .Marks}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="watched">{{icon "eye"}}{{if .Finished}}Unwatch{{else}}Watched{{end}}</button>
+<dialog class="modal" id="watched" aria-labelledby="watched-title"><div class="modal-body">{{with asks .Says .Title false}}
+<header><h2 id="watched-title">{{.Asks}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<p>{{.Tells}}</p>{{end}}
+<form method="post" action="{{if .Finished}}/unwatched{{else}}/watched{{end}}"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+<ul class="scope"><li><label><input type="radio" name="part" value="all"{{if not .MarkAt}} checked{{end}}><span>All of it<small>{{.Marked}}</small></span></label></li>
+<li><label for="watched-season"><input type="radio" id="watched-season" name="part" value="season"><span>One season</span></label><select name="season" aria-label="Season">{{range .MarksIn}}<option value="{{.}}">Season {{.}}</option>{{end}}</select></li>
+<li><label for="watched-along"><input type="radio" id="watched-along" name="part" value="along"{{if .MarkAt}} checked{{end}}><span>{{if .Finished}}From an episode on{{else}}Up to an episode{{end}}</span></label><select name="episode" aria-label="Episode">{{range .Marks}}<option value="{{.ID}}"{{if eq .ID $.MarkAt}} selected{{end}}>{{.Name}}</option>{{end}}</select></li></ul>
+<div class="end"><button class="btn btn-primary">{{if .Finished}}Unwatch{{else}}Watched{{end}}</button></div></form>
+</div></dialog>
+{{else}}<form method="post" action="{{if .Finished}}/unwatched{{else}}/watched{{end}}"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary" name="part" value="all"{{with asks .Says .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}{{if .Finished}}Unwatch{{else}}Watched{{end}}</button></form>{{end}}
 {{else if eq .Do "seasons"}}{{with .Wants}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="seasons">{{icon "list-checks"}}Seasons</button>
 <dialog class="modal" id="seasons" aria-labelledby="seasons-title"><div class="modal-body">
 <header><h2 id="seasons-title">Choose seasons of {{$.Title}}?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>

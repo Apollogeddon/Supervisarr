@@ -29,7 +29,7 @@ func (s *Supervisor) upTo(ctx context.Context, series int) (store.Place, error) 
 
 // followProgress notes the latest episode that the user watched of each show. The latest rather than
 // the furthest, so that watching a show again starts it over.
-func (s *Supervisor) followProgress(ctx context.Context, lib *library) error {
+func (s *Supervisor) followProgress(ctx context.Context, lib *library, held []plex.Held) error {
 	shows := slices.DeleteFunc(slices.Clone(lib.series), func(sh arr.Series) bool { return !managed(sh.Tags, lib.forTV.Tag) })
 	if s.cfg.Plex.URL == "" || s.ahead() == 0 || len(shows) == 0 {
 		return nil
@@ -54,9 +54,11 @@ func (s *Supervisor) followProgress(ctx context.Context, lib *library) error {
 			s.viewsUntil = v.At.Add(time.Second)
 		}
 	}
-	names, err := s.showsInPlex(ctx, server)
-	if err != nil {
-		return err
+	names := map[string]int{} // the TVDB ID of each show on the server, by its key there
+	for _, h := range held {
+		if _, tvdb := h.IDs(); tvdb != 0 {
+			names[h.RatingKey] = tvdb
+		}
 	}
 	latest := map[int]plex.Watched{}
 	for _, v := range s.views {
@@ -90,30 +92,6 @@ type viewKey struct{ key, title string }
 // later compares two episodes that were watched. Those marked as watched together have the same time.
 func later(a, b plex.Watched) bool {
 	return cmp.Or(a.At.Compare(b.At), cmp.Compare(a.Season, b.Season), cmp.Compare(a.Number, b.Number)) > 0
-}
-
-// showsInPlex returns the TVDB ID of each show on the server, by its key there.
-func (s *Supervisor) showsInPlex(ctx context.Context, server *plex.Client) (map[string]int, error) {
-	libraries, err := server.Libraries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]int{}
-	for _, l := range libraries {
-		if l.Type != plex.Show {
-			continue
-		}
-		held, err := server.Contents(ctx, l)
-		if err != nil {
-			return nil, err
-		}
-		for _, h := range held {
-			if _, tvdb := h.IDs(); tvdb != 0 {
-				out[h.RatingKey] = tvdb
-			}
-		}
-	}
-	return out, nil
 }
 
 // StartFrom has a show fetched from an episode on, whatever was watched or deleted before.
@@ -221,7 +199,11 @@ func (s *Supervisor) startAt(ctx context.Context, series int, e arr.Episode, now
 
 // startAtDeleted goes back to the first episode that the user deleted, as they want it again.
 func (s *Supervisor) startAtDeleted(ctx context.Context, series int) error {
-	had, err := s.had(ctx, series)
+	had, err := s.hadFiles(ctx, series)
+	if err != nil {
+		return err
+	}
+	seen, err := s.seen(ctx, series)
 	if err != nil {
 		return err
 	}
@@ -231,7 +213,7 @@ func (s *Supervisor) startAtDeleted(ctx context.Context, series int) error {
 	}
 	var first *arr.Episode
 	for _, e := range episodes {
-		if e.Season > 0 && !e.HasFile && had[e.ID] && (first == nil || cmp.Or(cmp.Compare(e.Season, first.Season), cmp.Compare(e.Number, first.Number)) < 0) {
+		if e.Season > 0 && !e.HasFile && had[e.ID] && !seen[e.ID] && (first == nil || cmp.Or(cmp.Compare(e.Season, first.Season), cmp.Compare(e.Number, first.Number)) < 0) {
 			first = &e
 		}
 	}

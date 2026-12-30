@@ -349,6 +349,12 @@ func newAsk(what, title string, streams bool) ask {
 		return ask{"Restore " + title + "?", "Gets back what you deleted."}
 	case "keep-on":
 		return ask{"Keep " + title + "?", "Your copy stays. Nothing is deleted."}
+	case "watched":
+		return ask{"Mark " + title + " as watched?", "It won't be fetched again. Nothing is deleted, and Plex is told too."}
+	case "watched-kept":
+		return ask{"Mark " + title + " as watched?", "Nothing is deleted, and Plex is told too."}
+	case "unwatched":
+		return ask{"Mark " + title + " as unwatched?", "What you deleted stays deleted, and Plex is told too."}
 	case "unfollow":
 		what := "new episodes"
 		if streams {

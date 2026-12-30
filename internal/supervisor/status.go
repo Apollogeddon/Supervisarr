@@ -62,6 +62,7 @@ type Episode struct {
 	Title  string
 	State  State
 	Aired  *time.Time
+	Seen   bool // watched, or marked as watched
 }
 
 // TitleStatus is a managed title.
@@ -87,6 +88,7 @@ type TitleStatus struct {
 	Arrived time.Time
 	// Watched is the latest episode that the user watched, or nil.
 	Watched  *store.Place
+	Seen     bool        // whether a film was watched, or marked as watched
 	From     store.Place // where the user is up to, watched or picked
 	CanStart bool        // whether the user can pick which episode to start from
 	Library  string      // the one that it's in, or ""
@@ -451,11 +453,16 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, movies []ar
 		ctx := s.forTitle(ctx, kindFilm, m.Details)
 		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, KeepsIn: s.keepsIn(kindFilm, m.Details), About: m.Details, OnDisk: m.Size}
 		t.Library = s.libraryOf(kindFilm, m.Details, m.Path, s.cfg.Libraries.Temporary)
+		if t.Seen, err = s.filmSeen(ctx, m); err != nil {
+			return out, err
+		}
 		switch {
 		case m.HasFile:
 			t.State, t.Quality, t.Arrived = Ready, m.File.Quality.Quality.Name, m.File.Added
 		case queued.Has(m.ID):
 			t.State, t.Download = Coming, queued[m.ID]
+		case t.Seen:
+			t.State = Deleted
 		case !m.IsAvailable:
 			t.State, t.Upcoming = Unaired, s.release(m)
 		default:
@@ -553,7 +560,11 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 		queued = maps.Clone(queued)
 		maps.DeleteFunc(queued, func(id int, d arr.Download) bool { return swapping[strings.ToLower(d.Hash)] && !mine[id] })
 	}
-	p := s.plan(episodes, had, asked, from)
+	seen, err := s.seen(ctx, sh.ID)
+	if err != nil {
+		return t, err
+	}
+	p := s.plan(episodes, had, asked, seen, from)
 	t.CanStart, t.From = s.ahead() > 0, from
 	if from.Seen {
 		t.Watched = &from
@@ -599,6 +610,8 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 			state = Ready
 		case e.Aired == nil || e.Aired.After(s.now()):
 			state = Unaired
+		case seen[e.ID]:
+			state = Past
 		case p.deleted[e.ID]:
 			state = Deleted // even when it's in a series pack that is on its way
 		case queued.Has(e.ID):
@@ -616,7 +629,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 			t.Seasons = append(t.Seasons, Season{Number: e.Season})
 		}
 		last := &t.Seasons[len(t.Seasons)-1]
-		last.Episodes = append(last.Episodes, Episode{e.ID, e.Number, e.Title, state, e.Aired})
+		last.Episodes = append(last.Episodes, Episode{e.ID, e.Number, e.Title, state, e.Aired, seen[e.ID] || from.Seen && from.Season == e.Season && from.Episode == e.Number})
 	}
 	if !estimated {
 		t.Download.TimeLeft = 0 // the one without an estimate may take longer

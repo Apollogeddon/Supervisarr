@@ -114,7 +114,12 @@ main.addEventListener("click", (event) => {
     if (dialog.id === "episode") about(dialog, opener.dataset);
     if (season) dialog.querySelector("[name=season]").value = season;
     if (adds) dialog.querySelector(".adds").textContent = adds;
-    for (const one of dialog.querySelectorAll("[data-for]")) [one.hidden, one.dataset.episode] = [!(one.dataset.for in opener.dataset), episode];
+    for (const one of dialog.querySelectorAll("[data-for]")) {
+      [one.hidden, one.dataset.episode] = [!(one.dataset.for in opener.dataset), episode];
+      if (!one.matches("form")) continue;
+      one.reset();
+      one.querySelector("[name=episode]").value = episode;
+    }
     if (dialog.id === "swap") {
       opener.closest("dialog")?.close();
       first ??= dialog.querySelector(".offer").cloneNode(true);
@@ -146,12 +151,11 @@ document.addEventListener("keydown", (event) => {
 });
 
 // Says what an episode is about, and what can be done with it.
-async function about(dialog, { episode, about, starts }) {
-  const start = dialog.querySelector("form"), info = () => dialog.querySelector(".episode-info");
+async function about(dialog, { episode, about }) {
+  const info = () => dialog.querySelector(".episode-info");
   dialog.dataset.episode = episode;
   dialog.querySelector(".about").textContent = about;
   info().textContent = "Loading…";
-  if (start) [start.hidden, start.querySelector("[name=episode]").value] = [starts === undefined, episode];
   let next;
   try {
     const res = await fetch(`${dialog.dataset.from}/${episode}`);

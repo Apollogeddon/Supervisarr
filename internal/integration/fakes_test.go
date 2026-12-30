@@ -35,7 +35,8 @@ const caps = `<caps><server/><limits max="100" default="100"/><searching><search
 
 // fakes stands in for Plex, an indexer and qBittorrent, on one address.
 type fakes struct {
-	url string
+	nine map[int]time.Time // when the episodes of the finished show were watched, by their IDs in Sonarr, or nil when Plex lacks it
+	url  string
 
 	mu         sync.Mutex
 	watchlist  []string
@@ -302,8 +303,36 @@ func startFakes(t *testing.T) *fakes {
 				return nil
 			})
 		}
+		if f.nine != nil {
+			items = append(items, map[string]any{
+				"ratingKey": "nine", "Guid": []any{map[string]string{"id": fmt.Sprintf("tvdb://%d", finishedShow)}}, "leafCount": 9, "viewedLeafCount": len(f.nine), "lastViewedAt": time.Now().Unix(),
+			})
+		}
 		write(w, map[string]any{"MediaContainer": map[string]any{"totalSize": len(items), "Metadata": items}})
 	})
+	mux.HandleFunc("GET /library/metadata/nine/allLeaves", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		items := []any{}
+		for i := range 9 {
+			e := map[string]any{"ratingKey": strconv.Itoa(11 + i), "parentIndex": i/3 + 1, "index": i%3 + 1}
+			if at, ok := f.nine[11+i]; ok {
+				e["viewCount"], e["lastViewedAt"] = 1, at.Unix()
+			}
+			items = append(items, e)
+		}
+		write(w, map[string]any{"MediaContainer": map[string]any{"Metadata": items}})
+	})
+	for path, watched := range map[string]bool{"GET /:/scrobble": true, "GET /:/unscrobble": false} {
+		mux.HandleFunc(path, func(_ http.ResponseWriter, r *http.Request) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			id, _ := strconv.Atoi(r.URL.Query().Get("key"))
+			if delete(f.nine, id); watched {
+				f.nine[id] = time.Now()
+			}
+		})
+	}
 	mux.HandleFunc("DELETE /library/metadata/{key}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := hex.DecodeString(r.PathValue("key"))
 		if err == nil {

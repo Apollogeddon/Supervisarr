@@ -54,7 +54,11 @@ func journey(d supervisor.Details, now time.Time) []step {
 	if d.Kept && d.Follow == nil && !d.Previewed {
 		first.Icon, first.Name = "plus", "Added"
 	}
-	out := []step{first, getting(d, now), here(d)}
+	out := []step{first, getting(d, now)}
+	// Of what was watched, it doesn't matter that it's gone.
+	if !finished(d.TitleStatus) || d.Has(supervisor.Ready) {
+		out = append(out, here(d))
+	}
 	if watching, ok := upTo(d.TitleStatus, now); ok {
 		out = append(out, watching)
 	}
@@ -136,18 +140,42 @@ func here(d supervisor.Details) step {
 
 // upTo is which episode of a show the user is up to, when somebody follows that.
 func upTo(t supervisor.TitleStatus, now time.Time) (step, bool) {
-	if len(t.Seasons) == 0 || t.Watched == nil && !t.CanStart {
+	if finished(t) {
+		done := step{Icon: "eye", Name: "Watched", Mark: "done"}
+		if len(t.Seasons) > 0 {
+			done.Name = "Watched all"
+			if u := t.Upcoming; u != nil && !u.At.IsZero() {
+				done.Says = comesWhen(u, now)
+			} else if n := toCome(t); n > 0 {
+				done.Says = fmt.Sprintf("Waiting for season %d", n)
+			}
+		}
+		return done, true
+	}
+	if len(t.Seasons) == 0 || t.Watched == nil && !t.CanStart && howFar(t) == "" {
 		return step{}, false
 	}
 	out := step{Icon: "play", Mark: "now"}
 	next, _ := upNext(t)
 	switch {
-	case t.Watched == nil && t.From.Season == 0:
+	case t.Watched == nil && t.From.Season == 0 && howFar(t) == "":
 		out.Name, out.Mark = "Not started", "todo"
 	case next == nil || next.State == supervisor.Unaired:
 		out.Name, out.Mark, out.Says = "Up to date", "done", comesWhen(t.Upcoming, now)
 	default:
-		out.Name = fmt.Sprintf("Up to S%d E%d", next.season, next.Number)
+		out.Name, out.Says = fmt.Sprintf("Up to S%d E%d", next.season, next.Number), howFar(t)
 	}
 	return out, true
+}
+
+// toCome is the season with the next episode that isn't out and has no date, or 0.
+func toCome(t supervisor.TitleStatus) int {
+	for _, s := range t.Seasons {
+		for _, e := range s.Episodes {
+			if e.State == supervisor.Unaired {
+				return s.Number
+			}
+		}
+	}
+	return 0
 }

@@ -61,7 +61,7 @@ func upNext(t supervisor.TitleStatus) (next, ready *place) {
 	for _, s := range t.Seasons {
 		for _, e := range s.Episodes {
 			past := t.Watched != nil && t.Watched.Past(s.Number, e.Number) || t.CanStart && t.From.Past(s.Number, e.Number)
-			if past || e.State == supervisor.Past || e.State == supervisor.Deleted {
+			if past || e.Seen || e.State == supervisor.Past || e.State == supervisor.Deleted {
 				continue
 			}
 			p := &place{s.Number, e}
@@ -74,6 +74,39 @@ func upNext(t supervisor.TitleStatus) (next, ready *place) {
 		}
 	}
 	return next, nil
+}
+
+// finished reports whether everything of a title that is out was watched.
+func finished(t supervisor.TitleStatus) bool {
+	if len(t.Seasons) == 0 {
+		return t.Seen
+	}
+	any := false
+	for _, s := range t.Aired() {
+		for _, e := range s.Episodes {
+			if !e.Seen && (t.Watched == nil || !t.Watched.Past(s.Number, e.Number)) {
+				return false
+			}
+			any = true
+		}
+	}
+	return any
+}
+
+// howFar is how many of the episodes that are out were watched, or "" when none is known to be.
+func howFar(t supervisor.TitleStatus) string {
+	seen, out := 0, 0
+	for _, s := range t.Aired() {
+		for _, e := range s.Episodes {
+			if out++; e.Seen {
+				seen++
+			}
+		}
+	}
+	if seen == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d of %d watched", seen, out)
 }
 
 // toWatch says which episode of a show there is to watch, or "" when it's none.

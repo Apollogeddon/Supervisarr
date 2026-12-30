@@ -61,7 +61,11 @@ func (s *Supervisor) wantedOf(ctx context.Context, o copies) ([]arr.Episode, err
 		if err != nil {
 			return nil, err
 		}
-		wanted = s.plan(episodes, had, asked, from).missing
+		seen, err := s.seen(ctx, o.id)
+		if err != nil {
+			return nil, err
+		}
+		wanted = s.plan(episodes, had, asked, seen, from).missing
 	}
 	wanted = slices.DeleteFunc(wanted, func(e arr.Episode) bool { return queued.Has(e.ID) || swapping[e.ID] })
 	slices.SortFunc(wanted, inOrder)

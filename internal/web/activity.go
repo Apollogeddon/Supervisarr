@@ -95,6 +95,8 @@ var said = map[string][2]string{
 	"choose seasons":      {"Changed what Sonarr gets of %s", "Would change what Sonarr gets of %s"},
 	"follow":              {"Started following %s, as it's on your watchlist", "Would follow %s, as it's on your watchlist"},
 	"go on following":     {"Kept following %s, though it left your watchlist", "Would keep following %s, though it left your watchlist"},
+	"mark watched":        {"Marked %s as watched", "Would mark %s as watched"},
+	"mark unwatched":      {"Marked %s as unwatched", "Would mark %s as unwatched"},
 	"stop following":      {"Stopped following %s", "Would stop following %s"},
 	"swap":                {"Dropped a copy of %s, to find another", "Would drop a copy of %s, to find another"},
 	"replace":             {"Swapped %s for another copy", "Would swap %s for another copy"},

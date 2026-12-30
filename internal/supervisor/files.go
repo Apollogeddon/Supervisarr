@@ -221,12 +221,16 @@ func (s *Supervisor) chooseLate(ctx context.Context, sh arr.Series, d arr.Downlo
 	if err != nil {
 		return err
 	}
+	seen, err := s.seen(ctx, sh.ID)
+	if err != nil {
+		return err
+	}
 	from, err := s.upTo(ctx, sh.ID)
 	if err != nil {
 		return err
 	}
 	wanted := map[int]bool{}
-	for _, e := range s.plan(episodes, had, asked, from).missing {
+	for _, e := range s.plan(episodes, had, asked, seen, from).missing {
 		if slices.Contains(holds, e.ID) {
 			wanted[e.ID] = true
 		}

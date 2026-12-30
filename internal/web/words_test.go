@@ -66,7 +66,7 @@ func TestWhereAShowIsUpTo(t *testing.T) {
 		},
 		"all watched": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Ready, Watched: seen(1, 2), Seasons: letters("rr"), Upcoming: friday},
-			"finished Watched", "Watchlist done, Found done, Ready done (2 of 2), [Up to date done (Friday)]",
+			"finished Watched", "Watchlist done, Found done, Ready done (2 of 2), [Watched all done (Friday)]",
 		},
 		"all deleted": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Deleted, Seasons: letters("dd")},
