@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.38.0](https://github.com/Apollogeddon/supervisarr/compare/v0.37.0...v0.38.0) (2026-12-30)
+
+
+### Features
+
+* manage the watchlist and files from titles ([#118](https://github.com/Apollogeddon/supervisarr/issues/118)) ([1fb7ae4](https://github.com/Apollogeddon/supervisarr/commit/1fb7ae4bc4d6376c3ddcf3c2b37574daf40624d9))
+
+
+### Bug Fixes
+
+* say when a copy's source is unknown ([#116](https://github.com/Apollogeddon/supervisarr/issues/116)) ([50f0587](https://github.com/Apollogeddon/supervisarr/commit/50f0587b07e322162618793e71b5f96bb360f47d))
+
 ## [0.37.0](https://github.com/Apollogeddon/supervisarr/compare/v0.36.0...v0.37.0) (2026-12-30)
 
 
