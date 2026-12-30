@@ -345,7 +345,7 @@
 {{if .Seasons}}<section>
 <header class="section-top"><h2>Episodes</h2><span class="quiet needs-script">Press an episode for details</span></header>
 <div class="episodes">
-{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}"><button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}" aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button></li>{{end}}</ol></div>
+{{range $season := .Seasons}}<div class="season"><h3>Season {{printf "%02d" .Number}}</h3><ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}"><button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}" aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button></li>{{end}}</ol></div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
 <dialog class="modal" id="episode" aria-labelledby="episode-title" data-from="/episode/plex/{{.On}}"><div class="modal-body">
@@ -407,7 +407,7 @@
 {{if .Seasons}}<section>
 <header class="section-top"><h2>Episodes</h2><span class="quiet needs-script">Press an episode for details</span></header>
 <div class="episodes{{if .Rest}} more-to-get{{end}}">
-{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get all</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Open}}<button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}"{{if .Open.Starts}} data-starts{{end}}{{if .Open.Swaps}} data-swaps{{end}}{{if .Open.Picks}} data-picks{{end}}{{with .Open.Marks}} data-{{.}}{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol>{{with .Speaks}}<p class="quiet">{{.}}</p>{{end}}</div>
+{{range $season := .Seasons}}<div class="season"><h3>Season {{printf "%02d" .Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get all</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Open}}<button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}"{{if .Open.Starts}} data-starts{{end}}{{if .Open.Swaps}} data-swaps{{end}}{{if .Open.Picks}} data-picks{{end}}{{with .Open.Marks}} data-{{.}}{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol>{{with .Speaks}}<p class="quiet">{{.}}</p>{{end}}</div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
 <dialog class="modal" id="episode" aria-labelledby="episode-title" data-from="/episode/{{.ID}}"><div class="modal-body">
@@ -473,7 +473,7 @@
 <p>{{.Tells}}</p>{{end}}
 <form method="post" action="{{if .Finished}}/unwatched{{else}}/watched{{end}}"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
 <ul class="scope"><li><label><input type="radio" name="part" value="all"{{if not .MarkAt}} checked{{end}}><span>All of it<small>{{.Marked}}</small></span></label></li>
-<li><label for="watched-season"><input type="radio" id="watched-season" name="part" value="season"><span>One season</span></label><select name="season" aria-label="Season">{{range .MarksIn}}<option value="{{.}}">Season {{.}}</option>{{end}}</select></li>
+<li><label for="watched-season"><input type="radio" id="watched-season" name="part" value="season"><span>One season</span></label><select name="season" aria-label="Season">{{range .MarksIn}}<option value="{{.}}">Season {{printf "%02d" .}}</option>{{end}}</select></li>
 <li><label for="watched-along"><input type="radio" id="watched-along" name="part" value="along"{{if .MarkAt}} checked{{end}}><span>{{if .Finished}}From an episode{{else}}Up to an episode{{end}}</span></label><select name="episode" aria-label="Episode">{{range .Marks}}<option value="{{.ID}}"{{if eq .ID $.MarkAt}} selected{{end}}>{{.Name}}</option>{{end}}</select></li></ul>
 <div class="end"><button class="btn btn-primary">{{if .Finished}}Unwatch{{else}}Watched{{end}}</button></div></form>
 </div></dialog>
@@ -483,7 +483,7 @@
 <header><h2 id="seasons-title">Choose seasons of {{$.Title}}?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <p>Downloads what you tick. Unticking deletes nothing.</p>
 <form method="post" action="/seasons"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}">
-<ul class="scope">{{range .Seasons}}<li><label><input type="checkbox" name="wanted" value="{{.Number}}"{{if .On}} checked{{end}}><span>Season {{.Number}}<small>{{.Has}}</small></span></label></li>
+<ul class="scope">{{range .Seasons}}<li><label><input type="checkbox" name="wanted" value="{{.Number}}"{{if .On}} checked{{end}}><span>Season {{printf "%02d" .Number}}<small>{{.Has}}</small></span></label></li>
 {{end}}<li><label><input type="checkbox" name="new" value="yes"{{if .New}} checked{{end}}><span>New episodes<small>Later seasons too</small></span></label></li></ul>
 <div class="end"><button class="btn btn-primary">Save it</button></div></form>
 </div></dialog>{{end}}

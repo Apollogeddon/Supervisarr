@@ -163,7 +163,7 @@ func upTo(t supervisor.TitleStatus, now time.Time) (step, bool) {
 	case next == nil || next.State == supervisor.Unaired:
 		out.Name, out.Mark, out.Says = "Up to date", "done", comesWhen(t.Upcoming, now)
 	default:
-		out.Name, out.Says = fmt.Sprintf("Up to S%d E%d", next.season, next.Number), howFar(t)
+		out.Name, out.Says = fmt.Sprintf("Up to S%02d\u00a0E%02d", next.season, next.Number), howFar(t)
 	}
 	return out, true
 }

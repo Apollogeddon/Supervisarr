@@ -43,7 +43,7 @@ func partOf(c supervisor.BetterCopy) (name string, scope supervisor.Scope) {
 	case len(c.Seasons) > 0:
 		return sentence(numbered("season", c.Seasons)), supervisor.ScopeSeasons(c.Seasons)
 	case c.Season > 0:
-		return fmt.Sprintf("Season %d", c.Season), supervisor.ScopeSeason(c.Season)
+		return fmt.Sprintf("Season %02d", c.Season), supervisor.ScopeSeason(c.Season)
 	}
 	return "", ""
 }

@@ -443,7 +443,7 @@ func placeOf(t supervisor.TitleStatus, seen, now time.Time) placed {
 	case ready != nil && t.Watched == nil && !t.CanStart: // nobody follows how far the user is
 		return placed{onNext, plural(t.Count(supervisor.Ready), "episode"), "tone-ok", nil}
 	case ready != nil:
-		return placed{onNext, fmt.Sprintf("S%d E%d", ready.season, ready.Number), "tone-ok", nil}
+		return placed{onNext, fmt.Sprintf("S%02d E%02d", ready.season, ready.Number), "tone-ok", nil}
 	case t.Has(supervisor.Coming), t.Has(supervisor.Looking):
 		s := getting(supervisor.Details{TitleStatus: t}, now)
 		says, tone := s.Name, "tone-data"

@@ -66,7 +66,7 @@ func (c *Client) ViewedEpisodes(ctx context.Context, id string) ([]Episode, erro
 	var out []Episode
 	for _, season := range seasons {
 		// The number of a season is where an episode has its own.
-		if err != nil || season.RatingKey == "" {
+		if err != nil || season.Number == 0 || season.RatingKey == "" {
 			continue
 		}
 		for start := 0; start < maxEpisodes; start += episodePage {

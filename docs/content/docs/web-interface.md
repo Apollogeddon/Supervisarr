@@ -51,7 +51,7 @@ Each title has a page of its own. The steps at the top show how far it is: on yo
 
 - **Search**, instead of waiting for the next search.
 - **Restore**, to bring back what you deleted. For a title you keep it's **Get all**, or **Search** for a film, and Sonarr or Radarr does the looking.
-- **Watched**, to mark all of a show, one season or everything up to an episode as watched, or a film. It deletes nothing and ticks it in Plex too, and what is marked isn't fetched again. Specials are season 0, and count only for **All of it**, for that season or one by one. Tap an episode to mark only that one, or everything before it as well. Once you've watched it all, **Unwatch** is there instead. What you deleted stays deleted.
+- **Watched**, to mark all of a show, one season or everything up to an episode as watched, or a film. It deletes nothing and ticks it in Plex too, and what is marked isn't fetched again. Tap an episode to mark only that one, or everything before it as well. Once you've watched it all, **Unwatch** is there instead. What you deleted stays deleted.
 - **Swap it**, under **More** on the title's own page, to pick another copy of what you have. It's at the top when there is little else to do.
 - **Pick it**, to choose a copy yourself when a title is still being looked for. It's also on each episode that waits.
 

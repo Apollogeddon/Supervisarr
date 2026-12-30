@@ -178,7 +178,7 @@ func newOfferPage(o supervisor.Offered) offerPage {
 		}
 		for _, h := range o.Have {
 			if n := len(p.Seasons); n == 0 || p.Seasons[n-1].ID != h.Season {
-				p.Seasons = append(p.Seasons, pickable{h.Season, fmt.Sprintf("Season %d", h.Season)})
+				p.Seasons = append(p.Seasons, pickable{h.Season, fmt.Sprintf("Season %02d", h.Season)})
 			}
 			p.Episodes = append(p.Episodes, pickable{h.ID, fmt.Sprintf("S%d, episode %d", h.Season, h.Number)})
 			if o.Scope == supervisor.ScopeSeason(h.Season) {

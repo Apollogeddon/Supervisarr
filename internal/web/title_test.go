@@ -298,8 +298,8 @@ func TestChoosingSeasons(t *testing.T) {
 	}
 	_, body, _ := send(t, show(func(*supervisor.Details) {}), get("/title/series/4"))
 	for _, want := range []string{
-		`name="wanted" value="1" checked><span>Season 1<small>You have all 10<`, `name="wanted" value="2"><span>Season 2<small>8 episodes, none here<`,
-		`name="wanted" value="3" checked><span>Season 3<small>You have 1 of 4 episodes<`, `name="wanted" value="4"><span>Season 4<small>You have it<`, `name="new" value="yes" checked`,
+		`name="wanted" value="1" checked><span>Season 01<small>You have all 10<`, `name="wanted" value="2"><span>Season 02<small>8 episodes, none here<`,
+		`name="wanted" value="3" checked><span>Season 03<small>You have 1 of 4 episodes<`, `name="wanted" value="4"><span>Season 04<small>You have it<`, `name="new" value="yes" checked`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %s", want)

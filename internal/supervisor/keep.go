@@ -198,7 +198,6 @@ func (s *Supervisor) mapKept(out *Details, episodes []arr.Episode, lacks map[int
 	slices.SortFunc(episodes, inOrder)
 	for _, e := range episodes {
 		if e.Season == 0 {
-			out.Specials = append(out.Specials, s.special(e, false))
 			continue
 		}
 		aired := e.Aired != nil && !e.Aired.After(s.now())

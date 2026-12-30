@@ -100,10 +100,6 @@ func (f *ticks) serve(t *testing.T, on string) *httptest.Server {
 			answer(obj{"Metadata": []obj{{"ratingKey": "x0", "index": 0}, {"ratingKey": "x1", "index": 1}, {"ratingKey": "x2", "index": 2}, {"ratingKey": "x3", "index": 3}}})
 		case theirs:
 			n := int(path[len("/library/metadata/x")] - '0')
-			if n == 0 {
-				answer(obj{})
-				return
-			}
 			answer(obj{"Metadata": episodes(f.account, []int{2*n - 1, 2 * n}, "a")})
 		case path == "/status/sessions/history/all":
 			answer(obj{"totalSize": 0})
@@ -219,7 +215,7 @@ func TestAsksPlexOnlyWhatChanged(t *testing.T) {
 		h.pass(t)
 		equal(t, what, f.calls, want)
 	}
-	all := []string{"s1/userState", "s1/children", "x0/children", "x1/children", "x2/children", "x3/children"}
+	all := []string{"s1/userState", "s1/children", "x1/children", "x2/children", "x3/children"}
 	asked("the first time", all...)
 	asked("soon after")
 	h.clock = h.clock.Add(accountEvery)
@@ -458,37 +454,4 @@ func TestAKeptShowSaysWhatWasWatched(t *testing.T) {
 	h.mark(t, Stretch{Episode: 3}, true)
 	equal(t, "and what was marked here", seen(), []string{"1", "3"})
 	equal(t, "writes", s.writes, nil)
-}
-
-func TestSpecialsAreMarkedApart(t *testing.T) {
-	t.Parallel()
-	s := threeShows()
-	s.episodes = append(s.episodes, episode(8, obj{"seasonNumber": 0, "episodeNumber": 1}), episode(9, obj{"seasonNumber": 0, "episodeNumber": 2}))
-	h := watching(t, &ticks{}, nil, s)
-	check := func(what string, specials, others []string) {
-		t.Helper()
-		_, titles := statuses(t, h)
-		var got []string
-		for _, e := range titles["S"].Specials {
-			if e.Seen {
-				got = append(got, strconv.Itoa(e.ID))
-			}
-		}
-		equal(t, what+", specials", got, specials)
-		equal(t, what, seenOnes(t, h), others)
-	}
-	h.mark(t, Stretch{Episode: 2, Along: true}, true)
-	check("up to an episode", nil, []string{"1", "2"})
-	h.mark(t, Stretch{Episode: 8, Along: true}, true)
-	check("up to a special", []string{"8"}, []string{"1", "2"})
-	h.mark(t, Stretch{Specials: true}, true)
-	check("season 0", []string{"8", "9"}, []string{"1", "2"})
-	h.mark(t, Stretch{Episode: 1, Along: true}, false)
-	check("from the first on", []string{"8", "9"}, nil)
-	h.mark(t, Stretch{}, true)
-	check("all of it", []string{"8", "9"}, idNames(allSix))
-	h.mark(t, Stretch{}, false)
-	h.pass(t)
-	check("none of it", nil, nil)
-	equal(t, "grabs", s.grabs, []string{"e1", "e2"}) // and no special
 }

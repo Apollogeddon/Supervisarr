@@ -287,10 +287,10 @@ func marks(do func(context.Context, string, int, supervisor.Stretch, bool) error
 		case "all":
 		case "season":
 			n, err := strconv.Atoi(r.PostFormValue("season"))
-			if err != nil || n < 0 {
+			if err != nil || n <= 0 {
 				return supervisor.ErrNoSeason
 			}
-			part.Season, part.Specials = n, n == 0
+			part.Season = n
 		case "along":
 			part.Along = true
 			fallthrough
