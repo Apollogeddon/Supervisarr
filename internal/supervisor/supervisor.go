@@ -323,6 +323,7 @@ type library struct {
 	movies           []arr.Movie
 	series           []arr.Series
 	forMovies, forTV place
+	letGo            leftOver // those that nothing is fetched for
 }
 
 // library reads what the apps have. before is what it returned earlier in the same pass, if it did, as where titles go
@@ -330,7 +331,7 @@ type library struct {
 func (s *Supervisor) library(ctx context.Context, before *library) (*library, error) {
 	lib := &library{}
 	if before != nil {
-		lib.forMovies, lib.forTV = before.forMovies, before.forTV
+		lib.forMovies, lib.forTV, lib.letGo = before.forMovies, before.forTV, before.letGo
 	}
 	var err error
 	if s.radarr != nil {

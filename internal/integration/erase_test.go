@@ -246,6 +246,39 @@ func removesFiles(t *testing.T, streams string) {
 	}
 }
 
+// A stream that leaves the watchlist stays in its app until its files are removed.
+func TestLetsGoOfStreamsInRealApps(t *testing.T) {
+	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
+		t.Skip("set SUPERVISARR_INTEGRATION to run")
+	}
+	r := fetchBoth(t, t.TempDir())
+	// Another title is on the watchlist, or a pass would take it for a bad reply.
+	r.fakes.setWatchlist("m999999")
+	for range 2 {
+		if err := r.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r.at.film(1) == "" || !strings.HasPrefix(r.at.seasons(), "21") || !slices.Contains(r.fakes.has(), r.season) {
+		t.Fatalf("the film is from %q, the show from %s, the client has %v", r.at.film(1), r.at.seasons(), r.fakes.has())
+	}
+	for kind, id := range map[string]int{"movie": 1, "series": 3} {
+		d, err := r.Details(t.Context(), kind, id)
+		if err != nil || !d.LetGo {
+			t.Errorf("%s: let go %t, %v", kind, d.LetGo, err)
+		}
+		if gone, err := r.RemoveFiles(t.Context(), kind, id, supervisor.Which{All: true}); err != nil || !gone {
+			t.Errorf("%s: gone %t, %v", kind, gone, err)
+		}
+	}
+	if err := r.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.fakes.has(); !slices.Equal(got, []string{r.theirs}) || hasTitle(r.radarr.titles(t, "movie"), 1) || hasTitle(r.sonarr.titles(t, "series"), 3) {
+		t.Errorf("they're still there, and the client has %v", got)
+	}
+}
+
 func hasTitle(titles []titleInfo, id int) bool {
 	return slices.ContainsFunc(titles, func(t titleInfo) bool { return t.ID == id })
 }

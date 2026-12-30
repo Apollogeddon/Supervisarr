@@ -98,9 +98,18 @@ func (s *Supervisor) add(ctx context.Context, titles []title, lib *library, dele
 	}
 }
 
-// remove takes titles that left the watchlist out of Radarr and Sonarr, and out of lib, so that a
-// dry run doesn't go on to fetch them. Their files stay. It returns those that are only gone in a dry
-// run, and so still there when the apps are read again.
+// tagged is a title with the tag, as remove sees it.
+type tagged struct {
+	arr.Details
+	kind  string
+	id    int
+	files bool
+	letGo bool // before this pass
+}
+
+// remove lets go of titles that left the watchlist. One without files leaves Radarr or Sonarr, and lib, so that a dry
+// run doesn't go on to fetch it. One with files stays, and lib notes that nothing is to be fetched for it. It returns
+// those that are only gone in a dry run, and so still there when the apps are read again.
 func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) (dry leftOver) {
 	wanted := map[string]map[int]bool{plex.Movie: {}, plex.Show: {}}
 	for _, t := range titles {
@@ -111,19 +120,20 @@ func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) (
 		wanted[t.Type][t.id] = true
 	}
 
-	var movies []arr.Movie
-	for _, m := range lib.movies {
-		if managed(m.Tags, lib.forMovies.Tag) {
-			movies = append(movies, m)
+	all, err := s.tagged(ctx, lib)
+	if err != nil {
+		s.log.Error("not removing anything: could not see what was let go before", "err", err)
+		return nil
+	}
+	lib.letGo = leftOver{}
+	tracked := 0
+	for _, t := range all {
+		if !t.letGo {
+			tracked++
+		} else if t.files {
+			lib.letGo[titleKey{t.kind, t.id}] = true // whatever is doubtful below
 		}
 	}
-	var series []arr.Series
-	for _, sh := range lib.series {
-		if managed(sh.Tags, lib.forTV.Tag) {
-			series = append(series, sh)
-		}
-	}
-	tracked := len(movies) + len(series)
 	if tracked > 0 && len(titles) == 0 || tracked-len(titles) > maxRemovals {
 		s.log.Warn("not removing anything: the watchlist is suspiciously short", "watchlist", len(titles), "managed", tracked)
 		return nil
@@ -146,35 +156,79 @@ func (s *Supervisor) remove(ctx context.Context, titles []title, lib *library) (
 		}
 	}
 
-	const reason = "no longer on the watchlist; files kept"
 	gone, dry := leftOver{}, leftOver{}
-	for _, m := range movies {
-		if !wanted[plex.Movie][m.TMDB] && !offs[titleKey{kindFilm, m.ID}] {
-			ctx := s.forTitle(ctx, kindFilm, m.Details)
-			gone[titleKey{kindFilm, m.ID}], dry[titleKey{kindFilm, m.ID}] = true, s.dry(ctx)
-			_ = s.act(ctx, "remove movie", kindFilm, m.Title, reason, func() error {
-				// First, or putting it back on the watchlist soon wouldn't add it.
-				if err := s.store.ForgetKnown(ctx, store.TitleKey{Kind: kindFilm, ID: m.TMDB}); err != nil {
+	for _, t := range all {
+		key, ctx := titleKey{t.kind, t.id}, s.forTitle(ctx, t.kind, t.Details)
+		on := wanted[plexTypeOf(t.kind)][appID(t.kind, t.Details)]
+		switch {
+		case on && t.letGo:
+			// Errors are logged by act, and the next pass tries again.
+			if s.act(ctx, "go on with", t.kind, t.Title, "on the watchlist again", func() error {
+				return s.store.ForgetSearches(ctx, s.letGoKey(ctx, t.kind, t.id))
+			}) == nil {
+				delete(lib.letGo, key)
+			}
+		case on || offs[key]:
+		case !t.files:
+			gone[key], dry[key] = true, s.dry(ctx)
+			_ = s.act(ctx, "remove "+plexTypeOf(t.kind), t.kind, t.Title, "no longer on the watchlist", func() error { return s.leave(ctx, t) })
+		case t.letGo:
+			if err := s.noteLetGo(ctx, t.kind, t.id); err != nil {
+				s.log.Warn("could not note that a title is let go, trying again in the next pass", "title", t.Title, "err", err)
+			}
+		default:
+			lib.letGo[key] = true
+			_ = s.act(ctx, "let go", t.kind, t.Title, "no longer on the watchlist; files kept", func() error {
+				if err := s.forgetKnown(ctx, t); err != nil {
 					return err
 				}
-				return s.radarr.RemoveMovie(ctx, m.ID)
-			})
-		}
-	}
-	for _, sh := range series {
-		if !wanted[plex.Show][sh.TVDB] && !offs[titleKey{kindShow, sh.ID}] {
-			ctx := s.forTitle(ctx, kindShow, sh.Details)
-			gone[titleKey{kindShow, sh.ID}], dry[titleKey{kindShow, sh.ID}] = true, s.dry(ctx)
-			_ = s.act(ctx, "remove show", kindShow, sh.Title, reason, func() error {
-				if err := s.store.ForgetKnown(ctx, store.TitleKey{Kind: kindShow, ID: sh.TVDB}); err != nil {
-					return err
-				}
-				return s.sonarr.RemoveSeries(ctx, sh.ID)
+				return s.noteLetGo(ctx, t.kind, t.id)
 			})
 		}
 	}
 	gone.drop(lib)
 	return dry
+}
+
+// tagged returns the titles in lib with the tag.
+func (s *Supervisor) tagged(ctx context.Context, lib *library) ([]tagged, error) {
+	var out []tagged
+	for _, m := range lib.movies {
+		if managed(m.Tags, lib.forMovies.Tag) {
+			out = append(out, tagged{Details: m.Details, kind: kindFilm, id: m.ID, files: m.HasFile})
+		}
+	}
+	for _, sh := range lib.series {
+		if managed(sh.Tags, lib.forTV.Tag) {
+			out = append(out, tagged{Details: sh.Details, kind: kindShow, id: sh.ID, files: sh.Statistics.Files > 0})
+		}
+	}
+	for i, t := range out {
+		var err error
+		if out[i].letGo, err = s.isLetGo(s.forTitle(ctx, t.kind, t.Details), t.kind, t.id); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// leave takes a title out of its app.
+func (s *Supervisor) leave(ctx context.Context, t tagged) error {
+	// First, or putting it back on the watchlist soon wouldn't add it.
+	if err := s.forgetKnown(ctx, t); err != nil {
+		return err
+	}
+	if err := s.store.ForgetSearches(ctx, s.letGoKey(ctx, t.kind, t.id)); err != nil {
+		return err
+	}
+	if t.kind == kindFilm {
+		return s.radarr.RemoveMovie(ctx, t.id)
+	}
+	return s.sonarr.RemoveSeries(ctx, t.id)
+}
+
+func (s *Supervisor) forgetKnown(ctx context.Context, t tagged) error {
+	return s.store.ForgetKnown(ctx, store.TitleKey{Kind: t.kind, ID: appID(t.kind, t.Details)})
 }
 
 // leftOver is titles that left the watchlist, by the IDs that the apps have them under.

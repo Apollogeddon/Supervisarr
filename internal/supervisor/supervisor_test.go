@@ -46,7 +46,7 @@ func TestLeavesPermanentTitlesAlone(t *testing.T) {
 
 func TestRemovesWhatLeftTheWatchlist(t *testing.T) {
 	t.Parallel()
-	r := &fakeArr{titles: []obj{movie(1, obj{"hasFile": true}), movie(2, obj{"hasFile": true})}}
+	r := &fakeArr{titles: []obj{movie(1, obj{"hasFile": true}), movie(2, nil)}}
 	s := &fakeArr{titles: []obj{series(10, nil), series(11, nil)}}
 	newHarness(t, r, s, []string{"m1", "s10"}, nil).pass(t)
 	equal(t, "radarr", r.writes, []string{"DELETE movie/2"})
