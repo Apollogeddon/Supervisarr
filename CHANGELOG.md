@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.1](https://github.com/Apollogeddon/supervisarr/compare/v0.39.0...v0.39.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* keep the page of a stream that leaves the watchlist ([#123](https://github.com/Apollogeddon/supervisarr/issues/123)) ([fae332d](https://github.com/Apollogeddon/supervisarr/commit/fae332d75e62fa559afc500013c8ce893c83a85d))
+
 ## [0.39.0](https://github.com/Apollogeddon/supervisarr/compare/v0.38.0...v0.39.0) (2026-12-30)
 
 
