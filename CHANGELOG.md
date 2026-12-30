@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.34.0](https://github.com/Apollogeddon/supervisarr/compare/v0.33.0...v0.34.0) (2026-12-30)
+
+
+### Features
+
+* **web:** show sizes, scores and release names without folds ([#107](https://github.com/Apollogeddon/supervisarr/issues/107)) ([e266a15](https://github.com/Apollogeddon/supervisarr/commit/e266a15872c9b7ffe4f5974a974a26e00bc4d7b0))
+
+
+### Bug Fixes
+
+* don't name a file after a pack when that rates it lower ([e266a15](https://github.com/Apollogeddon/supervisarr/commit/e266a15872c9b7ffe4f5974a974a26e00bc4d7b0))
+
 ## [0.33.0](https://github.com/Apollogeddon/supervisarr/compare/v0.32.2...v0.33.0) (2026-12-30)
 
 
