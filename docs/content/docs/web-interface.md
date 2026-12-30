@@ -49,7 +49,7 @@ What only Plex has is there to look at only. Radarr and Sonarr look after what y
 
 {{< screenshot name="show" alt="A show's page, with where you're up to and every episode" >}}
 
-Each title has a page of its own. The steps at the top show how far it is: on your watchlist, being found, ready, and which episode of a show you're up to. Below them is the state of every episode, with a tick on what you've watched. The one or two buttons you're most likely to want are at the top, and **More** has the rest. A filled button is what the title waits for. Open **Details** there for its size and the release that was chosen, and **What happened** for what supervisarr did about it. There you can:
+Each title has a page of its own. The steps at the top show how far it is: on your watchlist, being found, ready, and which episode of a show you're up to. Below them is the state of every episode, with a tick on what you've watched. The one or two buttons you're most likely to want are at the top, and **More** has the rest. A filled button is what the title waits for. Open **What happened** for the release that was chosen and what supervisarr did about the title. On its page you can:
 
 - **Search**, instead of waiting for the next search.
 - **Restore**, to bring back what you deleted. For a title you keep it's **Get all**, or **Search** for a film, and Sonarr or Radarr does the looking.
