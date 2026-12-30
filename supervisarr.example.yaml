@@ -124,6 +124,8 @@ for_you:
 # List the downloads and streams that your indexers have a better copy of, on a page where you can swap them one by one.
 # It searches for one season or film every five minutes, and never replaces anything by itself.
 better_copies: false
+# The fewest points that a copy has to add to be on it. A download that would take twice the space has to add twice as many.
+better_copies_gain: 50
 
 # The languages that you want to listen to and read, by name, or original for the one that a title was made in. Titles
 # then say what they have and lack, and swaps put copies that have them first. Nothing is downloaded or

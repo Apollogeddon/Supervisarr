@@ -108,6 +108,20 @@ func wants(t *testing.T, name, body string, want ...string) {
 	}
 }
 
+func TestOffersCopiesForSomeSeasons(t *testing.T) {
+	f := &fakeSource{}
+	some := aShow(true)
+	some.Scope = supervisor.ScopeSeasons([]int{1, 2})
+	some.About = slices.DeleteFunc(slices.Clone(some.Have), func(h supervisor.Held) bool { return h.Season > 2 })
+	f.offered = some
+	_, two, _ := send(t, f, get("/swap/series/4?scope=seasons/1,2"))
+	wants(t, "two seasons", two, `name="scope" value="seasons/1,2" checked><span>Seasons 1 and 2</span>`)
+	some.About = some.Have
+	f.offered = some
+	_, all, _ := send(t, f, get("/swap/series/4?scope=seasons/1,2,3,4,5,6"))
+	wants(t, "every season", all, `name="scope" value="show" checked`)
+}
+
 func TestOffersCopies(t *testing.T) {
 	f := &fakeSource{offered: aFilm()}
 	_, film, _ := send(t, f, get("/swap/movie/2"))

@@ -42,6 +42,7 @@ type offerPage struct {
 	InSeason, InEpisode int        // the one that the user asked for
 	Suggested           string     // what is replaced without asking
 	Everything          string
+	Several             string // the seasons that the user asked for, when it's some of them
 }
 
 type copyChoice struct {
@@ -151,6 +152,11 @@ func newOfferPage(o supervisor.Offered) offerPage {
 		p.Everything = sentence(placeNames(o.Have, o.Have))
 		if o.Scope == "" {
 			p.Suggested = sentence(placeNames(o.About, o.Have))
+		}
+		if o.Scope.Seasons() != nil {
+			if p.Several = sentence(placeNames(o.About, o.Have)); len(o.About) == len(o.Have) {
+				p.Scope, p.Several = string(supervisor.ScopeShow), ""
+			}
 		}
 		for _, h := range o.Have {
 			if n := len(p.Seasons); n == 0 || p.Seasons[n-1].ID != h.Season {

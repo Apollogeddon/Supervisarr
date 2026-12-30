@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -362,6 +363,32 @@ type HeldFile struct {
 	Path  string `json:"relativePath"` // within the title's folder
 	// Edition is of a film, such as Extended.
 	Edition string `json:"edition"`
+}
+
+var (
+	fromTV   = regexp.MustCompile(`(?i)\b[HPS]DTV\b`)
+	fromWeb  = regexp.MustCompile(`(?i)\bWEB(?:[-. ]?(Rip)|[-. ]?DL)?\b`)
+	fromDisc = regexp.MustCompile(`(?i)\b(Blu-?Ray|BDRip|BRRip)\b`)
+)
+
+// Called returns the name of a file's quality. An app takes what it can't place for a TV recording, even when the name
+// of the release says otherwise.
+func (f HeldFile) Called() string {
+	name := f.Quality.Quality.Name
+	lines, ok := strings.CutPrefix(name, "HDTV-")
+	if !ok || fromTV.MatchString(f.Name) {
+		return name
+	}
+	if fromDisc.MatchString(f.Name) {
+		return "Bluray-" + lines
+	}
+	switch web := fromWeb.FindStringSubmatch(f.Name); {
+	case web == nil:
+		return name
+	case web[1] != "":
+		return "WEBRip-" + lines
+	}
+	return "WEBDL-" + lines
 }
 
 // Label is what an app knows of the release that a file is from, and can't tell from the file itself.

@@ -236,7 +236,7 @@
 {{if .Gain}}<p class="rules{{if .Fewer}} fewer{{end}}">{{icon (or (and .Fewer "arrow-down") "arrow-up")}}{{.Gain}}</p>{{end}}
 {{with .Marks}}<p class="marks">{{range .}}<span class="{{.How}}">{{icon .Icon}}{{.Name}}</span>{{end}}</p>{{end}}
 <p class="release quiet">{{.Release}}</p>
-{{if .Swapping}}<p class="status tone-wait">Swapping</p>{{else}}<p class="title-actions needs-script"><button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-from="/swap/{{.Kind}}/{{.ID}}" data-whole="{{.Season}}" data-title="Swap {{.Title}}?">{{icon "repeat-2"}}Swap it<span class="sr-only"> {{.Title}}{{with .Part}}, {{.}}{{end}}</span></button></p>{{end}}
+{{if .Swapping}}<p class="status tone-wait">Swapping</p>{{else}}<p class="title-actions needs-script"><button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-from="/swap/{{.Kind}}/{{.ID}}" data-scope="{{.Scope}}" data-title="Swap {{.Title}}?">{{icon "repeat-2"}}Swap it<span class="sr-only"> {{.Title}}{{with .Part}}, {{.}}{{end}}</span></button></p>{{end}}
 </div>
 </li>
 {{end}}</ul>
@@ -509,7 +509,8 @@
 <ul class="scope">
 <li><label><input type="radio" name="scope" value=""{{if eq .Scope ""}} checked{{end}}><span>What your rules suggest{{with .Suggested}}<small>{{.}}</small>{{end}}</span></label></li>
 <li><label><input type="radio" name="scope" value="show"{{if eq .Scope "show"}} checked{{end}}><span>The whole show<small>{{.Everything}}</small></span></label></li>
-<li><label for="scope-season"><input type="radio" id="scope-season" name="scope" value="season"{{if .InSeason}} checked{{end}}><span>One season</span></label><select name="season" aria-label="Season">{{range .Seasons}}<option value="{{.ID}}"{{if eq .ID $.InSeason}} selected{{end}}>{{.Name}}</option>{{end}}</select></li>
+{{with .Several}}<li><label><input type="radio" name="scope" value="{{$.Scope}}" checked><span>{{.}}</span></label></li>
+{{end}}<li><label for="scope-season"><input type="radio" id="scope-season" name="scope" value="season"{{if .InSeason}} checked{{end}}><span>One season</span></label><select name="season" aria-label="Season">{{range .Seasons}}<option value="{{.ID}}"{{if eq .ID $.InSeason}} selected{{end}}>{{.Name}}</option>{{end}}</select></li>
 <li><label for="scope-episode"><input type="radio" id="scope-episode" name="scope" value="episode"{{if .InEpisode}} checked{{end}}><span>One episode</span></label><select name="one" aria-label="Episode">{{range .Episodes}}<option value="{{.ID}}"{{if eq .ID $.InEpisode}} selected{{end}}>{{.Name}}</option>{{end}}</select></li>
 </ul>
 <div class="end"><button class="btn btn-primary">Show copies</button></div></form>{{end}}

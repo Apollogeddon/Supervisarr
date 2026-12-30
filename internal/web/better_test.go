@@ -14,15 +14,19 @@ import (
 func TestBetterCopiesPage(t *testing.T) {
 	const gb = 1_000_000_000
 	found := supervisor.BetterCopies{Looked: 40, Of: 320, Failed: 2, Partly: 3, Left: 25 * time.Hour, Copies: []supervisor.BetterCopy{
-		{Kind: "series", ID: 4, Title: "Harbour Lights", Season: 2, Better: store.Better{Title: "Harbour.Lights.S02", Parts: 1, Quality: "Bluray-1080p", HadQuality: "WEBDL-1080p", Score: 250, NewSize: 18 * gb, OldSize: 12 * gb}},
+		{Kind: "series", ID: 4, Title: "Harbour Lights", Season: 2, Better: store.Better{Title: "Harbour.Lights.S02", Parts: 1, Quality: "Bluray-1080p", HadQuality: "WEBDL-1080p", Score: 250, Gain: 250, NewSize: 18 * gb, OldSize: 12 * gb}},
 		{Kind: "series", ID: 6, Title: "Northbound", Season: 1, Stream: true, Better: store.Better{Title: "Northbound.S01", Parts: 1, NewSize: 90 * gb}},
 		{Kind: "movie", ID: 5, Title: "Winter", Swapping: true, Better: store.Better{Title: "Winter.2020", Parts: 1, Guess: true, NewSize: 9 * gb}},
+		{Kind: "series", ID: 7, Title: "Signal Hill", Season: 1, Whole: true, Better: store.Better{Title: "Signal.Hill.S01-S03", Parts: 1, Seasons: []int{1, 2, 3}, Gain: 120, NewSize: 60 * gb, OldSize: 50 * gb}},
+		{Kind: "series", ID: 8, Title: "Low Tide", Season: 2, Better: store.Better{Title: "Low.Tide.S02-S03", Parts: 1, Seasons: []int{2, 3}, Gain: 60, NewSize: 30 * gb, OldSize: 40 * gb}},
+		{Kind: "series", ID: 9, Title: "Far Shore", Season: 1, Better: store.Better{Title: "Far.Shore.DUAL", Parts: 1, Speaks: true, Gain: -130, NewSize: 50 * gb, OldSize: 4 * gb}},
 	}}
 	f := &fakeSource{better: &found, status: supervisor.Status{Titles: []supervisor.TitleStatus{{Kind: "movie", ID: 2, Title: "The Lightship"}}}}
 	_, body, _ := send(t, f, get("/better"))
 	wants(t, "the page", body,
 		`value="40" max="320"`, "40 of 320 compared, about 25 hours left",
-		"Compared while an indexer was down: 3.", "Streaming", "Northbound.S01", "Searches that didn&#39;t work: 2.", `<dt>Your copy</dt><dd><b>1080p</b> <span>Web copy</span> <small>12 GB</small>`, `the same</span></i></b> <span>Blu-ray<i class="better">`, "<span>18 GB</span> <span>(&#43;6 GB)</span>", "</svg>&#43;250 points</p>", `<p class="release quiet">Harbour.Lights.S02</p>`, `data-from="/swap/series/4" data-whole="2"`,
+		"Compared while an indexer was down: 3.", "Streaming", "Northbound.S01", "Searches that didn&#39;t work: 2.", `<dt>Your copy</dt><dd><b>1080p</b> <span>Web copy</span> <small>12 GB</small>`, `the same</span></i></b> <span>Blu-ray<i class="better">`, "<span>18 GB</span> <span>(&#43;6 GB)</span>", "</svg>&#43;250 points</p>", `<p class="release quiet">Harbour.Lights.S02</p>`, `data-from="/swap/series/4" data-scope="season/2"`,
+		"Whole show, seasons 1 to 3", `data-scope="seasons/1,2,3"`, "<p class=\"quiet\">Seasons 2 and 3</p>", `data-scope="seasons/2,3"`, "All of them: &#43;6 GB", "Adds a language", "\u2212130 points",
 		"Can&#39;t be sure", "Swapping")
 	if strings.Contains(body, `data-from="/swap/movie/5"`) {
 		t.Error("offers to swap what is being swapped")
@@ -74,14 +78,14 @@ func TestComparesCopies(t *testing.T) {
 	if v.New != (side{"1080p", "Blu-ray", "18 GB"}) || v.Had != (side{"", "Unknown", ""}) || v.More != "" {
 		t.Errorf("%+v", v)
 	}
-	better := func(score, had int) betterCopy {
-		c := supervisor.BetterCopy{Kind: "movie", Better: store.Better{Parts: 1, Score: score, HadScore: had}}
+	better := func(gain int) betterCopy {
+		c := supervisor.BetterCopy{Kind: "movie", Better: store.Better{Parts: 1, Gain: gain}}
 		return newBetterPage(supervisor.BetterCopies{Copies: []supervisor.BetterCopy{c}}).Shelves[0].Copies[0]
 	}
-	if c := better(50, 50); c.Gain != "" {
+	if c := better(0); c.Gain != "" {
 		t.Errorf("as many points: %q", c.Gain)
 	}
-	if c := better(-1000, 250); c.Gain != "\u22121,250 points" || !c.Fewer {
+	if c := better(-1250); c.Gain != "\u22121,250 points" || !c.Fewer {
 		t.Errorf("fewer points: %+v", c)
 	}
 	if more, less := difference(6*gb), difference(-2*gb); more != "+6 GB" || less != "\u22122 GB" {

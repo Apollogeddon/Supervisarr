@@ -1,6 +1,8 @@
 package supervisor
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -21,7 +23,7 @@ func newCompared(t *testing.T, film bool) *living {
 		seasons = append(seasons, obj{"seasonNumber": n, "statistics": obj{"episodeFileCount": 2, "sizeOnDisk": 10}})
 	}
 	return livingWith(t, film, false, have, obj{"tags": []int{}, "path": "/tv/One", "sizeOnDisk": 10, "seasons": seasons}, func(l *living, c *config.Config) {
-		c.BetterCopies, c.DryRun = true, false
+		c.BetterCopies, c.BetterCopiesGain, c.DryRun = true, 0, false
 	})
 }
 
@@ -57,6 +59,9 @@ func TestListsBetterCopies(t *testing.T) {
 	t.Parallel()
 	l := newCompared(t, false)
 	l.scored(3, 50, 0, 50, 100)
+	for _, f := range l.files {
+		f["sceneName"] = "One.1080p.WEB-DL-GRP"
+	}
 	l.seasons = map[string][]obj{
 		"1": {scoredPack("few", 300, 1, 101, 102), scoredPack("one", 250, 50, 101, 102), scoredPack("half", 400, 50, 101)},
 		"2": {scoredPack("two", 80, 50, 201, 202)}, // no better than its second episode
@@ -70,7 +75,7 @@ func TestListsBetterCopies(t *testing.T) {
 		t.Fatalf("got %+v, searched %v", got, l.searches)
 	}
 	c := got.Copies[0]
-	if c.Season != 1 || c.Better.Title != "one" || c.Score != 250 || c.HadScore != 0 || c.NewSize != 30 || c.OldSize != 10 || c.Episodes != 2 || c.Guess {
+	if c.Season != 1 || c.Better.Title != "one" || c.Score != 250 || c.HadScore != 0 || c.Gain != 225 || c.NewSize != 30 || c.OldSize != 10 || c.Episodes != 2 || c.Guess {
 		t.Errorf("copy %+v", c)
 	}
 	if len(l.grabs) != 0 || len(l.writes) != 0 {
@@ -207,5 +212,111 @@ func TestGoalIsMet(t *testing.T) {
 		if g.Met(c.weight, c.score) != c.met {
 			t.Errorf("%d with score %d: met %v", c.weight, c.score, !c.met)
 		}
+	}
+}
+
+func TestOffersAPackForTheSeasonsThatItHas(t *testing.T) {
+	t.Parallel()
+	four := []int{101, 102, 201, 202}
+	wide := func(name string, score, size int) obj {
+		return with(seriesPack(name, 50, four), obj{"qualityWeight": 200, "customFormatScore": score, "size": size})
+	}
+	both := func(more ...obj) map[string][]obj {
+		return map[string][]obj{"1": append([]obj{wide("all", 100, 24)}, more...), "2": {wide("all", 100, 24)}}
+	}
+	for name, tc := range map[string]struct {
+		scores []int
+		found  map[string][]obj
+		want   []string
+	}{
+		"once, for both":                {[]int{0, 0, 0, 0}, both(), []string{"all [1 2]"}},
+		"not when a season is as good":  {[]int{0, 0, 100, 0}, both(), nil},
+		"a season of its own is better": {[]int{0, 0, 0, 0}, both(scoredPack("one", 250, 50, 101, 102)), []string{"one []"}},
+		"a season of its own is worse":  {[]int{0, 0, 0, 0}, both(scoredPack("one", 60, 50, 101, 102)), []string{"all [1 2]"}},
+	} {
+		l := newCompared(t, false)
+		l.scored(3, tc.scores...)
+		l.seasons = tc.found
+		got := l.looks(t, 3)
+		var listed []string
+		for _, c := range got.Copies {
+			listed = append(listed, fmt.Sprint(c.Better.Title, " ", c.Seasons))
+		}
+		if !slices.Equal(listed, tc.want) {
+			t.Errorf("%s: listed %v", name, listed)
+			continue
+		}
+		if len(listed) == 1 && got.Copies[0].Seasons != nil {
+			if c := got.Copies[0]; !c.Whole || c.OldSize != 20 || c.NewSize != 24 || c.Gain != 100 || c.Episodes != 4 {
+				t.Errorf("%s: %+v", name, c)
+			}
+			// It's of no use once one of its seasons is something else.
+			l.titles[0]["seasons"].([]obj)[2]["statistics"].(obj)["sizeOnDisk"] = 11
+			if now, err := l.BetterCopies(t.Context()); err != nil || slices.ContainsFunc(now.Copies, func(c BetterCopy) bool { return c.Seasons != nil }) {
+				t.Errorf("%s: after a change: %+v, %v", name, now, err)
+			}
+		}
+	}
+}
+
+func TestListsWhatIsWorthIt(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		had, score, size int
+		stream, listed   bool
+	}{
+		"few points":                      {100, 140, 5, false, false},
+		"enough":                          {100, 150, 5, false, true},
+		"enough, but twice the size":      {100, 150, 10, false, false},
+		"twice as many and the size":      {100, 200, 10, false, true},
+		"a stream takes no space":         {100, 150, 90, true, true},
+		"few points for a stream":         {100, 140, 5, true, false},
+		"what the app refuses goes first": {-10000, 0, 9, false, true},
+	} {
+		l := newCompared(t, true)
+		l.cfg.BetterCopiesGain = 50
+		if tc.stream {
+			l.titles[0]["tags"] = []int{7}
+		}
+		l.scored(3, tc.had)
+		l.single = map[string][]obj{"movie": {with(release("new", 50), obj{"qualityWeight": 200, "customFormatScore": tc.score, "size": tc.size})}}
+		if got := l.looks(t, 1); got.Looked != 1 || (len(got.Copies) == 1) != tc.listed {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// The app rates a file at 0 once it lost the name of its release, so the same one looks better.
+func TestKnowsWhatItCannotRate(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		file          obj
+		title         string
+		size          int
+		listed, guess bool
+	}{
+		"the same one":       {obj{}, "One.S01.1080p.x265-GRP [Site]", 10, false, false},
+		"of another size":    {obj{}, "One.S01.1080p.x265-GRP", 14, true, true},
+		"by another group":   {obj{}, "One.S01.1080p.x265-OTHER", 10, true, true},
+		"rated by its name":  {obj{"sceneName": "One.S01E01.1080p-GRP"}, "One.S01.1080p.x265-GRP", 10, true, false},
+		"rated by its group": {obj{"customFormats": []obj{{"id": 4}}}, "One.S01.1080p.x265-OTHER", 10, true, false},
+	} {
+		l := newCompared(t, false)
+		l.scored(3, 0, 0, 0, 0)
+		for _, f := range l.files {
+			with(f, tc.file)
+		}
+		l.seasons = map[string][]obj{"1": {with(scoredPack(tc.title, 230, 50, 101, 102), obj{"size": tc.size})}}
+		got := l.looks(t, 2)
+		if (len(got.Copies) == 1) != tc.listed || tc.listed && got.Copies[0].Guess != tc.guess {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	// A better quality is one whatever the score should be.
+	l := newCompared(t, false)
+	l.scored(3, 0, 0, 0, 0)
+	l.seasons = map[string][]obj{"1": {with(scoredPack("One.S01.1080p.x265-OTHER", 0, 50, 101, 102), obj{"qualityWeight": 300})}}
+	if got := l.looks(t, 2); len(got.Copies) != 1 || got.Copies[0].Guess {
+		t.Errorf("by quality: %+v", got)
 	}
 }

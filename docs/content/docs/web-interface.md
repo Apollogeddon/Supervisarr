@@ -118,15 +118,18 @@ With [`torrent.save_folder`](../configuration/#torrent-client) set, keeping a ti
 
 ## Better copies
 
-With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. Below them is how many more points your rules give it, and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy. When your quality rules or languages change, everything is compared again.
+With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. Below them is how many more points your rules give it, for the average episode, and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy. When your quality rules or languages change, everything is compared again.
 
 - **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
 - **A season counts only when every episode gets better,** so one good pack doesn't replace episodes that are better than it.
+- **A pack of several seasons is one suggestion,** for all the seasons it has, and next to the size of all of them. It's left out when a season has a better copy of its own.
+- **It has to be worth it.** A copy needs [`better_copies_gain`](../configuration/) more points, and a download that takes twice the space needs twice as many. One of a better quality in your profile is always listed.
+- **Adds a language** has copies that are only there for audio you lack, and can have fewer points.
 - **It takes its time.** It searches once every five minutes, so that indexers don't block you, and a large library can take a few days. Each is looked at again after a month, or once its files change.
 - **An indexer that was down gets another chance.** What was compared or added without it can have missed a better copy. It's compared again once the indexer is back, after a day at the soonest.
 - **Downloads go first.** Streams started with the best copy there was, so they come after. Seasons before the one you're up to aren't compared.
 - **It keeps the names of releases.** Radarr and Sonarr rate a file by the name of its release, and sometimes lose it. supervisarr gives it back from their own history, a few titles at a time, and compares a title again once it's rated in another way.
-- **Can't be sure** has downloads that Radarr or Sonarr don't know the release of, such as ones you renamed. supervisarr may rate them too low, so look at both before you swap.
+- **Can't be sure** has downloads that Radarr or Sonarr don't know the release of, such as ones you renamed. supervisarr may rate them too low, so look at both before you swap. One by the same group and of the same size is taken for the copy you have.
 
 ## Languages
 
