@@ -1,5 +1,6 @@
 ---
 title: Getting started
+description: Install supervisarr with Docker, connect it to Plex, Radarr and Sonarr, and see what it would do first.
 weight: 1
 ---
 
@@ -42,6 +43,9 @@ docker run -d --name supervisarr -p 8787:8787 \
   -e SUPERVISARR_PASSWORD \
   ghcr.io/apollogeddon/supervisarr:latest
 ```
+
+Radarr and Sonarr have to be reachable at the addresses in the config file. If they run in Docker too, add `--network` and
+the name of the network they are on, or `http://radarr:7878` won't be found.
 
 ## 3. See what it would do, then let it
 

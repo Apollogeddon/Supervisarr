@@ -32,7 +32,8 @@ enableGitInfo = false
       icon = "github"
 
 [params]
-  description = "A Plex companion for Radarr and Sonarr that decides what to fetch."
+  description = "A Plex companion for Radarr and Sonarr. Put something on your Plex watchlist, and it turns up ready to watch."
+  images = ["/images/social.png"]
 
 [params.navbar]
   displayTitle = true

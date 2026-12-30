@@ -1,5 +1,6 @@
 ---
 title: For You
+description: How the suggestions are chosen, and how your answers change them.
 weight: 5
 ---
 

@@ -1,0 +1,14 @@
+{{- /* Hextra's own has no title, menu or way back. */ -}}
+{{ define "main" }}
+{{ partial "sidebar.html" (dict "context" . "disableSidebar" true) }}
+<main id="content" class="home">
+  <section class="home-hero">
+    <h1>There’s no page here.</h1>
+    <p class="home-lead">It may have moved, or the address has a mistake in it. Search from the top of the page, or start from the docs.</p>
+    <p class="home-actions">
+      <a class="home-button" href="{{ "docs/" | relURL }}">Read the docs</a>
+      <a class="home-button home-button-quiet" href="{{ "" | relURL }}">Front page</a>
+    </p>
+  </section>
+</main>
+{{ end }}

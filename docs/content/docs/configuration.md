@@ -1,5 +1,6 @@
 ---
 title: Configuration
+description: Every setting in the config file, with its default.
 weight: 6
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: The web page
+description: What every page and button of the web page does.
 weight: 4
 ---
 
@@ -96,7 +97,7 @@ Radarr or Sonarr may get the same copy again after the last two. Tick **Never us
 
 ## Seasons
 
-**Seasons** is on the page of a show in **Downloads**. Tick the seasons that Sonarr should download, and **New episodes** for those still to come and later seasons. A season you tick is searched for at once. Unticking one deletes nothing, and downloads that are on their way go on until you stop them.
+**Seasons** is on the page of a show you download. Tick the seasons that Sonarr should download, and **New episodes** for those still to come and later seasons. A season you tick is searched for at once. Unticking one deletes nothing, and downloads that are on their way go on until you stop them.
 
 ## Pick
 
