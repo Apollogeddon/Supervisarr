@@ -192,11 +192,17 @@ func TestGoesOnAfterAPassThatFails(t *testing.T) {
 			t.Fatal("it never failed")
 		}
 	}
-	res, err := http.Get("http://" + listen + "/healthz")
-	if err != nil {
-		t.Fatalf("it stopped: %v", err)
+	// the first pass can fail before the server listens
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		res, err := http.Get("http://" + listen + "/healthz")
+		if err == nil {
+			_ = res.Body.Close()
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("it stopped: %v", err)
+		}
 	}
-	_ = res.Body.Close()
 	cancel()
 	if err := <-done; err != nil {
 		t.Error(err)
