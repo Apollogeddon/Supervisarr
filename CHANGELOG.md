@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/Apollogeddon/supervisarr/compare/v0.34.0...v0.35.0) (2026-12-30)
+
+
+### Features
+
+* offer packs for the seasons they have, and only copies worth it ([#110](https://github.com/Apollogeddon/supervisarr/issues/110)) ([f9477b5](https://github.com/Apollogeddon/supervisarr/commit/f9477b5d7d446e2502cada01fa985895c46dedf9))
+
 ## [0.34.0](https://github.com/Apollogeddon/supervisarr/compare/v0.33.0...v0.34.0) (2026-12-30)
 
 
