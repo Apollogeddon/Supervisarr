@@ -456,15 +456,9 @@ func (s *Supervisor) lookForSwap(ctx context.Context, key string, r store.Replac
 // huntNow searches for everything that a picker is after, and returns the best that the rules like and that has
 // all of it.
 func (s *Supervisor) huntNow(ctx context.Context, p *picker) (c Choice, ok bool, err error) {
-	var all []found
-	for _, one := range p.pieces() {
-		got, err := s.huntFor(ctx, p.kind, p.id, one)
-		if err != nil {
-			return c, false, err
-		}
-		for _, x := range got {
-			all = append(all, found{x, one.season, one.episode})
-		}
+	all, err := s.huntAll(ctx, *p)
+	if err != nil {
+		return c, false, err
 	}
 	if err := s.offers(ctx, p, all); err != nil {
 		return c, false, err
@@ -475,6 +469,20 @@ func (s *Supervisor) huntNow(ctx context.Context, p *picker) (c Choice, ok bool,
 		return c, false, nil
 	}
 	return good[i], true, nil
+}
+
+// huntAll does every search that a picker takes, and returns what they found.
+func (s *Supervisor) huntAll(ctx context.Context, p picker) (all []found, err error) {
+	for _, one := range p.pieces() {
+		got, err := s.huntFor(ctx, p.kind, p.id, one)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range got {
+			all = append(all, found{x, one.season, one.episode})
+		}
+	}
+	return all, nil
 }
 
 // SwapState is how a swap is going.

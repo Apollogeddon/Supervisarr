@@ -91,7 +91,7 @@ func TestWidensASwapOnlyToWorseCopies(t *testing.T) {
 	good, _ = pick(have, "", 401, rel("worse", web, eps(1, 2, 3, 4)...)).choices()
 	equal(t, "from the best", listed(good), []string{"worse[401 402]"})
 	for scope, want := range map[Scope]string{
-		ScopeShow: "all[101 102 201 202 301 302 401 402]", ScopeSeason(4): "all[401 402]", ScopeEpisode(402): "all[402]",
+		ScopeShow: "all[101 102 201 202 301 302 401 402]", ScopeSeason(4): "all[401 402]", ScopeSeasons([]int{2, 3}): "all[201 202 301 302]", ScopeEpisode(402): "all[402]",
 	} {
 		good, _ = pick(have, scope, 101, all).choices()
 		equal(t, string(scope), listed(good), []string{want})

@@ -31,6 +31,7 @@ const ScopeShow Scope = "show"
 
 const (
 	scopeSeason  = "season/"  // and its number
+	scopeSeasons = "seasons/" // and their numbers, with commas
 	scopeEpisode = "episode/" // and its ID
 
 	// The IDs of the choices that have several releases, and what those of the others start with.
@@ -42,6 +43,29 @@ const (
 
 // ScopeSeason is one season.
 func ScopeSeason(n int) Scope { return Scope(scopeSeason + strconv.Itoa(n)) }
+
+// ScopeSeasons is several seasons.
+func ScopeSeasons(all []int) Scope {
+	var out []string
+	for _, n := range all {
+		out = append(out, strconv.Itoa(n))
+	}
+	return Scope(scopeSeasons + strings.Join(out, ","))
+}
+
+// Seasons returns the seasons of a scope that is several.
+func (c Scope) Seasons() (out []int) {
+	text, ok := strings.CutPrefix(string(c), scopeSeasons)
+	if !ok {
+		return nil
+	}
+	for one := range strings.SplitSeq(text, ",") {
+		if n, err := strconv.Atoi(one); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
 
 // ScopeEpisode is one episode, by its ID.
 func ScopeEpisode(id int) Scope { return Scope(scopeEpisode + strconv.Itoa(id)) }
@@ -113,7 +137,7 @@ func (c Choice) Size() (total int64) {
 }
 
 func (h held) about() Held {
-	return Held{h.ID, h.Season, h.Number, h.download, h.quality.Quality.Name, h.size, strings.ToLower(h.from.Hash)}
+	return Held{h.ID, h.Season, h.Number, h.download, cmp.Or(h.called, h.quality.Quality.Name), h.size, strings.ToLower(h.from.Hash)}
 }
 
 // recorded matches the releases that were recorded off a screen or leaked, which nobody should end up with.
@@ -147,6 +171,7 @@ func (o copies) about(scope Scope, around held) map[int]bool {
 		switch {
 		case scope == ScopeShow,
 			one && h.Season == season,
+			slices.Contains(scope.Seasons(), h.Season),
 			single && h.ID == id,
 			scope == "" && (h.ID == around.ID || around.from.Hash != "" && strings.EqualFold(h.from.Hash, around.from.Hash)):
 			in[h.ID] = true

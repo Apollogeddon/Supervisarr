@@ -36,6 +36,7 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `for_you.liked_after` | `6` | How many episodes you watch of a show once you like it |
 | `for_you.dropped_after_days` | `60` | A show that you left for this long after up to three episodes counts as dropped. Never with `0` |
 | `better_copies` | `false` | Lists the downloads and streams that have a [better copy](../web-interface/#better-copies) |
+| `better_copies_gain` | `50` | How many more points a better copy needs to be listed, or twice that when a download would take twice the space |
 | `languages.audio` | | The [languages](../web-interface/#languages) you want to listen to, such as `[original, English]` |
 | `languages.subtitles` | | The languages you want to read, such as `[English]` |
 | `quality` | | Sets the [quality rules](#quality-rules) in Radarr and Sonarr |

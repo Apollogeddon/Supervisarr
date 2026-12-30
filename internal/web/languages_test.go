@@ -85,7 +85,7 @@ func TestSwapSaysWhatLanguagesChange(t *testing.T) {
 
 func TestBetterCopySaysWhatLanguagesChange(t *testing.T) {
 	found := supervisor.BetterCopies{Looked: 1, Of: 1, Copies: []supervisor.BetterCopy{{Kind: "movie", ID: 2, Title: "The Paper Moon", Better: store.Better{
-		Parts: 1, Quality: "WEBDL-1080p", HadQuality: "WEBDL-1080p", Score: 10, HadScore: 50,
+		Parts: 1, Quality: "WEBDL-1080p", HadQuality: "WEBDL-1080p", Score: 10, HadScore: 50, Gain: -40,
 		Languages: []lang.Change{{Language: lang.Language{Name: "English"}, Effect: lang.Adds}},
 	}}}}
 	_, body, _ := send(t, &fakeSource{better: &found}, get("/better"))

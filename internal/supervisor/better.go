@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
@@ -34,7 +37,8 @@ type BetterCopy struct {
 	Kind     string
 	ID       int
 	Title    string
-	Season   int
+	Season   int  // the first of a pack for several, which has Seasons
+	Whole    bool // that is all of the show
 	Stream   bool // it takes no space
 	Swapping bool // it's being swapped already
 	store.Better
@@ -57,14 +61,28 @@ type betterOf struct {
 	size   int64
 	arr.Details
 	goal    arr.Goal
-	rules   string // that the app compares by
-	managed bool   // it's from the watchlist
+	rules   string        // that the app compares by
+	managed bool          // it's from the watchlist
+	stream  bool          // it takes no space
+	sizes   map[int]int64 // of every season of a show that can be on the list
 }
 
 func (b betterOf) key() string { return fmt.Sprintf("%s/%d/%d", b.kind, b.id, b.season) }
 
 // holds reports whether a look still says something: neither the files nor the rules changed since.
 func (b betterOf) holds(last store.Better) bool { return last.Size == b.size && last.Rules == b.rules }
+
+// stillHas reports whether the seasons that a pack was found for are as they were.
+func (b betterOf) stillHas(pack store.Better) bool {
+	var size int64
+	for _, n := range pack.Seasons {
+		if b.sizes[n] == 0 {
+			return false
+		}
+		size += b.sizes[n]
+	}
+	return size == pack.Size
+}
 
 // again is when it's due for another look, with the indexers that are off now.
 func (b betterOf) again(last store.Better, off []string) time.Time {
@@ -100,7 +118,7 @@ func (s *Supervisor) comparable(ctx context.Context) (out []betterOf, err error)
 		goals := profiles.Goals()
 		for _, m := range movies {
 			if m.HasFile {
-				out = append(out, betterOf{kindFilm, m.ID, 0, m.Size, m.Details, goals[m.Profile], s.betterRules(profiles, m.Profile), managed(m.Tags, tag)})
+				out = append(out, betterOf{kindFilm, m.ID, 0, m.Size, m.Details, goals[m.Profile], s.betterRules(profiles, m.Profile), managed(m.Tags, tag), s.isStream(m.Tags, tag), nil})
 			}
 		}
 	}
@@ -127,14 +145,21 @@ func (s *Supervisor) comparable(ctx context.Context) (out []betterOf, err error)
 				}
 				first = max(first, at.Season)
 			}
+			sizes := map[int]int64{}
 			for _, n := range sh.Seasons {
 				if n.Number >= first && n.Statistics.Files > 0 {
-					out = append(out, betterOf{kindShow, sh.ID, n.Number, n.Statistics.Size, sh.Details, goals[sh.Profile], rules, ours})
+					out = append(out, betterOf{kindShow, sh.ID, n.Number, n.Statistics.Size, sh.Details, goals[sh.Profile], rules, ours, s.isStream(sh.Tags, tag), sizes})
+					sizes[n.Number] = n.Statistics.Size
 				}
 			}
 		}
 	}
 	return out, nil
+}
+
+// isStream reports whether a title is streamed.
+func (s *Supervisor) isStream(tags []int, tag int) bool {
+	return managed(tags, tag) && s.cfg.Watchlist.Mode == config.Stream
 }
 
 // BetterCopies returns the list, with what gains the most first.
@@ -152,6 +177,7 @@ func (s *Supervisor) BetterCopies(ctx context.Context) (BetterCopies, error) {
 		return BetterCopies{}, err
 	}
 	out := BetterCopies{Of: len(all)}
+	found, wide := map[int]map[int]store.Better{}, map[int][]BetterCopy{}
 	for _, b := range all {
 		look, ok := looks[b.key()]
 		if !ok || !b.holds(look) {
@@ -164,14 +190,50 @@ func (s *Supervisor) BetterCopies(ctx context.Context) (BetterCopies, error) {
 		if len(look.Without) > 0 {
 			out.Partly++
 		}
+		if !look.Found && look.Wide == nil {
+			continue
+		}
+		r, ok := swaps[s.swapKey(s.forTitle(ctx, b.kind, b.Details), b.kind, b.id)]
+		one := BetterCopy{Kind: b.kind, ID: b.id, Title: b.Title, Season: b.season, Stream: b.stream, Swapping: ok && !r.Settled(), Better: look}
 		if look.Found {
-			r, ok := swaps[s.swapKey(s.forTitle(ctx, b.kind, b.Details), b.kind, b.id)]
-			out.Copies = append(out.Copies, BetterCopy{b.kind, b.id, b.Title, b.season, b.managed && s.cfg.Watchlist.Mode == config.Stream, ok && !r.Settled(), look})
+			out.Copies = append(out.Copies, one)
+			if b.kind == kindShow {
+				if found[b.id] == nil {
+					found[b.id] = map[int]store.Better{}
+				}
+				found[b.id][b.season] = look
+			}
+		}
+		if look.Wide != nil && b.stillHas(*look.Wide) {
+			one.Better, one.Whole = *look.Wide, len(look.Wide.Seasons) == len(b.sizes)
+			wide[b.id] = append(wide[b.id], one)
+		}
+	}
+	for id, packs := range wide {
+		slices.SortStableFunc(packs, func(a, b BetterCopy) int {
+			return rankOf(beatsLook(a.Better, b.Better)) - rankOf(beatsLook(b.Better, a.Better))
+		})
+		taken := map[int]bool{}
+		for _, pack := range packs {
+			// Separate seasons win when one of them is better, as the pack would take its place.
+			if slices.ContainsFunc(pack.Seasons, func(n int) bool {
+				own, ok := found[id][n]
+				return taken[n] || ok && !own.Speaks && beatsLook(own, store.Better{Weight: pack.Weight, Score: pack.Score, Speaks: pack.Speaks})
+			}) {
+				continue
+			}
+			for _, n := range pack.Seasons {
+				taken[n] = true
+			}
+			out.Copies = slices.DeleteFunc(out.Copies, func(c BetterCopy) bool {
+				return c.Kind == kindShow && c.ID == id && c.Seasons == nil && taken[c.Season] && (pack.Speaks || !c.Speaks)
+			})
+			out.Copies = append(out.Copies, pack)
 		}
 	}
 	out.Left = time.Duration(out.Of-out.Looked) * max(s.cfg.Interval, betterEvery)
 	slices.SortStableFunc(out.Copies, func(a, b BetterCopy) int {
-		return cmp.Or(cmp.Compare(b.Score-b.HadScore, a.Score-a.HadScore), cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), cmp.Compare(a.Season, b.Season))
+		return cmp.Or(cmp.Compare(b.Gain, a.Gain), cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), cmp.Compare(a.Season, b.Season))
 	})
 	return out, nil
 }
@@ -261,11 +323,11 @@ func (s *Supervisor) apps() map[string]*arr.Client {
 }
 
 // betterHow changes when copies are compared in another way, so that the looks from before are done again.
-const betterHow = "2"
+const betterHow = "3"
 
 // betterRules is what a copy is compared by: the profile, and the languages that are wanted.
 func (s *Supervisor) betterRules(p arr.Profiles, id int) string {
-	return fmt.Sprint(betterHow, " ", p.Rules(id), " ", s.cfg.Languages)
+	return fmt.Sprint(betterHow, " ", p.Rules(id), " ", s.cfg.Languages, " ", s.cfg.BetterCopiesGain)
 }
 
 // betterThan searches for a copy that is better than each file that it would replace, unless they're all as
@@ -294,15 +356,119 @@ func (s *Supervisor) betterThan(ctx context.Context, b betterOf) (out store.Bett
 	if !short {
 		return out, false, nil
 	}
-	if _, _, err := s.huntNow(ctx, &p); err != nil {
+	all, err := s.huntAll(ctx, p)
+	if err != nil {
 		return out, true, err
 	}
-	good, _ := p.choices()
-	i := slices.IndexFunc(good, func(c Choice) bool { return p.enough(c) == 1 && (p.improves(c) || p.speaksBetter(c)) })
-	if i < 0 {
-		return out, true, nil
+	wide := p
+	if err := s.offers(ctx, &p, all); err != nil {
+		return out, true, err
 	}
-	return p.better(good[i]), true, nil
+	out = s.pick(p, b, func(c Choice) bool {
+		return !slices.ContainsFunc(c.Parts, func(r Copy) bool { return p.reaches(r.Release, b) })
+	})
+	tried := map[Scope]bool{}
+	for _, f := range all {
+		seasons := p.seasonsOf(f.Release, b)
+		wide.scope = ScopeSeasons(seasons)
+		if len(seasons) < 2 || tried[wide.scope] {
+			continue
+		}
+		tried[wide.scope] = true
+		wide.first, wide.releases = wide.about(wide.scope, wide.around), nil
+		if err := s.offers(ctx, &wide, all); err != nil {
+			return out, true, err
+		}
+		found := s.pick(wide, b, Choice.Single)
+		if !found.Found || out.Wide != nil && !beatsLook(found, *out.Wide) {
+			continue
+		}
+		found.Seasons = seasons
+		for _, n := range seasons {
+			found.Size += b.sizes[n]
+		}
+		out.Wide = &found
+	}
+	return out, true, nil
+}
+
+// seasonsOf returns the seasons in a release that can be on the list too.
+func (p picker) seasonsOf(r arr.Release, b betterOf) []int {
+	in := map[int]bool{}
+	for _, e := range r.Episodes {
+		if n := p.episodes[e.ID].Season; b.sizes[n] > 0 {
+			in[n] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(in))
+}
+
+// reaches reports whether a release is more than what is asked for: it has another season of the user's, or for a
+// download any other, as all of it takes space.
+func (p picker) reaches(r arr.Release, b betterOf) bool {
+	return len(p.seasonsOf(r, b)) > 1 || !b.stream && slices.ContainsFunc(r.Episodes, func(e struct {
+		ID int `json:"id"`
+	},
+	) bool {
+		n := p.episodes[e.ID].Season
+		return n > 0 && n != b.season
+	})
+}
+
+// pick returns the first choice that is worth listing.
+func (s *Supervisor) pick(p picker, b betterOf, fits func(Choice) bool) store.Better {
+	good, _ := p.choices()
+	for _, c := range good {
+		if p.enough(c) < 1 || !fits(c) || p.same(c) {
+			continue
+		}
+		out := p.better(c)
+		if p.improves(c) && s.worth(p, c, out, b.stream) {
+			return out
+		}
+		if out.Speaks = p.speaksBetter(c); out.Speaks {
+			return out
+		}
+	}
+	return store.Better{}
+}
+
+// worth reports whether a copy gains enough. One of a better quality always does.
+func (s *Supervisor) worth(p picker, c Choice, b store.Better, stream bool) bool {
+	sharper, least := 0, s.cfg.BetterCopiesGain
+	for _, part := range c.Parts {
+		for _, r := range part.Replaces {
+			if h, ok := p.of(r.ID); ok && part.Weight/100 > h.weight/100 {
+				sharper++
+			}
+		}
+	}
+	if !stream && b.OldSize > 0 && b.NewSize >= 2*b.OldSize {
+		least *= 2
+	}
+	return 2*sharper > b.Episodes || b.Gain >= least
+}
+
+// same reports whether a choice looks like what the user has already, of which the app lost the name: it's by the same
+// group and just as big.
+func (p picker) same(c Choice) bool {
+	files := map[int]bool{}
+	var size int64
+	for _, part := range c.Parts {
+		words := strings.FieldsFunc(strings.ToLower(part.Title), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+		for _, r := range part.Replaces {
+			h, ok := p.of(r.ID)
+			if !ok || h.named || h.group == "" || !slices.Contains(words, strings.ToLower(h.group)) {
+				return false
+			}
+			if !files[h.file] {
+				files[h.file] = true
+				size += h.size
+			}
+		}
+	}
+	off := c.Size() - size
+	return max(off, -off)*20 <= size // the indexers round
 }
 
 // improves reports whether a choice has something better for everything that was asked for.
@@ -326,15 +492,19 @@ func (p picker) improves(c Choice) bool {
 }
 
 func (p picker) better(c Choice) store.Better {
-	out := store.Better{Found: true, Title: c.Parts[0].Title, Parts: len(c.Parts), Quality: c.Parts[0].Quality.Quality.Name, NewSize: c.Size(), Score: c.Parts[0].Score, Languages: c.Changes()}
+	out := store.Better{Found: true, Title: c.Parts[0].Title, Parts: len(c.Parts), Quality: c.Parts[0].Quality.Quality.Name, NewSize: c.Size(), Score: c.Parts[0].Score, Weight: c.worst().Weight, Languages: c.Changes()}
 	for _, part := range c.Parts {
 		out.Score = min(out.Score, part.Score)
+		for _, r := range part.Replaces {
+			h, _ := p.of(r.ID)
+			out.Gain += part.Score - h.score
+		}
 	}
 	files := map[int]bool{}
 	for _, r := range c.Replaces() {
 		h, _ := p.of(r.ID)
 		if out.Episodes == 0 {
-			out.HadScore, out.HadQuality = h.score, h.quality.Quality.Name
+			out.HadScore, out.HadQuality = h.score, h.called
 		}
 		out.Episodes++
 		out.HadScore = min(out.HadScore, h.score)
@@ -344,5 +514,14 @@ func (p picker) better(c Choice) store.Better {
 			out.OldSize += h.size
 		}
 	}
+	out.Gain = int(math.Round(float64(out.Gain) / float64(max(out.Episodes, 1))))
 	return out
+}
+
+// beatsLook reports whether what one look found is better than what another did.
+func beatsLook(a, b store.Better) bool {
+	if a.Speaks != b.Speaks {
+		return b.Speaks
+	}
+	return cmp.Or(arr.Rank(arr.Release{Weight: a.Weight, Score: a.Score}, arr.Release{Weight: b.Weight, Score: b.Score}), len(a.Seasons)-len(b.Seasons)) > 0
 }

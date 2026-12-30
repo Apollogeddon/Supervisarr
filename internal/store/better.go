@@ -30,13 +30,23 @@ type Better struct {
 	Parts int    // releases
 	// What it is and what was there. The score is the lowest of its episodes', and the quality that of the first.
 	Score, HadScore     int
+	Weight              int // of the worst quality in it
 	Quality, HadQuality string
 	NewSize, OldSize    int64
 	Episodes            int
+	// Gain is how many more points it has, for the average episode.
+	Gain int
+	// Speaks is set when it's only listed for a language that it adds.
+	Speaks bool
 	// Guess is set when nothing tells which release a file is, so that its score may be too low.
 	Guess bool
 	// Languages is what it changes about those that are wanted.
 	Languages []lang.Change `json:",omitempty"`
+
+	// Wide is the best pack that this search found for several seasons, which are its Seasons. Its Size is of
+	// what there was of all those.
+	Wide    *Better `json:",omitempty"`
+	Seasons []int   `json:",omitempty"`
 }
 
 // SetBetter saves a look in the place of the one before.

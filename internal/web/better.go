@@ -25,7 +25,8 @@ type betterShelf struct {
 
 type betterCopy struct {
 	Kind, Title, Initials string
-	ID, Season            int
+	Part, Scope           string // the season or seasons, or "" for a film
+	ID                    int
 	versus
 	Marks    []mark // of the languages
 	Gain     string // how many more points it has, or fewer; "" for as many
@@ -34,12 +35,17 @@ type betterCopy struct {
 	Swapping bool
 }
 
-// Part is the season, or "" for a film.
-func (c betterCopy) Part() string {
-	if c.Season == 0 {
-		return ""
+// partOf names what a copy is for, and returns that as the scope of a swap.
+func partOf(c supervisor.BetterCopy) (name string, scope supervisor.Scope) {
+	switch {
+	case c.Whole:
+		return "Whole show, " + numbered("season", c.Seasons), supervisor.ScopeSeasons(c.Seasons)
+	case len(c.Seasons) > 0:
+		return sentence(numbered("season", c.Seasons)), supervisor.ScopeSeasons(c.Seasons)
+	case c.Season > 0:
+		return fmt.Sprintf("Season %d", c.Season), supervisor.ScopeSeason(c.Season)
 	}
-	return fmt.Sprintf("Season %d", c.Season)
+	return "", ""
 }
 
 func (h *handler) better(w http.ResponseWriter, r *http.Request) {
@@ -77,23 +83,30 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 	}
 	sure := betterShelf{Name: "Downloads"}
 	streams := betterShelf{Name: "Streaming", About: "Swapping takes almost no space"}
+	speaks := betterShelf{Name: "Adds a language", About: "Not always a better copy otherwise"}
 	guess := betterShelf{Name: "Can't be sure", About: "Your copy may be just as good"}
 	var more int64
 	for _, c := range found.Copies {
 		b := betterCopy{
-			Kind: c.Kind, ID: c.ID, Title: c.Title, Initials: initials(c.Title), Season: c.Season, Swapping: c.Swapping, Release: c.Better.Title,
+			Kind: c.Kind, ID: c.ID, Title: c.Title, Initials: initials(c.Title), Swapping: c.Swapping, Release: c.Better.Title,
 			versus: compare(c.Quality, c.HadQuality, c.NewSize, c.OldSize),
 			Marks:  languageMarks(c.Languages),
 		}
-		if gain := c.Score - c.HadScore; gain != 0 {
-			b.Gain, b.Fewer = points(gain)+" points", gain < 0
+		part, scope := partOf(c)
+		b.Part, b.Scope = part, string(scope)
+		if c.Gain != 0 {
+			b.Gain, b.Fewer = points(c.Gain)+" points", c.Gain < 0
 		}
 		if c.Parts > 1 {
 			b.Release = plural(c.Parts, "release") + ", the first being " + b.Release
 		}
-		switch {
-		case c.Stream:
+		if c.Stream {
 			b.More = "" // as only what is played is stored
+		}
+		switch {
+		case c.Speaks:
+			speaks.Copies = append(speaks.Copies, b)
+		case c.Stream:
 			streams.Copies = append(streams.Copies, b)
 		case c.Guess:
 			guess.Note = "supervisarr can't tell which copies these are, so it may rate yours too low."
@@ -106,7 +119,7 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 	if d := difference(more); d != "" && len(sure.Copies) > 1 {
 		sure.About = "All of them: " + d
 	}
-	for _, s := range []betterShelf{sure, streams, guess} {
+	for _, s := range []betterShelf{sure, streams, speaks, guess} {
 		if len(s.Copies) > 0 {
 			p.Shelves = append(p.Shelves, s)
 		}

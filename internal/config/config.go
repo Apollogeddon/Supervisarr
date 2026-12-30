@@ -41,14 +41,17 @@ type Config struct {
 	// ForYou turns on the page of suggestions.
 	ForYou ForYou `yaml:"for_you"`
 	// BetterCopies turns on the page of kept titles that there is a better copy of. It only searches.
-	BetterCopies  bool          `yaml:"better_copies"`
-	Languages     Languages     `yaml:"languages"`
-	Watchlist     Watchlist     `yaml:"watchlist"`
-	HomeAssistant HomeAssistant `yaml:"home_assistant"`
-	Releases      Releases      `yaml:"releases"`
-	Download      DownloadRules `yaml:"download"`
-	Stream        StreamRules   `yaml:"stream"`
-	Quality       Quality       `yaml:"quality"`
+	BetterCopies bool `yaml:"better_copies"`
+	// BetterCopiesGain is the fewest points that a copy has to add to be on it, and twice that when a download takes
+	// twice the space.
+	BetterCopiesGain int           `yaml:"better_copies_gain"`
+	Languages        Languages     `yaml:"languages"`
+	Watchlist        Watchlist     `yaml:"watchlist"`
+	HomeAssistant    HomeAssistant `yaml:"home_assistant"`
+	Releases         Releases      `yaml:"releases"`
+	Download         DownloadRules `yaml:"download"`
+	Stream           StreamRules   `yaml:"stream"`
+	Quality          Quality       `yaml:"quality"`
 }
 
 // Web is the web page, which is only served when it has a password.
@@ -198,15 +201,16 @@ type StreamRules struct {
 // shows what it would do before it does anything.
 func Default() Config {
 	return Config{
-		Interval:  5 * time.Minute,
-		DryRun:    true,
-		DataDir:   "/data",
-		Listen:    ":8787",
-		Watchlist: Watchlist{Mode: Download, Tag: "supervisarr", Follow: FollowOff},
-		Releases:  Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour, SearchGap: 30 * time.Second, RetryAfter: 6 * time.Hour, RetryNew: time.Hour},
-		ForYou:    ForYou{LikedAfter: 6, DroppedAfterDays: 60},
-		Download:  DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
-		Stream:    StreamRules{Ahead: 3},
+		Interval:         5 * time.Minute,
+		DryRun:           true,
+		DataDir:          "/data",
+		Listen:           ":8787",
+		Watchlist:        Watchlist{Mode: Download, Tag: "supervisarr", Follow: FollowOff},
+		BetterCopiesGain: 50,
+		Releases:         Releases{MinSeeders: 10, StalledAfter: 6 * time.Hour, SearchGap: 30 * time.Second, RetryAfter: 6 * time.Hour, RetryNew: time.Hour},
+		ForYou:           ForYou{LikedAfter: 6, DroppedAfterDays: 60},
+		Download:         DownloadRules{Ahead: 3, MinFreeSpaceGB: 50},
+		Stream:           StreamRules{Ahead: 3},
 	}
 }
 
@@ -323,6 +327,7 @@ func (c Config) validate() error {
 		}
 	}
 	check(c.Interval >= time.Minute, "interval is %s, under the minimum of 1m", c.Interval)
+	check(c.BetterCopiesGain >= 0, "better_copies_gain is negative")
 	check(c.Releases.MinSeeders >= 0, "releases.min_seeders is negative")
 	check(c.Releases.StalledAfter == 0 || c.Releases.StalledAfter >= time.Hour,
 		"releases.stalled_after is %s, under the minimum of 1h; 0 turns it off", c.Releases.StalledAfter)
