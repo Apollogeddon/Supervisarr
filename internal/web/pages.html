@@ -386,7 +386,7 @@
 {{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
 </div>
 </section>
-{{if or .CanSwap .OtherCopy}}<dialog class="modal" id="swap" aria-labelledby="swap-title" data-from="/swap/{{.Kind}}/{{.ID}}"><div class="modal-body">
+{{if or .CanSwap .OtherCopy .CanPick}}<dialog class="modal" id="swap" aria-labelledby="swap-title" data-from="/swap/{{.Kind}}/{{.ID}}"><div class="modal-body">
 <header><h2 id="swap-title">Swap {{.Title}}?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <p class="sr-only" role="status"></p>
 <div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Searching, up to a minute.</p></div></div>
@@ -407,14 +407,15 @@
 {{if .Seasons}}<section>
 <header class="section-top"><h2>Episodes</h2><span class="quiet needs-script">Press an episode for details</span></header>
 <div class="episodes{{if .Rest}} more-to-get{{end}}">
-{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get all</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Open}}<button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}"{{if .Open.Starts}} data-starts{{end}}{{if .Open.Swaps}} data-swaps{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol>{{with .Speaks}}<p class="quiet">{{.}}</p>{{end}}</div>
+{{range $season := .Seasons}}<div class="season"><h3>Season {{.Number}}</h3>{{if .Rest}}<button type="button" class="btn btn-quiet" aria-haspopup="dialog" data-opens="get-season" data-season="{{.Number}}" data-name="season {{.Number}}" data-adds="{{.Rest}}" aria-label="Get all of season {{.Number}}">{{icon "download"}}Get all</button>{{end}}<ol>{{range .Episodes}}<li class="{{.State}}" title="{{.About}}">{{if .Open}}<button type="button" aria-haspopup="dialog" data-opens="episode" data-episode="{{.Open.At}}" data-name="{{.Open.Name}}" data-about="{{.Open.About}}"{{if .Open.Starts}} data-starts{{end}}{{if .Open.Swaps}} data-swaps{{end}}{{if .Open.Picks}} data-picks{{end}} aria-label="Season {{$season.Number}}, {{.About}}">{{.Number}}</button>{{else}}<span aria-hidden="true">{{.Number}}</span><span class="sr-only">{{.About}}</span>{{end}}</li>{{end}}</ol>{{with .Speaks}}<p class="quiet">{{.}}</p>{{end}}</div>
 {{end}}<ul class="key" aria-hidden="true">{{range .Key}}<li><i class="{{.State}}"></i>{{.Name}}</li>{{end}}</ul>
 </div>
 <dialog class="modal" id="episode" aria-labelledby="episode-title" data-from="/episode/{{.ID}}"><div class="modal-body">
 {{template "episode-head"}}
 {{if .Starts}}<form method="post" action="/start"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="episode">
 <button class="btn btn-primary">{{icon "play"}}Start</button><p class="quiet">Gets this episode and the next few, then more as you watch.</p></form>{{end}}
-{{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-episode="">{{icon "repeat-2"}}Swap it</button>{{end}}
+{{if .CanSwap}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-for="swaps" data-episode="">{{icon "repeat-2"}}Swap it</button>{{end}}
+{{if .CanPick}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-from="/pick/{{.Kind}}/{{.ID}}" data-title="Pick a copy of {{.Title}}?" data-for="picks" data-episode="">{{icon "list-checks"}}Pick it</button>{{end}}
 </div></dialog>
 {{if .Rest}}<dialog class="modal" id="get-season" aria-labelledby="get-season-title"><div class="modal-body">
 <header><h2 id="get-season-title">Get all of <span class="asks">this season</span>?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
@@ -474,6 +475,7 @@
 {{else if eq .Do "unfollow"}}<form method="post" action="/unfollow"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-secondary"{{with asks "unfollow" .Title (eq .Kind "movie")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "x"}}Unfollow</button></form>
 {{else if eq .Do "stop-swap"}}{{with .Swap}}<form method="post" action="/swap/stop"><input type="hidden" name="from" value="title"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}"><button class="btn btn-secondary"{{with asks .Asks $.Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "x"}}{{.Button}}</button></form>{{end}}
 {{else if eq .Do "swap"}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap">{{icon "repeat-2"}}Swap it</button>
+{{else if eq .Do "pick"}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="swap" data-from="/pick/{{.Kind}}/{{.ID}}" data-title="Pick a copy of {{.Title}}?">{{icon "list-checks"}}Pick it</button>
 {{else if eq .Do "fix"}}<a class="btn {{.Colour}}" href="{{.Fix}}">{{icon "wrench"}}Fix it</a>{{end}}{{end}}
 
 {{define "people"}}<span title="People sharing it">{{icon "users"}}{{.}}<span class="sr-only"> people share it</span></span>{{end}}
@@ -492,23 +494,24 @@
 {{define "swap"}}<div class="offer" data-title="{{.Title}}"{{if .Looking}} data-looking{{end}}>
 {{if .Looking}}<div class="wait"><progress class="meter"{{if gt .Of 1}} value="{{.Done}}" max="{{.Of}}"{{end}} aria-label="Searching"></progress><p class="says">{{.Wait}}</p><p>You can close this meanwhile.</p></div>
 {{else if .Problem}}<div class="wait"><p class="says" role="alert">{{.Problem}}</p></div>
-{{else}}<form class="picks" method="post" action="{{if .Fix}}/fix/copy{{else}}/swap{{end}}">{{if .Fix}}<input type="hidden" name="hash" value="{{.Fix}}">{{else}}<input type="hidden" name="from" value="title">{{end}}<input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="scope" value="{{.Scope}}"><input type="hidden" name="episode" value="{{.Around}}">
+{{else}}<form class="picks" method="post" action="{{if .Fix}}/fix/copy{{else if .Fresh}}/pick{{else}}/swap{{end}}">{{if .Fix}}<input type="hidden" name="hash" value="{{.Fix}}">{{else}}<input type="hidden" name="from" value="title">{{end}}<input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="scope" value="{{.Scope}}"><input type="hidden" name="episode" value="{{.Around}}">
 <div class="intro">{{if .Seasons}}<div class="does"><p><b>{{.Does}}</b><small>{{.Says}}</small></p><button type="button" class="link" data-scopes>Change</button></div>{{else if .Copies}}<p>{{.Have}}</p>{{end}}
-{{if .NoneBetter}}<p>None of these beats what you have.</p>{{end}}{{with .Warning}}<p class="short">{{.}}</p>{{end}}{{if .DryRun}}<p>Dry run: nothing is {{if .Fix}}downloaded{{else}}swapped{{end}}.</p>{{end}}</div>
+{{if .NoneBetter}}<p>None of these beats what you have.</p>{{end}}{{with .Warning}}<p class="short">{{.}}</p>{{end}}{{if .DryRun}}<p>Dry run: nothing is {{if or .Fix .Fresh}}downloaded{{else}}swapped{{end}}.</p>{{end}}</div>
 {{if .Copies}}<ul class="copies">
 {{range $i, $c := .Copies}}{{if .Heading}}<li><h3>Your rules turn these down</h3></li>{{end}}
 <li><label><input type="radio" name="choice" value="{{.ID}}" data-does="{{.Does}}" data-says="{{.Says}}"{{if .Best}} checked{{end}} required><span><b>{{.Name}}</b>{{if .Best}}<span class="best">Best match</span>{{end}}</span><span class="size">{{.Size}}</span><small class="marks">{{range .Marks}}<span class="{{.How}}">{{icon .Icon}}{{.Name}}{{if not .Whole}}<span class="sr-only"> {{.How}}</span>{{end}}</span>{{end}}{{with .About}}<span>{{.}}</span>{{end}}{{template "people" .People}}</small>{{with .Against}}<small class="why">{{.}}</small>{{end}}<small class="release">{{.Release}}</small></label>
-{{if .Parts}}<ul class="parts">{{range .Parts}}<li><span>{{.Name}}<small class="marks"><span>{{.About}}</span>{{template "people" .People}}</small></span><span class="size" data-bytes="{{.Bytes}}">{{.Size}}</span>{{if .Others}}<button type="button" class="link" aria-label="Change {{.Name}}">Change</button><select name="season-{{.Season}}" aria-label="Pack for {{.Name}}" hidden>{{range .Others}}<option value="{{.ID}}" data-bytes="{{.Bytes}}">{{.Name}}</option>{{end}}</select>{{end}}</li>{{end}}</ul>{{end}}</li>
+{{if .Parts}}<ul class="parts">{{range .Parts}}<li><span>{{.Name}}<small class="marks"><span>{{.About}}</span>{{template "people" .People}}</small></span><span class="size" data-bytes="{{.Bytes}}">{{.Size}}</span>{{if .Others}}<button type="button" class="link" aria-label="Change {{.Name}}">Change</button><select name="season-{{.Key}}" aria-label="Copy for {{.Name}}" hidden>{{range .Others}}<option value="{{.ID}}" data-bytes="{{.Bytes}}">{{.Name}}</option>{{end}}</select>{{end}}</li>{{end}}</ul>{{end}}</li>
 {{end}}</ul>
-<div class="end"><label class="tick"><input type="checkbox" name="never" value="yes"><span>Never use this copy again<small>Only if something is wrong with it</small></span></label>
-<button class="btn btn-primary">Swap it</button>
-{{if .NoneGood}}<button class="btn btn-secondary" formaction="{{if .Fix}}/fix/looking{{else}}/swap/look{{end}}" formnovalidate>Search</button>{{end}}</div>
+<div class="end">{{if .Fresh}}<button class="btn btn-primary">Pick it</button>{{else}}<label class="tick"><input type="checkbox" name="never" value="yes"><span>Never use this copy again<small>Only if something is wrong with it</small></span></label>
+<button class="btn btn-primary">Swap it</button>{{end}}
+{{if and .NoneGood (not .Fresh)}}<button class="btn btn-secondary" formaction="{{if .Fix}}/fix/looking{{else}}/swap/look{{end}}" formnovalidate>Search</button>{{end}}</div>
+{{else if .Fresh}}<div class="wait"><p class="says"><b>No copy right now</b></p><p>The search goes on by itself.</p></div>
 {{else}}<div class="wait"><p class="says"><b>No other copy right now</b></p><p>{{if .Fix}}The download stays{{else}}Yours stays{{end}} until one turns up.</p><button class="btn btn-primary" formaction="{{if .Fix}}/fix/looking{{else}}/swap/look{{end}}">Search</button></div>{{end}}
 </form>{{end}}
-{{if and .Seasons (not .Problem)}}<form class="scopes" method="get" hidden data-title="What should it replace?"><input type="hidden" name="episode" value="{{.Around}}">
+{{if and .Seasons (not .Problem)}}<form class="scopes" method="get" hidden data-title="{{if .Fresh}}What should it get?{{else}}What should it replace?{{end}}"><input type="hidden" name="episode" value="{{.Around}}">
 <ul class="scope">
-<li><label><input type="radio" name="scope" value=""{{if eq .Scope ""}} checked{{end}}><span>What your rules suggest{{with .Suggested}}<small>{{.}}</small>{{end}}</span></label></li>
-<li><label><input type="radio" name="scope" value="show"{{if eq .Scope "show"}} checked{{end}}><span>The whole show<small>{{.Everything}}</small></span></label></li>
+{{if not .Fresh}}<li><label><input type="radio" name="scope" value=""{{if eq .Scope ""}} checked{{end}}><span>What your rules suggest{{with .Suggested}}<small>{{.}}</small>{{end}}</span></label></li>
+{{end}}<li><label><input type="radio" name="scope" value="show"{{if eq .Scope "show"}} checked{{end}}><span>{{if .Fresh}}Everything it waits for{{else}}The whole show{{end}}<small>{{.Everything}}</small></span></label></li>
 {{with .Several}}<li><label><input type="radio" name="scope" value="{{$.Scope}}" checked><span>{{.}}</span></label></li>
 {{end}}<li><label for="scope-season"><input type="radio" id="scope-season" name="scope" value="season"{{if .InSeason}} checked{{end}}><span>One season</span></label><select name="season" aria-label="Season">{{range .Seasons}}<option value="{{.ID}}"{{if eq .ID $.InSeason}} selected{{end}}>{{.Name}}</option>{{end}}</select></li>
 <li><label for="scope-episode"><input type="radio" id="scope-episode" name="scope" value="episode"{{if .InEpisode}} checked{{end}}><span>One episode</span></label><select name="one" aria-label="Episode">{{range .Episodes}}<option value="{{.ID}}"{{if eq .ID $.InEpisode}} selected{{end}}>{{.Name}}</option>{{end}}</select></li>

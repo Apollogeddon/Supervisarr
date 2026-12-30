@@ -52,6 +52,7 @@ Each title has a page of its own. The steps at the top show how far it is: on yo
 - **Search**, instead of waiting for the next search.
 - **Restore**, to bring back what you deleted. For a title you keep it's **Get all**, or **Search** for a film, and Sonarr or Radarr does the looking.
 - **Swap it**, under **More** on the title's own page, to pick another copy of what you have. It's at the top when there is little else to do.
+- **Pick it**, to choose a copy yourself when a title is still being looked for. It's also on each episode that waits.
 
 Those are for titles from your watchlist. Every button says what it will do and asks first, except for **Undo**.
 
@@ -82,6 +83,12 @@ Radarr or Sonarr may get the same copy again after the last two. Tick **Never us
 ## Seasons
 
 **Seasons** is on the page of a show in **Downloads**. Tick the seasons that Sonarr should download, and **New episodes** for those still to come and later seasons. A season you tick is searched for at once. Unticking one deletes nothing, and downloads that are on their way go on until you stop them.
+
+## Pick
+
+**Pick it** is for a title, or a part of one, that has no file and no download. It lists everything your indexers have, also what your rules turn down and why, and gets the one you choose. Packs come first, then single episodes. **Separate episodes** gets a copy for each, and **Change** beside an episode lists the others for it. Press **Change** at the top to pick for one season or one episode.
+
+If the copy you picked doesn't work, the page says so and the normal search goes on.
 
 ## Swap
 

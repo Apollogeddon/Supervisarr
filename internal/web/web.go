@@ -89,6 +89,8 @@ type Source interface {
 	PlexEpisodeInfo(ctx context.Context, id string, season, number int) (supervisor.EpisodeInfo, error)
 	OfferSwap(ctx context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error)
 	Swap(ctx context.Context, kind string, id int, pick supervisor.Picked) error
+	OfferPick(ctx context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error)
+	Pick(ctx context.Context, kind string, id int, pick supervisor.Picked) error
 	KeepLooking(ctx context.Context, kind string, id int, pick supervisor.Picked) error
 	StopSwap(ctx context.Context, kind string, id int) error
 	Keep(ctx context.Context, kind string, id int) error
@@ -163,6 +165,8 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /search", h.guard.protect(h.act(whole(source.SearchNow), "search")))
 	mux.HandleFunc("POST /again", h.guard.protect(h.act(whole(source.GetAgain), "again")))
 	mux.HandleFunc("POST /swap", h.guard.protect(h.act(picked(source.Swap), "swap")))
+	mux.HandleFunc("POST /pick", h.guard.protect(h.act(picked(source.Pick), "pick")))
+	mux.HandleFunc("GET /pick/{kind}/{id}", h.guard.protect(h.offerPick))
 	mux.HandleFunc("POST /swap/look", h.guard.protect(h.act(picked(source.KeepLooking), "look")))
 	mux.HandleFunc("POST /swap/stop", h.guard.protect(h.act(whole(source.StopSwap), "stop")))
 	mux.HandleFunc("GET /episode/plex/{id}/{season}/{episode}", h.guard.protect(h.plexEpisode))
@@ -299,11 +303,14 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case errors.Is(err, supervisor.ErrNotLive):
 			refuse(http.StatusConflict, notLive)
 			return
+		case name == "pick" && errors.Is(err, supervisor.ErrNothingToSwap):
+			refuse(http.StatusConflict, failure{What: "It isn't waiting for anything any more", Instead: "Nothing was changed. Open its page again to see how it is now."})
+			return
 		case errors.Is(err, supervisor.ErrNothingToSwap):
 			refuse(http.StatusConflict, failure{What: "There is nothing to swap any more", Instead: "Its file or download has gone since you opened the page."})
 			return
 		case errors.Is(err, supervisor.ErrOldChoice), errors.Is(err, supervisor.ErrNotSearched):
-			refuse(http.StatusConflict, failure{What: "That copy isn't on offer any more", Instead: "Nothing was changed. Open Swap again to see what there is now."})
+			refuse(http.StatusConflict, failure{What: "That copy isn't on offer any more", Instead: "Nothing was changed. Open the list again to see what there is now."})
 			return
 		case errors.Is(err, supervisor.ErrSwapping):
 			refuse(http.StatusConflict, failure{What: "A swap is on its way already", Instead: "Stop that one first to pick another copy."})
@@ -462,6 +469,8 @@ func doneNotice(done string) string {
 		return "Searching now. This page changes once something is found, which can take a few minutes."
 	case "swap":
 		return "Swapping it. The copy you have stays until the new one is ready."
+	case "pick":
+		return "Getting the copy you picked. This page shows how far it is."
 	case "look":
 		return "Looking for another copy. The one you have stays until there is one."
 	case "stop":

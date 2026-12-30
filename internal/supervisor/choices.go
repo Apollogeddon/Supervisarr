@@ -22,6 +22,9 @@ import (
 // maxChoices is how many copies are offered of those that the rules like, and of the others.
 const maxChoices = 12
 
+// maxFresh is maxChoices for what a title waits for, where one can be of a single episode.
+const maxFresh = 24
+
 // Scope is what the user has replaced: "" for what the rules suggest, ScopeShow, or one of the others with a
 // number. Films only have the first.
 type Scope string
@@ -99,6 +102,9 @@ type Copy struct {
 	episode int // likewise
 }
 
+// Against returns the rules that turn it down.
+func (c Copy) Against() []string { return c.why }
+
 // Choice is something that the user can swap to.
 type Choice struct {
 	ID      string
@@ -106,7 +112,7 @@ type Choice struct {
 	Against []string       // the rules that turn it down
 	Stays   []Held         // what it has too, but no better than the user's
 	Missing []Held         // what it doesn't have of what was asked for
-	Others  map[int][]Copy // of a pack for each season, what else there is for each
+	Others  map[int][]Copy // what else there is for each part, by what Key says
 }
 
 // Each reports whether it's a pack for each season.
@@ -117,6 +123,14 @@ func (c Choice) Single() bool { return strings.HasPrefix(c.ID, releasePrefix) }
 
 // Episodes reports whether it's a release for each episode.
 func (c Choice) Episodes() bool { return c.ID == eachEpisode }
+
+// Key is what a part goes by in Others: its season, or the ID of its first episode.
+func (c Choice) Key(part Copy) int {
+	if c.Episodes() {
+		return part.Replaces[0].ID
+	}
+	return part.Replaces[0].Season
+}
 
 // Replaces returns everything that it takes the place of, in order.
 func (c Choice) Replaces() []Held {
@@ -157,8 +171,10 @@ type picker struct {
 	first    map[int]bool // what is asked for, by episode
 	releases []Copy
 	min      int
-	wanted   lang.Wanted // set when the choices are for the user to see
-	partly   bool        // whether a pack may be taken for fewer than half of its episodes
+	wanted   lang.Wanted  // set when the choices are for the user to see
+	partly   bool         // whether a pack may be taken for fewer than half of its episodes
+	fresh    bool         // it's for what the title waits for, and there is nothing to replace
+	airing   map[int]bool // the seasons that still air, when fresh
 }
 
 // about returns the episodes that a scope is about, which is all of the user's own from the same torrent
@@ -273,12 +289,15 @@ func (p picker) ranked(from []Copy, left map[int]bool) (good, turnedDown []Copy)
 // choices returns what the user can swap to, best first, and what the rules turn down.
 func (p picker) choices() (good, turnedDown []Choice) {
 	single := func(c Copy) Choice {
+		if p.fresh {
+			return Choice{ID: c.ID, Parts: []Copy{c}, Against: c.why, Missing: p.lacking(c)}
+		}
 		_, stays := p.takes(c.Release)
 		return Choice{ID: c.ID, Parts: []Copy{c}, Against: c.why, Stays: stays}
 	}
 	var whole []Copy
 	for _, c := range p.releases {
-		if c.covers(p.first) {
+		if p.fresh || c.covers(p.first) {
 			whole = append(whole, c)
 		}
 	}
@@ -289,8 +308,15 @@ func (p picker) choices() (good, turnedDown []Choice) {
 	for _, c := range others {
 		turnedDown = append(turnedDown, single(c))
 	}
+	if p.fresh && len(p.first) > 1 {
+		if c, ok := p.apiece(); ok && len(c.Against) > 0 {
+			turnedDown = append(turnedDown, c)
+		} else if ok {
+			good = append(good, c)
+		}
+	}
 	if len(p.first) > 1 {
-		if c, ok := p.several(len(good) > 0); ok {
+		if c, ok := p.several(slices.ContainsFunc(good, func(c Choice) bool { return len(c.Missing) == 0 })); ok && (!p.fresh || !c.Episodes()) {
 			good = append(good, c)
 			// It goes by its worst part, and after one release that is as good.
 			slices.SortStableFunc(good, func(a, b Choice) int {
@@ -299,7 +325,13 @@ func (p picker) choices() (good, turnedDown []Choice) {
 			prefer(good, p.min, func(c Choice) (arr.Release, []lang.Change) { return c.worst(), c.Changes() })
 		}
 	}
-	return good[:min(len(good), maxChoices)], turnedDown[:min(len(turnedDown), maxChoices)]
+	most := maxChoices
+	if p.fresh {
+		most = maxFresh
+		wholeFirst(good)
+		wholeFirst(turnedDown)
+	}
+	return good[:min(len(good), most)], turnedDown[:min(len(turnedDown), most)]
 }
 
 // enough is 1 when everything in a choice has enough seeders.
@@ -485,7 +517,7 @@ func (s *Supervisor) offers(ctx context.Context, p *picker, all []found) error {
 	for _, f := range all {
 		r, id := f.Release, copyID(f.Release)
 		of := cmp.Or(r.Movie, r.Series)
-		if seen[id] || of != 0 && of != p.id || r.UnknownMovie() || strings.HasPrefix(strings.Join(r.Rejections, ""), "Unknown ") || isRecorded(r) ||
+		if seen[id] || of != 0 && of != p.id || r.UnknownMovie() || r.UnknownTitle() || isRecorded(r) ||
 			slices.ContainsFunc(fakes, func(n string) bool { return plain(n) == plain(r.Title) }) {
 			continue
 		}

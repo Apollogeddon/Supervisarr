@@ -60,7 +60,7 @@ func TestDialogs(t *testing.T) {
 	}}}
 	_, body, _ := send(t, f, get("/title/series/4"))
 	// The dialog of an episode has another button for it.
-	body = strings.Replace(body, `data-opens="swap" data-episode`, "", 1)
+	body = strings.Replace(body, `data-opens="swap" data-for="swaps"`, "", 1)
 	for _, id := range []string{"start-from", "get-show", "keep", "swap", "get-season"} {
 		for _, want := range []string{`data-opens="` + id + `"`, `id="` + id + `" aria-labelledby="` + id + `-title"`, `<h2 id="` + id + `-title">`} {
 			if strings.Count(body, want) != 1 {
@@ -380,13 +380,13 @@ func TestArrangesButtons(t *testing.T) {
 		urgent       bool
 	}{
 		"a film that is ready":        {of("movie", supervisor.Ready, supervisor.Details{TitleStatus: supervisor.TitleStatus{KeepsIn: "Films"}}), "keep", "swap", false},
-		"one that can't be found":     {of("movie", supervisor.Looking, supervisor.Details{TitleStatus: supervisor.TitleStatus{KeepsIn: "Films"}}), "search keep", "", true},
+		"one that can't be found":     {of("movie", supervisor.Looking, supervisor.Details{TitleStatus: supervisor.TitleStatus{KeepsIn: "Films"}}), "search pick", "keep", true},
 		"one that was deleted":        {of("movie", supervisor.Deleted, supervisor.Details{TitleStatus: supervisor.TitleStatus{KeepsIn: "Films"}}), "again keep", "", true},
 		"a show that is ready":        {of("series", supervisor.Ready, supervisor.Details{TitleStatus: show}), "keep all", "start swap", false},
-		"a show with missing parts":   {of("series", supervisor.Ready, supervisor.Details{TitleStatus: looking}), "search keep", "again all start swap", true},
+		"a show with missing parts":   {of("series", supervisor.Ready, supervisor.Details{TitleStatus: looking}), "search keep", "again pick all start swap", true},
 		"a download":                  {of("movie", supervisor.Ready, supervisor.Details{Kept: true, Follow: following}), "swap", "unfollow", false},
-		"a download that isn't there": {of("movie", supervisor.Looking, supervisor.Details{Kept: true, Missing: 1, Follow: following}), "missing", "unfollow", true},
-		"a show with a bad download":  {of("series", supervisor.Ready, supervisor.Details{Kept: true, Wants: wants, Missing: 2, Waiting: refused, Follow: following}), "fix missing", "seasons swap unfollow", true},
+		"a download that isn't there": {of("movie", supervisor.Looking, supervisor.Details{Kept: true, Missing: 1, Follow: following}), "missing pick", "unfollow", true},
+		"a show with a bad download":  {of("series", supervisor.Ready, supervisor.Details{Kept: true, Wants: wants, Missing: 2, Waiting: refused, Follow: following}), "fix missing", "pick seasons swap unfollow", true},
 		"one that is being swapped":   {of("movie", supervisor.Ready, supervisor.Details{Kept: true, Swap: &supervisor.SwapState{Looking: true}}), "stop-swap", "", false},
 		"one that isn't live":         {of("movie", supervisor.Ready, supervisor.Details{TitleStatus: supervisor.TitleStatus{NotLive: true, KeepsIn: "Films"}}), "", "", false},
 	} {

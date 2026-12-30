@@ -141,7 +141,7 @@ func TestOffersCopies(t *testing.T) {
 		"<b>Replaces seasons 1 to 6</b><small>Your packs are removed once their episodes have moved.</small>",
 		"<b>Seasons 1 to 6, 1080p Blu-ray</b>", "31 GB", "Silence, English, 5.1 sound, 2.6 GB an episode", `118<span`,
 		"<b>A pack for each season</b>", "Mostly 1080p Blu-ray", `30<span`, "The best pack for each of 6 seasons",
-		`<li><span>Season 1<small class="marks"><span>1080p Blu-ray, Tigole</span>`, `<select name="season-1" aria-label="Pack for Season 1" hidden><option value="r-s1"`, `name="scope" value="show" checked`,
+		`<li><span>Season 1<small class="marks"><span>1080p Blu-ray, Tigole</span>`, `<select name="season-1" aria-label="Copy for Season 1" hidden><option value="r-s1"`, `name="scope" value="show" checked`,
 	)
 	if strings.Contains(six, `name="season-4"`) {
 		t.Error("offers another pack for a season that has no other")
@@ -271,6 +271,79 @@ func TestShowsASwap(t *testing.T) {
 	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, `data-opens="swap"`) {
 		t.Error("offers a swap of a title that isn't live")
 	}
+}
+
+func aPick() supervisor.Offered {
+	have := []supervisor.Held{{ID: 301, Season: 3, Number: 1, Download: true}, {ID: 302, Season: 3, Number: 2, Download: true}}
+	low := "SDTV v1 is not wanted in profile"
+	good := one(copyOf("r-1", "Harbour Lights S03E01 1080p WEB-DL DDP5.1 H.264-NTb", "WEBDL-1080p", "NTb", 1.8, 64, have[0]))
+	good.Missing = have[1:]
+	odd := one(copyOf("r-3", "Harbour Lights S01-S03 Complete", "Unknown", "", 38, 41, have...), "Unknown v1 is not wanted in profile")
+	each := supervisor.Choice{ID: "episodes", Against: []string{low}, Others: map[int][]supervisor.Copy{}}
+	for i, h := range have {
+		quality := []string{"WEBDL-1080p", "SDTV"}[i]
+		each.Parts = append(each.Parts, copyOf(fmt.Sprint("r-e", i), fmt.Sprintf("Harbour Lights S03E0%d", i+1), quality, "NTb", 1.8, 64, h))
+	}
+	each.Others[301] = []supervisor.Copy{each.Parts[0], copyOf("r-o", "Harbour Lights S03E01 720p", "WEBDL-720p", "FLUX", 0.9, 12, have[0])}
+	return supervisor.Offered{
+		TitleStatus: supervisor.TitleStatus{Kind: "series", ID: 4, Title: "Harbour Lights"}, Fresh: true, Of: 3, Done: 3, Beats: true, Current: have[0], Have: have, About: have,
+		Scope: supervisor.ScopeShow, Choices: []supervisor.Choice{good}, TurnedDown: []supervisor.Choice{each, odd},
+	}
+}
+
+func TestPicksForWhatATitleWaitsFor(t *testing.T) {
+	f := &fakeSource{offered: aPick()}
+	_, body, _ := send(t, f, get("/pick/series/4?episode=301"))
+	wants(t, "a show", body, `data-title="Pick a copy of Harbour Lights?"`, `action="/pick"`, "<b>Gets season 3, episode 1</b>", "This doesn&#39;t have season 3, episode 2.", "Season 3, unknown quality", "Not one of the qualities you use",
+		"Separate episodes", `<select name="season-301"`, "Everything it waits for", "What should it get?", `<button class="btn btn-primary">Pick it</button>`)
+	for _, not := range []string{"Swap it", "Never use this copy", "What your rules suggest", "/swap", "stays"} {
+		if strings.Contains(body, not) {
+			t.Errorf("says %q", not)
+		}
+	}
+	if !slices.Contains(f.calls, `offer pick series 4 "" 301`) {
+		t.Errorf("called %v", f.calls)
+	}
+	in := url.Values{"kind": {"series"}, "id": {"4"}, "from": {"title"}, "scope": {"show"}, "episode": {"0"}, "choice": {"episodes"}, "season-301": {"r-o"}}
+	res, _, _ := send(t, f, form("/pick", in))
+	if want := `pick series 4 {Scope:show Episode:0 Choice:episodes Seasons:map[301:r-o] Never:false}`; res.Code != http.StatusSeeOther || !slices.Contains(f.calls, want) {
+		t.Errorf("status %d, called %v", res.Code, f.calls)
+	}
+	f.refuse = supervisor.ErrNothingToSwap
+	res, body, _ = send(t, f, form("/pick", in))
+	if res.Code != http.StatusConflict || !strings.Contains(body, "waiting for anything any more") {
+		t.Errorf("status %d: %s", res.Code, body)
+	}
+
+	f.offered = supervisor.Offered{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Low Tide"}, Fresh: true, Of: 1, Done: 1}
+	_, none, _ := send(t, f, get("/pick/movie/2"))
+	wants(t, "nothing", none, "No copy right now", "The search goes on by itself.")
+	f.err = supervisor.ErrNothingToSwap
+	_, gone, _ := send(t, f, get("/pick/movie/2"))
+	wants(t, "not waiting", gone, "waiting for anything any more")
+}
+
+func TestShowsHowAPickGoes(t *testing.T) {
+	row := func(state string) supervisor.SwapRow {
+		return supervisor.SwapRow{Held: supervisor.Held{ID: 101, Season: 1, Number: 1}, State: state}
+	}
+	d := supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "series", ID: 4, Title: "Low Tide", State: supervisor.Looking, Seasons: []supervisor.Season{{Number: 1, Episodes: []supervisor.Episode{{ID: 101, Number: 1, State: supervisor.Looking}}}}}}
+	f := &fakeSource{details: d}
+	page := func() string {
+		_, body, _ := send(t, f, get("/title/series/4"))
+		return body
+	}
+	wants(t, "waiting", page(), " data-picks ", `data-from="/pick/series/4"`, "Pick it")
+	for state, want := range map[string]string{store.Moved: "Ready", store.Gone: "Not used, as you stopped it", store.Kept: "Didn&#39;t work, looking again"} {
+		f.details.Swap = &supervisor.SwapState{Fresh: true, Rows: []supervisor.SwapRow{row(state)}}
+		wants(t, state, page(), want, "Stop getting Low Tide?")
+	}
+	f.details.Swap.Over = true
+	wants(t, "over", page(), "Hide this for Low Tide?", "Pick it")
+	f.details = supervisor.Details{TitleStatus: supervisor.TitleStatus{Kind: "movie", ID: 2, Title: "Far Shore", State: supervisor.Looking}, Swap: &supervisor.SwapState{Fresh: true, Over: true, Rows: []supervisor.SwapRow{row(store.Kept)}}}
+	wants(t, "a film", page(), "The copy you picked didn&#39;t work. Looking again.")
+	f.details.Swap = &supervisor.SwapState{Fresh: true, Stopping: true, Rows: []supervisor.SwapRow{row("")}}
+	wants(t, "stopping", page(), "Stopping it")
 }
 
 func TestSaysWhatACopyIs(t *testing.T) {

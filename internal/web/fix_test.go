@@ -154,7 +154,8 @@ func TestKeptPageGetsWhatIsMissing(t *testing.T) {
 	f := &fakeSource{kept: &film, err: supervisor.ErrUnknownTitle}
 	_, body, _ := send(t, f, get("/title/movie/4"))
 	has(t, body, true, `action="/again"`, "</svg>Search</button>", "Search for Quiet Harbour?")
-	has(t, body, false, `id="swap"`)
+	has(t, body, true, `data-from="/pick/movie/4" data-title="Pick a copy of Quiet Harbour?"`, "Pick it")
+	has(t, body, false, "Swap it")
 	film.State, film.Missing = supervisor.Ready, 0
 	_, body, _ = send(t, f, get("/title/movie/4"))
 	has(t, body, true, `data-opens="swap"`, `id="swap"`, `data-from="/swap/movie/4"`)

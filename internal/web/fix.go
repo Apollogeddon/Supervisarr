@@ -359,6 +359,10 @@ func newAsk(what, title string, streams bool) ask {
 		return ask{"Stop swapping " + title + "?", "Your copy stays. The new one is dropped."}
 	case "stop-looking":
 		return ask{"Stop looking for " + title + "?", "Your copy stays."}
+	case "stop-pick":
+		return ask{"Stop getting " + title + "?", "The download is dropped, and the search goes on."}
+	case "hide-pick":
+		return ask{"Hide this for " + title + "?", "Logs still has it."}
 	case "hide":
 		return ask{"Hide the swap of " + title + "?", "Logs still has it."}
 	case "add":

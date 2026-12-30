@@ -26,6 +26,7 @@ type offerPage struct {
 	Around   int
 	DryRun   bool
 	Fix      string // the download that another copy is for, or ""
+	Fresh    bool   // there is nothing yet
 
 	Looking  bool
 	Done, Of int
@@ -58,7 +59,7 @@ type copyChoice struct {
 
 // part is one release of several that make a choice.
 type part struct {
-	Season            int
+	Key               int // that the others go by
 	Name, About, Size string
 	People            int
 	Bytes             int64
@@ -107,6 +108,15 @@ func readPick(r *http.Request, episode int) supervisor.Picked {
 
 // offerSwap draws the inside of the swap dialog, which asks for it again while the searches go on.
 func (h *handler) offerSwap(w http.ResponseWriter, r *http.Request) {
+	h.offerCopies(w, r, h.source.OfferSwap)
+}
+
+// offerPick is offerSwap for what a title waits for.
+func (h *handler) offerPick(w http.ResponseWriter, r *http.Request) {
+	h.offerCopies(w, r, h.source.OfferPick)
+}
+
+func (h *handler) offerCopies(w http.ResponseWriter, r *http.Request, offer func(context.Context, string, int, supervisor.Scope, int) (supervisor.Offered, error)) {
 	kind, q := r.PathValue("kind"), r.URL.Query()
 	id, err := strconv.Atoi(r.PathValue("id"))
 	around, err2 := strconv.Atoi(or(q.Get("episode"), "0"))
@@ -116,7 +126,7 @@ func (h *handler) offerSwap(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
 	defer cancel()
-	o, err := h.source.OfferSwap(ctx, kind, id, scopeOf(q.Get("scope"), q.Get("season"), q.Get("one")), around)
+	o, err := offer(ctx, kind, id, scopeOf(q.Get("scope"), q.Get("season"), q.Get("one")), around)
 	h.drawOffer(w, kind, "", o, err)
 }
 
@@ -124,6 +134,8 @@ func (h *handler) drawOffer(w http.ResponseWriter, kind, fix string, o superviso
 	switch {
 	case errors.Is(err, supervisor.ErrNoDownload), errors.Is(err, supervisor.ErrFixing):
 		h.render(w, http.StatusOK, "swap", offerPage{Problem: noDownload.What + ". " + noDownload.Instead})
+	case o.Fresh && errors.Is(err, supervisor.ErrNothingToSwap):
+		h.render(w, http.StatusOK, "swap", offerPage{Problem: "It isn't waiting for anything any more. Load the page again to see what there is."})
 	case errors.Is(err, supervisor.ErrNothingToSwap), errors.Is(err, supervisor.ErrUnknownTitle):
 		h.render(w, http.StatusOK, "swap", offerPage{Problem: "There is nothing to swap any more. Its file or download has gone since you opened the page."})
 	case errors.Is(err, supervisor.ErrNotLive):
@@ -146,9 +158,15 @@ func newOfferPage(o supervisor.Offered) offerPage {
 		Looking: o.Searching, Done: o.Done, Of: o.Of,
 	}
 	film := o.Kind == "movie"
-	if film {
+	if o.Fresh {
+		p.Title, p.Fresh = "Pick a copy of "+or(o.Title, "this")+"?", true
+	}
+	switch {
+	case film && o.Fresh:
+		p.Have = "There is no copy yet. Pick one to get it now."
+	case film:
 		p.Have = haveNow(o.Current)
-	} else {
+	default:
 		p.Everything = sentence(placeNames(o.Have, o.Have))
 		if o.Scope == "" {
 			p.Suggested = sentence(placeNames(o.About, o.Have))
@@ -195,6 +213,9 @@ func newOfferPage(o supervisor.Offered) offerPage {
 	p.NoneGood = len(o.Choices) == 0
 	p.NoneBetter = len(o.Choices) > 0 && !o.Beats
 	p.Does, p.Says = "Replaces "+placeNames(o.About, o.Have), "Your copy stays until the new one is ready."
+	if o.Fresh {
+		p.Does, p.Says = "Gets "+placeNames(o.About, o.Have), "There is no copy yet."
+	}
 	if !film && o.Beats {
 		p.Does, p.Says = p.Copies[0].Does, p.Copies[0].Says
 		if o.Scope == "" && len(o.Choices[0].Parts) > 0 {
@@ -216,7 +237,7 @@ func searching(o supervisor.Offered) string {
 		return "Searching, up to a minute."
 	}
 	noun := "times"
-	if len(o.About) > 1 {
+	if len(o.About) > 1 && !o.Fresh {
 		noun = "seasons"
 	}
 	return fmt.Sprintf("Searched %d of %d %s, about %s left.", o.Done, o.Of, noun, span(max(o.Left, time.Minute)))
@@ -241,15 +262,19 @@ func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
 	replaces := c.Replaces()
 	if o.Kind != "movie" {
 		out.Does, out.Says = "Replaces "+placeNames(replaces, o.Have), becomes(o, c)
+		if o.Fresh {
+			out.Does = "Gets " + placeNames(replaces, o.Have)
+		}
 	}
 	if c.Single() {
 		r := c.Parts[0]
-		out.Name, out.About, out.Release, out.People = or(qualityName(r.Quality.Quality.Name), "Unknown quality"), aboutCopy(r), r.Title, r.Seeders
+		out.Name, out.About, out.Release, out.People = or(qualityName(r.Quality.Quality.Name), "unknown quality"), aboutCopy(r), r.Title, r.Seeders
 		out.Marks = marksOf(r.Quality.Quality.Name, hadQuality(o, replaces))
 		out.Marks = append(out.Marks, languageMarks(c.Changes())...)
 		if o.Kind != "movie" {
-			out.Name = sentence(inside(r)) + ", " + out.Name
+			out.Name = inside(r) + ", " + out.Name
 		}
+		out.Name = sentence(out.Name)
 		return out
 	}
 	seeders := c.Parts[0].Seeders
@@ -280,12 +305,15 @@ func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
 		out.Release = "No single one has all of it"
 	}
 	for _, r := range c.Parts {
-		n := r.Replaces[0].Season
-		one := part{Season: n, Name: sentence(placeNames(r.Replaces, o.Have)), Size: sizeOf(r.Size), Bytes: r.Size}
+		one := part{Key: c.Key(r), Name: sentence(placeNames(r.Replaces, o.Have)), Size: sizeOf(r.Size), Bytes: r.Size}
 		one.About, one.People = named(r), r.Seeders
-		if c.Each() && len(c.Others[n]) > 1 {
-			for _, x := range c.Others[n] {
-				one.Others = append(one.Others, other{x.ID, named(x) + ", " + strconv.Itoa(x.Seeders) + " sharing, " + sizeOf(x.Size), x.Size})
+		if all := c.Others[one.Key]; len(all) > 1 {
+			for _, x := range all {
+				text := named(x) + ", " + strconv.Itoa(x.Seeders) + " sharing, " + sizeOf(x.Size)
+				if len(x.Against()) > 0 {
+					text += ", against your rules"
+				}
+				one.Others = append(one.Others, other{x.ID, text, x.Size})
 			}
 		}
 		out.Parts = append(out.Parts, one)
@@ -295,6 +323,12 @@ func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
 
 // becomes says what happens to the copies that the user has.
 func becomes(o supervisor.Offered, c supervisor.Choice) string {
+	if o.Fresh {
+		if len(c.Missing) > 0 {
+			return "This doesn't have " + placeNames(c.Missing, o.Have) + "."
+		}
+		return "It has everything you're waiting for."
+	}
 	var out []string
 	if o.UpTo && o.Scope == "" {
 		out = append(out, fmt.Sprintf("From season %d, episode %d, where you're up to.", o.Current.Season, o.Current.Number))
@@ -549,6 +583,9 @@ func newSwapping(d supervisor.Details, now time.Time) *swapping {
 	}
 	film := d.Kind == "movie"
 	out := &swapping{Over: s.Over, Tone: "tone-data", Button: "Stop it", Asks: "stop"}
+	if s.Fresh {
+		out.Asks = "stop-pick"
+	}
 	switch {
 	case s.Looking:
 		out.Text = "Looking for another copy"
@@ -558,13 +595,17 @@ func newSwapping(d supervisor.Details, now time.Time) *swapping {
 		out.Tone, out.Button, out.Asks = "tone-wait", "Stop it", "stop-looking"
 		return out
 	case s.Over:
-		out.Button, out.Asks = "Hide it", "hide"
+		if out.Button, out.Asks = "Hide it", "hide"; s.Fresh {
+			out.Asks = "hide-pick"
+		}
 	case s.Stopping:
-		out.Text, out.Button = "Stopping the swap", ""
+		if out.Text, out.Button = "Stopping the swap", ""; s.Fresh {
+			out.Text = "Stopping it"
+		}
 	}
 	if film && len(s.Rows) > 0 {
 		if !s.Stopping {
-			out.Text, out.Tone = filmSwap(s.Release, s.Rows[0])
+			out.Text, out.Tone = filmSwap(s.Release, s.Rows[0], s.Fresh)
 			out.Percent, out.Known = s.Rows[0].Percent, s.Rows[0].Known && !s.Over
 		}
 		return out
@@ -572,7 +613,7 @@ func newSwapping(d supervisor.Details, now time.Time) *swapping {
 	var have []supervisor.Held
 	for _, season := range d.Seasons {
 		for _, e := range season.Episodes {
-			if e.State == supervisor.Ready || e.State == supervisor.Coming {
+			if s.Fresh || e.State == supervisor.Ready || e.State == supervisor.Coming {
 				have = append(have, supervisor.Held{ID: e.ID, Season: season.Number, Number: e.Number})
 			}
 		}
@@ -580,7 +621,7 @@ func newSwapping(d supervisor.Details, now time.Time) *swapping {
 	// Seasons that are up to the same are one line.
 	var groups [][]supervisor.Held
 	for _, r := range s.Rows {
-		text, tone := rowSwap(r)
+		text, tone := rowSwap(r, s.Fresh)
 		if n := len(out.Rows); n == 0 || out.Rows[n-1].Text != text {
 			out.Rows, groups = append(out.Rows, moving{"", text, tone}), append(groups, nil)
 		}
@@ -592,10 +633,12 @@ func newSwapping(d supervisor.Details, now time.Time) *swapping {
 	return out
 }
 
-func filmSwap(r arr.Release, row supervisor.SwapRow) (text, tone string) {
+func filmSwap(r arr.Release, row supervisor.SwapRow, fresh bool) (text, tone string) {
 	switch row.State {
 	case store.Kept:
-		text = "The swap didn't work"
+		if text = "The swap didn't work"; fresh {
+			text = "The copy you picked didn't work"
+		}
 		if row.Why != "" {
 			text += ", as " + row.Why
 		}
@@ -613,9 +656,12 @@ func filmSwap(r arr.Release, row supervisor.SwapRow) (text, tone string) {
 	return text, "tone-data"
 }
 
-func rowSwap(r supervisor.SwapRow) (text, tone string) {
+func rowSwap(r supervisor.SwapRow, fresh bool) (text, tone string) {
 	switch r.State {
 	case store.Moved:
+		if fresh {
+			return "Ready", "tone-ok"
+		}
 		return "Swapped", "tone-ok"
 	case store.Kept:
 		if r.Had {
@@ -625,6 +671,9 @@ func rowSwap(r supervisor.SwapRow) (text, tone string) {
 	case store.Lost:
 		return "Couldn't be put in place, looking again", "tone-warn"
 	case store.Gone:
+		if fresh {
+			return "Not used, as " + or(r.Why, "you stopped it"), "tone-wait"
+		}
 		return "Not swapped, as " + or(r.Why, "you stopped it"), "tone-wait"
 	case store.Importing, store.Restoring:
 		return "Moving now", "tone-data"

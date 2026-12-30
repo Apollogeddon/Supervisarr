@@ -33,7 +33,7 @@ func (p *titlePage) saving(d supervisor.Details) bool {
 		return false
 	}
 	p.Saving, p.Known, p.Percent = true, d.Saving.Known, d.Saving.Percent
-	p.CanSwap, p.OtherCopy, p.Swap, p.Starts, p.Rest, p.Note = false, false, nil, nil, "", ""
+	p.CanSwap, p.CanPick, p.OtherCopy, p.Swap, p.Starts, p.Rest, p.Note = false, false, false, nil, nil, "", ""
 	p.Journey = []step{{Icon: "hard-drive", Name: "Saving your copy", Mark: "now", Current: true}, {Icon: "heart", Name: "Adding it to " + cmp.Or(d.KeepsIn, "your library"), Mark: "todo"}}
 	if d.Saving.Adding {
 		p.Journey[0].Mark, p.Journey[0].Current = "done", false
@@ -54,7 +54,7 @@ func (p *titlePage) turn(off *supervisor.Off) bool {
 		return false
 	}
 	p.Turning, p.Known, p.Erase, p.Badges = true, false, nil, nil
-	p.CanSwap, p.OtherCopy, p.Waiting, p.Swap = false, false, nil, nil
+	p.CanSwap, p.CanPick, p.OtherCopy, p.Waiting, p.Swap = false, false, false, nil, nil
 	p.Seasons, p.Key, p.Starts, p.Rest, p.Copy, p.Note = nil, nil, nil, "", "", ""
 	switch {
 	case off.Undoing:

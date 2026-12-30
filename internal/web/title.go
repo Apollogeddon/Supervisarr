@@ -40,6 +40,7 @@ type titlePage struct {
 	Events     []events
 	Swap       *swapping
 	CanSwap    bool
+	CanPick    bool       // it waits for something, which the user can pick a copy of
 	Starts     []pickable // the episodes of a show that are out, newest first
 	Latest     int        // the ID of the first of its latest few, or 0
 	Rest       string     // the episodes that getting the whole show adds, or "" when there are none
@@ -149,6 +150,7 @@ type opened struct {
 	Name, About string
 	Starts      bool // whether it can be started from
 	Swaps       bool // whether there is a copy to swap
+	Picks       bool // whether a copy can be picked, as there is none
 }
 
 type episodeState struct {
@@ -279,6 +281,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	free := !d.NotLive && (p.Swap == nil || p.Swap.Over)
 	// A download of a title that is kept has a button of its own for that.
 	p.CanSwap = free && d.CanSwap() && (!d.Kept || d.Has(supervisor.Ready))
+	p.CanPick = free && (d.Has(supervisor.Looking) || d.Kept && d.Missing > 0)
 	for _, w := range d.Waiting {
 		one := newWaiting(w, d.NotLive)
 		if free && d.Kept && !w.Refused && !w.Working {
@@ -311,6 +314,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 				square.Open.Starts = true
 				square.Open.Swaps = p.CanSwap && (e.State == supervisor.Ready || e.State == supervisor.Coming)
 			}
+			square.Open.Picks = p.CanPick && (e.State == supervisor.Looking || d.Kept && e.State == supervisor.Deleted)
 			if d.Kept && p.CanSwap && e.State == supervisor.Ready {
 				square.Open.Swaps = true
 			}
@@ -367,6 +371,7 @@ func (p titlePage) arrange() (first, others []string, urgent bool) {
 		{"search", !p.IsKept && p.CanSearch(), false, true},
 		{"again", !p.IsKept && p.Again != "", !deleted, deleted},
 		{"missing", p.Missing != "", false, p.Kind == "movie"},
+		{"pick", p.CanPick, p.State != supervisor.Looking, false},
 		{"keep", p.KeepsIn != "" && !p.IsKept && !p.Keeping, false, false},
 		{"unkeep", p.Off != nil, false, false},
 		{"seasons", p.Wants != nil, false, false},
