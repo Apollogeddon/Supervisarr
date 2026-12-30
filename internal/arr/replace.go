@@ -103,7 +103,7 @@ func against(rejections json.RawMessage) []string {
 	var out []string
 	for _, r := range all {
 		if !slices.ContainsFunc(replaces, func(start string) bool { return strings.HasPrefix(r.Reason, start) }) &&
-			!strings.Contains(r.Reason, "in the grabbed release") && !strings.Contains(r.Reason, "unexpected considering the") {
+			!strings.Contains(r.Reason, "the grabbed release") && !strings.Contains(r.Reason, "unexpected considering the") {
 			out = append(out, r.Reason)
 		}
 	}
@@ -438,7 +438,7 @@ func (s *Sonarr) Files(ctx context.Context, series int) ([]HeldFile, error) {
 var besideASwap = append([]string{
 	"Existing ", "Release in queue", "Quality for release in queue", "Recent grab event in history", "CDH is disabled", "Has same torrent hash",
 	"Has same release name", "Movie is not monitored", "Series is not monitored", "Episode is not monitored", "One or more episodes is not monitored",
-	"Multi-season release",
+	seriesPack, // but not Sonarr 4's "Multi-season releases are not supported", as it would only take one of them
 }, besideThePoint...)
 
 // AgainstSwap returns what the app's rules have against a release as such.

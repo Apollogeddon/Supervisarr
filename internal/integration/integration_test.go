@@ -291,6 +291,7 @@ func TestRealApps(t *testing.T) {
 		}
 	})
 	t.Run("takes only the next episodes from a series pack, and more later", func(t *testing.T) {
+		needsSeriesPacks(t)
 		r.ahead = 3
 		kept := seedFinishedShow(t, r.sonarr, filepath.Join(media, "tv"))
 		watchlist := []string{"m604", fmt.Sprintf("s%d", finishedShow)}
@@ -371,8 +372,16 @@ func TestRealApps(t *testing.T) {
 			t.Errorf("the show is %s with %d ready and %d deleted, error %v", st.State, st.Count(supervisor.Ready), st.Count(supervisor.Deleted), err)
 		}
 	})
-	t.Run("keeps a show and a movie for good", func(t *testing.T) {
-		kept := map[*app]string{r.sonarr: filepath.Join(media, "kept-tv"), r.radarr: filepath.Join(media, "kept-movies")}
+	kept := map[*app]string{r.sonarr: filepath.Join(media, "kept-tv"), r.radarr: filepath.Join(media, "kept-movies")}
+	permanent := []config.Library{{Name: "Kept Shows", Type: config.Shows}, {Name: "Kept Movies", Type: config.Movies}}
+	// Two tests keep titles, and the first is skipped on some versions of Sonarr.
+	keptAdded := false
+	addKept := func(t *testing.T) {
+		t.Helper()
+		if keptAdded {
+			return
+		}
+		keptAdded = true
 		for a, path := range kept {
 			// Neither app looks for what is gone in a root folder that is empty, as its disk may be missing.
 			if err := os.MkdirAll(filepath.Join(path, "Another"), 0o755); err != nil {
@@ -382,13 +391,19 @@ func TestRealApps(t *testing.T) {
 		}
 		r.fakes.addLibrary("Kept Shows", "show", kept[r.sonarr])
 		r.fakes.addLibrary("Kept Movies", "movie", kept[r.radarr])
-		r.libraries.Permanent = []config.Library{{Name: "Kept Shows", Type: config.Shows}, {Name: "Kept Movies", Type: config.Movies}}
+	}
+	hasKept := false
+	t.Run("keeps a show and a movie for good", func(t *testing.T) {
+		needsSeriesPacks(t)
+		addKept(t)
+		r.libraries.Permanent = permanent
 		defer func() { r.libraries.Permanent = nil }()
 		// The movie has left the watchlist, and is kept all the same.
 		s, _ := r.supervisor(t, false, config.Stream, fmt.Sprintf("s%d", finishedShow))
 		if err := errors.Join(s.Keep(t.Context(), "series", 2), s.Keep(t.Context(), "movie", 2)); err != nil {
 			t.Fatal(err)
 		}
+		hasKept = true
 		second := hash(0x18)
 		r.fakes.results = func(url.Values) string {
 			packs := result("Finished Show S01 1080p WEB-DL x265-GRP", 9, hash(8), 5040) + result("Finished Show S02 1080p WEB-DL x265-GRP", 9, second, 5040)
@@ -470,17 +485,19 @@ func TestRealApps(t *testing.T) {
 		// In download mode, as stream mode would go on to search for every episode.
 		r.pass(t, false, config.Download, "m604", "m550", "s121361")
 		movies, shows := r.radarr.titles(t, "movie"), r.sonarr.titles(t, "series")
-		// The movie and the show that were kept are still there.
-		if len(movies) != 2 || len(shows) != 2 {
-			t.Fatalf("got movies %v and shows %v", movies, shows)
-		}
+		added, stayed := 0, 0
 		for _, x := range append(movies, shows...) {
 			if strings.Contains(x.Path, "/kept-") {
+				stayed++
 				if !x.Monitored || len(x.Tags) > 0 {
 					t.Errorf("a kept title is now %+v", x)
 				}
 				continue
 			}
+			if x.TMDB == 604 {
+				continue // it was there before, and wasn't kept
+			}
+			added++
 			if x.Monitored || len(x.Tags) != 1 {
 				t.Errorf("added as %+v, want it tagged and unmonitored", x)
 			}
@@ -488,8 +505,13 @@ func TestRealApps(t *testing.T) {
 				t.Errorf("added to %s, want the drama library", x.Path)
 			}
 		}
+		// The movie and the show that were kept are still there.
+		if added != 2 || hasKept != (stayed == 2) {
+			t.Fatalf("got movies %v and shows %v", movies, shows)
+		}
+		addKept(t)
 		// One picked from a search and kept is added without ever being on the watchlist.
-		r.libraries.Permanent = []config.Library{{Name: "Kept Shows", Type: config.Shows}, {Name: "Kept Movies", Type: config.Movies}}
+		r.libraries.Permanent = permanent
 		s, _ = r.supervisor(t, false, config.Download, "m604", "m550", "s121361")
 		if err := s.Pass(t.Context()); err != nil {
 			t.Fatal(err)

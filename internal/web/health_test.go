@@ -71,14 +71,14 @@ Films folders are missing. Nothing new can go in them. Check that the disk is co
 			Refused: []supervisor.Refused{{App: "Radarr", Name: "a.film"}, {App: "Sonarr", Name: "b.show", Reasons: []string{"1.", "2.", "3.", "4.", "5."}}},
 		}}, "Two downloads couldn't be added. They finished downloading, but Radarr and Sonarr can't add them without you. They can't be watched until you fix them. a.film: no reason given. b.show: 1. 2. 3. And two other reasons."},
 	} {
-		rows, _, _ := newRows(tt.in, now)
+		rows, _ := newRows(tt.in, now)
 		if got := says(rows); got != tt.want {
 			t.Errorf("%s: got\n%s", name, got)
 		}
 	}
 }
 
-func TestChecks(t *testing.T) {
+func TestStorage(t *testing.T) {
 	both := []string{"Radarr", "Sonarr"}
 	fine := supervisor.Health{
 		At: time.Now(), Indexers: []supervisor.Indexer{{Name: "One"}, {Name: "Two"}},
@@ -92,31 +92,33 @@ func TestChecks(t *testing.T) {
 	bad.Messages = []supervisor.Message{{Apps: both[:1], Error: true, Text: "It broke"}, {Apps: both, Text: "It creaks."}}
 	silent := fine
 	silent.Indexers, silent.Disks = nil, nil
-	silent.Unknown = []supervisor.Unknown{{App: "Radarr", Checks: []string{supervisor.CheckIndexers, supervisor.CheckFolders}, Err: errors.New("x")}}
+	silent.Unknown = []supervisor.Unknown{{App: "Radarr", Checks: []string{supervisor.CheckIndexers, supervisor.CheckDisks, supervisor.CheckFolders}, Err: errors.New("x")}}
 	for name, tt := range map[string]struct {
 		in   supervisor.Health
-		want []check
+		want []indicator
 	}{
-		"not looked yet": {supervisor.Health{}, []check{{markUnknown, "Disks and folders: not checked yet"}}},
-		"fine": {fine, []check{
-			{markOK, "Disks: 900 GB free for films and shows"},
-			{markOK, "Folders: all there"},
-			{markOK, "Finished downloads: all imported"},
-			{markOK, "Reported by the apps: nothing"},
+		"not looked yet": {supervisor.Health{}, nil},
+		"fine": {fine, []indicator{
+			{markOK, "Disk", "900 GB free"},
+			{markOK, "Folders", "All there"},
+			{markOK, "Downloads", "All imported"},
+			{markOK, "Messages", "None"},
 		}},
-		"wrong": {bad, []check{
-			{markWarn, "Disks: only 10 GB free for films"},
-			{markWarn, "Folders: films missing, shows empty just now, which can happen after a restart"},
-			{markWarn, "Finished downloads: one not imported"},
-			{markWarn, "Reported by the apps: an error in Radarr, It creaks (Radarr and Sonarr)"},
+		"wrong": {bad, []indicator{
+			{markWarn, "Disk for films", "10 GB free"},
+			{markOK, "Disk for shows", "900 GB free"},
+			{markWarn, "Folders", "Films missing, shows empty"},
+			{markWarn, "Downloads", "One not imported"},
+			{markWarn, "Messages", "An error in Radarr, see the logs"},
 		}},
-		"not known": {silent, []check{
-			{markUnknown, "Folders: all there, Radarr didn't say"},
-			{markOK, "Finished downloads: all imported"},
-			{markOK, "Reported by the apps: nothing"},
+		"not known": {silent, []indicator{
+			{markUnknown, "Disk", "Radarr didn't say"},
+			{markUnknown, "Folders", "Radarr didn't say"},
+			{markOK, "Downloads", "All imported"},
+			{markOK, "Messages", "None"},
 		}},
 	} {
-		if got := newChecks(tt.in); !slices.Equal(got, tt.want) {
+		if got := newStorage(tt.in); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
@@ -160,7 +162,7 @@ func TestOverviewHealth(t *testing.T) {
 		return body
 	}
 	fine := supervisor.Health{At: now, Indexers: []supervisor.Indexer{{Name: "Example"}}}
-	if body := page(supervisor.Status{Health: fine}); strings.Contains(body, "Needs a look") || !strings.Contains(body, "<summary>Other checks</summary>") || !strings.Contains(body, "Example<span class=\"sr-only\">: working") {
+	if body := page(supervisor.Status{Health: fine}); strings.Contains(body, "Needs a look") || !strings.Contains(body, "Folders<span class=\"sr-only\">: OK</span><small>All there</small>") || !strings.Contains(body, "Example<span class=\"sr-only\">: OK") {
 		t.Error("something needs a look when all is well, or the checks aren't there")
 	}
 
@@ -170,7 +172,7 @@ func TestOverviewHealth(t *testing.T) {
 	bad.Indexers = []supervisor.Indexer{{Name: "<u>One</u>"}, {Name: "http://x/?apikey=" + fake}}
 	bad.Refused = []supervisor.Refused{{App: "Radarr", Kind: "movie", ID: 4, Title: "<b>Film</b>", Hash: "AB", Reasons: []string{"<i>no</i>"}}}
 	body := page(supervisor.Status{Health: bad, Problems: []error{errors.New("http://x/?apikey=" + fake)}})
-	for _, not := range []string{"<script>alert", "<b>Film", "<i>no", "<u>One", fake, "<details open"} {
+	for _, not := range []string{"Other checks", "<script>alert", "<b>Film", "<i>no", "<u>One", fake, "<details open"} {
 		if strings.Contains(body, not) {
 			t.Errorf("the page has %q", not)
 		}

@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
@@ -28,8 +30,19 @@ type indicator struct{ Mark, Name, Says string }
 // newServices says how each app is doing, and what the ones that don't work stop.
 func newServices(st supervisor.Status, now time.Time) (all []indicator, broken []trouble) {
 	for _, c := range st.Connections {
-		one := indicator{Mark: markOK, Name: c.Name}
+		one := indicator{Mark: markOK, Name: c.Name, Says: inShort(c.Version)}
 		if c.Err == nil {
+			for _, v := range st.Health.Versions {
+				if v.App != c.Name {
+					continue
+				}
+				switch v.Known {
+				case arr.TooOld:
+					one.Mark, one.Says = markWarn, fmt.Sprintf("%s, needs %d", inShort(v.Version), arr.First(v.App))
+				case arr.TooNew:
+					one.Mark, one.Says = markWarn, inShort(v.Version)+", untested"
+				}
+			}
 			switch {
 			case c.Version == "" && c.At.IsZero():
 				one.Mark, one.Says = markUnknown, "Not checked"
@@ -54,6 +67,13 @@ func newServices(st supervisor.Status, now time.Time) (all []indicator, broken [
 		all, broken = append(all, one), append(broken, t)
 	}
 	return all, broken
+}
+
+// inShort is a version without what only its makers need: 7.1.2 of v7.1.2.11103-abc.
+func inShort(version string) string {
+	version, _, _ = strings.Cut(strings.TrimPrefix(version, "v"), "-")
+	parts := strings.Split(version, ".")
+	return strings.Join(parts[:min(len(parts), 3)], ".")
 }
 
 // cause is the short reason at the bottom of a network error, without the address.

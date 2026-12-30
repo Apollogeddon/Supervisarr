@@ -1,0 +1,44 @@
+name: apps
+
+# supervisarr against the last builds of Radarr and Sonarr, pre-releases too, so that a change in either is known
+# before most people have it
+on:
+  schedule:
+    - cron: '43 4 * * 3'
+  workflow_dispatch:
+  pull_request:
+    branches: ["main"]
+    paths: ['.github/workflows/.apps.yml', 'internal/integration/apps_test.go', 'internal/integration/versions_test.go']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  latest:
+    name: latest (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: swaps
+            tests: -run '^TestSwapsInRealApps$'
+          - name: rest
+            tests: -skip '^TestSwapsInRealApps$'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go tool -modfile=.forgego/task/go.mod task test:integration -- ${{ matrix.tests }}
+        env:
+          SUPERVISARR_APPS: latest
+          GITHUB_TOKEN: ${{ github.token }} # only to ask for the releases more often than anyone may

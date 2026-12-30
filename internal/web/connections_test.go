@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
@@ -25,7 +26,7 @@ func TestConnections(t *testing.T) {
 		state indicator
 		row   string
 	}{
-		{supervisor.Connection{Name: "Radarr", Version: "7.1"}, indicator{markOK, "Radarr", ""}, ""},
+		{supervisor.Connection{Name: "Radarr", Version: "v7.1.2.11103-x"}, indicator{markOK, "Radarr", "7.1.2"}, ""},
 		{supervisor.Connection{Name: "Plex", At: hour}, indicator{markOK, "Plex", ""}, ""},
 		{supervisor.Connection{Name: "Plex"}, indicator{markUnknown, "Plex", "Not checked"}, ""},
 		{supervisor.Connection{Name: "Radarr", Err: fmt.Errorf("x: %w", supervisor.ErrWrongKey)}, indicator{markWarn, "Radarr", "Wrong key"}, "Radarr turned down its API key. New films can't start, and your films are missing from this page, until the key in the settings is right."},
@@ -40,7 +41,7 @@ func TestConnections(t *testing.T) {
 	}
 	bad, good := supervisor.Connection{Name: "Sonarr", Err: refused}, supervisor.Connection{Name: "Radarr", Version: "7.1"}
 	_, body, _ := send(t, &fakeSource{status: supervisor.Status{Connections: []supervisor.Connection{good, bad}, Problems: []error{fmt.Errorf("sonarr: %w", refused)}}}, get("/"))
-	if !strings.Contains(body, "Versions: Radarr 7.1") || !strings.Contains(body, "Sonarr isn&#39;t answering") || !strings.Contains(body, "connection refused") || strings.Contains(body, "private") {
+	if !strings.Contains(body, "<small>7.1</small>") || !strings.Contains(body, "Sonarr isn&#39;t answering") || !strings.Contains(body, "connection refused") || strings.Contains(body, "private") {
 		t.Error("the connections aren't on the overview, or show an address")
 	}
 	if strings.Contains(body, "Some titles are missing") {
@@ -74,13 +75,25 @@ func TestAppThatOnlySaysItsThere(t *testing.T) {
 		Connections: []supervisor.Connection{{Name: "Torrent", Version: "v5.3"}, {Name: "Radarr", Version: "7"}, {Name: "Sonarr", Version: "5"}},
 		Health:      supervisor.Health{At: time.Now(), Unknown: []supervisor.Unknown{{App: "Radarr", Checks: all[:2], Err: errors.New("status 500")}, {App: "Radarr", Checks: all[2:], Err: context.DeadlineExceeded}, {App: "Sonarr", Checks: all[:1], Err: errors.New("odd")}}},
 	}
-	_, services, checks := newRows(st, time.Now())
-	if want := []indicator{{markOK, "Torrent", ""}, {markUnknown, "Radarr", "Couldn't be checked"}, {markOK, "Sonarr", ""}}; !slices.Equal(services, want) {
+	_, services := newRows(st, time.Now())
+	if want := []indicator{{markOK, "Torrent", "5.3"}, {markUnknown, "Radarr", "Couldn't be checked"}, {markOK, "Sonarr", "5"}}; !slices.Equal(services, want) {
 		t.Errorf("services: %+v", services)
 	}
-	for _, want := range []string{"Versions: Torrent 5.3, Radarr 7, Sonarr 5", "Radarr: couldn't check indexers and health messages, as status 500", "Radarr: couldn't check disk space, folders and downloads, as it took too long to answer"} {
-		if !slices.Contains(checks, check{markUnknown, want}) {
-			t.Errorf("no %q in %+v", want, checks)
+}
+
+func TestSaysWhatAVersionMeans(t *testing.T) {
+	t.Parallel()
+	for version, want := range map[supervisor.Version]indicator{
+		{App: "Radarr", Version: "5.28.0.1", Known: arr.TooOld}:  {markWarn, "Radarr", "5.28.0, needs 6"},
+		{App: "Sonarr", Version: "6.1.0.1", Known: arr.TooNew}:   {markWarn, "Sonarr", "6.1.0, untested"},
+		{App: "Sonarr", Version: "4.0.20.1", Known: arr.Limited}: {markOK, "Sonarr", "4.0.20"},
+	} {
+		got, _ := newServices(supervisor.Status{
+			Connections: []supervisor.Connection{{Name: version.App, Version: version.Version}},
+			Health:      supervisor.Health{Versions: []supervisor.Version{version}},
+		}, time.Now())
+		if got[0] != want {
+			t.Errorf("%+v: %+v", version, got)
 		}
 	}
 }

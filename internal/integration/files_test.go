@@ -60,6 +60,7 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 	}
 
 	t.Run("episodes of a season pack", func(t *testing.T) {
+		needsSeriesPacks(t)
 		var names []string
 		for i := range 9 {
 			names = append(names, fmt.Sprintf("%s/Season %d/S0%dE0%d.mkv", wholeShowName, i/3+1, i/3+1, i%3+1))
@@ -142,6 +143,7 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 	}
 	inUse := func(t *testing.T) {
 		t.Helper()
+		needsSeriesPacks(t)
 		before := library()
 		if len(before) < 4 {
 			t.Fatalf("too little was imported: %v", before)
@@ -189,6 +191,7 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 	}
 	t.Run("a pack in use that lacks the next episode", inUse)
 	t.Run("a pack of a show that was removed and added again", func(t *testing.T) {
+		needsSeriesPacks(t)
 		// Sonarr keeps the files, and forgets where they came from.
 		if code := r.sonarr.call(t, http.MethodDelete, "series/2?deleteFiles=false", nil, nil); code != http.StatusOK {
 			t.Fatalf("removing the show: status %d", code)
@@ -212,6 +215,7 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 		inUse(t)
 	})
 	t.Run("another pack when one has the wrong episodes", func(t *testing.T) {
+		needsSeriesPacks(t)
 		// Sonarr lists the episodes that are there already as well, and the first is one of those.
 		const name = "Finished Show S02-S03 1080p BluRay x265-GRP"
 		before := library()

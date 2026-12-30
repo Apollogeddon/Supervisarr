@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -73,6 +74,8 @@ type fakeArr struct {
 	writing    *sync.Mutex                 // held while flaky decides on a write and it's done, as nobody may be waiting for that
 	added      int
 
+	stubborn bool // it goes on monitoring what it's told not to
+
 	writes   []string
 	bodies   []obj
 	grabs    []string
@@ -86,6 +89,16 @@ type fakeArr struct {
 
 // asked is held to note a search, as one that was given up on may still be there when the next comes.
 var asked sync.Mutex
+
+// monitor changes whether it monitors some episodes, by their IDs.
+func (f *fakeArr) monitor(ids []any, on bool) {
+	f.episodes = slices.Clone(f.episodes)
+	for i, e := range f.episodes {
+		if slices.ContainsFunc(ids, func(id any) bool { return fmt.Sprint(id) == fmt.Sprint(e["id"]) }) && (on || !f.stubborn) {
+			f.episodes[i] = with(maps.Clone(e), obj{"monitored": on})
+		}
+	}
+}
 
 func (f *fakeArr) serve(t *testing.T) string {
 	t.Helper()
@@ -311,6 +324,9 @@ func (f *fakeArr) serve(t *testing.T) string {
 		}
 		if ids, _ := cmp.Or(body["movieIds"], body["seriesIds"]).([]any); f.adds && body["applyTags"] != nil && len(ids) == 1 {
 			f.retag(fmt.Sprint(ids[0]), body["applyTags"] == "add", body["tags"])
+		}
+		if ids, _ := body["episodeIds"].([]any); path == "episode/monitor" {
+			f.monitor(ids, body["monitored"] == true)
 		}
 		f.writes = append(f.writes, r.Method+" "+path)
 		f.bodies = append(f.bodies, body)

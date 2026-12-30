@@ -91,9 +91,10 @@ jobs:
       - run: go tool -modfile=.forgego/task/go.mod task test
       - run: go tool -modfile=.forgego/task/go.mod task build
 
-  # supervisarr against real Radarr and Sonarr servers, which the service pipeline's tests only fake
+  # supervisarr against real Radarr and Sonarr servers, which the service pipeline's tests only fake: the versions
+  # that most people should have, and the oldest that are supported
   integration:
-    name: integration (${{ matrix.name }})
+    name: integration (${{ matrix.name }}${{ matrix.apps && format(', {0}', matrix.apps) }})
     needs: changes
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
@@ -111,6 +112,14 @@ jobs:
             tests: -run '^(TestRealApps|TestReadsHealthOfRealApps|TestFixesDownloadsInRealSonarr)$'
           - name: rest
             tests: -skip '^(TestSwapsInRealApps|TestRealApps|TestReadsHealthOfRealApps|TestFixesDownloadsInRealSonarr)$'
+          - name: swaps
+            apps: oldest
+            tests: -run '^TestSwapsInRealApps$'
+          - name: rest
+            apps: oldest
+            tests: -skip '^TestSwapsInRealApps$'
+    env:
+      SUPERVISARR_APPS: ${{ matrix.apps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

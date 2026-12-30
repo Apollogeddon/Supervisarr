@@ -31,7 +31,7 @@ func languageNames(raw json.RawMessage) (out []string) {
 // in the name of its release.
 func (f HeldFile) Speaks(original string) lang.Tracks {
 	out := lang.Named(f.Name, languageNames(f.Languages), original)
-	if f.Media.Audio == "" {
+	if f.Media.Audio == "" && f.Media.Tracks == 0 { // Radarr and Sonarr 4 leave out a track that doesn't say
 		return out
 	}
 	if audio, all := lang.Listed(f.Media.Audio); len(audio) > 0 {

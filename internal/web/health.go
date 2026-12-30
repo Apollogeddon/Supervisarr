@@ -22,9 +22,6 @@ type trouble struct {
 // fixLink leads to where something can be fixed.
 type fixLink struct{ Path, Name string }
 
-// check is how one thing is doing, in a line. Mark is the icon in front, which only repeats the words.
-type check struct{ Mark, Text string }
-
 const (
 	markOK      = "circle-check"
 	markWarn    = "triangle-alert"
@@ -212,62 +209,57 @@ func reasons(r supervisor.Refused) string {
 	return out
 }
 
-// newChecks is a line for everything that is looked at, whether it's fine, wrong or not known.
-func newChecks(h supervisor.Health) []check {
+// newStorage is how the disks, folders, downloads and the apps themselves are doing. What is wrong has a row that
+// says more, and the log has the rest.
+func newStorage(h supervisor.Health) []indicator {
 	if h.At.IsZero() {
-		return []check{{markUnknown, "Disks and folders: not checked yet"}}
+		return nil
 	}
-	var out []check
-	// say adds a line, unless there's nothing to say. bad is what is wrong.
-	say := func(name, of, fine string, bad []string) {
-		c := check{markOK, fine}
+	var out []indicator
+	add := func(name, of, fine string, bad []string) {
+		one := indicator{markOK, name, fine}
 		if len(bad) > 0 {
-			c = check{markWarn, strings.Join(bad, ", ")}
+			one.Mark, one.Says = markWarn, sentence(strings.Join(bad, ", "))
+		} else if silent := h.Silent(of); len(silent) > 0 {
+			one.Mark, one.Says = markUnknown, and(silent)+" didn't say"
 		}
-		if silent := h.Silent(of); len(silent) > 0 {
-			if c.Mark == markOK {
-				c.Mark = markUnknown
-			}
-			c.Text = strings.TrimPrefix(c.Text+", "+and(silent)+" didn't say", ", ")
-		}
-		if c.Text != "" {
-			out = append(out, check{c.Mark, name + ": " + c.Text})
-		}
+		out = append(out, one)
 	}
 
-	var bad, room []string
 	for _, d := range h.Disks {
-		text := bytesOf(d.Free) + " free for " + kept(d.Apps)
+		one := indicator{markOK, "Disk", bytesOf(d.Free) + " free"}
+		if len(h.Disks) > 1 {
+			one.Name = "Disk for " + kept(d.Apps)
+		}
 		if d.Low {
-			bad = append(bad, "only "+text)
+			one.Mark = markWarn
 		}
-		room = append(room, text)
+		out = append(out, one)
 	}
-	say("Disks", supervisor.CheckDisks, strings.Join(room, ", "), bad)
+	if silent := h.Silent(supervisor.CheckDisks); len(silent) > 0 {
+		out = append(out, indicator{markUnknown, "Disk", and(silent) + " didn't say"})
+	}
 
-	bad = nil
+	var bad []string
 	for _, f := range h.Folders {
-		state := kept([]string{f.App}) + " empty"
+		state := " empty"
 		if f.Missing {
-			state = kept([]string{f.App}) + " missing"
+			state = " missing"
 		}
-		if f.Settling {
-			state += " just now, which can happen after a restart"
-		}
-		bad = append(bad, state)
+		bad = append(bad, kept([]string{f.App})+state)
 	}
-	say("Folders", supervisor.CheckFolders, "all there", bad)
+	add("Folders", supervisor.CheckFolders, "All there", slices.Compact(bad))
 
 	bad = nil
 	if n := len(h.Refused); n > 0 {
 		bad = []string{number(n) + " not imported"}
 	}
-	say("Finished downloads", supervisor.CheckDownloads, "all imported", bad)
+	add("Downloads", supervisor.CheckDownloads, "All imported", bad)
 
 	bad = nil
 	for _, m := range h.Messages {
-		text := strings.TrimSuffix(m.Text, ".") + " (" + and(m.Apps) + ")"
-		if m.Error { // which has a row with what it says
+		text := "see the logs"
+		if m.Error {
 			text = "an error in " + and(m.Apps)
 		} else if m.Act {
 			text = "a warning in " + and(m.Apps)
@@ -276,7 +268,7 @@ func newChecks(h supervisor.Health) []check {
 			bad = append(bad, text)
 		}
 	}
-	say("Reported by the apps", supervisor.CheckMessages, "nothing", bad)
+	add("Messages", supervisor.CheckMessages, "None", bad)
 	return out
 }
 
@@ -353,8 +345,8 @@ func unsaid(in []warning, st supervisor.Status) []warning {
 	return out
 }
 
-// newRows is what is wrong, how every service is doing, and the other checks.
-func newRows(st supervisor.Status, now time.Time) ([]trouble, []indicator, []check) {
+// newRows is what is wrong, and how every service is doing.
+func newRows(st supervisor.Status, now time.Time) ([]trouble, []indicator) {
 	services, broken := newServices(st, now)
 	// With a wrong key it does run, and has its folder.
 	at := slices.IndexFunc(st.Connections, func(c supervisor.Connection) bool {
@@ -365,21 +357,5 @@ func newRows(st supervisor.Status, now time.Time) ([]trouble, []indicator, []che
 			broken[i].alongside(st.Health)
 		}
 	}
-	checks := newChecks(st.Health)
-	var versions []string
-	for _, c := range st.Connections {
-		if c.Err == nil && c.Version != "" {
-			versions = append(versions, c.Name+" "+strings.TrimPrefix(c.Version, "v"))
-		}
-		// Why an app that is there didn't say. One that is down has a row.
-		for _, u := range st.Health.Unknown {
-			if u.App == c.Name && c.Err == nil {
-				checks = append(checks, check{markUnknown, c.Name + ": couldn't check " + and(u.Checks) + ", as " + cause(u.Err)})
-			}
-		}
-	}
-	if len(versions) > 0 {
-		checks = append(checks, check{markUnknown, "Versions: " + strings.Join(versions, ", ")})
-	}
-	return append(broken, newTroubles(st, at >= 0)...), services, checks
+	return append(broken, newTroubles(st, at >= 0)...), services
 }

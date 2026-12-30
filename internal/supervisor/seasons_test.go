@@ -101,6 +101,24 @@ func TestChoosesSeasons(t *testing.T) {
 	}
 }
 
+// An episode too many would be a download that nobody asked for.
+func TestStopsAShowThatSonarrMonitorsTooMuchOf(t *testing.T) {
+	t.Parallel()
+	h, f := aLongShow(t, nil, nil)
+	f.stubborn = true
+	err := h.SetWants(t.Context(), 4, []int{1, 4}, true)
+	if err == nil || !strings.Contains(err.Error(), "stayed monitored") {
+		t.Errorf("says %v", err)
+	}
+	last := len(f.writes) - 1
+	if f.writes[last] != "PUT series/editor" || f.bodies[last]["monitored"] != false {
+		t.Errorf("left it at %s %v", f.writes[last], f.bodies[last])
+	}
+	if slices.Contains(f.writes, "POST command") {
+		t.Error("searched all the same")
+	}
+}
+
 func TestChoosesNoSeasonsWhereItCant(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

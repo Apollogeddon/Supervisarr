@@ -179,7 +179,28 @@ func (s *Sonarr) Monitor(ctx context.Context, id int, m Monitoring) error {
 	if err := s.MonitorEpisodes(ctx, m.On, true); err != nil {
 		return err
 	}
-	return s.MonitorEpisodes(ctx, m.Off, false)
+	if err := s.MonitorEpisodes(ctx, m.Off, false); err != nil {
+		return err
+	}
+	return s.holdTo(ctx, id, m.Off)
+}
+
+var errMonitorsMore = errors.New("episodes that Sonarr was told to leave stayed monitored, so it no longer monitors the show")
+
+// holdTo makes sure that Sonarr leaves some episodes of a show alone. How a show, its seasons and its episodes
+// affect each other is up to Sonarr, and one too many is a download that nobody asked for.
+func (s *Sonarr) holdTo(ctx context.Context, id int, off []int) error {
+	if len(off) == 0 {
+		return nil
+	}
+	episodes, err := s.Episodes(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(episodes, func(e Episode) bool { return e.Monitored && slices.Contains(off, e.ID) }) {
+		return nil
+	}
+	return errors.Join(errMonitorsMore, s.Unmonitor(ctx, []int{id}))
 }
 
 // MonitorEpisodes changes whether Sonarr downloads some episodes by itself.

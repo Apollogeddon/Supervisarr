@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
@@ -77,7 +78,7 @@ func well(path, root string, title obj, folder obj) *stub {
 		"queue":             obj{"totalRecords": 0, "records": []obj{}},
 		"filesystem" + root: obj{"directories": []obj{{"name": "x"}}},
 		"history/series":    []obj{},
-		"system/status":     obj{"version": "1"},
+		"system/status":     obj{"version": map[string]string{"movie": "7.1.2", "series": "5.0.0"}[path]},
 	}}
 }
 
@@ -368,6 +369,27 @@ func TestRefusedDownloads(t *testing.T) {
 	h.radarr.set("queue", obj{"totalRecords": 0, "records": []obj{}})
 	if _, log = h.after(t, time.Minute); !strings.Contains(log, "is dealt with") {
 		t.Errorf("not logged as over: %s", log)
+	}
+}
+
+func TestVersions(t *testing.T) {
+	t.Parallel()
+	h := newHealth(t, nil)
+	h.radarr.set("system/status", obj{"version": "8.0.0.1"})
+	h.sonarr.set("system/status", obj{"version": "4.0.20.1"})
+	got, log := h.after(t, 0)
+	if want := []Version{{"Radarr", "8.0.0.1", arr.TooNew}, {"Sonarr", "4.0.20.1", arr.Limited}}; !slices.Equal(got.Versions, want) {
+		t.Errorf("versions: %+v", got.Versions)
+	}
+	if strings.Count(log, "WARN") != 2 || !strings.Contains(log, "newer than any version") || !strings.Contains(log, "packs of several seasons") {
+		t.Errorf("log: %s", log)
+	}
+	if _, log = h.after(t, time.Minute); log != "" {
+		t.Errorf("logged again: %s", log)
+	}
+	h.radarr.set("system/status", obj{"version": "7.1.2.1"})
+	if got, log = h.after(t, time.Minute); len(got.Versions) != 1 || strings.Count(log, "no longer has that version") != 1 {
+		t.Errorf("after an update: %+v\n%s", got.Versions, log)
 	}
 }
 

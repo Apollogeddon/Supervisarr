@@ -41,7 +41,7 @@ type overview struct {
 	// the indexers is doing.
 	Troubles           []trouble
 	Services, Indexers []indicator
-	Checks             []check
+	Storage            []indicator
 	Unlooked           bool // nothing was checked yet
 }
 
@@ -79,9 +79,6 @@ func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 
 // redact hides the secrets in what other apps said.
 func (o *overview) redact(hide func(string) string) {
-	for i := range o.Checks {
-		o.Checks[i].Text = hide(o.Checks[i].Text)
-	}
 	for i := range o.Indexers {
 		o.Indexers[i].Name = hide(o.Indexers[i].Name)
 	}
@@ -140,7 +137,8 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 		o.Usual = span(st.Usual)
 	}
 	o.Soon = newSoon(next, now)
-	o.Troubles, o.Services, o.Checks = newRows(st, now)
+	o.Troubles, o.Services = newRows(st, now)
+	o.Storage = newStorage(st.Health)
 	o.Indexers = newIndexers(st.Health)
 	o.Unlooked = st.Health.At.IsZero()
 	o.Warnings = unsaid(o.Warnings, st)
