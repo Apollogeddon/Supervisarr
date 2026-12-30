@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/Apollogeddon/supervisarr/compare/v0.32.2...v0.33.0) (2026-12-30)
+
+
+### Features
+
+* guard against versions of Radarr and Sonarr that differ ([#106](https://github.com/Apollogeddon/supervisarr/issues/106)) ([8c5d397](https://github.com/Apollogeddon/supervisarr/commit/8c5d397d40bb1f878f9cf5c1e37862365d934c34))
+
 ## [0.32.2](https://github.com/Apollogeddon/supervisarr/compare/v0.32.1...v0.32.2) (2026-12-29)
 
 
