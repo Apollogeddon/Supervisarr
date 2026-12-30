@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/Apollogeddon/supervisarr/compare/v0.35.0...v0.36.0) (2026-12-30)
+
+
+### Features
+
+* pick a copy by hand for what is still being looked for ([#112](https://github.com/Apollogeddon/supervisarr/issues/112)) ([b5aef43](https://github.com/Apollogeddon/supervisarr/commit/b5aef43c575306042fbe11404f0ca4e416c86131))
+
 ## [0.35.0](https://github.com/Apollogeddon/supervisarr/compare/v0.34.0...v0.35.0) (2026-12-30)
 
 
