@@ -23,6 +23,8 @@ type Follow struct {
 	Stopped bool
 	// Picked is set for a film whose copy the user picked, which its app is to leave alone.
 	Picked bool
+	// Asked is the missing episodes that its app looks for because of this, by their IDs in Sonarr.
+	Asked []int
 }
 
 // SetFollow saves one in the place of the one before.

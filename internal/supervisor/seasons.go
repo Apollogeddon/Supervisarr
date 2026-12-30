@@ -126,7 +126,7 @@ func (s *Supervisor) SetWants(ctx context.Context, id int, seasons []int, fresh 
 		}
 	}
 	slices.Sort(again)
-	return s.act(ctx, "choose seasons", kindShow, of.Title, saysWants(seasons, fresh), func() error {
+	if err := s.act(ctx, "choose seasons", kindShow, of.Title, saysWants(seasons, fresh), func() error {
 		if err := s.sonarr.Monitor(ctx, id, m); err != nil {
 			return err
 		}
@@ -136,7 +136,16 @@ func (s *Supervisor) SetWants(ctx context.Context, id int, seasons []int, fresh 
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	// What Sonarr looks for from here on is the user's choice, which outlasts following.
+	f, err := s.followRecord(ctx, kindShow, id, of.Details)
+	if err != nil || f == nil || len(f.Asked) == 0 {
+		return err
+	}
+	f.Asked = nil
+	return s.store.SetFollow(ctx, s.key(s.following(ctx, kindShow, of.Details), kindShow, id), *f)
 }
 
 // ended reports whether a season has a later one after it, so that nothing more of it is likely to come.

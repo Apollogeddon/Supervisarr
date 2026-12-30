@@ -23,7 +23,7 @@ func TestTheBookmark(t *testing.T) {
 		follow  config.Follow
 		off, on string // what it tells
 	}{
-		"followed show":  {show, true, config.FollowOn, "New episodes stop. Your files stay.", "Gets new episodes as they air. Your copy stays."},
+		"followed show":  {show, true, config.FollowOn, "New episodes stop. Your files stay.", "Gets its missing and new episodes. Your copy stays."},
 		"followed film":  {film, true, config.FollowOn, "Better copies stop. Your files stay.", "Gets better copies as they come. Your copy stays."},
 		"preview":        {show, true, config.FollowPreview, "Only your Plex watchlist changes. Your files stay.", "Only your Plex watchlist changes. Following is still a preview."},
 		"not followed":   {show, true, config.FollowOff, "Only your Plex watchlist changes. Your files stay.", "Only your Plex watchlist changes."},

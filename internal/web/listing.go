@@ -37,7 +37,7 @@ func newBookmark(t supervisor.TitleStatus, kept bool, follow config.Follow, filt
 		case follow == config.FollowOn && here && film:
 			tells = "Gets better copies as they come. Your copy stays."
 		case follow == config.FollowOn && here:
-			tells = "Gets new episodes as they air. Your copy stays."
+			tells = "Gets its missing and new episodes. Your copy stays."
 		}
 		return &bookmark{ask{"Add " + t.Title + " to your watchlist?", tells}, false, "Add it", filter}
 	}
