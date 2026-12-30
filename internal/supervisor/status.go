@@ -325,11 +325,15 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 		parts = append(parts, func() error { out.Room = s.roomFor(ctx, all, t); return nil })
 	}
 	if t.OnDisk > 0 {
-		parts = append(parts, func() error { out.Speaks = s.speaks(ctx, kind, id, t.About); return nil },
-			func() error { return s.addFiles(ctx, &out, false) })
+		parts = append(parts, func() error { out.Speaks = s.speaks(ctx, kind, id, t.About); return nil })
 	}
 	if err := together(len(parts), func(i int) error { return parts[i]() }); err != nil {
 		return out, err
+	}
+	if t.OnDisk > 0 { // not with the others, which read the episodes that it changes
+		if err := s.addFiles(ctx, &out, false); err != nil {
+			return out, err
+		}
 	}
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err

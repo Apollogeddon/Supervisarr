@@ -236,7 +236,7 @@ func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 		now = &asking{make(chan struct{}), make(chan struct{})}
 		time.AfterFunc(plexTakes, func() { close(now.late) })
 		s.asking = now
-		go s.askPlex(context.WithoutCancel(ctx), last, now.done)
+		go s.askPlex(context.WithoutCancel(ctx), last, s.now(), now.done)
 	}
 	s.mu.Unlock()
 	if last.has != nil {
@@ -252,12 +252,12 @@ func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 	return s.onServer.has
 }
 
-// askPlex reads everything on the Plex server. It goes on when whoever asked has left, as the next one needs it too.
-func (s *Supervisor) askPlex(ctx context.Context, last inPlex, done chan struct{}) {
+// askPlex reads everything on the Plex server, as of at. It goes on when whoever asked has left, as the next one needs it too.
+func (s *Supervisor) askPlex(ctx context.Context, last inPlex, at time.Time, done chan struct{}) {
 	defer close(done)
 	ctx, cancel := context.WithTimeout(ctx, plexAnswers)
 	defer cancel()
-	now := inPlex{has: map[string][]plex.Held{}, in: map[string]string{}}
+	now := inPlex{at: at, has: map[string][]plex.Held{}, in: map[string]string{}}
 	server := plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token)
 	libraries, err := server.Libraries(ctx)
 	for _, l := range libraries {
@@ -276,7 +276,6 @@ func (s *Supervisor) askPlex(ctx context.Context, last inPlex, done chan struct{
 		s.log.Warn("could not list what Plex has", "err", err)
 		now.has, now.in = last.has, last.in // and it isn't asked again right away
 	}
-	now.at = s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onServer, s.asking = now, nil
