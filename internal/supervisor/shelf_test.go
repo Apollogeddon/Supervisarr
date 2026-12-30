@@ -64,15 +64,15 @@ func TestKeptTitles(t *testing.T) {
 		}
 	}
 	want := []KeptTitle{
-		{Kind: "movie", ID: 2, Title: "Title 2", State: Ready},
-		{Kind: "movie", ID: 3, Title: "Title 3", State: Looking},
-		{Kind: "movie", ID: 4, Title: "Title 4", State: Unaired, Next: &friday},
-		{Kind: "movie", ID: 5, Title: "Title 5", State: Ready, Size: 5e9},
-		{Kind: "movie", ID: 6, Title: "Title 6", State: Ready, Keeping: true},
-		{Kind: "movie", ID: 7, Title: "Title 7", State: Coming},
-		{Kind: "series", ID: 12, Title: "Title 12", State: Ready, Next: &friday, Files: 8},
-		{Kind: "series", ID: 13, Title: "Title 13", State: Ready, Missing: 3, Files: 2},
-		{Kind: "series", ID: 14, Title: "Title 14", State: Looking, Missing: 5, Idle: true},
+		{Kind: "movie", ID: 2, Title: "Title 2", State: Ready, Listing: OnList},
+		{Kind: "movie", ID: 3, Title: "Title 3", State: Looking, Listing: OnList},
+		{Kind: "movie", ID: 4, Title: "Title 4", State: Unaired, Next: &friday, Listing: OnList},
+		{Kind: "movie", ID: 5, Title: "Title 5", State: Ready, Size: 5e9, Listing: OffList},
+		{Kind: "movie", ID: 6, Title: "Title 6", State: Ready, Keeping: true, Listing: OffList},
+		{Kind: "movie", ID: 7, Title: "Title 7", State: Coming, Listing: OnList},
+		{Kind: "series", ID: 12, Title: "Title 12", State: Ready, Next: &friday, Files: 8, Listing: OnList},
+		{Kind: "series", ID: 13, Title: "Title 13", State: Ready, Missing: 3, Files: 2, Listing: OnList},
+		{Kind: "series", ID: 14, Title: "Title 14", State: Looking, Missing: 5, Idle: true, Listing: OnList},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("kept %+v", got)

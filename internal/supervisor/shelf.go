@@ -40,6 +40,8 @@ type KeptTitle struct {
 	// OnlyPlex means that neither app has it.
 	OnlyPlex bool
 	Key      string // what the Plex server calls one that only it has
+	Listing  Listing
+	Lacks    []Speaks // the languages by season, as far as they were read
 }
 
 // Has reports whether the title, or any episode of it, is in a state.
@@ -104,6 +106,7 @@ func (s *Supervisor) keptFilms(ctx context.Context, keeps map[string]store.Keep)
 	}
 	for _, m := range movies {
 		t := KeptTitle{Kind: kindFilm, ID: m.ID, Title: m.Title, Added: m.Added, State: Looking, Idle: !m.Monitored, Size: m.Size, Quality: arr.Called(m.File.Quality.Quality.Name, m.File.Name), Genres: sameNames(m.Genres), Score: float64(m.Score)}
+		t.Listing, t.Lacks = s.listing(ctx, kindFilm, m.Details), s.lackingNow(kindFilm, m.ID)
 		t.Library = s.libraryOf(kindFilm, m.Details, m.Path, s.cfg.Libraries.Permanent)
 		// Until it's handed over, any file is its stream.
 		_, t.Keeping = keeps[s.key(s.forTitle(ctx, kindFilm, m.Details), kindFilm, m.ID)]
@@ -163,6 +166,7 @@ func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep)
 		t := KeptTitle{Kind: kindShow, ID: sh.ID, Title: sh.Title, Added: sh.Added, State: Unaired, Missing: missing(sh), Files: sh.Statistics.Files, Size: sh.Statistics.Size, Idle: !sh.Monitored, Genres: sameNames(sh.Genres), Score: float64(sh.Score)}
 		h := watched[appID(kindShow, sh.Details)]
 		t.Score = cmp.Or(h.AnyScore(), t.Score)
+		t.Listing, t.Lacks = s.listing(ctx, kindShow, sh.Details), s.lackingNow(kindShow, sh.ID)
 		t.Library = s.libraryOf(kindShow, sh.Details, sh.Path, s.cfg.Libraries.Permanent)
 		if h.Viewed > 0 && h.Viewed < h.Episodes {
 			t.Watching = time.Unix(h.LastViewed, 0)

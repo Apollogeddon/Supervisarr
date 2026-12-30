@@ -189,6 +189,9 @@ func (s *Supervisor) request(ctx context.Context, kind string, tmdb int, why str
 	if err := s.act(ctx, "request", kind, f.Title, why, func() error { return s.plex.AddToWatchlist(ctx, key) }); err != nil {
 		return f, err
 	}
+	if !s.dry(ctx) {
+		s.relist(kind, f.Details, true)
+	}
 	return f, s.wantBack(ctx, kind, appID(kind, f.Details))
 }
 

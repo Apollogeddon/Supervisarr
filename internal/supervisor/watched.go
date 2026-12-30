@@ -416,11 +416,15 @@ type Stretch struct {
 	Episode int // the ID of an episode, or 0
 	// Along takes what comes before the episode as well, or after it when unmarking.
 	Along bool
+	// Some are the IDs of the episodes, when it's not one of those.
+	Some []int
 }
 
 // covers reports whether an episode is in the stretch, where from is that of Episode.
 func (p Stretch) covers(e, from arr.Episode, watched bool) bool {
 	switch {
+	case len(p.Some) > 0:
+		return slices.Contains(p.Some, e.ID)
 	case p.Season != 0:
 		return e.Season == p.Season
 	case p.Episode == 0:
@@ -437,6 +441,8 @@ func (p Stretch) covers(e, from arr.Episode, watched bool) bool {
 func (p Stretch) named(from arr.Episode, watched bool) string {
 	at := fmt.Sprintf("S%02d E%02d", from.Season, from.Number)
 	switch {
+	case len(p.Some) > 0:
+		return countOf(len(p.Some), "episode")
 	case p.Season != 0:
 		return fmt.Sprintf("season %d", p.Season)
 	case p.Episode == 0:

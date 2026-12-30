@@ -175,6 +175,9 @@ func (s *Supervisor) offWatchlist(ctx context.Context, kind string, d arr.Detail
 		}
 		keys = append(keys, item.RatingKey)
 	}
+	if err == nil && !s.dry(ctx) {
+		s.relist(kind, d, false)
+	}
 	return keys, err
 }
 
