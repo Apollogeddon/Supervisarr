@@ -253,7 +253,8 @@ func (s *Supervisor) labelFor(ctx context.Context, t titleKey, f arr.HeldFile, d
 			best, out.Name = p, name
 		}
 	}
-	if out.Name == "" || f.Group != "" && best.Score <= f.Score {
+	// The app already goes by the name of the file, which can say more than that of the pack it came in.
+	if out.Name == "" || best.Score < f.Score || f.Group != "" && best.Score == f.Score {
 		return arr.Label{}, false, nil
 	}
 	out.Quality, out.Group, out.Edition = f.Quality, cmp.Or(f.Group, best.Group), f.Edition
