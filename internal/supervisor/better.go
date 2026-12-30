@@ -498,6 +498,7 @@ func (p picker) better(c Choice) store.Better {
 		for _, r := range part.Replaces {
 			h, _ := p.of(r.ID)
 			out.Gain += part.Score - h.score
+			out.Guess = out.Guess || h.nameless || h.unrated && part.Score > h.score
 		}
 	}
 	files := map[int]bool{}
@@ -508,7 +509,6 @@ func (p picker) better(c Choice) store.Better {
 		}
 		out.Episodes++
 		out.HadScore = min(out.HadScore, h.score)
-		out.Guess = out.Guess || h.nameless
 		if !files[h.file] {
 			files[h.file] = true
 			out.OldSize += h.size

@@ -27,7 +27,8 @@ type held struct {
 	group       string
 	formats     []int  // the IDs of its custom formats
 	named       bool   // the app knows which release it is
-	nameless    bool   // nothing tells which release it is, so its score says little
+	nameless    bool   // nothing tells which release it is
+	unrated     bool   // it matched nothing that is scored, maybe as its name is lost
 	called      string // its quality, going by the name of the release when the app got it wrong
 }
 
@@ -69,7 +70,8 @@ func (h *held) is(f arr.HeldFile, w arr.Weights, original string) {
 	h.weight, h.score, h.size, h.channels = w.Of(f.Quality), f.Score, f.Size, f.Media.Channels
 	h.quality, h.languages, h.group, h.called = f.Quality, f.Languages, f.Group, f.Called()
 	h.named = f.Name != ""
-	h.nameless = !h.named && (f.Group == "" || len(f.Formats) == 0)
+	h.nameless = !h.named && f.Group == ""
+	h.unrated = !h.named && len(f.Formats) == 0
 	h.formats = nil
 	for _, one := range f.Formats {
 		h.formats = append(h.formats, one.ID)

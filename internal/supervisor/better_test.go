@@ -312,4 +312,11 @@ func TestKnowsWhatItCannotRate(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
+	// A better quality is one whatever the score should be.
+	l := newCompared(t, false)
+	l.scored(3, 0, 0, 0, 0)
+	l.seasons = map[string][]obj{"1": {with(scoredPack("One.S01.1080p.x265-OTHER", 0, 50, 101, 102), obj{"qualityWeight": 300})}}
+	if got := l.looks(t, 2); len(got.Copies) != 1 || got.Copies[0].Guess {
+		t.Errorf("by quality: %+v", got)
+	}
 }
