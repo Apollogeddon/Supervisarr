@@ -136,7 +136,7 @@
 {{if .Indexers}}<ul class="states">{{range .Indexers}}{{template "state" .}}{{end}}</ul>{{else}}<p class="quiet">{{if .Unlooked}}Not checked yet{{else}}None set up{{end}}</p>{{end}}</section>
 </div>
 {{with .Storage}}<section><h2 class="states-top">Storage and downloads</h2>
-<ul class="states">{{range .}}{{template "state" .}}{{end}}</ul></section>
+<ul class="states states-wide">{{range .}}{{template "state" .}}{{end}}</ul></section>
 {{end}}{{if or .Way .Needs}}<div class="pair">
 {{if .Way}}<section>
 <header class="section-top"><h2>On its way</h2></header>

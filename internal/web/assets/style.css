@@ -449,6 +449,9 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 
 .states-top { margin-bottom: 0.6rem; font-size: 1rem; }
 .states { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+/* every row is filled, however many there are */
+.states-wide { display: flex; flex-wrap: wrap; }
+.states-wide .state { flex: 1 1 9.5rem; }
 .state {
   display: flex; align-items: center; gap: 0.6rem; min-height: 44px; padding: 0.4rem 0.75rem;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-weight: 500; line-height: 1.3;
