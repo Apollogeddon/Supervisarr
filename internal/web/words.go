@@ -76,8 +76,23 @@ func upNext(t supervisor.TitleStatus) (next, ready *place) {
 	return next, nil
 }
 
-// finished reports whether everything of a title that is out was watched.
+// finished reports whether the user is done with a title: the film or the latest episode that is out was watched,
+// and nothing older is being fetched.
 func finished(t supervisor.TitleStatus) bool {
+	if watchedAll(t) {
+		return true
+	}
+	aired := t.Aired()
+	if len(aired) == 0 || t.Has(supervisor.Coming) || t.Has(supervisor.Looking) {
+		return false
+	}
+	last := aired[len(aired)-1]
+	e := last.Episodes[len(last.Episodes)-1]
+	return e.Seen || t.Watched != nil && t.Watched.Past(last.Number, e.Number)
+}
+
+// watchedAll reports whether everything of a title that is out was watched.
+func watchedAll(t supervisor.TitleStatus) bool {
 	if len(t.Seasons) == 0 {
 		return t.Seen
 	}

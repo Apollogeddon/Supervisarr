@@ -20,7 +20,17 @@ import (
 // The apps delete the folders, and forget the history that says which torrents were for the title.
 func TestRemovesTitlesFromRealApps(t *testing.T) { eachClient(t, removesTitles) }
 
-func removesTitles(t *testing.T, streams string) {
+// fetched are a film and a season that supervisarr fetched, and that are on the watchlist.
+type fetched struct {
+	rig
+	*supervisor.Supervisor
+	at                   shelf
+	movies, tv           string
+	film, season, theirs string // hashes
+	onFilm, onShow       string // on the watchlist
+}
+
+func fetchBoth(t *testing.T, streams string) fetched {
 	t.Helper()
 	media, downloads := t.TempDir(), t.TempDir()
 	movies, tv := filepath.Join(media, "movies"), filepath.Join(media, "tv")
@@ -53,7 +63,7 @@ func removesTitles(t *testing.T, streams string) {
 		}
 		return strings.ReplaceAll(result(seasonName, 50, hash(season), 5040), "1500000000", strconv.Itoa(100_000_000))
 	}
-	onFilm, onShow, other := fmt.Sprintf("m%d", keptMovie), "", "m999999"
+	onFilm, onShow := fmt.Sprintf("m%d", keptMovie), ""
 	var shows []struct{ ID, TvdbID int }
 	r.sonarr.call(t, http.MethodGet, "series", nil, &shows)
 	for _, sh := range shows {
@@ -77,6 +87,13 @@ func removesTitles(t *testing.T, streams string) {
 	waitFor(t, r.radarr, "the film", func() bool { return at.film(1) == hash(film) })
 	waitFor(t, r.sonarr, "the season", func() bool { return strings.HasPrefix(at.seasons(), "21") })
 	r.fakes.wasTold(t, true, hash(film), hash(season))
+	return fetched{r, s, at, movies, tv, hash(film), hash(season), hash(foreign), onFilm, onShow}
+}
+
+func removesTitles(t *testing.T, streams string) {
+	t.Helper()
+	r := fetchBoth(t, streams)
+	s, at, movies, tv := r.Supervisor, r.at, r.movies, r.tv
 	beside := []string{filepath.Join(movies, "Gone Movie", "mine.txt"), filepath.Join(tv, "Another Show", "mine.txt")}
 	for _, file := range beside {
 		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte("x"), 0o600)); err != nil {
@@ -119,14 +136,14 @@ func removesTitles(t *testing.T, streams string) {
 		}
 	}
 	// Another title is on the watchlist, or a pass would take it for a bad reply.
-	r.fakes.setWatchlist(append(slices.Clone(r.fakes.watchlist), other)...)
+	r.fakes.setWatchlist(append(slices.Clone(r.fakes.watchlist), "m999999")...)
 	if err := s.Pass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.fakes.has(); !slices.Equal(got, []string{hash(foreign)}) {
+	if got := r.fakes.has(); !slices.Equal(got, []string{r.theirs}) {
 		t.Errorf("the client has %v", got)
 	}
-	if slices.Contains(r.fakes.watchlist, onFilm) || slices.Contains(r.fakes.watchlist, onShow) {
+	if slices.Contains(r.fakes.watchlist, r.onFilm) || slices.Contains(r.fakes.watchlist, r.onShow) {
 		t.Errorf("the watchlist has %v", r.fakes.watchlist)
 	}
 	for _, m := range r.radarr.titles(t, "movie") {
@@ -140,4 +157,95 @@ func removesTitles(t *testing.T, streams string) {
 			t.Errorf("%s has %v", path, kept)
 		}
 	}
+}
+
+// The apps go on having the title, and must not fetch it again.
+func TestRemovesFilesFromRealApps(t *testing.T) { eachClient(t, removesFiles) }
+
+func removesFiles(t *testing.T, streams string) {
+	t.Helper()
+	r := fetchBoth(t, streams)
+	episodes, err := r.at.sonarr.Episodes(t.Context(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byNumber := map[int]int{}
+	for _, e := range episodes {
+		if e.Season == 1 {
+			byNumber[e.Number] = e.ID
+		}
+	}
+	remove := func(kind string, id int, which supervisor.Which) {
+		t.Helper()
+		if gone, err := r.RemoveFiles(t.Context(), kind, id, which); err != nil || gone {
+			t.Fatalf("%s %+v: gone %t, %v", kind, which, gone, err)
+		}
+		if err := r.Pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := func() (here, monitored []int) {
+		t.Helper()
+		all, err := r.at.sonarr.Episodes(t.Context(), 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range all {
+			if e.Season == 1 && e.HasFile {
+				here = append(here, e.Number)
+			}
+			if e.Season == 1 && e.Monitored {
+				monitored = append(monitored, e.Number)
+			}
+		}
+		return here, monitored
+	}
+
+	// The other episode still uses the download.
+	remove("series", 3, supervisor.Which{Episodes: []int{byNumber[1]}})
+	if here, monitored := files(); !slices.Equal(here, []int{2}) || slices.Contains(monitored, 1) {
+		t.Errorf("has episodes %v, monitors %v", here, monitored)
+	}
+	if !slices.Contains(r.fakes.has(), r.season) {
+		t.Error("the download went while an episode still used it")
+	}
+	remove("series", 3, supervisor.Which{Seasons: []int{1}})
+	remove("movie", 1, supervisor.Which{All: true})
+	if here, monitored := files(); len(here) > 0 || len(monitored) > 0 || r.at.film(1) != "" {
+		t.Errorf("has episodes %v, monitors %v, and the film is from %q", here, monitored, r.at.film(1))
+	}
+	left := []string{r.theirs}
+	if streams != "" { // more of a stream's pack may be wanted while the show is on the watchlist
+		left = []string{r.season, r.theirs}
+	}
+	if got := r.fakes.has(); !slices.Equal(got, left) {
+		t.Errorf("the client has %v", got)
+	}
+	if !slices.Contains(r.fakes.watchlist, r.onFilm) || !slices.Contains(r.fakes.watchlist, r.onShow) {
+		t.Errorf("the watchlist has %v", r.fakes.watchlist)
+	}
+	if !hasTitle(r.radarr.titles(t, "movie"), 1) {
+		t.Error("Radarr lost the film")
+	}
+
+	// Without files, taking it off the watchlist is all it takes.
+	r.fakes.setWatchlist(append(slices.Clone(r.fakes.watchlist), "m999999")...)
+	for kind, id := range map[string]int{"movie": 1, "series": 3} {
+		if gone, err := r.Unlist(t.Context(), kind, id); err != nil || !gone {
+			t.Fatalf("%s: gone %t, %v", kind, gone, err)
+		}
+	}
+	if err := r.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(r.fakes.watchlist, r.onFilm) || slices.Contains(r.fakes.watchlist, r.onShow) || hasTitle(r.radarr.titles(t, "movie"), 1) || hasTitle(r.sonarr.titles(t, "series"), 3) {
+		t.Errorf("they're still there: %v", r.fakes.watchlist)
+	}
+	if got := r.fakes.has(); !slices.Equal(got, []string{r.theirs}) {
+		t.Errorf("the client still has %v", got)
+	}
+}
+
+func hasTitle(titles []titleInfo, id int) bool {
+	return slices.ContainsFunc(titles, func(t titleInfo) bool { return t.ID == id })
 }

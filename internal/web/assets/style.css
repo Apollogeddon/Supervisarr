@@ -642,7 +642,19 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 /* what is on a poster: where its files are at the left, and what is unusual at the right */
 .corner { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--surface); color: var(--text-2); box-shadow: var(--shadow); }
 .corner.home { right: auto; left: 6px; }
+/* the line below the title says it there */
+.shelf .corner.stage { display: none; }
 .corner.warn { color: var(--warn); }
+.poster-box { position: relative; margin-bottom: 0.6rem; }
+.poster-box .poster { margin-bottom: 0; }
+.poster-box form { position: absolute; right: 6px; bottom: 6px; z-index: 2; }
+.mark { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); color: var(--text-2); box-shadow: var(--shadow); cursor: pointer; }
+/* easier to hit than it looks */
+.mark::after { content: ""; position: absolute; inset: -6px; }
+.mark:hover { color: var(--accent-text); }
+.mark .icon { width: 1.1rem; height: 1.1rem; }
+.mark[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+.mark[aria-pressed=true] .icon { fill: currentColor; }
 .corner .icon { width: 0.95rem; height: 0.95rem; }
 .rated { position: absolute; top: 6px; left: 38px; z-index: 1; padding: 0 0.5rem; border-radius: 999px; background: var(--surface); font-size: 0.875rem; font-weight: 650; line-height: 26px; }
 .sort > div { right: 0; left: auto; }
@@ -723,11 +735,15 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #swap .scope small { display: block; }
 #swap .scope select { width: auto; min-width: 9rem; margin-right: 1.25rem; }
 #swap .end { display: grid; gap: 0.85rem; padding: 1rem 1.25rem 1.25rem; }
-:is(#seasons, #watched) .scope { max-height: min(25rem, 52dvh); margin: 0; padding: 0; overflow: auto; border-block: 1px solid var(--border); list-style: none; }
-:is(#seasons, #watched) .scope li + li { border-top: 1px solid var(--border); }
-:is(#seasons, #watched) .scope li:has(input:checked) { background: var(--accent-soft); }
-:is(#seasons, #watched) .scope label { display: flex; gap: 0.8rem; min-height: 44px; padding: 0.7rem 0.9rem; font-weight: 400; cursor: pointer; }
-:is(#seasons, #watched) .scope small { display: block; color: var(--text-2); font-size: 0.875rem; }
+:is(#seasons, #watched, #erase) .scope { max-height: min(25rem, 52dvh); margin: 0; padding: 0; overflow: auto; border-block: 1px solid var(--border); list-style: none; }
+:is(#seasons, #watched, #erase) .scope li + li { border-top: 1px solid var(--border); }
+:is(#seasons, #watched, #erase) .scope li:has(input:checked) { background: var(--accent-soft); }
+:is(#seasons, #watched, #erase) .scope label { display: flex; gap: 0.8rem; min-height: 44px; padding: 0.7rem 0.9rem; font-weight: 400; cursor: pointer; }
+:is(#seasons, #watched, #erase) .scope small { display: block; color: var(--text-2); font-size: 0.875rem; }
+#erase .sub label { padding-left: 2.6rem; }
+#erase .tells { min-height: 3em; margin: 0.9rem 0 0; }
+#erase .tells.sure { color: var(--danger); }
+#erase div.choice { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 0.6rem; }
 #watched .scope li { display: flex; align-items: center; }
 #watched .scope label { flex: 1; padding-right: 0; }
 #watched .scope select { flex: none; width: 7.5rem; margin-right: 0.5rem; }
@@ -765,6 +781,22 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .season ol, .season p { grid-column: -2; }
 .season li button { width: 100%; height: 100%; padding: 0 4px; border: 0; border-radius: 7px; background: none; font-weight: inherit; cursor: pointer; }
 .season li:has(button:hover) { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* picking several episodes */
+.season h3 label { display: flex; gap: 0.6rem; align-items: center; cursor: pointer; }
+.season h3 input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--accent); }
+[data-select] .icon + .icon, .selecting [data-select] .icon { display: none; }
+.selecting [data-select] .icon + .icon { display: block; }
+.selecting .season > .btn { visibility: hidden; }
+.selecting .season li:not([data-id]) { opacity: 0.45; }
+.season li.picked { outline: 3px solid var(--accent); outline-offset: 2px; }
+.season li.picked::before { content: ""; position: absolute; top: -9px; right: -9px; z-index: 1; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); }
+.season li.picked > button::after { content: ""; position: absolute; top: -4px; right: -5px; z-index: 2; width: 10px; height: 5px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.selecting .season ol { gap: 12px; }
+.selected { position: sticky; bottom: 1rem; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 1.25rem; padding: 0.75rem 0.9rem 0.75rem 1.1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-lg); }
+.selected[hidden] { display: none; }
+.selected p { flex: 1; min-width: 9rem; margin: 0; }
+.selected b { font-weight: 600; }
+.selected small { display: block; color: var(--text-2); font-size: 0.875rem; }
 .key { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 0.9375rem; }
 .key li { display: inline-flex; align-items: center; gap: 0.45rem; }
 .key i { width: 14px; height: 14px; border: 1px solid; border-radius: 3px; }
@@ -882,6 +914,11 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .more-to-get h3 { line-height: 44px; }
   .season > .btn { margin-right: -0.6rem; } /* its words end where the page does */
   .season li { min-width: 44px; height: 44px; }
+  /* above the menu, and nothing ends up under it */
+  .selected { position: fixed; inset: auto 0.75rem calc(4.6rem + env(safe-area-inset-bottom)); margin: 0; }
+  .selected p { flex-basis: 100%; }
+  .selected .btn { flex: 1; }
+  .selecting { padding-bottom: 9rem; }
 }
 
 /* only the words fit two to a line */
@@ -895,7 +932,9 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .chips a, .tag { border: 1px solid; }
   .journey [aria-current] i { border-width: 4px; }
   .badges li { border: 1px solid; }
-  .keeps[aria-pressed=true] { border-width: 3px; }
+  .keeps[aria-pressed=true], .season li.picked { border-width: 3px; }
+  .mark { border: 1px solid; }
+  .mark[aria-pressed=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   :is(.season li, .key i) { background: none !important; }
   :is(.season li, .key i).ready, .chips a[aria-current] { forced-color-adjust: none; border-color: Highlight; background: Highlight !important; color: HighlightText; }
   .season li.ready button { forced-color-adjust: none; }

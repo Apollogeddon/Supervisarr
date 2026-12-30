@@ -35,11 +35,15 @@ type KeptTitle struct {
 	Score   float64
 	// Watching is when an episode was last watched, of a show that has more of them. Only Plex knows.
 	Watching time.Time
+	// Finished means that the user watched the film, or the latest episode that is out.
+	Finished bool
 	Keeping  bool // the user asked to keep it, and nothing has been downloaded for good yet
 	Idle     bool // its app doesn't look for it
 	// OnlyPlex means that neither app has it.
 	OnlyPlex bool
 	Key      string // what the Plex server calls one that only it has
+	Listing  Listing
+	Lacks    []Speaks // the languages by season, as far as they were read
 }
 
 // Has reports whether the title, or any episode of it, is in a state.
@@ -102,8 +106,20 @@ func (s *Supervisor) keptFilms(ctx context.Context, keeps map[string]store.Keep)
 			return nil, nil, err
 		}
 	}
+	held := map[int][]plex.Held{}
+	for _, h := range s.contents(ctx)[kindFilm] {
+		if id, _ := h.IDs(); id != 0 {
+			held[id] = append(held[id], h)
+		}
+	}
 	for _, m := range movies {
 		t := KeptTitle{Kind: kindFilm, ID: m.ID, Title: m.Title, Added: m.Added, State: Looking, Idle: !m.Monitored, Size: m.Size, Quality: arr.Called(m.File.Quality.Quality.Name, m.File.Name), Genres: sameNames(m.Genres), Score: float64(m.Score)}
+		t.Listing, t.Lacks = s.listing(ctx, kindFilm, m.Details), s.lackingNow(kindFilm, m.ID)
+		tick, err := s.store.Ticks(ctx, s.key(ctx, kindFilm, m.ID))
+		if err != nil {
+			return nil, nil, err
+		}
+		t.Finished = filmDone(tick[0], held[appID(kindFilm, m.Details)])
 		t.Library = s.libraryOf(kindFilm, m.Details, m.Path, s.cfg.Libraries.Permanent)
 		// Until it's handed over, any file is its stream.
 		_, t.Keeping = keeps[s.key(s.forTitle(ctx, kindFilm, m.Details), kindFilm, m.ID)]
@@ -163,6 +179,8 @@ func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep)
 		t := KeptTitle{Kind: kindShow, ID: sh.ID, Title: sh.Title, Added: sh.Added, State: Unaired, Missing: missing(sh), Files: sh.Statistics.Files, Size: sh.Statistics.Size, Idle: !sh.Monitored, Genres: sameNames(sh.Genres), Score: float64(sh.Score)}
 		h := watched[appID(kindShow, sh.Details)]
 		t.Score = cmp.Or(h.AnyScore(), t.Score)
+		t.Listing, t.Lacks = s.listing(ctx, kindShow, sh.Details), s.lackingNow(kindShow, sh.ID)
+		t.Finished = s.isDone(sh.ID)
 		t.Library = s.libraryOf(kindShow, sh.Details, sh.Path, s.cfg.Libraries.Permanent)
 		if h.Viewed > 0 && h.Viewed < h.Episodes {
 			t.Watching = time.Unix(h.LastViewed, 0)
@@ -218,7 +236,7 @@ func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 		now = &asking{make(chan struct{}), make(chan struct{})}
 		time.AfterFunc(plexTakes, func() { close(now.late) })
 		s.asking = now
-		go s.askPlex(context.WithoutCancel(ctx), last, now.done)
+		go s.askPlex(context.WithoutCancel(ctx), last, s.now(), now.done)
 	}
 	s.mu.Unlock()
 	if last.has != nil {
@@ -234,12 +252,12 @@ func (s *Supervisor) contents(ctx context.Context) map[string][]plex.Held {
 	return s.onServer.has
 }
 
-// askPlex reads everything on the Plex server. It goes on when whoever asked has left, as the next one needs it too.
-func (s *Supervisor) askPlex(ctx context.Context, last inPlex, done chan struct{}) {
+// askPlex reads everything on the Plex server, as of at. It goes on when whoever asked has left, as the next one needs it too.
+func (s *Supervisor) askPlex(ctx context.Context, last inPlex, at time.Time, done chan struct{}) {
 	defer close(done)
 	ctx, cancel := context.WithTimeout(ctx, plexAnswers)
 	defer cancel()
-	now := inPlex{has: map[string][]plex.Held{}, in: map[string]string{}}
+	now := inPlex{at: at, has: map[string][]plex.Held{}, in: map[string]string{}}
 	server := plex.New(s.cfg.Plex.URL, s.cfg.Plex.Token)
 	libraries, err := server.Libraries(ctx)
 	for _, l := range libraries {
@@ -258,7 +276,6 @@ func (s *Supervisor) askPlex(ctx context.Context, last inPlex, done chan struct{
 		s.log.Warn("could not list what Plex has", "err", err)
 		now.has, now.in = last.has, last.in // and it isn't asked again right away
 	}
-	now.at = s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onServer, s.asking = now, nil

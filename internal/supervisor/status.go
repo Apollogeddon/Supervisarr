@@ -63,6 +63,9 @@ type Episode struct {
 	State  State
 	Aired  *time.Time
 	Seen   bool // watched, or marked as watched
+	File   int  // the ID of its file, or 0. Only Details and Kept know it, and what follows.
+	Size   int64
+	From   string // the torrent that the file is from, while the client has that
 }
 
 // TitleStatus is a managed title.
@@ -100,6 +103,8 @@ type TitleStatus struct {
 	Added     time.Time
 	About     arr.Details
 	OnDisk    int64 // what its files take, as its app sees them
+	Listing   Listing
+	Lacks     []Speaks // the languages by season, as far as they were read
 }
 
 // Upcoming is the next movie release or episode. Season and Episode are 0 for a movie.
@@ -161,6 +166,7 @@ func (t TitleStatus) CanSearch() bool { return t.Has(Looking) }
 
 // Status is what the web page shows.
 type Status struct {
+	Follow  config.Follow // watchlist.follow
 	DryRun  bool
 	Streams bool // whether titles are streamed, and not downloaded
 	Limits  Limits
@@ -179,7 +185,7 @@ type Status struct {
 // Status reads where every managed title is up to. It's safe to call during a pass.
 func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	s.mu.Lock()
-	out := Status{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream, Last: s.last, Health: s.health}
+	out := Status{Follow: s.cfg.Watchlist.Follow, DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream, Last: s.last, Health: s.health}
 	s.mu.Unlock()
 	out.Health.Refused = slices.DeleteFunc(slices.Clone(out.Health.Refused), func(r Refused) bool { return s.dealtWith(r.Kind, r.Hash, out.Health.At) })
 	out.Limits, out.Libraries = s.limits(), s.libraryNames()
@@ -247,11 +253,20 @@ type Details struct {
 	Removing  bool     // the user removed it, and it goes at the next pass
 	Wants     *Wants   // what Sonarr is to have of a show that it looks after
 	Speaks    []Speaks // the languages by season, when some are wanted
+	Specials  Specials
+	Following config.Follow // watchlist.follow
+	Leaves    bool          // the title leaves its app when all of its files are removed
+}
+
+// Specials are the episodes of a show that no season has, and which have a file.
+type Specials struct {
+	Files int
+	Size  int64
 }
 
 // Details reads where one title is up to and what was done about it.
 func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details, error) {
-	out := Details{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream}
+	out := Details{Following: s.cfg.Watchlist.Follow, DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream}
 	if id <= 0 {
 		return out, ErrUnknownTitle
 	}
@@ -299,6 +314,7 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 		return out, err
 	}
 	out.Saves = s.saves() && out.OnDisk > 0
+	out.Leaves = out.Listing == OffList
 	t := out.TitleStatus
 	parts := []func() error{
 		func() (err error) { out.Saving, err = s.savingState(ctx, kind, id); return err },
@@ -313,6 +329,11 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	}
 	if err := together(len(parts), func(i int) error { return parts[i]() }); err != nil {
 		return out, err
+	}
+	if t.OnDisk > 0 { // not with the others, which read the episodes that it changes
+		if err := s.addFiles(ctx, &out, false); err != nil {
+			return out, err
+		}
 	}
 	out.History, err = s.store.DecisionsAbout(ctx, kind, out.Title, recentDecisions)
 	return out, err
@@ -357,6 +378,7 @@ func (s *Supervisor) addRecords(ctx context.Context, st *Status) error {
 		t.NoIndexer = t.CanSearch() && !health.Searchable(map[string]string{kindFilm: "Radarr", kindShow: "Sonarr"}[t.Kind])
 		ctx := s.forTitle(ctx, t.Kind, t.About)
 		t.NotLive = s.leftOut(ctx)
+		t.Listing, t.Lacks = s.listing(ctx, t.Kind, t.About), s.lackingNow(t.Kind, t.ID)
 		_, t.Keeping = keeps[s.key(ctx, t.Kind, t.ID)]
 		key := store.TitleKey{Kind: t.Kind, ID: t.ID}
 		if g, ok := grabs[key]; ok {
@@ -629,7 +651,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 			t.Seasons = append(t.Seasons, Season{Number: e.Season})
 		}
 		last := &t.Seasons[len(t.Seasons)-1]
-		last.Episodes = append(last.Episodes, Episode{e.ID, e.Number, e.Title, state, e.Aired, seen[e.ID] || from.Seen && from.Season == e.Season && from.Episode == e.Number})
+		last.Episodes = append(last.Episodes, Episode{ID: e.ID, Number: e.Number, Title: e.Title, State: state, Aired: e.Aired, Seen: seen[e.ID] || from.Seen && from.Season == e.Season && from.Episode == e.Number, File: e.FileID})
 	}
 	if !estimated {
 		t.Download.TimeLeft = 0 // the one without an estimate may take longer

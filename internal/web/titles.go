@@ -25,7 +25,10 @@ const needsFixing = "Needs fixing"
 // needsFix is the filter for those titles.
 const needsFix = supervisor.Stuck
 
-// The shelves of the page, in order. A title is on the first one that fits, and the last has the rest.
+// hasWarning is the filter for titles with a warning on their card.
+const hasWarning supervisor.State = "warning"
+
+// The shelves of the page, in order. A title is on the first one that fits, and the last has every title.
 const (
 	onNeeds    = "needs"
 	onNext     = "next"
@@ -61,12 +64,17 @@ type listed struct {
 	NoPage   bool   // it has no page of its own
 	Key      string // of its poster on the Plex server, when only that has it
 	Home     badge  // where its files are
+	Warns    []string
+	List     *bookmark
 	Genres   []string
 	Score    float64
 	Size     int64
 	in       string
 	has      func(supervisor.State) bool
 }
+
+// Warning is what its card warns of, or "".
+func (l listed) Warning() string { return strings.Join(l.Warns, ", ") }
 
 // Genre is the one that it's grouped under.
 func (l listed) Genre() string {
@@ -198,6 +206,7 @@ func newTitlesPage(st supervisor.Status, kept []supervisor.KeptTitle, seen map[i
 			byShelf[l.Shelf] = append(byShelf[l.Shelf], l)
 		}
 	}
+	byShelf[onRest] = on
 	name := "Results"
 	if !f.narrows() {
 		for _, s := range shelfNames {
@@ -270,7 +279,7 @@ func (p *titlesPage) choices(all []listed, st supervisor.Status) {
 		return out
 	}
 	p.States = pick("Any", string(f.Show),
-		option{Value: string(needsFix), Name: needsFixing}, option{Value: string(supervisor.Ready), Name: "Ready to watch"},
+		option{Value: string(needsFix), Name: needsFixing}, option{Value: string(hasWarning), Name: "Has a warning"}, option{Value: string(supervisor.Ready), Name: "Ready to watch"},
 		option{Value: string(supervisor.Coming), Name: "On its way"}, option{Value: string(supervisor.Looking), Name: "Still looking"},
 		option{Value: string(supervisor.Unaired), Name: "Not out yet"}, option{Value: string(supervisor.Deleted), Name: "Deleted"})
 	streams, kept := homes(st.Streams)
@@ -369,7 +378,8 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]
 		out = append(out, listed{
 			TitleStatus: supervisor.TitleStatus{Kind: r.Kind, Title: r.Name}, placed: marked(onNeeds, "wrench", "Which title is it?", "tone-warn"),
 			Initials: initials(r.Name), Fix: fixPath(r.Kind, r.Hash), NoPage: true, Home: home, in: inDownloads,
-			has: func(s supervisor.State) bool { return s == needsFix },
+			Warns: []string{"Which title is it?"},
+			has:   func(s supervisor.State) bool { return s == needsFix || s == hasWarning },
 		})
 	}
 	add := func(l listed, has func(supervisor.State) bool) {
@@ -379,13 +389,23 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]
 		if l.Fix != "" {
 			l.placed = marked(onNeeds, "wrench", needsFixing, "tone-warn")
 		}
-		l.has = func(s supervisor.State) bool { return s == needsFix && l.Fix != "" || s != needsFix && has(s) }
+		l.Warns = warnings(l.Lacks, l.placed)
+		l.has = func(s supervisor.State) bool {
+			switch s {
+			case needsFix:
+				return l.Fix != ""
+			case hasWarning:
+				return len(l.Warns) > 0
+			}
+			return has(s)
+		}
 		out = append(out, l)
 	}
 	for _, t := range st.Titles {
 		l := listed{
 			TitleStatus: t, placed: placeOf(t, seen[t.About.TMDB], now), Initials: initials(t.Title), Home: watchlist, in: inStreaming,
 			Genres: supervisor.PreviewOf(t.About).Genres, Score: float64(t.About.Score),
+			List: newBookmark(t, false, st.Follow, f.Query()),
 		}
 		if t.Keeping {
 			l.in = inDownloads
@@ -393,8 +413,12 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]
 		add(l, t.Has)
 	}
 	for _, t := range kept {
+		status := supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added, Library: t.Library, State: t.State, Listing: t.Listing, Lacks: t.Lacks}
+		if t.Files > 0 {
+			status.State = supervisor.Ready // some of it is here
+		}
 		add(listed{
-			TitleStatus: supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added, Library: t.Library}, placed: placeOfKept(t, now),
+			TitleStatus: status, placed: placeOfKept(t, now), List: newBookmark(status, true, st.Follow, f.Query()),
 			Initials: initials(t.Title), NoPage: t.OnlyPlex, Key: t.Key, Home: home, Genres: t.Genres, Score: t.Score, Size: t.Size, in: inDownloads,
 		}, t.Has)
 	}
@@ -437,7 +461,7 @@ func placeOf(t supervisor.TitleStatus, seen, now time.Time) placed {
 		return marked(onWay, "heart", keepingPill.Text, keepingPill.Tone)
 	case film && t.State == supervisor.Ready && seen.After(t.Arrived), next == nil && t.Watched != nil && t.Count(supervisor.Ready) > 0,
 		finished(t) && t.Has(supervisor.Ready):
-		return placed{onFinished, "Watched", "tone-ok", nil}
+		return marked(onFinished, "eye", "Watched", "tone-ok")
 	case film && t.State == supervisor.Ready:
 		return placed{onNext, "Ready", "tone-ok", nil}
 	case ready != nil && t.Watched == nil && !t.CanStart: // nobody follows how far the user is
@@ -482,6 +506,12 @@ func placeOfKept(t supervisor.KeptTitle, now time.Time) placed {
 		return marked(onWay, "search", "Finding a copy", "tone-data")
 	case t.State == supervisor.Looking:
 		return marked(onRest, "search", "Not looking for it", "tone-warn")
+	case t.State == supervisor.Ready && t.Finished:
+		p := marked(onFinished, "eye", "Watched", "tone-ok")
+		if t.Missing > 0 {
+			p.Mark = &badge{"triangle-alert", "Without " + several(t.Missing, "episode"), "warn"}
+		}
+		return p
 	case t.State == supervisor.Ready && now.Sub(t.Watching) < lately:
 		return placed{onNext, "Part-way through", "tone-ok", nil}
 	case t.State == supervisor.Ready && t.Missing > 0:

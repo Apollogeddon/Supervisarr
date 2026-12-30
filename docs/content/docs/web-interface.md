@@ -30,14 +30,16 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 {{< screenshot name="titles" alt="Titles, with what needs you or is ready to watch first" >}}
 
-**Titles** opens on what is going on. A title is on the first of these that fits, and an empty one isn't there:
+**Titles** opens on what is going on. A title is on the first of these shelves that fits, and an empty one isn't there:
 
 - **Needs you** has downloads that Radarr or Sonarr can't tell what is in, each with **Fix it**.
 - **Up next** is what to watch: streams that are ready, and shows you keep and watched some of in the last month.
 - **On its way** is being downloaded or searched for.
-- **Finished** has streams you've watched all of. They stay until you delete them.
+- **Finished** has films you've watched, and shows where you've watched the latest episode that is out, streams and downloads. They stay until you delete them. A show comes back to **Up next** or **On its way** with its next episode.
 
-**Library** has everything else, as posters. A mark on one says what is unusual, such as missing episodes.
+**Library** has every title as a poster, those on the shelves above too. A mark at the top right says what is unusual, such as an eye once you have watched it all. A warning takes its place.
+
+On every poster is a bookmark, which is filled when the title is on your Plex watchlist. Press it to [add it or take it off](#watchlist). A triangle at the top right is a warning: hold the pointer over it for what is wrong, such as a language that is missing. The title's page has the same warnings in words, and **Has a warning** in **Filter** lists them all.
 
 The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
 
@@ -55,15 +57,26 @@ Each title has a page of its own. The steps at the top show how far it is: on yo
 - **Swap it**, under **More** on the title's own page, to pick another copy of what you have. It's at the top when there is little else to do.
 - **Pick it**, to choose a copy yourself when a title is still being looked for. It's also on each episode that waits.
 
+To do something with several episodes, press **Select** beside **Episodes**. Then press episodes in any season, or tick a season for all of it, and choose **Watched** or **Remove** in the bar at the bottom.
+
 Those are for titles from your watchlist. Every button says what it will do and asks first, except for **Undo**.
+
+## Watchlist
+
+**Watchlist** on a title's page is filled when the title is on your Plex watchlist, as is the bookmark on its poster. Press it to add the title or take it off. It never deletes anything, and says first what changes:
+
+- **A stream** you take off leaves supervisarr, and its files stay.
+- **A title you keep** gets new episodes or better copies only while it's on the list, if [`watchlist.follow`](../configuration/) is on.
+- **A title without files** isn't looked for any more, and leaves Radarr or Sonarr.
 
 ## Remove
 
-**Remove**, at the bottom of a title's page, deletes the title for good. It asks first, and lists what goes:
+**Remove**, under **More**, deletes files. Tick all of them or some of the seasons, and it says how much goes before you press **Remove**. For single episodes, use **Select**. It never changes your watchlist, and what you remove isn't fetched again unless you ask for it.
 
-- **Its files.** Radarr or Sonarr deletes the title's own folder. If it has a recycling bin, the files go there first. When another title's folder is inside, nothing is removed.
-- **Its downloads,** if they were grabbed for it and nothing else uses them. One that another title uses, or that your client had before, stays, and so does the space it takes.
-- **Your watchlist entry.** That goes first. If Plex doesn't answer, nothing is deleted.
+- **The files** are deleted by Radarr or Sonarr. If it has a recycling bin, they go there first. A file with several episodes goes as a whole.
+- **The downloads** go too, if they were grabbed for the title and nothing else uses them. After removing part of a pack, some of the space may only be free once the rest goes. The pack of a streamed show stays while the show is on your watchlist, as later episodes may come from it.
+
+To clear a title completely, turn [**Watchlist**](#watchlist) off and remove all of its files. It then leaves Radarr or Sonarr too. Remove the files of a stream first, as a stream that isn't on your watchlist leaves supervisarr at the next check, and its files stay. When another title's folder is inside, only the files go.
 
 If Radarr or Sonarr is busy or doesn't answer, the page says **Being removed** and the next check finishes it. The title isn't suggested again, but you can add it again from a search or your watchlist whenever you like.
 
