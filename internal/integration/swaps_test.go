@@ -393,7 +393,11 @@ func swaps(t *testing.T, streams string) {
 	// library, so what they play from must as well.
 	settled := func(a *app) {
 		t.Helper()
-		step(a, "the end of the swap", func() bool { return metrics(t, dir, "SELECT count(*) FROM replacing")[0] == "0" })
+		// A swap of the other app's may still be there to tell how it went.
+		kind := map[*app]string{r.radarr: "movie", r.sonarr: "series"}[a]
+		step(a, "the end of the swap", func() bool {
+			return metrics(t, dir, "SELECT count(*) FROM replacing WHERE json_extract(swap, '$.Kind') = '"+kind+"'")[0] == "0"
+		})
 		for range 3 {
 			s.Swaps(t.Context())
 		}
