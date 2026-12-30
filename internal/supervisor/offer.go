@@ -222,6 +222,10 @@ func (s *Supervisor) picker(ctx context.Context, kind string, id int, scope Scop
 		scope = ""
 	}
 	p = picker{copies: o, scope: scope, around: around, first: o.about(scope, around), min: s.cfg.Releases.MinSeeders, partly: s.worthIt(0, 1)}
+	if scope == "" && episode == 0 && kind == kindShow && around.from.Hash == "" {
+		// Nobody knows what came together, and one episode is seldom what the user means by the title.
+		p.first = o.about(ScopeSeason(around.Season), around)
+	}
 	if len(p.first) == 0 {
 		return p, false, ErrNothingToSwap
 	}
