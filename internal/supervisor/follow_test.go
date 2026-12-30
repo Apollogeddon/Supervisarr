@@ -82,10 +82,14 @@ func TestFollowsWhatAShowLacks(t *testing.T) {
 		here       bool // whether seasons 2 and 4 are there
 		want, says string
 	}{
-		"off": {"all", false, true, false, "SeasonSearch 4; false [1 21 22 31 32]; show true new all; true [11 12 41 42]",
-			"; Sonarr gets new episodes and the 1 missing episode, but not the 4 episodes you deleted or watched"},
-		"on, and it lacks some": {"all", true, true, false, "SeasonSearch 2; SeasonSearch 4; " + rest,
-			"; Sonarr gets new episodes and the 3 missing episodes, but not the 2 episodes you deleted or watched"},
+		"off": {
+			"all", false, true, false, "SeasonSearch 4; false [1 21 22 31 32]; show true new all; true [11 12 41 42]",
+			"; Sonarr gets new episodes and the 1 missing episode, but not the 4 episodes you deleted or watched",
+		},
+		"on, and it lacks some": {
+			"all", true, true, false, "SeasonSearch 2; SeasonSearch 4; " + rest,
+			"; Sonarr gets new episodes and the 3 missing episodes, but not the 2 episodes you deleted or watched",
+		},
 		"an episode to come is off": {"all", true, false, true, rest, "; Sonarr gets new episodes, but not the 2 episodes you deleted or watched"},
 		"new seasons are off":       {"none", true, true, true, rest, "; Sonarr gets new episodes, but not the 2 episodes you deleted or watched"},
 		"nothing is off":            {"all", true, true, true, "", ", and Sonarr looks after it already"},
