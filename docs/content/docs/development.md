@@ -1,5 +1,6 @@
 ---
 title: Development
+description: Build supervisarr from source, run its tests, and work on this site.
 weight: 8
 ---
 

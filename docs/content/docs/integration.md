@@ -1,5 +1,6 @@
 ---
 title: Integration
+description: Connect Home Assistant and other tools made for Seerr, and check that supervisarr is healthy.
 weight: 7
 ---
 

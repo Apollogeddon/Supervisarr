@@ -1,5 +1,7 @@
 {{- /* The front page. The rest of the site is Hextra's; the styles are in assets/css/custom.css. */ -}}
 {{ define "main" }}
+{{- /* the menu on a phone, which the theme's script needs on every page */ -}}
+{{ partial "sidebar.html" (dict "context" . "disableSidebar" true) }}
 <main id="content" class="home">
   <section class="home-hero">
     <h1>Put it on your Plex watchlist. Come back when it’s ready.</h1>

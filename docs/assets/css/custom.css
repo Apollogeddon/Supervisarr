@@ -100,3 +100,6 @@ html .home-hero .shot-wide .screenshot { box-shadow: 0 32px 64px -32px rgba(143,
 /* the names of commands and the numbers in code, which the theme has too faint */
 html .chroma :is(.nb, .m, .mi) { color: #17618f !important; }
 html.dark .chroma :is(.nb, .m, .mi) { color: #8fd4ff !important; }
+
+/* the search box, whose label the theme has too faint */
+html .hextra-search-trigger { color: var(--ink-2); }

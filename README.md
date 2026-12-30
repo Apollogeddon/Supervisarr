@@ -40,7 +40,7 @@ supervisarr is a Plex companion for Radarr and Sonarr. It follows your Plex watc
 - **Shows everything you have,** and fixes downloads that Radarr or Sonarr finished but couldn't add.
 - **Sets Plex up for you,** with one setting.
 
-It never deletes a file you have, except when you swap it for another copy.
+It never deletes a film or show by itself. Only **Swap it**, **Keep it** and **Remove** delete files, and they ask first.
 
 ## Quick start
 
@@ -57,6 +57,8 @@ You need a Plex account, Radarr or Sonarr with a torrent client, and Docker.
      -e SUPERVISARR_PASSWORD \
      ghcr.io/apollogeddon/supervisarr:latest
    ```
+
+   If Radarr and Sonarr run in Docker, add `--network` and the name of the network they are on, or `http://radarr:7878` won't be found.
 
 4. Open `http://localhost:8787`. It only logs what it would do until you set `dry_run: false`.
 

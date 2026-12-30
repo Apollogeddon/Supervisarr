@@ -1,5 +1,6 @@
 ---
 title: How it picks
+description: How supervisarr chooses releases, which episodes it gets, and what it leaves alone.
 weight: 2
 ---
 
