@@ -72,7 +72,9 @@ type TitleStatus struct {
 	Title   string
 	State   State
 	Seasons []Season // of a show, with the episodes that are still to air
-	Reason  string   // why the last search came to nothing
+	// Specials are season 0, which is never fetched and doesn't count as part of the show.
+	Specials []Episode
+	Reason   string // why the last search came to nothing
 	// TurnedDown is the most common reason for turning releases down in that search.
 	TurnedDown string
 	Next       time.Time
@@ -106,6 +108,18 @@ type TitleStatus struct {
 type Upcoming struct {
 	At              time.Time
 	Season, Episode int
+}
+
+// special is an episode of season 0. It's only there or not.
+func (s *Supervisor) special(e arr.Episode, seen bool) Episode {
+	out := Episode{ID: e.ID, Number: e.Number, Title: e.Title, State: Skipped, Aired: e.Aired, Seen: seen}
+	switch {
+	case e.HasFile:
+		out.State = Ready
+	case !s.isOut(e):
+		out.State = Unaired
+	}
+	return out
 }
 
 // Count returns how many episodes are in a state.
@@ -599,6 +613,7 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 	slices.SortFunc(episodes, inOrder)
 	for _, e := range episodes {
 		if e.Season == 0 {
+			t.Specials = append(t.Specials, s.special(e, seen[e.ID]))
 			continue
 		}
 		if e.Aired != nil && e.Aired.After(s.now()) && (t.Upcoming == nil || e.Aired.Before(t.Upcoming.At)) {

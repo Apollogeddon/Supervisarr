@@ -316,9 +316,13 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	}
 	canStart := d.CanStart && !d.NotLive
 	total := 0
-	for _, s := range d.Seasons {
-		out := season{Number: s.Number}
-		if n := rest(s); n > 0 && canStart && !d.Keeping {
+	seasons := d.Seasons
+	if len(d.Specials) > 0 {
+		seasons = append(slices.Clone(seasons), supervisor.Season{Episodes: d.Specials})
+	}
+	for _, s := range seasons {
+		out, special := season{Number: s.Number}, s.Number == 0 // which can only be marked
+		if n := rest(s); n > 0 && !special && canStart && !d.Keeping {
 			total += n
 			out.Rest = several(n, "episode")
 		}
@@ -326,7 +330,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 			square := newEpisode(e, episodeStates, now)
 			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
 			square.Open = newOpened(strconv.Itoa(e.ID), s.Number, e, now)
-			if canStart && e.State != supervisor.Unaired {
+			if canStart && !special && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
 				square.Open.Starts = true
 				square.Open.Swaps = p.CanSwap && (e.State == supervisor.Ready || e.State == supervisor.Coming)
@@ -339,12 +343,12 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 				if p.MarksIn = append(p.MarksIn, s.Number); len(p.MarksIn) > 1 && p.MarksIn[len(p.MarksIn)-2] == s.Number {
 					p.MarksIn = p.MarksIn[:len(p.MarksIn)-1]
 				}
-				if p.MarkAt == 0 && !e.Seen && (d.Watched == nil || !d.Watched.Past(s.Number, e.Number)) {
+				if p.MarkAt == 0 && !special && !e.Seen && (d.Watched == nil || !d.Watched.Past(s.Number, e.Number)) {
 					p.MarkAt = e.ID
 				}
 			}
-			square.Open.Picks = p.CanPick && (e.State == supervisor.Looking || d.Kept && e.State == supervisor.Deleted)
-			if d.Kept && p.CanSwap && e.State == supervisor.Ready {
+			square.Open.Picks = p.CanPick && !special && (e.State == supervisor.Looking || d.Kept && e.State == supervisor.Deleted)
+			if d.Kept && !special && p.CanSwap && e.State == supervisor.Ready {
 				square.Open.Swaps = true
 			}
 			out.Episodes = append(out.Episodes, square)

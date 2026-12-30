@@ -242,7 +242,6 @@ func (s *Supervisor) showTicks(ctx context.Context, sh arr.Series, on []plex.Hel
 	for _, e := range episodes {
 		at := spot{e.Season, e.Number}
 		switch last := ticked[at]; {
-		case e.Season == 0:
 		case last > 0:
 			if t := time.Unix(last, 0); t.After(known[e.ID].At) {
 				fresh[e.ID] = store.Tick{Seen: true, Told: true, At: t}
@@ -412,21 +411,27 @@ func (s *Supervisor) forgetViewed(account string) {
 
 // Stretch is a part of a title to mark as watched: all of it when it's zero.
 type Stretch struct {
-	Season  int // or 0
-	Episode int // the ID of an episode, or 0
-	// Along takes what comes before the episode as well, or after it when unmarking.
+	Season   int  // or 0
+	Specials bool // season 0, in place of Season
+	Episode  int  // the ID of an episode, or 0
+	// Along takes what comes before the episode as well, or after it when unmarking. Specials have an order of
+	// their own.
 	Along bool
 }
 
 // covers reports whether an episode is in the stretch, where from is that of Episode.
 func (p Stretch) covers(e, from arr.Episode, watched bool) bool {
 	switch {
+	case p.Specials:
+		return e.Season == 0
 	case p.Season != 0:
 		return e.Season == p.Season
 	case p.Episode == 0:
 		return true
 	case !p.Along:
 		return e.ID == p.Episode
+	case (e.Season == 0) != (from.Season == 0):
+		return false
 	case watched:
 		return inOrder(e, from) <= 0
 	}
@@ -437,7 +442,7 @@ func (p Stretch) covers(e, from arr.Episode, watched bool) bool {
 func (p Stretch) named(from arr.Episode, watched bool) string {
 	at := fmt.Sprintf("S%02dE%02d", from.Season, from.Number)
 	switch {
-	case p.Season != 0:
+	case p.Specials || p.Season != 0:
 		return fmt.Sprintf("season %d", p.Season)
 	case p.Episode == 0:
 		return "all of it"
@@ -489,7 +494,7 @@ func (s *Supervisor) MarkWatched(ctx context.Context, kind string, id int, part 
 		}
 		from = episodes[j]
 	}
-	episodes = slices.DeleteFunc(episodes, func(e arr.Episode) bool { return e.Season == 0 || !s.isOut(e) })
+	episodes = slices.DeleteFunc(episodes, func(e arr.Episode) bool { return !s.isOut(e) })
 	ticks := map[int]store.Tick{}
 	for _, e := range episodes {
 		if part.covers(e, from, watched) {
@@ -527,7 +532,7 @@ func (s *Supervisor) stepBack(ctx context.Context, series int, episodes []arr.Ep
 	var first *arr.Episode
 	done := map[int]store.Tick{}
 	for _, e := range episodes {
-		if !from.Past(e.Season, e.Number) {
+		if e.Season == 0 || !from.Past(e.Season, e.Number) {
 			continue
 		}
 		if _, ok := not[e.ID]; !ok {
@@ -580,10 +585,10 @@ func (s *Supervisor) addSeen(ctx context.Context, out *Details) {
 		}
 	}
 	out.Seen = out.Seen || known[0].Seen
-	for i, season := range out.Seasons {
+	for _, season := range append(slices.Clone(out.Seasons), Season{Episodes: out.Specials}) {
 		for j, e := range season.Episodes {
 			at, ok := ticked[spot{season.Number, e.Number}]
-			out.Seasons[i].Episodes[j].Seen = known[e.ID].Seen || ok && !at.Before(known[e.ID].At)
+			season.Episodes[j].Seen = known[e.ID].Seen || ok && !at.Before(known[e.ID].At)
 		}
 	}
 }
