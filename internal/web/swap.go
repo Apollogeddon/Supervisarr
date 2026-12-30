@@ -268,8 +268,8 @@ func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
 	}
 	if c.Single() {
 		r := c.Parts[0]
-		out.Name, out.About, out.Release, out.People = or(qualityName(r.Quality.Quality.Name), "unknown quality"), aboutCopy(r), r.Title, r.Seeders
-		out.Marks = marksOf(r.Quality.Quality.Name, hadQuality(o, replaces))
+		out.Name, out.About, out.Release, out.People = or(qualityName(r.Called()), "unknown quality"), aboutCopy(r), r.Title, r.Seeders
+		out.Marks = marksOf(r.Called(), hadQuality(o, replaces))
 		out.Marks = append(out.Marks, languageMarks(c.Changes())...)
 		if o.Kind != "movie" {
 			out.Name = inside(r) + ", " + out.Name
@@ -282,7 +282,7 @@ func newChoice(o supervisor.Offered, c supervisor.Choice) copyChoice {
 	most := ""
 	for _, r := range c.Parts {
 		seeders = min(seeders, r.Seeders)
-		name := qualityName(r.Quality.Quality.Name)
+		name := qualityName(r.Called())
 		if kinds[name]++; kinds[name] > kinds[most] {
 			most = name
 		}
@@ -431,7 +431,7 @@ func copyName(r arr.Release) string {
 	if group == "" {
 		group = "no group named"
 	}
-	return or(qualityName(r.Quality.Quality.Name), "Unknown quality") + ", " + group
+	return or(qualityName(r.Called()), "Unknown quality") + ", " + group
 }
 
 // qualityName is what the apps call a quality, in plain words, or "" when they don't know it.
@@ -649,7 +649,7 @@ func filmSwap(r arr.Release, row supervisor.SwapRow, fresh bool) (text, tone str
 	case store.Lost:
 		return "Neither copy could be put in place. Looking again.", "tone-warn"
 	}
-	text = or(qualityName(r.Quality.Quality.Name), "Another copy") + " on its way"
+	text = or(qualityName(r.Called()), "Another copy") + " on its way"
 	if row.Known {
 		text += ", " + strconv.Itoa(row.Percent) + "%"
 	}

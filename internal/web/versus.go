@@ -22,7 +22,14 @@ var sources = []string{"TV recording", "web copy", "Blu-ray", "Blu-ray remux"}
 func newSide(quality string, size int64) side {
 	name := qualityName(quality)
 	sharp := resolution.FindString(name)
-	return side{sharp, sentence(or(strings.TrimSpace(strings.TrimPrefix(name, sharp)), "unknown")), sizeOf(size)}
+	source := strings.TrimSpace(strings.TrimPrefix(name, sharp))
+	switch {
+	case name == "":
+		source = "unknown"
+	case source == "":
+		source = "source unknown"
+	}
+	return side{sharp, sentence(source), sizeOf(size)}
 }
 
 func compare(quality, had string, size, hadSize int64) versus {

@@ -34,6 +34,7 @@ type Movie struct {
 		ID      int       `json:"id"`
 		Added   time.Time `json:"dateAdded"`
 		Quality Quality   `json:"quality"`
+		Name    string    `json:"sceneName"` // of the release that it's from
 	} `json:"movieFile"`
 }
 

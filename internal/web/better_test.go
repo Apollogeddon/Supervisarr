@@ -69,6 +69,7 @@ func TestComparesCopies(t *testing.T) {
 		// Nobody can tell.
 		{"Bluray-1080p", "Unknown", "", ""},
 		{"Bluray-1080p", "DVD", "", ""},
+		{"1080p", "Bluray-1080p", "same", ""},
 	} {
 		if v := compare(c.quality, c.had, 0, 0); v.Sharper != c.sharper || v.Source != c.source {
 			t.Errorf("%s for %s: %+v", c.quality, c.had, v)
@@ -77,6 +78,16 @@ func TestComparesCopies(t *testing.T) {
 	v := compare("Bluray-1080p", "", 18*gb, 0)
 	if v.New != (side{"1080p", "Blu-ray", "18 GB"}) || v.Had != (side{"", "Unknown", ""}) || v.More != "" {
 		t.Errorf("%+v", v)
+	}
+	if v := compare("1080p", "Bluray-1080p", 0, 0); v.New.Sharp != "1080p" || v.New.Source != "Source unknown" {
+		t.Errorf("%+v", v)
+	}
+	// One that was found before goes by the name of its release, not by that of the title.
+	for release, want := range map[string]string{"Far.Shore.1080p.x265-GRP": "Source unknown", "Far.Shore.1080p.HDTV.x264-GRP": "TV recording"} {
+		c := supervisor.BetterCopy{Kind: "movie", Title: "Far Shore", Better: store.Better{Parts: 1, Title: release, Quality: "HDTV-1080p", HadQuality: "Bluray-1080p"}}
+		if v := newBetterPage(supervisor.BetterCopies{Copies: []supervisor.BetterCopy{c}}).Shelves[0].Copies[0]; v.New.Source != want {
+			t.Errorf("%s: %+v", release, v)
+		}
 	}
 	better := func(gain int) betterCopy {
 		c := supervisor.BetterCopy{Kind: "movie", Better: store.Better{Parts: 1, Gain: gain}}

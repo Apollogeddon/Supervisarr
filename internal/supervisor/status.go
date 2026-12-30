@@ -458,7 +458,7 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, movies []ar
 		}
 		switch {
 		case m.HasFile:
-			t.State, t.Quality, t.Arrived = Ready, m.File.Quality.Quality.Name, m.File.Added
+			t.State, t.Quality, t.Arrived = Ready, arr.Called(m.File.Quality.Quality.Name, m.File.Name), m.File.Added
 		case queued.Has(m.ID):
 			t.State, t.Download = Coming, queued[m.ID]
 		case t.Seen:

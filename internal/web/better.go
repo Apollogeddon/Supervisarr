@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
@@ -89,7 +90,7 @@ func newBetterPage(found supervisor.BetterCopies) betterPage {
 	for _, c := range found.Copies {
 		b := betterCopy{
 			Kind: c.Kind, ID: c.ID, Title: c.Title, Initials: initials(c.Title), Swapping: c.Swapping, Release: c.Better.Title,
-			versus: compare(c.Quality, c.HadQuality, c.NewSize, c.OldSize),
+			versus: compare(arr.Called(c.Quality, c.Better.Title), c.HadQuality, c.NewSize, c.OldSize),
 			Marks:  languageMarks(c.Languages),
 		}
 		part, scope := partOf(c)
