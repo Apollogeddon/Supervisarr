@@ -3,6 +3,7 @@ package supervisor
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -353,5 +354,38 @@ func TestADryRunOnlySaysWhatItWouldSwap(t *testing.T) {
 	d, _ := h.Decisions(t.Context(), 9)
 	if len(r.writes)+len(r.grabs) > 0 || len(d) != 1 || !d[0].DryRun || d[0].Reason != "you chose good" {
 		t.Errorf("wrote %v, grabbed %v, decided %+v", r.writes, r.grabs, d)
+	}
+}
+
+// Without a history nobody knows which episodes came together.
+func TestSwapsTheSeasonOfWhatIsNotKnown(t *testing.T) {
+	t.Parallel()
+	all := map[int]string{101: "a", 102: "b", 201: "c", 202: "d"}
+	for name, c := range map[string]struct {
+		unknown bool
+		scope   Scope
+		episode int
+		want    []int
+	}{
+		"from the title":               {true, "", 0, []int{101, 102}},
+		"from an episode":              {true, "", 102, []int{102}},
+		"one episode":                  {true, ScopeEpisode(101), 0, []int{101}},
+		"another season":               {true, ScopeSeason(2), 0, []int{201, 202}},
+		"from the title, but is known": {false, "", 0, []int{101}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newLiving(t, false, true, all)
+			if c.unknown {
+				l.history = nil
+			}
+			p, _, err := l.picker(t.Context(), kindShow, 1, c.scope, c.episode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Sorted(maps.Keys(p.first)); !slices.Equal(got, c.want) {
+				t.Errorf("replaces %v, want %v", got, c.want)
+			}
+		})
 	}
 }
