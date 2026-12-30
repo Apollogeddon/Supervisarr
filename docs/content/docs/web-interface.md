@@ -67,7 +67,7 @@ Those are for titles from your watchlist. Every button says what it will do and 
 **Watchlist** on a title's page is filled when the title is on your Plex watchlist, as is the bookmark on its poster. Press it to add the title or take it off. It never deletes anything, and says first what changes:
 
 - **A stream** you take off leaves supervisarr, and its files stay.
-- **A title you keep** gets new episodes or better copies only while it's on the list, if [`watchlist.follow`](../configuration/) is on.
+- **A title you keep** gets missing episodes, new ones or better copies only while it's on the list, if [`watchlist.follow`](../configuration/) is on.
 - **A title without files** isn't looked for any more, and leaves Radarr or Sonarr.
 
 ## Remove

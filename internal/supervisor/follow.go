@@ -13,7 +13,8 @@ import (
 
 // Radarr and Sonarr go on with a download for as long as it's on the watchlist: with new episodes, and with
 // better copies if its profile takes those. Only coming onto the watchlist and leaving it change anything, so
-// that what the user sets in between stays. Files are never touched.
+// that what the user sets in between stays. What is missing of a show is searched for once, as it comes onto the
+// watchlist. Files are never touched.
 
 // ErrNotFollowed means that a title isn't one to stop following.
 var ErrNotFollowed = errors.New("the title isn't followed")
@@ -74,6 +75,7 @@ func (s *Supervisor) followWatchlist(ctx context.Context, titles []title, lib *l
 	}
 	there := map[titleKey]bool{}
 	var left []download
+	searched := false // one show at a time, as each can take many searches
 	for _, d := range lib.downloads() {
 		there[titleKey{d.kind, d.id}] = true
 		real := s.key(s.forTitle(ctx, d.kind, d.Details), d.kind, d.id)
@@ -90,7 +92,8 @@ func (s *Supervisor) followWatchlist(ctx context.Context, titles []title, lib *l
 		on := id != 0 && wanted[titleKey{d.kind, id}]
 		switch {
 		case on && !known:
-			if err := s.startFollowing(ctx, key, d); err != nil {
+			did, err := s.startFollowing(ctx, key, d, !searched || s.dry(ctx))
+			if searched = searched || did; err != nil {
 				s.log.Error("could not follow a title, trying again later", "title", d.Title, "err", err)
 			}
 		case on && f.Finished:
@@ -129,60 +132,116 @@ func (s *Supervisor) followWatchlist(ctx context.Context, titles []title, lib *l
 	return s.leftWatchlist(ctx, left, follows)
 }
 
-// startFollowing has an app go on with a title from now on. What was missing before stays so.
-func (s *Supervisor) startFollowing(ctx context.Context, key string, d download) error {
+// startFollowing has an app go on with a title, and get what is missing of it. It reports whether that takes
+// searches, for which a title waits its turn unless it may search.
+func (s *Supervisor) startFollowing(ctx context.Context, key string, d download, may bool) (searched bool, err error) {
+	f := store.Follow{Kind: d.kind, ID: d.id, At: s.now()}
 	reason := "on the watchlist, and " + appName(d.kind) + " looks after it already"
 	var do func() error
 	switch {
-	case d.monitored:
-	case !d.files: // it was deleted, or never wanted
-		return nil
+	case !d.monitored && !d.files: // it was deleted, or never wanted
+		return false, nil
+	case d.kind == kindFilm && d.monitored:
 	case d.kind == kindFilm:
 		reason = "on the watchlist; Radarr gets a better copy if its profile takes one"
 		do = func() error { return s.radarr.Monitor(ctx, d.id) }
 	default:
-		episodes, err := s.sonarr.Episodes(ctx, d.id)
+		p, err := s.planFollowing(ctx, d)
 		if err != nil {
-			return err
+			return false, err
 		}
-		m, gaps := s.fromNowOn(episodes)
-		reason = "on the watchlist; Sonarr gets new episodes"
-		if gaps > 0 {
-			reason += ", but not the " + countOf(gaps, "episode") + " missing from before"
+		if !p.changes && len(p.seasons) == 0 {
+			break
 		}
-		do = func() error { return s.sonarr.Monitor(ctx, d.id, m) }
+		if searched = len(p.seasons) > 0; searched && !may {
+			return false, nil
+		}
+		reason, f.Asked = p.reason(), p.asked
+		do = func() error {
+			if err := s.sonarr.Monitor(ctx, d.id, p.Monitoring); err != nil {
+				return err
+			}
+			for _, n := range p.seasons {
+				if err := s.sonarr.StartSeasonSearch(ctx, d.id, n); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 	}
 	if err := s.act(ctx, "follow", d.kind, d.Title, reason, do); err != nil {
-		return err
+		return searched, err
 	}
-	return s.store.SetFollow(ctx, key, store.Follow{Kind: d.kind, ID: d.id, At: s.now()})
+	return searched, s.store.SetFollow(ctx, key, f)
 }
 
-// fromNowOn has Sonarr get what isn't out yet, and leaves what there is as it was. gaps is how many are out
-// and not there.
-func (s *Supervisor) fromNowOn(episodes []arr.Episode) (m arr.Monitoring, gaps int) {
-	m = arr.Monitoring{New: true, Seasons: map[int]bool{}}
+// followPlan is what following a show changes in Sonarr.
+type followPlan struct {
+	arr.Monitoring
+	changes bool
+	seasons []int // those with missing episodes to search for
+	missing int   // how many episodes that is
+	asked   []int // those of them that Sonarr didn't look for before
+	gone    int   // how many are missing that the user doesn't want back
+}
+
+func (p followPlan) reason() string {
+	out := "on the watchlist; Sonarr gets new episodes"
+	if p.missing > 0 {
+		out += " and the " + countOf(p.missing, "missing episode")
+	}
+	if p.gone > 0 {
+		out += ", but not the " + countOf(p.gone, "episode") + " you deleted or watched"
+	}
+	return out
+}
+
+// planFollowing has Sonarr get what isn't out yet and what is missing, except for what the user deleted or
+// has watched. What there is stays as it was.
+func (s *Supervisor) planFollowing(ctx context.Context, d download) (followPlan, error) {
+	p := followPlan{Monitoring: arr.Monitoring{New: true, Seasons: map[int]bool{}}, changes: !d.monitored || d.show.NewItems == "none"}
+	episodes, err := s.sonarr.Episodes(ctx, d.id)
+	if err != nil {
+		return p, err
+	}
+	// A preview goes by what was really watched.
+	had, err := s.had(context.WithValue(ctx, previewKey{}, false), d.id)
+	if err != nil {
+		return p, err
+	}
 	last := 0
 	for _, e := range episodes {
 		last = max(last, e.Season)
 	}
-	for _, e := range episodes {
-		on := e.Season != 0 && !s.isOut(e)
-		if e.HasFile {
+	for _, e := range slices.SortedFunc(slices.Values(episodes), inOrder) {
+		on, wanted := e.Season != 0, d.monitored && e.Monitored
+		switch {
+		case e.HasFile:
 			on = e.Monitored // off when the user picked its copy
-		} else if e.Season != 0 && !on {
-			gaps++
+		case !on || !s.isOut(e):
+		case had[e.ID] && !wanted:
+			on = false
+			p.gone++
+		default:
+			p.missing++
+			if !slices.Contains(p.seasons, e.Season) {
+				p.seasons = append(p.seasons, e.Season)
+			}
+			if !wanted {
+				p.asked = append(p.asked, e.ID)
+			}
 		}
 		if on {
-			m.On = append(m.On, e.ID)
+			p.On = append(p.On, e.ID)
 		} else {
-			m.Off = append(m.Off, e.ID)
+			p.Off = append(p.Off, e.ID)
 		}
+		p.changes = p.changes || on && !e.Monitored
 		if e.Season != 0 {
-			m.Seasons[e.Season] = e.Season == last || m.Seasons[e.Season] || !s.isOut(e) && !e.HasFile
+			p.Seasons[e.Season] = p.Seasons[e.Season] || e.Season == last || on && !e.HasFile
 		}
 	}
-	return m, gaps
+	return p, nil
 }
 
 // leftWatchlist stops following titles, but not a show that the user has seen all of: Plex can take that off
@@ -214,7 +273,7 @@ func (s *Supervisor) leftWatchlist(ctx context.Context, left []download, follows
 		if d.kind == kindFilm && !d.files && d.monitored {
 			continue // the user asked for it, so only once it's here
 		}
-		if err := s.stopFollowing(ctx, d, "no longer on the watchlist; files kept"); err != nil {
+		if err := s.stopFollowing(ctx, d, f, "no longer on the watchlist; files kept"); err != nil {
 			s.log.Error("could not stop following a title, trying again later", "title", d.Title, "err", err)
 			continue
 		}
@@ -226,7 +285,8 @@ func (s *Supervisor) leftWatchlist(ctx context.Context, left []download, follows
 }
 
 // stopFollowing has an app get nothing more of a title, except for what the user asked for that isn't here yet.
-func (s *Supervisor) stopFollowing(ctx context.Context, d download, reason string) error {
+// What following it asked for ends with it.
+func (s *Supervisor) stopFollowing(ctx context.Context, d download, f store.Follow, reason string) error {
 	if !d.monitored && !s.dry(ctx) {
 		return nil
 	}
@@ -239,7 +299,7 @@ func (s *Supervisor) stopFollowing(ctx context.Context, d download, reason strin
 	}
 	m, asked := arr.Monitoring{Seasons: map[int]bool{}}, 0
 	for _, e := range episodes {
-		missing := e.Season != 0 && e.Monitored && d.monitored && !e.HasFile && s.isOut(e)
+		missing := e.Season != 0 && e.Monitored && d.monitored && !e.HasFile && s.isOut(e) && !slices.Contains(f.Asked, e.ID)
 		if missing {
 			asked++
 		}
@@ -332,7 +392,7 @@ func (s *Supervisor) StopFollowing(ctx context.Context, kind string, id int) err
 	if f == nil {
 		return ErrNotFollowed
 	}
-	if err := s.stopFollowing(ctx, d, "you asked to; files kept"); err != nil || s.dry(ctx) {
+	if err := s.stopFollowing(ctx, d, *f, "you asked to; files kept"); err != nil || s.dry(ctx) {
 		return err
 	}
 	f.Stopped = true // the next pass forgets it when it isn't on the watchlist

@@ -48,15 +48,11 @@ func TestFollowsAShow(t *testing.T) {
 	f.episodes[1]["monitored"] = false // the user picked its copy
 	before := f.episodes
 	h.follows(t, plex.Show, 4)
-	// Its gaps stay, even those that Sonarr had down as wanted.
-	if got, want := f.monitored(), "false [12 21 22 31 32 41 1]; show true new all; true [11 42]"; got != want {
+	if got, want := f.monitored(), "SeasonSearch 2; SeasonSearch 3; SeasonSearch 4; false [1 12]; show true new all; true [11 21 22 31 32 41 42]"; got != want {
 		t.Errorf("got %s\nwant %s", got, want)
 	}
-	if got := h.reasons(t); got != "follow: on the watchlist; Sonarr gets new episodes, but not the 5 episodes missing from before" {
+	if got := h.reasons(t); got != "follow: on the watchlist; Sonarr gets new episodes and the 5 missing episodes" {
 		t.Error(got)
-	}
-	if len(f.searches) > 0 || slices.Contains(f.writes, "POST command") {
-		t.Errorf("searched: %v, %v", f.searches, f.writes)
 	}
 	// It's only done once, so that what the user sets later stays.
 	f.writes, f.bodies = nil, nil
@@ -66,11 +62,68 @@ func TestFollowsAShow(t *testing.T) {
 	}
 	f.titles[0]["monitored"], f.episodes = true, before
 	h.follows(t, plex.Show, 9)
-	if got, want := f.monitored(), "false [12 31 32 42 1]; show true new none; true [11 21 22 41]"; got != want {
+	if got, want := f.monitored(), "PUT series/editor"; got != want { // it had asked for them itself
 		t.Errorf("after it left: %s", got)
 	}
 	if left, err := h.store.Follows(t.Context()); err != nil || len(left) > 0 {
 		t.Errorf("still has %v, %v", left, err)
+	}
+}
+
+// What was deleted or watched stays away, unless Sonarr is looking for it, and a show that is on can have its new
+// episodes off.
+func TestFollowsWhatAShowLacks(t *testing.T) {
+	t.Parallel()
+	const rest = "false [1 31 32]; show true new all; true [11 12 21 22 41 42]"
+	for name, c := range map[string]struct {
+		items      string
+		on         bool // whether Sonarr looks after the show
+		next       bool // whether it's to get the episode to come
+		here       bool // whether seasons 2 and 4 are there
+		want, says string
+	}{
+		"off": {
+			"all", false, true, false, "SeasonSearch 4; false [1 21 22 31 32]; show true new all; true [11 12 41 42]",
+			"; Sonarr gets new episodes and the 1 missing episode, but not the 4 episodes you deleted or watched",
+		},
+		"on, and it lacks some": {
+			"all", true, true, false, "SeasonSearch 2; SeasonSearch 4; " + rest,
+			"; Sonarr gets new episodes and the 3 missing episodes, but not the 2 episodes you deleted or watched",
+		},
+		"an episode to come is off": {"all", true, false, true, rest, "; Sonarr gets new episodes, but not the 2 episodes you deleted or watched"},
+		"new seasons are off":       {"none", true, true, true, rest, "; Sonarr gets new episodes, but not the 2 episodes you deleted or watched"},
+		"nothing is off":            {"all", true, true, true, "", ", and Sonarr looks after it already"},
+	} {
+		h, f := aLongShow(t, obj{"monitored": c.on, "monitorNewItems": c.items, "statistics": obj{"episodeFileCount": 2}}, followOn)
+		for _, id := range []int{21, 22, 31} {
+			f.history = append(f.history, obj{"episodeId": id, "eventType": "episodeFileDeleted", "date": testNow})
+		}
+		if err := h.store.SetTicks(t.Context(), h.key(t.Context(), kindShow, 4), map[int]store.Tick{32: {Seen: true, At: testNow}}); err != nil {
+			t.Fatal(err)
+		}
+		f.episodes[7]["monitored"] = c.next
+		for _, i := range []int{2, 3, 6} {
+			f.episodes[i]["hasFile"] = c.here
+		}
+		h.follows(t, plex.Show, 4)
+		if got := f.monitored(); got != c.want {
+			t.Errorf("%s: got %s\nwant %s", name, got, c.want)
+		}
+		if got := h.reasons(t); got != "follow: on the watchlist"+c.says {
+			t.Errorf("%s: said %s", name, got)
+		}
+	}
+}
+
+func TestSearchesForOneShowAtATime(t *testing.T) {
+	t.Parallel()
+	h, f := aLongShow(t, obj{"statistics": obj{"episodeFileCount": 2}}, followOn)
+	f.titles = append(f.titles, series(5, with(obj{"tags": []int{}, "monitored": true, "title": "Another"}, obj{"statistics": obj{"episodeFileCount": 2}})))
+	for want := 1; want <= 2; want++ {
+		h.follows(t, plex.Show, 4, 5)
+		if got, err := h.store.Follows(t.Context()); err != nil || len(got) != want {
+			t.Errorf("follows %d after pass %d, %v", len(got), want, err)
+		}
 	}
 }
 
@@ -98,9 +151,7 @@ func TestStopsFollowingWhatLeft(t *testing.T) {
 			cfg.Plex.URL = v.serve(t)
 		})
 		h.follows(t, plex.Show, 4)
-		if len(f.writes) > 0 {
-			t.Fatalf("%s: changed one that was monitored: %v", name, f.writes)
-		}
+		f.writes, f.bodies = nil, nil
 		if c.all {
 			for _, e := range f.episodes {
 				e["hasFile"] = e["id"] != 42

@@ -69,7 +69,19 @@ func follows(t *testing.T, streams string) {
 	}
 
 	pass(finished)
-	check("followed", true, "all", []int{11, 19}, map[int]bool{1: false, 2: false, 3: true})
+	// Episode 13 was deleted.
+	check("followed", true, "all", []int{11, 12, 14, 15, 16, 17, 18, 19}, map[int]bool{1: true, 2: true, 3: true})
+	var commands []struct{ Name string }
+	r.sonarr.call(t, http.MethodGet, "command", nil, &commands)
+	searches := 0
+	for _, c := range commands {
+		if c.Name == "SeasonSearch" {
+			searches++
+		}
+	}
+	if searches != 3 {
+		t.Errorf("Sonarr has %d season searches, want 3", searches)
+	}
 	if err := s.SetWants(t.Context(), 2, []int{2}, true); err != nil {
 		t.Fatal(err)
 	}
