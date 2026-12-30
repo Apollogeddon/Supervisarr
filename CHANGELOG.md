@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/Apollogeddon/supervisarr/compare/v0.36.0...v0.37.0) (2026-12-30)
+
+
+### Features
+
+* follow what is watched in Plex, and mark it here ([#114](https://github.com/Apollogeddon/supervisarr/issues/114)) ([6b0f0e2](https://github.com/Apollogeddon/supervisarr/commit/6b0f0e21e91da7d6c266733c0a76ebb9ec3bc93a))
+
 ## [0.36.0](https://github.com/Apollogeddon/supervisarr/compare/v0.35.0...v0.36.0) (2026-12-30)
 
 
