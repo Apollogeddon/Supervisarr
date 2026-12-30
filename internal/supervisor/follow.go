@@ -134,7 +134,21 @@ func (s *Supervisor) startFollowing(ctx context.Context, key string, d download)
 	reason := "on the watchlist, and " + appName(d.kind) + " looks after it already"
 	var do func() error
 	switch {
+	case d.monitored && d.kind == kindFilm:
 	case d.monitored:
+		// Sonarr can look after a show and still have the episodes to come turned off.
+		episodes, err := s.sonarr.Episodes(ctx, d.id)
+		if err != nil {
+			return err
+		}
+		if d.show.NewItems != "none" && !slices.ContainsFunc(episodes, func(e arr.Episode) bool {
+			return e.Season != 0 && !e.HasFile && !e.Monitored && !s.isOut(e)
+		}) {
+			break
+		}
+		m, _ := s.fromNowOn(episodes, true)
+		reason = "on the watchlist; Sonarr gets new episodes, which were turned off"
+		do = func() error { return s.sonarr.Monitor(ctx, d.id, m) }
 	case !d.files: // it was deleted, or never wanted
 		return nil
 	case d.kind == kindFilm:
@@ -145,7 +159,7 @@ func (s *Supervisor) startFollowing(ctx context.Context, key string, d download)
 		if err != nil {
 			return err
 		}
-		m, gaps := s.fromNowOn(episodes)
+		m, gaps := s.fromNowOn(episodes, false)
 		reason = "on the watchlist; Sonarr gets new episodes"
 		if gaps > 0 {
 			reason += ", but not the " + countOf(gaps, "episode") + " missing from before"
@@ -159,15 +173,15 @@ func (s *Supervisor) startFollowing(ctx context.Context, key string, d download)
 }
 
 // fromNowOn has Sonarr get what isn't out yet, and leaves what there is as it was. gaps is how many are out
-// and not there.
-func (s *Supervisor) fromNowOn(episodes []arr.Episode) (m arr.Monitoring, gaps int) {
+// and not there. asked keeps those of them that Sonarr looks for.
+func (s *Supervisor) fromNowOn(episodes []arr.Episode, asked bool) (m arr.Monitoring, gaps int) {
 	m = arr.Monitoring{New: true, Seasons: map[int]bool{}}
 	last := 0
 	for _, e := range episodes {
 		last = max(last, e.Season)
 	}
 	for _, e := range episodes {
-		on := e.Season != 0 && !s.isOut(e)
+		on := e.Season != 0 && (!s.isOut(e) || asked && e.Monitored)
 		if e.HasFile {
 			on = e.Monitored // off when the user picked its copy
 		} else if e.Season != 0 && !on {
@@ -179,7 +193,7 @@ func (s *Supervisor) fromNowOn(episodes []arr.Episode) (m arr.Monitoring, gaps i
 			m.Off = append(m.Off, e.ID)
 		}
 		if e.Season != 0 {
-			m.Seasons[e.Season] = e.Season == last || m.Seasons[e.Season] || !s.isOut(e) && !e.HasFile
+			m.Seasons[e.Season] = e.Season == last || m.Seasons[e.Season] || !s.isOut(e) && !e.HasFile || asked && on
 		}
 	}
 	return m, gaps

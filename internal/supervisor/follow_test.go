@@ -74,6 +74,34 @@ func TestFollowsAShow(t *testing.T) {
 	}
 }
 
+// Sonarr can have a show on and its new episodes off.
+func TestFollowsWhatIsToComeOfAShowThatIsOn(t *testing.T) {
+	t.Parallel()
+	const all = "follow: on the watchlist; Sonarr gets new episodes, which were turned off"
+	for name, c := range map[string]struct {
+		items      string
+		next       bool // whether the episode to come is on
+		want, says string
+	}{
+		"an episode to come is off": {"all", false, "false [31 32 1]; show true new all; true [11 12 21 22 41 42]", all},
+		"new seasons are off":       {"none", true, "false [31 32 1]; show true new all; true [11 12 21 22 41 42]", all},
+		"nothing is off":            {"all", true, "", "follow: on the watchlist, and Sonarr looks after it already"},
+	} {
+		h, f := aLongShow(t, obj{"monitorNewItems": c.items, "statistics": obj{"episodeFileCount": 2}}, followOn)
+		f.episodes[7]["monitored"] = c.next
+		h.follows(t, plex.Show, 4)
+		if got := f.monitored(); got != c.want {
+			t.Errorf("%s: got %s\nwant %s", name, got, c.want)
+		}
+		if got := h.reasons(t); got != c.says {
+			t.Errorf("%s: said %s", name, got)
+		}
+		if len(f.searches) > 0 {
+			t.Errorf("%s: searched %v", name, f.searches)
+		}
+	}
+}
+
 func TestStopsFollowingWhatLeft(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
