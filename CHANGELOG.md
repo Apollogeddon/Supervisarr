@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/Apollogeddon/supervisarr/compare/v0.38.0...v0.39.0) (2026-12-30)
+
+
+### Features
+
+* get the missing episodes of a show that comes onto the watchlist ([#121](https://github.com/Apollogeddon/supervisarr/issues/121)) ([f4a0e7a](https://github.com/Apollogeddon/supervisarr/commit/f4a0e7ad6a32b35968754b8f08bb871d3812f7e9))
+
 ## [0.38.0](https://github.com/Apollogeddon/supervisarr/compare/v0.37.0...v0.38.0) (2026-12-30)
 
 
