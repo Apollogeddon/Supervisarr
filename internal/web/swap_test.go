@@ -266,7 +266,7 @@ func TestShowsASwap(t *testing.T) {
 	)
 	f.details.Swap = nil
 	_, plain, _ := send(t, f, get("/title/series/4"))
-	wants(t, "no swap", plain, `id="swap" aria-labelledby="swap-title" data-from="/swap/series/4"`, `data-episode="101" data-name="Episode 1" data-about="Season 1, episode 1" data-starts data-swaps`, "Swap it")
+	wants(t, "no swap", plain, `id="swap" aria-labelledby="swap-title" data-from="/swap/series/4"`, `data-episode="101" data-name="Episode 1" data-about="S01 E01" data-starts data-swaps`, "Swap it")
 	f.details.NotLive = true
 	if _, body, _ = send(t, f, get("/title/series/4")); strings.Contains(body, `data-opens="swap"`) {
 		t.Error("offers a swap of a title that isn't live")

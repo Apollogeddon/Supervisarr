@@ -435,7 +435,7 @@ func (p Stretch) covers(e, from arr.Episode, watched bool) bool {
 
 // named is the stretch in the words of a log.
 func (p Stretch) named(from arr.Episode, watched bool) string {
-	at := fmt.Sprintf("S%02dE%02d", from.Season, from.Number)
+	at := fmt.Sprintf("S%02d E%02d", from.Season, from.Number)
 	switch {
 	case p.Season != 0:
 		return fmt.Sprintf("season %d", p.Season)

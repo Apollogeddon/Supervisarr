@@ -324,7 +324,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 		for _, e := range s.Episodes {
 			square := newEpisode(e, episodeStates, now)
-			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
+			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("S%02d E%02d: %s", s.Number, e.Number, e.Title), ": ")}
 			square.Open = newOpened(strconv.Itoa(e.ID), s.Number, e, now)
 			if canStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
@@ -484,7 +484,7 @@ func newEpisode(e supervisor.Episode, states []episodeState, now time.Time) epis
 }
 
 func newOpened(at string, season int, e supervisor.Episode, now time.Time) *opened {
-	return &opened{At: at, Name: or(e.Title, fmt.Sprintf("Episode %d", e.Number)), About: fmt.Sprintf("Season %d, episode %d%s", season, e.Number, airs(e, now))}
+	return &opened{At: at, Name: or(e.Title, fmt.Sprintf("Episode %d", e.Number)), About: fmt.Sprintf("S%02d E%02d%s", season, e.Number, airs(e, now))}
 }
 
 // airs is when an episode came out or will, to go on a sentence with.

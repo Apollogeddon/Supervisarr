@@ -241,7 +241,7 @@ func TestMarksInPlexWhatYouMark(t *testing.T) {
 	marks := slices.DeleteFunc(slices.Clone(f.calls), func(c string) bool { return !strings.Contains(c, "scrobble") })
 	equal(t, "marks", marks, []string{"actions/scrobble a1", "actions/scrobble a2", ":/scrobble h3", "actions/scrobble a4"})
 	equal(t, "grabs", s.grabs, []string{"e5", "e6"})
-	if !strings.Contains(h.reasons(t), "you asked to: up to S02E04") {
+	if !strings.Contains(h.reasons(t), "you asked to: up to S02 E04") {
 		t.Errorf("told %s", h.reasons(t))
 	}
 	f.calls = nil

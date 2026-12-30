@@ -160,9 +160,9 @@ func TestStartFrom(t *testing.T) {
 	}}}
 	_, body, _ := send(t, f, get("/title/series/4"))
 	for _, want := range []string{
-		`data-opens="episode" data-episode="22" data-name="Episode 2" data-about="Season 2, episode 2" data-starts data-watch aria-label="Season 2, Episode 2, For later">2</button>`,
-		`data-episode="29" data-name="Episode 4" data-about="Season 2, episode 4" aria-label=`,
-		`name="episode" value="21"><button class="btn btn-primary">Latest 3`, `<option value="23">Season 2, episode 3</option><option value="22">`,
+		`data-opens="episode" data-episode="22" data-name="Episode 2" data-about="S02 E02" data-starts data-watch aria-label="Season 2, Episode 2, For later">2</button>`,
+		`data-episode="29" data-name="Episode 4" data-about="S02 E04" aria-label=`,
+		`name="episode" value="21"><button class="btn btn-primary">Latest 3`, `<option value="23">S02 E03</option><option value="22">`,
 		"Before where you&#39;re up to",
 	} {
 		if !strings.Contains(body, want) {

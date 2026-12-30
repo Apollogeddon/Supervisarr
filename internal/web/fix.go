@@ -150,7 +150,7 @@ func newFixPage(f supervisor.Fix) fixPage {
 		p.Says = reasons(supervisor.Refused{Reasons: f.Reasons})
 	}
 	for _, e := range f.Choices {
-		name := fmt.Sprintf("S%d, episode %d", e.Season, e.Number)
+		name := fmt.Sprintf("S%02d E%02d", e.Season, e.Number)
 		if e.Season == 0 {
 			name = fmt.Sprintf("Special %d", e.Number)
 		}

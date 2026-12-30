@@ -208,7 +208,7 @@ func newSoon(titles []supervisor.TitleStatus, now time.Time) []soon {
 	for _, t := range titles {
 		s := soon{Path: titlePath(t.Kind, t.ID), Day: day(t.Upcoming.At, now), Title: t.Title, Part: "Film, to watch at home"}
 		if u := t.Upcoming; u.Episode > 0 {
-			s.Part = fmt.Sprintf("Season %d, episode %d", u.Season, u.Episode)
+			s.Part = fmt.Sprintf("S%02d E%02d", u.Season, u.Episode)
 		}
 		out = append(out, s)
 	}
