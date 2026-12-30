@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.2](https://github.com/Apollogeddon/supervisarr/compare/v0.39.1...v0.39.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* open swap on the whole season when its download isn't known ([#125](https://github.com/Apollogeddon/supervisarr/issues/125)) ([b60432c](https://github.com/Apollogeddon/supervisarr/commit/b60432cb3224996e314f2dd4725d37c3c0d0f777))
+
 ## [0.39.1](https://github.com/Apollogeddon/supervisarr/compare/v0.39.0...v0.39.1) (2026-12-30)
 
 
