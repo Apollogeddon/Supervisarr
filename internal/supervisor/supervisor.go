@@ -58,6 +58,9 @@ type Supervisor struct {
 	// views is the latest episode that was watched of each show until viewsUntil. Only a pass uses them.
 	views      map[viewKey]plex.Watched
 	viewsUntil time.Time
+	// leaves and viewed are what Plex last said was watched, by what the server and plex.tv call the title.
+	leaves map[string]leaves
+	viewed map[string]viewed
 	// progress is what the log last said of each show. Only a pass uses it.
 	progress map[string]string
 	// searching is held by whoever searches, or waits for its turn to.
@@ -123,7 +126,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, checked: map[titleKey]labelled{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, checked: map[titleKey]labelled{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}, leaves: map[string]leaves{}, viewed: map[string]viewed{}}
 	if _, country, ok := strings.Cut(cfg.Plex.Language, "-"); ok && len(country) == 2 {
 		s.catalogue.Country = strings.ToUpper(country)
 	}
@@ -181,10 +184,7 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 		s.log.Error("could not stop Radarr or Sonarr from fetching titles by themselves", "err", err)
 	}
 	// After adding, as a new show may have been watched before.
-	if err := s.followProgress(ctx, lib); err != nil {
-		// What was known before still holds.
-		s.log.Warn("could not read what you watched from Plex", "err", err)
-	}
+	s.followWatched(ctx, lib, titles)
 	if err := s.followWatchlist(ctx, titles, lib); err != nil {
 		s.log.Error("could not follow the downloads on the watchlist", "err", err)
 	}

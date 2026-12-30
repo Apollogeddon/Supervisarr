@@ -164,6 +164,7 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 	case !files && out.State == Looking:
 		out.Missing = 1
 	}
+	s.addSeen(ctx, &out)
 	if out.Swap, err = s.swapState(ctx, kind, id); err != nil {
 		return out, err
 	}
@@ -220,7 +221,7 @@ func (s *Supervisor) mapKept(out *Details, episodes []arr.Episode, lacks map[int
 			out.Seasons = append(out.Seasons, Season{Number: e.Season})
 		}
 		last := &out.Seasons[len(out.Seasons)-1]
-		last.Episodes = append(last.Episodes, Episode{e.ID, e.Number, e.Title, state, e.Aired})
+		last.Episodes = append(last.Episodes, Episode{ID: e.ID, Number: e.Number, Title: e.Title, State: state, Aired: e.Aired})
 	}
 	out.State = Unaired
 	for _, state := range []State{Stuck, Coming, Ready, Looking, Deleted, Skipped} {

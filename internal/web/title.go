@@ -42,6 +42,10 @@ type titlePage struct {
 	CanSwap    bool
 	CanPick    bool       // it waits for something, which the user can pick a copy of
 	Starts     []pickable // the episodes of a show that are out, newest first
+	Marks      []pickable // the episodes that can be marked as watched, in order
+	MarksIn    []int      // their seasons
+	MarkAt     int        // the ID of the first that isn't watched, or 0
+	Finished   bool       // all that is out was watched
 	Latest     int        // the ID of the first of its latest few, or 0
 	Rest       string     // the episodes that getting the whole show adds, or "" when there are none
 	IsKept     bool       // it's its app's, so the buttons for a stream don't apply
@@ -148,9 +152,10 @@ type episode struct {
 type opened struct {
 	At          string // of the episode, in the address it loads from
 	Name, About string
-	Starts      bool // whether it can be started from
-	Swaps       bool // whether there is a copy to swap
-	Picks       bool // whether a copy can be picked, as there is none
+	Starts      bool   // whether it can be started from
+	Swaps       bool   // whether there is a copy to swap
+	Picks       bool   // whether a copy can be picked, as there is none
+	Marks       string // watch or unwatch, or "" when it can be marked as neither
 }
 
 type episodeState struct {
@@ -158,8 +163,19 @@ type episodeState struct {
 	Name  string
 }
 
+// seen is how an episode is shown that was watched, unless something is going on with it.
+const seen supervisor.State = "seen"
+
+func shownAs(e supervisor.Episode) supervisor.State {
+	if e.Seen && slices.Contains([]supervisor.State{supervisor.Ready, supervisor.Past, supervisor.Deleted, supervisor.Skipped, supervisor.Later}, e.State) {
+		return seen
+	}
+	return e.State
+}
+
 // episodeStates is every state of an episode, in the order that the key lists them.
 var episodeStates = []episodeState{
+	{seen, "Watched"},
 	{supervisor.Ready, "Ready"},
 	{supervisor.Stuck, "Needs fixing"},
 	{supervisor.Coming, "On its way"},
@@ -292,6 +308,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 		p.Waiting = append(p.Waiting, one)
 	}
+	p.Finished = finished(d.TitleStatus)
 	if d.Kept && d.Missing > 0 && free {
 		if p.Missing = "Search"; d.Kind != "movie" {
 			p.Missing = "Get all"
@@ -307,12 +324,24 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 		for _, e := range s.Episodes {
 			square := newEpisode(e, episodeStates, now)
-			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("Season %d, episode %d: %s", s.Number, e.Number, e.Title), ": ")}
+			this := pickable{e.ID, strings.TrimSuffix(fmt.Sprintf("S%02d E%02d: %s", s.Number, e.Number, e.Title), ": ")}
 			square.Open = newOpened(strconv.Itoa(e.ID), s.Number, e, now)
 			if canStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
 				square.Open.Starts = true
 				square.Open.Swaps = p.CanSwap && (e.State == supervisor.Ready || e.State == supervisor.Coming)
+			}
+			if !d.NotLive && e.State != supervisor.Unaired {
+				if square.Open.Marks = "watch"; e.Seen {
+					square.Open.Marks = "unwatch"
+				}
+				p.Marks = append(p.Marks, pickable{ID: e.ID, Name: fmt.Sprintf("S%02d E%02d", s.Number, e.Number)})
+				if p.MarksIn = append(p.MarksIn, s.Number); len(p.MarksIn) > 1 && p.MarksIn[len(p.MarksIn)-2] == s.Number {
+					p.MarksIn = p.MarksIn[:len(p.MarksIn)-1]
+				}
+				if p.MarkAt == 0 && !e.Seen && (d.Watched == nil || !d.Watched.Past(s.Number, e.Number)) {
+					p.MarkAt = e.ID
+				}
 			}
 			square.Open.Picks = p.CanPick && (e.State == supervisor.Looking || d.Kept && e.State == supervisor.Deleted)
 			if d.Kept && p.CanSwap && e.State == supervisor.Ready {
@@ -330,7 +359,9 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		p.Latest = p.Starts[latestFew-1].ID
 	}
 	for _, s := range episodeStates {
-		if d.Count(s.State) > 0 {
+		if slices.ContainsFunc(p.Seasons, func(in season) bool {
+			return slices.ContainsFunc(in.Episodes, func(e episode) bool { return e.State == s.State })
+		}) {
 			p.Key = append(p.Key, s)
 		}
 	}
@@ -354,13 +385,27 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	return p
 }
 
+// Marked is how many episodes marking all of a title takes in.
+func (p titlePage) Marked() string { return several(len(p.Marks), "episode") }
+
+// Says is which question the button to mark it asks.
+func (p titlePage) Says() string {
+	switch {
+	case p.Finished:
+		return "unwatched"
+	case p.IsKept: // which has every episode, watched or not
+		return "watched-kept"
+	}
+	return "watched"
+}
+
 // mostLikely is how many buttons a title has beside its menu.
 const mostLikely = 2
 
 // arrange picks which buttons there are, what matters most first. Those that few people need are in the
 // menu, unless there is nothing else.
 func (p titlePage) arrange() (first, others []string, urgent bool) {
-	deleted := p.State == supervisor.Deleted
+	deleted, marks := p.State == supervisor.Deleted, p.Kind == "movie" && p.State != supervisor.Unaired || len(p.Marks) > 0
 	for _, b := range []struct {
 		do            string
 		there, seldom bool
@@ -374,10 +419,12 @@ func (p titlePage) arrange() (first, others []string, urgent bool) {
 		{"pick", p.CanPick, p.State != supervisor.Looking, false},
 		{"keep", p.KeepsIn != "" && !p.IsKept && !p.Keeping, false, false},
 		{"unkeep", p.Off != nil, false, false},
+		{"watched", marks && !p.IsKept, false, false},
 		{"seasons", p.Wants != nil, false, false},
 		{"all", p.Rest != "", false, false},
 		{"start", len(p.Starts) > 0, true, false},
 		{"swap", p.CanSwap, true, false},
+		{"watched", marks && p.IsKept, true, false},
 		{"unfollow", p.Followed, true, false},
 	} {
 		switch {
@@ -424,17 +471,20 @@ func rest(s supervisor.Season) int {
 
 // followSays says what following a title does, and until when.
 func newEpisode(e supervisor.Episode, states []episodeState, now time.Time) episode {
-	i := slices.IndexFunc(states, func(s episodeState) bool { return s.State == e.State })
+	i := slices.IndexFunc(states, func(s episodeState) bool { return s.State == shownAs(e) })
 	parts := []string{fmt.Sprintf("Episode %d", e.Number)}
 	if e.Title != "" {
 		parts[0] += ": " + e.Title
 	}
 	parts = append(parts, states[i].Name)
-	return episode{Number: e.Number, State: e.State, About: strings.Join(parts, ", ") + airs(e, now)}
+	if e.Seen && e.State == supervisor.Ready {
+		parts = append(parts, "still here")
+	}
+	return episode{Number: e.Number, State: shownAs(e), About: strings.Join(parts, ", ") + airs(e, now)}
 }
 
 func newOpened(at string, season int, e supervisor.Episode, now time.Time) *opened {
-	return &opened{At: at, Name: or(e.Title, fmt.Sprintf("Episode %d", e.Number)), About: fmt.Sprintf("Season %d, episode %d%s", season, e.Number, airs(e, now))}
+	return &opened{At: at, Name: or(e.Title, fmt.Sprintf("Episode %d", e.Number)), About: fmt.Sprintf("S%02d E%02d%s", season, e.Number, airs(e, now))}
 }
 
 // airs is when an episode came out or will, to go on a sentence with.

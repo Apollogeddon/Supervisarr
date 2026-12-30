@@ -34,7 +34,7 @@ func TestOverview(t *testing.T) {
 	for _, want := range []string{
 		"about 2 hours to arrive", "Can&#39;t find <a href=\"/title/movie/3\">Stuck</a>", "No good copy has turned up yet. It looks again in the next few minutes.",
 		">HS<", `src="/poster/series/1"`, "Season 1, episode 2 is ready", "Film, 1 h 52 min",
-		"One more episode, 75% downloaded", "Season 2, episode 1",
+		"One more episode, 75% downloaded", "S02 E01",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the page", want)

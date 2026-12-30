@@ -13,9 +13,9 @@ import (
 type plan struct {
 	missing []arr.Episode // the next few in the order they're watched, then the others that were asked for
 	extra   map[int]bool  // the missing ones that aren't among the next few
-	deleted map[int]bool
-	aired   map[int]int  // aired episodes by season
-	airing  map[int]bool // seasons with an episode to come, or one that is newer than packDelay
+	deleted map[int]bool  // or watched, and so not wanted either
+	aired   map[int]int   // aired episodes by season
+	airing  map[int]bool  // seasons with an episode to come, or one that is newer than packDelay
 }
 
 // packDelay is how long after its last episode a season still counts as airing, as it takes a while
@@ -24,8 +24,8 @@ const packDelay = 14 * 24 * time.Hour
 
 // planEpisodes picks the episodes a show should have and lacks: the next few after where the user is
 // up to that they haven't deleted, or every one when ahead is 0. Those that they asked for come on
-// top of that. Specials are left out. had holds the episodes that ever had a file.
-func planEpisodes(episodes []arr.Episode, had map[int]bool, asked map[int]time.Time, from store.Place, ahead int, now time.Time) plan {
+// top of that. Specials are left out, and so are those in seen. had holds the episodes that ever had a file.
+func planEpisodes(episodes []arr.Episode, had map[int]bool, asked map[int]time.Time, seen map[int]bool, from store.Place, ahead int, now time.Time) plan {
 	p := plan{extra: map[int]bool{}, deleted: map[int]bool{}, aired: map[int]int{}, airing: map[int]bool{}}
 	var keep, rest []arr.Episode
 	for _, e := range episodes {
@@ -39,8 +39,11 @@ func planEpisodes(episodes []arr.Episode, had map[int]bool, asked map[int]time.T
 			continue
 		}
 		p.aired[e.Season]++
-		if !e.HasFile && had[e.ID] {
+		if !e.HasFile && (had[e.ID] || seen[e.ID]) {
 			p.deleted[e.ID] = true
+			continue
+		}
+		if seen[e.ID] {
 			continue
 		}
 		if ahead > 0 && from.Past(e.Season, e.Number) {

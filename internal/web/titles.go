@@ -435,14 +435,15 @@ func placeOf(t supervisor.TitleStatus, seen, now time.Time) placed {
 	switch {
 	case t.Keeping:
 		return marked(onWay, "heart", keepingPill.Text, keepingPill.Tone)
-	case film && t.State == supervisor.Ready && seen.After(t.Arrived), next == nil && t.Watched != nil && t.Count(supervisor.Ready) > 0:
+	case film && t.State == supervisor.Ready && seen.After(t.Arrived), next == nil && t.Watched != nil && t.Count(supervisor.Ready) > 0,
+		finished(t) && t.Has(supervisor.Ready):
 		return placed{onFinished, "Watched", "tone-ok", nil}
 	case film && t.State == supervisor.Ready:
 		return placed{onNext, "Ready", "tone-ok", nil}
 	case ready != nil && t.Watched == nil && !t.CanStart: // nobody follows how far the user is
 		return placed{onNext, plural(t.Count(supervisor.Ready), "episode"), "tone-ok", nil}
 	case ready != nil:
-		return placed{onNext, fmt.Sprintf("S%d E%d", ready.season, ready.Number), "tone-ok", nil}
+		return placed{onNext, fmt.Sprintf("S%02d E%02d", ready.season, ready.Number), "tone-ok", nil}
 	case t.Has(supervisor.Coming), t.Has(supervisor.Looking):
 		s := getting(supervisor.Details{TitleStatus: t}, now)
 		says, tone := s.Name, "tone-data"
@@ -455,6 +456,8 @@ func placeOf(t supervisor.TitleStatus, seen, now time.Time) placed {
 			tone = "tone-warn"
 		}
 		return marked(onWay, s.Icon, says, tone)
+	case finished(t) && (film || t.Upcoming == nil):
+		return marked(onRest, "eye", "Watched", "tone-ok")
 	case t.State == supervisor.Deleted:
 		return marked(onRest, "trash-2", "Deleted", "tone-wait")
 	case t.State == supervisor.Unaired:

@@ -62,6 +62,12 @@ func (s *Supervisor) fetchMovies(ctx context.Context, lib *library, dry bool, de
 		if off, err := s.turningOff(ctx, kindFilm, m.ID); err != nil || off {
 			continue
 		}
+		if seen, err := s.filmSeen(ctx, m); err != nil || seen {
+			if err != nil {
+				s.log.Error("could not tell whether a film was watched", "title", m.Title, "err", err)
+			}
+			continue
+		}
 		if wait, err := s.fromCollection(ctx, m); err != nil || wait {
 			if err != nil {
 				s.log.Error("could not get a film from a collection", "title", m.Title, "err", err)
@@ -235,7 +241,11 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if err != nil {
 		return err
 	}
-	missing := s.plan(episodes, nil, asked, from).missing
+	seen, err := s.seen(ctx, sh.ID)
+	if err != nil {
+		return err
+	}
+	missing := s.plan(episodes, nil, asked, seen, from).missing
 	s.logProgress(sh.Title, from, missing)
 	// The history only matters when something is missing, which for most shows nothing is.
 	if len(missing) == 0 {
@@ -245,7 +255,7 @@ func (s *Supervisor) fetchShow(ctx context.Context, sh arr.Series, queued arr.Qu
 	if err != nil {
 		return err
 	}
-	p := s.plan(episodes, had, asked, from)
+	p := s.plan(episodes, had, asked, seen, from)
 
 	// By season, in the order they're watched.
 	var order []int
@@ -344,8 +354,8 @@ func (s *Supervisor) logProgress(title string, from store.Place, missing []arr.E
 	}
 }
 
-func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool, asked map[int]time.Time, from store.Place) plan {
-	return planEpisodes(episodes, had, asked, from, s.ahead(), s.now())
+func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool, asked map[int]time.Time, seen map[int]bool, from store.Place) plan {
+	return planEpisodes(episodes, had, asked, seen, from, s.ahead(), s.now())
 }
 
 func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, episodes []arr.Episode, want season, deadline time.Time) error {

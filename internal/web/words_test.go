@@ -41,15 +41,15 @@ func TestWhereAShowIsUpTo(t *testing.T) {
 	}{
 		"next is ready": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Coming, Watched: seen(2, 1), Seasons: letters("pp", "prcc"), Download: timed},
-			"next S2 E2", "Watchlist done, On its way now (about 5 minutes), Ready done (1 of 6), [Up to S2 E2 now]",
+			"next S02 E02", "Watchlist done, On its way now (about 5 minutes), Ready done (1 of 6), [Up to S02\u00a0E02 now]",
 		},
 		"nothing watched": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Ready, Seasons: letters("rr")},
-			"next S1 E1", "Watchlist done, Found done, [Ready done (2 of 2)], Not started todo",
+			"next S01 E01", "Watchlist done, Found done, [Ready done (2 of 2)], Not started todo",
 		},
 		"an earlier season is there too": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Ready, From: store.Place{Season: 2, Episode: 1}, Seasons: letters("rr", "rw")},
-			"next S2 E1", "Watchlist done, Found done, Ready done (3 of 4), [Up to S2 E1 now]",
+			"next S02 E01", "Watchlist done, Found done, Ready done (3 of 4), [Up to S02\u00a0E01 now]",
 		},
 		"how far isn't followed": {
 			supervisor.TitleStatus{State: supervisor.Ready, Seasons: letters("rrr")},
@@ -57,16 +57,16 @@ func TestWhereAShowIsUpTo(t *testing.T) {
 		},
 		"next is on its way": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Coming, Watched: seen(1, 1), Seasons: letters("pcc"), Download: half},
-			"way 62%", "Watchlist done, On its way now (62%), Ready todo, [Up to S1 E2 now]",
+			"way 62%", "Watchlist done, On its way now (62%), Ready todo, [Up to S01\u00a0E02 now]",
 		},
 		"next is missing, a later one is ready": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Looking, Reason: "no usable release among 0 found", Watched: seen(1, 1), Seasons: letters("plr")},
-			"next S1 E3",
-			"Watchlist done, Finding a copy now (1 episode), Ready done (1 of 3), [Up to S1 E2 now]",
+			"next S01 E03",
+			"Watchlist done, Finding a copy now (1 episode), Ready done (1 of 3), [Up to S01\u00a0E02 now]",
 		},
 		"all watched": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Ready, Watched: seen(1, 2), Seasons: letters("rr"), Upcoming: friday},
-			"finished Watched", "Watchlist done, Found done, Ready done (2 of 2), [Up to date done (Friday)]",
+			"finished Watched", "Watchlist done, Found done, Ready done (2 of 2), [Watched all done (Friday)]",
 		},
 		"all deleted": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Deleted, Seasons: letters("dd")},

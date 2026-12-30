@@ -150,6 +150,11 @@ func (c *Client) About(ctx context.Context, id string) (About, error) {
 
 // Episode is an episode of a show, as plex.tv lists it.
 type Episode struct {
+	RatingKey string `json:"ratingKey"`
+	// These two are only there in a list that is asked for what the account has watched.
+	Views      int   `json:"viewCount"`
+	LastViewed int64 `json:"lastViewedAt"`
+
 	Season   int    `json:"parentIndex"` // 0 for a special
 	Number   int    `json:"index"`
 	Title    string `json:"title"`

@@ -34,7 +34,7 @@ func TestFixPage(t *testing.T) {
 		t.Fatalf("status %d", res.Code)
 	}
 	has(t, body, true, "<h1>Fix Harbour Lights</h1>", `href="/title/series/4"`, "Episode 1x01 was &lt;i&gt;unexpected", "One &lt;b&gt;01.mkv", "1.2 GB",
-		`<option value="21" selected>S2, episode 1: Fog</option>`, "S2, episode 2 (you have it)", "Special 5", `<option value="22,23" selected>Season 2, episodes 2 and 3</option>`,
+		`<option value="21" selected>S02 E01: Fog</option>`, "S02 E02 (you have it)", "Special 5", `<option value="22,23" selected>Season 2, episodes 2 and 3</option>`,
 		"2 matched</summary>", "Which episode is this?", "Replaces what you have of Season 2, episode 2", `data-asks="Fix Harbour Lights?"`, `data-from="/fix/series/AB/copies"`, "Never use this copy again")
 	has(t, body, false, "Which title is it?", "name=\"never\" value=\"yes\" checked", " checked")
 

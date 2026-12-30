@@ -47,10 +47,11 @@ What only Plex has is there to look at only. Radarr and Sonarr look after what y
 
 {{< screenshot name="show" alt="A show's page, with where you're up to and every episode" >}}
 
-Each title has a page of its own. The steps at the top show how far it is: on your watchlist, being found, ready, and which episode of a show you're up to. Below them is the state of every episode. The one or two buttons you're most likely to want are at the top, and **More** has the rest. A filled button is what the title waits for. Open **Details** there for its size and the release that was chosen, and **What happened** for what supervisarr did about it. There you can:
+Each title has a page of its own. The steps at the top show how far it is: on your watchlist, being found, ready, and which episode of a show you're up to. Below them is the state of every episode, with a tick on what you've watched. The one or two buttons you're most likely to want are at the top, and **More** has the rest. A filled button is what the title waits for. Open **Details** there for its size and the release that was chosen, and **What happened** for what supervisarr did about it. There you can:
 
 - **Search**, instead of waiting for the next search.
 - **Restore**, to bring back what you deleted. For a title you keep it's **Get all**, or **Search** for a film, and Sonarr or Radarr does the looking.
+- **Watched**, to mark all of a show, one season or everything up to an episode as watched, or a film. It deletes nothing and ticks it in Plex too, and what is marked isn't fetched again. Tap an episode to mark only that one, or everything before it as well. Once you've watched it all, **Unwatch** is there instead. What you deleted stays deleted.
 - **Swap it**, under **More** on the title's own page, to pick another copy of what you have. It's at the top when there is little else to do.
 - **Pick it**, to choose a copy yourself when a title is still being looked for. It's also on each episode that waits.
 

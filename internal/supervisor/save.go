@@ -321,7 +321,7 @@ func (v *saver) choose(ctx context.Context) (why string, err error) {
 
 // gone returns the episodes that the user deleted, in order.
 func (s *Supervisor) gone(ctx context.Context, series int, episodes []arr.Episode) ([]int, error) {
-	had, err := s.had(ctx, series)
+	had, err := s.hadFiles(ctx, series)
 	if err != nil {
 		return nil, err
 	}

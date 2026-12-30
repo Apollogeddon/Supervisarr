@@ -723,11 +723,14 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #swap .scope small { display: block; }
 #swap .scope select { width: auto; min-width: 9rem; margin-right: 1.25rem; }
 #swap .end { display: grid; gap: 0.85rem; padding: 1rem 1.25rem 1.25rem; }
-#seasons .scope { max-height: min(25rem, 52dvh); margin: 0; padding: 0; overflow: auto; border-block: 1px solid var(--border); list-style: none; }
-#seasons .scope li + li { border-top: 1px solid var(--border); }
-#seasons .scope li:has(input:checked) { background: var(--accent-soft); }
-#seasons .scope label { display: flex; gap: 0.8rem; min-height: 44px; padding: 0.7rem 0.9rem; font-weight: 400; cursor: pointer; }
-#seasons .scope small { display: block; color: var(--text-2); font-size: 0.875rem; }
+:is(#seasons, #watched) .scope { max-height: min(25rem, 52dvh); margin: 0; padding: 0; overflow: auto; border-block: 1px solid var(--border); list-style: none; }
+:is(#seasons, #watched) .scope li + li { border-top: 1px solid var(--border); }
+:is(#seasons, #watched) .scope li:has(input:checked) { background: var(--accent-soft); }
+:is(#seasons, #watched) .scope label { display: flex; gap: 0.8rem; min-height: 44px; padding: 0.7rem 0.9rem; font-weight: 400; cursor: pointer; }
+:is(#seasons, #watched) .scope small { display: block; color: var(--text-2); font-size: 0.875rem; }
+#watched .scope li { display: flex; align-items: center; }
+#watched .scope label { flex: 1; padding-right: 0; }
+#watched .scope select { flex: none; width: 7.5rem; margin-right: 0.5rem; }
 #seasons .end { display: grid; padding-top: 1rem; }
 .modal .tick { display: flex; gap: 0.7rem; align-items: flex-start; font-weight: 400; }
 .tick small { display: block; margin-top: 0.15rem; color: var(--text-2); font-size: 0.875rem; }
@@ -773,6 +776,10 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 :is(.season li, .key i).later { border-color: var(--text-3); background: none; color: var(--text-2); }
 :is(.season li, .key i):is(.deleted, .past) { border-color: var(--text-3); background-color: var(--gone); color: var(--text); }
 :is(.season li, .key i).deleted { background-image: linear-gradient(to top left, transparent calc(50% - 0.8px), var(--text-3) 0 calc(50% + 0.8px), transparent 0); }
+:is(.season li, .key i).seen { position: relative; border-color: var(--text-3); background: var(--gone); color: var(--text); }
+:is(.season li, .key i).seen::after { content: ""; position: absolute; top: 4px; right: 3px; width: 8px; height: 4px; border: solid var(--text); border-width: 0 0 2px 2px; transform: rotate(-45deg); pointer-events: none; }
+.season li.seen :is(button, span:first-child) { padding: 7px 8px 0 0; }
+.key i.seen::after { top: 3px; right: 2px; width: 7px; height: 3px; }
 :is(.season li, .key i).unaired { border-color: var(--text-3); border-style: dashed; background: none; color: var(--text-3); }
 .none { color: var(--text-2); }
 
