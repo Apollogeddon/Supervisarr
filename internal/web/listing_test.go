@@ -96,14 +96,17 @@ func TestPressesTheBookmark(t *testing.T) {
 	}
 }
 
-func TestAWatchedTitleWithAWarningShowsBoth(t *testing.T) {
+func TestAWarningTakesThePlaceOfWatched(t *testing.T) {
 	lacks := []supervisor.Speaks{{Season: 1, Lacks: []supervisor.Lacking{{Language: lang.Language{Name: "English"}}}}}
 	f := &fakeSource{status: supervisor.Status{Titles: []supervisor.TitleStatus{{
 		Kind: "series", ID: 4, Title: "Low Tide", State: supervisor.Ready, Lacks: lacks,
 		Seasons: []supervisor.Season{{Number: 1, Episodes: []supervisor.Episode{{ID: 11, Number: 1, State: supervisor.Ready, Seen: true}}}},
 	}}}}
 	_, body, _ := send(t, f, get("/titles?in=streaming"))
-	wants(t, "its card", body, `<span class="corner warn" title="No English`, `<span class="corner stage ok lower" title="Watched"`)
+	wants(t, "its card", body, `<span class="corner warn" title="No English`)
+	if strings.Contains(body, "corner stage") {
+		t.Error("shows both")
+	}
 	f.status.Titles[0].Lacks = nil
 	_, body, _ = send(t, f, get("/titles?in=streaming"))
 	wants(t, "without a warning", body, `<span class="corner stage ok" title="Watched"`)

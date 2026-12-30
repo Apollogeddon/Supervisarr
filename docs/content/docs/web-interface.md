@@ -37,7 +37,7 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 - **On its way** is being downloaded or searched for.
 - **Finished** has streams you've watched all of. They stay until you delete them.
 
-**Library** has everything else, as posters. A mark at the top right says what is unusual, such as an eye once you have watched it all. It moves to the bottom left when there is a warning.
+**Library** has everything else, as posters. A mark at the top right says what is unusual, such as an eye once you have watched it all. A warning takes its place.
 
 On every poster is a bookmark, which is filled when the title is on your Plex watchlist. Press it to [add it or take it off](#watchlist). A triangle at the top right is a warning: hold the pointer over it for what is wrong, such as a language that is missing. The title's page has the same warnings in words, and **Has a warning** in **Filter** lists them all.
 

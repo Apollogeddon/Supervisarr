@@ -642,7 +642,6 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 /* what is on a poster: where its files are at the left, and what is unusual at the right */
 .corner { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--surface); color: var(--text-2); box-shadow: var(--shadow); }
 .corner.home { right: auto; left: 6px; }
-.corner.lower { inset: auto auto 6px 6px; }
 /* the line below the title says it there */
 .shelf .corner.stage { display: none; }
 .corner.warn { color: var(--warn); }
