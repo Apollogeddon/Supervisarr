@@ -53,3 +53,14 @@ func TestAgainstSwapTellsSonarrsApart(t *testing.T) {
 		t.Errorf("Sonarr 4: %q", got)
 	}
 }
+
+// The same reason is worded differently from one build of Sonarr 5 to another.
+func TestAgainstKnowsBothWordings(t *testing.T) {
+	t.Parallel()
+	got := against([]byte(`[{"reason":"Episode 1x02 was not found in the grabbed release: Signal.Hill.S01E01"},
+		{"reason":"File parsed as episode 1x02, which was not part of the grabbed release: Signal.Hill.S01E01"},
+		{"reason":"Not enough free space"}]`))
+	if len(got) != 1 || got[0] != "Not enough free space" {
+		t.Errorf("against it: %q", got)
+	}
+}

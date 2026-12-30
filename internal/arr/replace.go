@@ -103,7 +103,7 @@ func against(rejections json.RawMessage) []string {
 	var out []string
 	for _, r := range all {
 		if !slices.ContainsFunc(replaces, func(start string) bool { return strings.HasPrefix(r.Reason, start) }) &&
-			!strings.Contains(r.Reason, "in the grabbed release") && !strings.Contains(r.Reason, "unexpected considering the") {
+			!strings.Contains(r.Reason, "the grabbed release") && !strings.Contains(r.Reason, "unexpected considering the") {
 			out = append(out, r.Reason)
 		}
 	}

@@ -55,7 +55,7 @@ func Sentences(app string) (all []string, since map[string]int) {
 			"Existing file ", "Release in queue ", "Quality for release in queue", "Recent grab event in history", "CDH is disabled",
 			"Has same torrent hash", "Has same release name", "Movie is not monitored", "grab event in history and Quality Profile",
 			"Unknown Movie", "Unable to parse release", "Not an upgrade", "Movie file already imported", "Movie has already been imported",
-			"in the grabbed release",
+			"the grabbed release",
 		}, nil
 	}
 	since = map[string]int{
@@ -65,7 +65,7 @@ func Sentences(app string) (all []string, since map[string]int) {
 		"Recent grab event in history", "CDH is disabled", "Has same torrent hash", "Has same release name", "Series is not monitored",
 		"Episode is not monitored", "One or more episodes is not monitored", "grab event in history and Quality Profile",
 		"Unable to identify correct episode", "Unknown Series", "Not an upgrade", "Episode file already imported",
-		"Episode has already been imported", "File is in a season ", "in the grabbed release", "unexpected considering the",
+		"Episode has already been imported", "File is in a season ", "the grabbed release", "unexpected considering the",
 	}
 	return slices.Concat(besideThePoint, all), since
 }
