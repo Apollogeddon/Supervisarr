@@ -35,6 +35,8 @@ type KeptTitle struct {
 	Score   float64
 	// Watching is when an episode was last watched, of a show that has more of them. Only Plex knows.
 	Watching time.Time
+	// Finished means that the user watched the film, or the latest episode that is out.
+	Finished bool
 	Keeping  bool // the user asked to keep it, and nothing has been downloaded for good yet
 	Idle     bool // its app doesn't look for it
 	// OnlyPlex means that neither app has it.
@@ -104,9 +106,20 @@ func (s *Supervisor) keptFilms(ctx context.Context, keeps map[string]store.Keep)
 			return nil, nil, err
 		}
 	}
+	held := map[int][]plex.Held{}
+	for _, h := range s.contents(ctx)[kindFilm] {
+		if id, _ := h.IDs(); id != 0 {
+			held[id] = append(held[id], h)
+		}
+	}
 	for _, m := range movies {
 		t := KeptTitle{Kind: kindFilm, ID: m.ID, Title: m.Title, Added: m.Added, State: Looking, Idle: !m.Monitored, Size: m.Size, Quality: arr.Called(m.File.Quality.Quality.Name, m.File.Name), Genres: sameNames(m.Genres), Score: float64(m.Score)}
 		t.Listing, t.Lacks = s.listing(ctx, kindFilm, m.Details), s.lackingNow(kindFilm, m.ID)
+		tick, err := s.store.Ticks(ctx, s.key(ctx, kindFilm, m.ID))
+		if err != nil {
+			return nil, nil, err
+		}
+		t.Finished = filmDone(tick[0], held[appID(kindFilm, m.Details)])
 		t.Library = s.libraryOf(kindFilm, m.Details, m.Path, s.cfg.Libraries.Permanent)
 		// Until it's handed over, any file is its stream.
 		_, t.Keeping = keeps[s.key(s.forTitle(ctx, kindFilm, m.Details), kindFilm, m.ID)]
@@ -167,6 +180,7 @@ func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep)
 		h := watched[appID(kindShow, sh.Details)]
 		t.Score = cmp.Or(h.AnyScore(), t.Score)
 		t.Listing, t.Lacks = s.listing(ctx, kindShow, sh.Details), s.lackingNow(kindShow, sh.ID)
+		t.Finished = s.isDone(sh.ID)
 		t.Library = s.libraryOf(kindShow, sh.Details, sh.Path, s.cfg.Libraries.Permanent)
 		if h.Viewed > 0 && h.Viewed < h.Episodes {
 			t.Watching = time.Unix(h.LastViewed, 0)

@@ -111,6 +111,8 @@ type Supervisor struct {
 	onList listings
 	// spoken holds what the files of each title lack of the wanted languages.
 	spoken map[titleKey]spoken
+	// done is which shows that are kept the user has finished.
+	done map[int]done
 	// onServer is what Plex had at the latest look.
 	onServer inPlex
 	// late holds what is to be streamed once the client has it, by hash.
@@ -130,7 +132,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, checked: map[titleKey]labelled{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}, leaves: map[string]leaves{}, viewed: map[string]viewed{}, spoken: map[titleKey]spoken{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, checked: map[titleKey]labelled{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}, leaves: map[string]leaves{}, viewed: map[string]viewed{}, spoken: map[titleKey]spoken{}, done: map[int]done{}}
 	if _, country, ok := strings.Cut(cfg.Plex.Language, "-"); ok && len(country) == 2 {
 		s.catalogue.Country = strings.ToUpper(country)
 	}
@@ -223,6 +225,7 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 		s.log.Error("could not look for better copies", "err", err)
 	}
 	s.readLanguages(ctx, lib)
+	s.readDone(ctx, lib)
 	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions), s.now().Add(-keepMetrics))
 }
 

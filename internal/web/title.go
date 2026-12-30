@@ -292,7 +292,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 		p.Waiting = append(p.Waiting, one)
 	}
-	p.Finished = finished(d.TitleStatus)
+	p.Finished = watchedAll(d.TitleStatus)
 	if d.Kept && d.Missing > 0 && free {
 		if p.Missing = "Search"; d.Kind != "movie" {
 			p.Missing = "Get all"

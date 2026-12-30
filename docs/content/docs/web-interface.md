@@ -35,7 +35,7 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 - **Needs you** has downloads that Radarr or Sonarr can't tell what is in, each with **Fix it**.
 - **Up next** is what to watch: streams that are ready, and shows you keep and watched some of in the last month.
 - **On its way** is being downloaded or searched for.
-- **Finished** has streams you've watched all of. They stay until you delete them.
+- **Finished** has films you've watched, and shows where you've watched the latest episode that is out, streams and downloads. They stay until you delete them. A show comes back to **Up next** or **On its way** with its next episode.
 
 **Library** has everything else, as posters. A mark at the top right says what is unusual, such as an eye once you have watched it all. A warning takes its place.
 

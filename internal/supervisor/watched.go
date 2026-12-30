@@ -513,6 +513,7 @@ func (s *Supervisor) MarkWatched(ctx context.Context, kind string, id int, part 
 	if err := s.store.SetTicks(ctx, s.key(ctx, kind, id), ticks); err != nil {
 		return err
 	}
+	s.forShow(ctx, shows[i])
 	return s.act(ctx, action, kind, shows[i].Title, "you asked to: "+part.named(from, watched), nil)
 }
 
@@ -563,33 +564,132 @@ func (s *Supervisor) addSeen(ctx context.Context, out *Details) {
 		return
 	}
 	on, _ := inPlexAs(out.Kind, appID(out.Kind, out.About), nil, s.contents(ctx))
-	ticked := map[spot]time.Time{}
+	if out.Kind == kindFilm {
+		out.Seen = filmDone(known[0], on)
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, plexTakes)
 	defer cancel()
-	for _, h := range on {
-		if out.Kind == kindFilm {
-			out.Seen = out.Seen || h.Views > 0 && !time.Unix(h.LastViewed, 0).Before(known[0].At)
-			continue
-		}
-		if h.Viewed == 0 {
-			continue
-		}
-		episodes, err := s.leavesOf(ctx, h)
-		if err != nil {
-			s.log.Warn("could not read what you watched from Plex", "title", out.Title, "err", err)
-			continue
-		}
-		for _, e := range episodes {
-			if e.Views > 0 {
-				ticked[spot{e.Season, e.Number}] = time.Unix(e.LastViewed, 0)
-			}
-		}
+	ticked, err := s.tickedIn(ctx, on)
+	if err != nil {
+		s.log.Warn("could not read what you watched from Plex", "title", out.Title, "err", err)
 	}
-	out.Seen = out.Seen || known[0].Seen
 	for i, season := range out.Seasons {
 		for j, e := range season.Episodes {
 			at, ok := ticked[spot{season.Number, e.Number}]
 			out.Seasons[i].Episodes[j].Seen = known[e.ID].Seen || ok && !at.Before(known[e.ID].At)
 		}
 	}
+}
+
+// filmDone reports whether a film was watched, by what was marked here and what the server says.
+func filmDone(known store.Tick, on []plex.Held) bool {
+	return known.Seen || slices.ContainsFunc(on, func(h plex.Held) bool {
+		return h.Views > 0 && !time.Unix(h.LastViewed, 0).Before(known.At)
+	})
+}
+
+// tickedIn returns when each episode of a show was watched, by what the server says.
+func (s *Supervisor) tickedIn(ctx context.Context, on []plex.Held) (map[spot]time.Time, error) {
+	ticked := map[spot]time.Time{}
+	var errs []error
+	for _, h := range on {
+		if h.Viewed == 0 {
+			continue
+		}
+		episodes, err := s.leavesOf(ctx, h)
+		errs = append(errs, err)
+		for _, e := range episodes {
+			if e.Views > 0 {
+				ticked[spot{e.Season, e.Number}] = time.Unix(e.LastViewed, 0)
+			}
+		}
+	}
+	return ticked, errors.Join(errs...)
+}
+
+// done is whether the latest episode of a show was watched, and what that was worked out from.
+type done struct {
+	is           bool
+	viewed, seen int       // episodes, on the server and by the marks made here
+	last         int64     // when one was last watched
+	marked       time.Time // when one was last marked
+	next         time.Time // when another airs
+}
+
+func (s *Supervisor) isDone(series int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.done[series].is
+}
+
+// readDone works out which of the shows that are kept the user has finished.
+func (s *Supervisor) readDone(ctx context.Context, lib *library) {
+	for _, sh := range lib.series {
+		if ctx.Err() != nil {
+			return
+		}
+		if !managed(sh.Tags, lib.forTV.Tag) {
+			s.forShow(ctx, sh)
+		}
+	}
+}
+
+// forShow works out whether the user has finished a show, and only asks for its episodes when something changed.
+func (s *Supervisor) forShow(ctx context.Context, sh arr.Series) {
+	is, err := s.doneWith(ctx, sh)
+	if err != nil { // the next pass tries again
+		s.log.Warn("could not read what was watched", "title", sh.Title, "err", err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.done[sh.ID] = is
+}
+
+func (s *Supervisor) doneWith(ctx context.Context, sh arr.Series) (done, error) {
+	known, err := s.store.Ticks(ctx, s.key(ctx, kindShow, sh.ID))
+	if err != nil {
+		return done{}, err
+	}
+	on, _ := inPlexAs(kindShow, appID(kindShow, sh.Details), nil, s.contents(ctx))
+	var now done
+	for _, h := range on {
+		now.viewed, now.last = now.viewed+h.Viewed, max(now.last, h.LastViewed)
+	}
+	for _, t := range known {
+		if t.Seen {
+			now.seen++
+		}
+		if t.At.After(now.marked) {
+			now.marked = t.At
+		}
+	}
+	if sh.NextAiring != nil {
+		now.next = *sh.NextAiring
+	}
+	if now.viewed+now.seen == 0 {
+		return now, nil
+	}
+	s.mu.Lock()
+	last := s.done[sh.ID]
+	s.mu.Unlock()
+	if now.is = last.is; now == last {
+		return last, nil
+	}
+	episodes, err := s.sonarr.Episodes(ctx, sh.ID)
+	if err != nil {
+		return done{}, err
+	}
+	ticked, err := s.tickedIn(ctx, on)
+	if err != nil {
+		return done{}, err
+	}
+	episodes = slices.DeleteFunc(episodes, func(e arr.Episode) bool { return e.Season == 0 || !s.isOut(e) })
+	if now.is = false; len(episodes) > 0 {
+		e := slices.MaxFunc(episodes, inOrder)
+		at, ok := ticked[spot{e.Season, e.Number}]
+		now.is = known[e.ID].Seen || ok && !at.Before(known[e.ID].At)
+	}
+	return now, nil
 }

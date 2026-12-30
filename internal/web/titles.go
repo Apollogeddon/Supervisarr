@@ -505,6 +505,12 @@ func placeOfKept(t supervisor.KeptTitle, now time.Time) placed {
 		return marked(onWay, "search", "Finding a copy", "tone-data")
 	case t.State == supervisor.Looking:
 		return marked(onRest, "search", "Not looking for it", "tone-warn")
+	case t.State == supervisor.Ready && t.Finished:
+		p := marked(onFinished, "eye", "Watched", "tone-ok")
+		if t.Missing > 0 {
+			p.Mark = &badge{"triangle-alert", "Without " + several(t.Missing, "episode"), "warn"}
+		}
+		return p
 	case t.State == supervisor.Ready && now.Sub(t.Watching) < lately:
 		return placed{onNext, "Part-way through", "tone-ok", nil}
 	case t.State == supervisor.Ready && t.Missing > 0:

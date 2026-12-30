@@ -143,7 +143,9 @@ func upTo(t supervisor.TitleStatus, now time.Time) (step, bool) {
 	if finished(t) {
 		done := step{Icon: "eye", Name: "Watched", Mark: "done"}
 		if len(t.Seasons) > 0 {
-			done.Name = "Watched all"
+			if done.Name = "Watched all"; !watchedAll(t) {
+				done.Name, done.Says = "Finished", howFar(t)
+			}
 			if u := t.Upcoming; u != nil && !u.At.IsZero() {
 				done.Says = comesWhen(u, now)
 			} else if n := toCome(t); n > 0 {
