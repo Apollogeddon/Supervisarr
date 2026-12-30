@@ -1,7 +1,7 @@
 // Keeps the page current. It waits while the page is hidden or something on it has the focus, so
 // nothing moves under the reader's hands. What a reader just opened keeps the focus, and is let through.
 const main = document.getElementById("main");
-const busy = () => document.hidden || document.querySelector("dialog[open]") || main.contains(document.activeElement) && !document.activeElement.matches("summary") || !getSelection().isCollapsed;
+const busy = () => document.hidden || document.querySelector("dialog[open], .selecting") || main.contains(document.activeElement) && !document.activeElement.matches("summary") || !getSelection().isCollapsed;
 
 // Shows a page's new content, with each shelf still scrolled to where it was.
 function show(next) {
@@ -112,6 +112,10 @@ main.addEventListener("click", (event) => {
     const { name, episode, season, adds, scope } = opener.dataset;
     if (name) dialog.querySelector(".asks").textContent = name;
     if (dialog.id === "episode") about(dialog, opener.dataset);
+    if (dialog.id === "erase" && dialog.querySelector("form.erase")) {
+      dialog.querySelector("form").reset();
+      erases(dialog.querySelector("form"));
+    }
     if (season) dialog.querySelector("[name=season]").value = season;
     if (adds) dialog.querySelector(".adds").textContent = adds;
     for (const one of dialog.querySelectorAll("[data-for]")) {
@@ -167,6 +171,132 @@ async function about(dialog, { episode, about }) {
   else info().textContent = "supervisarr didn't answer. Close this and try again in a moment.";
 }
 
+// A size as the page has it.
+const size = (bytes) => bytes < 1 ? "" : `${bytes >= 1e10 ? Math.round(bytes / 1e9) : Math.round(bytes / 1e8) / 10} GB`;
+
+// Several episodes at once. Each square says which file it has, and how much that takes.
+const squares = () => [...main.querySelectorAll(".season li[data-id]")];
+const withFile = (all) => all.filter((li) => li.dataset.file);
+const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const listed = (all) => all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+// Some files have more than one episode.
+const bytesOf = (all) => [...new Map(withFile(all).map((li) => [li.dataset.file, Number(li.dataset.bytes)])).values()].reduce((sum, n) => sum + n, 0);
+// A download is only deleted once nothing uses any of it.
+const staysFor = (all) => {
+  const rest = new Set(withFile(squares()).filter((li) => !all.includes(li)).map((li) => li.dataset.share));
+  return all.some((li) => li.dataset.share && rest.has(li.dataset.share)) ? " Some of that space is only free once the rest of the download goes too." : "";
+};
+
+// Names episodes, such as S01 E01 to E03 and all of season 2.
+function named(all, of) {
+  const two = (n) => String(n).padStart(2, "0"), out = [];
+  for (const season of new Set(all.map((li) => li.dataset.season))) {
+    const there = of.filter((li) => li.dataset.season === season), at = all.filter((li) => li.dataset.season === season);
+    if (there.length > 1 && at.length === there.length) {
+      out.push(`all of season ${season}`);
+      continue;
+    }
+    const number = (li) => Number(li.textContent.match(/\d+/)[0]);
+    for (let i = 0; i < at.length; i++) {
+      const from = i;
+      while (there.indexOf(at[i + 1]) === there.indexOf(at[i]) + 1) i++;
+      const S = out.at(-1)?.startsWith(`S${two(season)}`) ? "" : `S${two(season)} `;
+      if (i > from + 1) out.push(`${S}E${two(number(at[from]))} to E${two(number(at[i]))}`);
+      else for (let k = from; k <= i; k++) out.push(`${k > from ? "" : S}E${two(number(at[k]))}`);
+    }
+  }
+  return out.length > 6 ? `${count(all.length, "episode")} of ${count(new Set(all.map((li) => li.dataset.season)).size, "season")}` : listed(out);
+}
+
+const picked = () => squares().filter((li) => li.classList.contains("picked"));
+function pick(li, on) {
+  li.classList.toggle("picked", on);
+  li.querySelector("button")?.setAttribute("aria-pressed", on);
+}
+
+function tally() {
+  const form = main.querySelector(".selected"), all = picked(), files = withFile(all), here = withFile(squares());
+  for (const season of main.querySelectorAll(".season")) {
+    const box = season.querySelector("h3 input"), of = season.querySelectorAll("li[data-id]").length, on = season.querySelectorAll("li.picked").length;
+    if (box) [box.checked, box.indeterminate, box.disabled] = [of > 0 && on === of, on > 0 && on < of, of === 0];
+  }
+  const { title, leaves } = form.dataset, streams = "streams" in form.dataset, much = streams ? "" : size(bytesOf(files));
+  form.querySelector("b").textContent = all.length ? count(all.length, "episode") : "Pick some episodes";
+  form.querySelector("small").textContent = much;
+  form.querySelector("[name=episodes]").value = all.map((li) => li.dataset.id).join();
+  const [mark, remove] = form.querySelectorAll("button"), seen = all.length > 0 && all.every((li) => "seen" in li.dataset);
+  mark.disabled = all.length === 0;
+  mark.formAction = seen ? "/unwatched" : "/watched";
+  mark.querySelector("span").textContent = seen ? "Unwatch" : "Watched";
+  mark.dataset.asks = `Mark ${count(all.length, "episode")} of ${title} as ${seen ? "unwatched" : "watched"}?`;
+  mark.dataset.tells = seen ? "What you deleted stays deleted, and Plex is told too." : `${streams ? "They won't be fetched again. " : ""}Nothing is deleted, and Plex is told too.`;
+  if (!remove) return;
+  const every = files.length === here.length && !("specials" in form.dataset);
+  form.querySelector("[name=all]").value = every ? "yes" : "";
+  remove.disabled = files.length === 0;
+  remove.dataset.asks = `Remove ${count(files.length, "episode")} of ${title}?`;
+  remove.dataset.tells = `Deletes ${named(files, here)}${much && `, ${much}`}. ${every && leaves ? `It leaves ${leaves} too.` : "They won't be fetched again."}${streams ? "" : staysFor(files)} This can't be undone.`;
+}
+
+function selecting(on) {
+  const button = main.querySelector("[data-select]"), section = button.closest("section");
+  section.classList.toggle("selecting", on);
+  button.querySelector("span").textContent = on ? "Cancel" : "Select";
+  section.querySelector(".selected").hidden = !on;
+  for (const li of squares()) on ? pick(li, false) : (li.classList.remove("picked"), li.querySelector("button")?.removeAttribute("aria-pressed"));
+  for (const name of section.querySelectorAll(".season h3")) {
+    if (!on) {
+      name.replaceChildren(name.querySelector("span"));
+      continue;
+    }
+    const label = document.createElement("label"), box = document.createElement("input");
+    box.type = "checkbox";
+    label.append(box, name.querySelector("span"));
+    name.append(label);
+  }
+  if (on) tally();
+}
+
+// Before the episode's own dialog would open.
+main.addEventListener("click", (event) => {
+  if (event.target.closest("[data-select]")) return selecting(!main.querySelector(".selecting"));
+  const li = event.target.closest(".selecting .season li");
+  if (!li) return;
+  event.stopImmediatePropagation();
+  if (!li.dataset.id) return;
+  const on = !li.classList.contains("picked");
+  // A file goes as a whole.
+  for (const one of squares()) if (one === li || li.dataset.file && one.dataset.file === li.dataset.file) pick(one, on);
+  tally();
+}, true);
+main.addEventListener("change", (event) => {
+  if (!event.target.matches(".season h3 input")) return;
+  for (const li of event.target.closest(".season").querySelectorAll("li[data-id]")) pick(li, event.target.checked);
+  tally();
+});
+
+// What Remove is about to delete.
+function erases(form, ticked) {
+  const all = form.querySelector("[name=all]"), seasons = [...form.querySelectorAll("[name=season]")], specials = Number(form.dataset.specials);
+  if (ticked === all) for (const one of seasons) one.checked = all.checked;
+  // Specials have no season, so only All files has those.
+  else if (ticked) all.checked = specials === 0 && seasons.every((one) => one.checked);
+  const says = form.querySelector(".tells"), gone = withFile(squares()).filter((li) => all.checked || seasons.some((one) => one.checked && one.value === li.dataset.season));
+  const some = all.checked || gone.length > 0;
+  form.querySelector(".btn-danger").disabled = !some;
+  says.classList.toggle("sure", some);
+  if (!some) return void (says.textContent = "Pick what to delete.");
+  const film = "film" in all.dataset, more = all.checked && specials > 0;
+  const much = main.querySelector(".selected[data-streams]") ? "" : size(bytesOf(gone) + (more ? Number(form.dataset.bytes) : 0));
+  const what = film ? "the file" : `${count(gone.length, "episode")}${more ? ` and ${count(specials, "special")}` : ""}`;
+  const after = all.checked && form.dataset.leaves ? ` ${film ? "The film" : "The show"} leaves ${form.dataset.leaves} too.` : "";
+  says.textContent = `Deletes ${what}${much && `, ${much}`}.${after}${film ? "" : staysFor(gone)} This can't be undone.`;
+}
+main.addEventListener("change", (event) => {
+  const form = event.target.closest("form.erase");
+  if (form) erases(form, event.target);
+});
+
 // Asks before a button does something. The answer sends the form as if nothing had come in between.
 const ask = document.getElementById("ask");
 let sure;
@@ -177,8 +307,9 @@ document.addEventListener("submit", (event) => {
   event.stopPropagation();
   ask.querySelector("h2").textContent = button.dataset.asks;
   ask.querySelector("p").textContent = button.dataset.tells;
-  const yes = ask.querySelector(".btn-primary");
-  yes.textContent = button.title || button.textContent.trim();
+  const yes = ask.querySelector(".end button");
+  yes.textContent = button.dataset.yes || button.title || button.textContent.trim();
+  yes.className = `btn ${"danger" in button.dataset ? "btn-danger" : "btn-primary"}`;
   yes.onclick = () => {
     ask.close();
     sure = button;
@@ -245,8 +376,6 @@ main.addEventListener("change", (event) => {
     does.querySelector("small").textContent = el.dataset.says;
   }
   if (el.matches("#swap .parts select")) {
-    // As the page has it.
-    const size = (bytes) => bytes < 1 ? "" : `${bytes >= 1e10 ? Math.round(bytes / 1e9) : Math.round(bytes / 1e8) / 10} GB`;
     const mine = el.closest("li").querySelector(".size"), parts = el.closest(".parts");
     mine.dataset.bytes = el.selectedOptions[0].dataset.bytes;
     mine.textContent = size(Number(mine.dataset.bytes));
@@ -293,7 +422,7 @@ main.addEventListener("submit", async (event) => {
     show(next);
     // The keyboard stays where it was, on the title that moved up.
     const same = [...main.querySelectorAll("section")].find((s) => s.querySelector("h2").textContent === heading);
-    const cards = same?.querySelectorAll(".shelf > li") ?? [];
+    const cards = same?.querySelectorAll(":is(.shelf, .grid) > li") ?? [];
     const buttons = [...cards[Math.min(place, cards.length - 1)]?.querySelectorAll("button") ?? []];
     (buttons.find((b) => b.value === button.value) ?? buttons[0])?.focus({ preventScroll: true }); // some can't be added
   } catch {

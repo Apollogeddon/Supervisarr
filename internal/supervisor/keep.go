@@ -81,7 +81,7 @@ func (s *Supervisor) keeping(ctx context.Context, keeps map[string]store.Keep, k
 // Kept is about a title that Radarr or Sonarr has for good, so that its page has something to say once
 // it isn't supervisarr's any more.
 func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, error) {
-	out := Details{DryRun: s.cfg.DryRun, Kept: true, Streams: s.cfg.Watchlist.Mode == config.Stream}
+	out := Details{Following: s.cfg.Watchlist.Follow, DryRun: s.cfg.DryRun, Kept: true, Streams: s.cfg.Watchlist.Mode == config.Stream}
 	keeps, err := s.store.Keeps(ctx)
 	if err != nil {
 		return out, err

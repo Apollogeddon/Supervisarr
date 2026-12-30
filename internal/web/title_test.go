@@ -206,7 +206,7 @@ func TestGetAll(t *testing.T) {
 		`data-season="1" data-name="season 1" data-adds="two episodes" aria-label="Get all of season 1"`: true,
 		`data-season="3" data-name="season 3" data-adds="one episode" aria-label="Get all of season 3"`:  true,
 		// All that is out of these is here, or being fetched.
-		`data-season="2"`: false, `data-season="4"`: false,
+		`data-season="2" data-name`: false, `data-season="4" data-name`: false,
 		"Gets three episodes now": true, "They take disk space": false,
 	} {
 		if strings.Contains(body, want) != there {

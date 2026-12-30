@@ -21,6 +21,7 @@ var (
 	ErrNothingHere = errors.New("nothing that was picked has a file")
 	ErrHalfFile    = errors.New("a file has more in it than what was picked")
 	ErrKeeping     = errors.New("the title is on its way to being kept")
+	ErrSomeLeft    = errors.New("some files could not be deleted")
 )
 
 // Which is what to remove the files of: all of a title, or some seasons and episodes.
@@ -147,7 +148,11 @@ func (s *Supervisor) removeFiles(ctx context.Context, kind string, id int, t sub
 	if err := s.clearTorrents(ctx); err != nil {
 		s.log.Warn("could not remove the downloads of deleted files yet, trying again later", "title", t.Title, "err", err)
 	}
-	return errors.Join(errs...)
+	err = errors.Join(errs...)
+	if err != nil && deleted > 0 {
+		return fmt.Errorf("%w: %w", ErrSomeLeft, err)
+	}
+	return err
 }
 
 // stopLooking calls off the search for another copy of a title.

@@ -44,7 +44,7 @@ func TestShowsWhatWasWatched(t *testing.T) {
 	}
 	d := watchedShow(4)
 	_, body, _ := send(t, &fakeSource{details: d}, get("/title/series/4"))
-	wants(t, "partway", body, `<li class="seen" title="Episode 1, Watched">`, `title="Episode 1, Watched, still here">`, `<i class="seen"></i>Watched</li><li><i class="ready">`,
+	wants(t, "partway", body, `<li class="seen" title="Episode 1, Watched" data-id="11" data-season="1" data-seen>`, `title="Episode 1, Watched, still here"`, `<i class="seen"></i>Watched</li><li><i class="ready">`,
 		"Mark Low Tide as watched?", "fetched again. Nothing is deleted, and Plex is told too.", `value="along" checked`, `<option value="22" selected>S02 E02</option>`,
 		`<small>six episodes</small>`, "And everything before it", "And everything after it", "data-unwatch aria-label=\"Season 1, Episode 1", "data-watch aria-label=\"Season 2, Episode 2")
 	if strings.Contains(body, `<option value="31"`) {
@@ -98,10 +98,14 @@ func TestMarksAsWatched(t *testing.T) {
 		code int
 		call string
 	}{
-		{"/watched", url.Values{"part": {"all"}, "episode": {"22"}, "season": {"1"}}, 303, "watched series 4 {Season:0 Episode:0 Along:false} true"},
-		{"/watched", url.Values{"part": {"season"}, "episode": {"22"}, "season": {"2"}}, 303, "watched series 4 {Season:2 Episode:0 Along:false} true"},
-		{"/watched", url.Values{"part": {"along"}, "episode": {"22"}, "season": {"2"}}, 303, "watched series 4 {Season:0 Episode:22 Along:true} true"},
-		{"/unwatched", url.Values{"episode": {"22"}}, 303, "watched series 4 {Season:0 Episode:22 Along:false} false"},
+		{"/watched", url.Values{"part": {"all"}, "episode": {"22"}, "season": {"1"}}, 303, "watched series 4 {Season:0 Episode:0 Along:false Some:[]} true"},
+		{"/watched", url.Values{"part": {"season"}, "episode": {"22"}, "season": {"2"}}, 303, "watched series 4 {Season:2 Episode:0 Along:false Some:[]} true"},
+		{"/watched", url.Values{"part": {"along"}, "episode": {"22"}, "season": {"2"}}, 303, "watched series 4 {Season:0 Episode:22 Along:true Some:[]} true"},
+		{"/unwatched", url.Values{"episode": {"22"}}, 303, "watched series 4 {Season:0 Episode:22 Along:false Some:[]} false"},
+		{"/watched", url.Values{"part": {"some"}, "episodes": {"12,22"}}, 303, "watched series 4 {Season:0 Episode:0 Along:false Some:[12 22]} true"},
+		{"/unwatched", url.Values{"part": {"some"}, "episodes": {"22"}}, 303, "watched series 4 {Season:0 Episode:0 Along:false Some:[22]} false"},
+		{"/watched", url.Values{"part": {"some"}}, 409, ""},
+		{"/watched", url.Values{"part": {"some"}, "episodes": {"12,x"}}, 409, ""},
 		// A form that is broken must not mark all of it.
 		{"/watched", url.Values{}, 404, ""},
 		{"/watched", url.Values{"part": {"season"}}, 409, ""},

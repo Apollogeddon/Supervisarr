@@ -111,6 +111,9 @@ type Source interface {
 	SetWants(ctx context.Context, id int, seasons []int, fresh bool) error
 	StopFollowing(ctx context.Context, kind string, id int) error
 	Remove(ctx context.Context, kind string, id int) error
+	RemoveFiles(ctx context.Context, kind string, id int, which supervisor.Which) (gone bool, err error)
+	List(ctx context.Context, kind string, id int) error
+	Unlist(ctx context.Context, kind string, id int) (gone bool, err error)
 	KeptTitles(ctx context.Context) ([]supervisor.KeptTitle, error)
 	Pages(ctx context.Context) []supervisor.Page
 	Offer(ctx context.Context, term string) (supervisor.Offers, error)
@@ -185,6 +188,9 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	mux.HandleFunc("POST /seasons", h.guard.protect(h.act(chosenSeasons(source.SetWants), "seasons")))
 	mux.HandleFunc("POST /unfollow", h.guard.protect(h.act(whole(source.StopFollowing), "unfollow")))
 	mux.HandleFunc("POST /remove", h.guard.protect(h.act(whole(source.Remove), "erase")))
+	mux.HandleFunc("POST /files", h.guard.protect(h.act(unfiles(source.RemoveFiles), "files")))
+	mux.HandleFunc("POST /watchlist/on", h.guard.protect(h.act(whole(source.List), "listed")))
+	mux.HandleFunc("POST /watchlist/off", h.guard.protect(h.act(unlists(source.Unlist), "unlisted")))
 	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
@@ -291,6 +297,12 @@ func marks(do func(context.Context, string, int, supervisor.Stretch, bool) error
 				return supervisor.ErrNoSeason
 			}
 			part.Season = n
+		case "some":
+			ids, err := numbersIn(strings.Split(r.PostFormValue("episodes"), ","))
+			if err != nil || len(ids) == 0 {
+				return supervisor.ErrNoSeason
+			}
+			part.Some = ids
 		case "along":
 			part.Along = true
 			fallthrough
@@ -305,7 +317,7 @@ func marks(do func(context.Context, string, int, supervisor.Stretch, bool) error
 
 func (h *handler) act(do action, name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<13)
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<15) // the IDs of a thousand episodes fit
 		id, err := strconv.Atoi(r.PostFormValue("id"))
 		tab, path, from := cameFrom(r, id)
 		refuse := func(status int, why failure) { h.fail(w, status, why.at(tab, path, from)) }
@@ -322,7 +334,10 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 			return
 		}
-		err = do(r, r.PostFormValue("kind"), id, part)
+		name, err := name, do(r, r.PostFormValue("kind"), id, part)
+		if errors.Is(err, errLeft) {
+			name, err = "erase", nil
+		}
 		switch {
 		case errors.Is(err, supervisor.ErrUnknownTitle):
 			h.fail(w, http.StatusNotFound, gone(tab))
@@ -338,6 +353,25 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			return
 		case errors.Is(err, supervisor.ErrOldChoice), errors.Is(err, supervisor.ErrNotSearched):
 			refuse(http.StatusConflict, failure{What: "That copy isn't on offer any more", Instead: "Nothing was changed. Open the list again to see what there is now."})
+			return
+		case errors.Is(err, supervisor.ErrNothingHere):
+			refuse(http.StatusConflict, failure{What: "Those files aren't here any more", Instead: "Nothing was removed. Open its page again to see what there is now."})
+			return
+		case errors.Is(err, supervisor.ErrHalfFile):
+			refuse(http.StatusConflict, failure{What: "One of the files has more episodes in it", Instead: "Nothing was removed. Pick every episode that is in the same file."})
+			return
+		case errors.Is(err, supervisor.ErrKeeping):
+			refuse(http.StatusConflict, failure{What: "It's on its way to being kept", Instead: "Nothing was removed. Wait until that is done, or turn Keep off first."})
+			return
+		case errors.Is(err, supervisor.ErrSomeLeft):
+			h.log.Error("could not remove every file", "err", err)
+			refuse(http.StatusBadGateway, failure{What: "Some files couldn't be deleted", Instead: "The rest are gone. Open its page again to see what is left."})
+			return
+		case errors.Is(err, supervisor.ErrNotOnPlex):
+			refuse(http.StatusConflict, failure{What: "Plex doesn't know this title", Instead: "Nothing was changed. Look for it in Plex, and add it there."})
+			return
+		case name == "files" && errors.Is(err, supervisor.ErrSwapping):
+			refuse(http.StatusConflict, failure{What: "A swap is on its way", Instead: "Nothing was removed. Stop the swap first, or wait until it's done."})
 			return
 		case errors.Is(err, supervisor.ErrSwapping):
 			refuse(http.StatusConflict, failure{What: "A swap is on its way already", Instead: "Stop that one first to pick another copy."})
@@ -379,8 +413,12 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 		case errors.Is(err, supervisor.ErrSharedFolder):
 			refuse(http.StatusConflict, sharedFolder)
 			return
-		case name == "erase" && errors.Is(err, supervisor.ErrDryRun):
-			refuse(http.StatusConflict, failure{What: "This is a dry run", Instead: "Nothing was removed."})
+		case errors.Is(err, supervisor.ErrDryRun):
+			nothing := "Nothing was changed."
+			if name == "erase" || name == "files" {
+				nothing = "Nothing was removed."
+			}
+			refuse(http.StatusConflict, failure{What: "This is a dry run", Instead: nothing})
 			return
 		case errors.Is(err, supervisor.ErrRemovingLater):
 			h.wake()
@@ -400,7 +438,9 @@ func (h *handler) act(do action, name string) http.HandlerFunc {
 			page = titlePath(r.PostFormValue("kind"), id)
 		}
 		if name == "erase" {
-			page = "/titles" // as its own is gone
+			if page = "/titles"; r.PostFormValue("from") != "titles" { // as its own is gone
+				query = url.Values{}
+			}
 		}
 		query.Set("done", name)
 		http.Redirect(w, r, page+"?"+query.Encode(), http.StatusSeeOther)
@@ -526,6 +566,12 @@ func doneNotice(done string) string {
 		return "Marked as unwatched. Plex hears of it in the next check."
 	case "unfollow":
 		return "Stopped following it. What you have stays. To follow it again, take it off your watchlist, and put it back after the next check."
+	case "files":
+		return "Removed the files. They won't be fetched again."
+	case "listed":
+		return "On your watchlist."
+	case "unlisted":
+		return "Off your watchlist. The files stay."
 	case "erase":
 		return "Removed."
 	case "remove":

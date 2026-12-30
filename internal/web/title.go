@@ -59,9 +59,11 @@ type titlePage struct {
 	Fix        string      // the page that deals with a download of it, or ""
 	Main       []string    // the buttons that are most likely wanted, and Others the rest
 	Others     []string
-	Urgent     bool     // the first of them is what the title waits for
-	Space      *space   // what keeping it takes, or nil when that isn't known
-	Erase      *erase   // what removing it deletes, or nil when it can't be
+	Urgent     bool   // the first of them is what the title waits for
+	Space      *space // what keeping it takes, or nil when that isn't known
+	Erase      *erase // what removing it deletes, or nil when it can't be
+	List       *bookmark
+	CanSelect  bool     // several episodes can be picked at once
 	Doing      string   // what is being done to the whole title, in place of buttons
 	Off        *keepOff // what turning Keep off does, or nil when it can't be
 	OffWhy     string   // why that didn't work, or why the copy that was there isn't kept
@@ -115,26 +117,6 @@ type pickable struct {
 	Name string
 }
 
-// erase is what goes when a title is removed.
-type erase struct {
-	Kind, Title string
-	ID          int
-	Files       string
-}
-
-func newErase(d supervisor.Details) *erase {
-	if d.NotLive || d.Removing {
-		return nil
-	}
-	files := "Its files"
-	if d.Streams && !d.Kept {
-		files = "Its streams, which take little space"
-	} else if d.OnDisk > 0 {
-		files += ", " + sizeOf(d.OnDisk)
-	}
-	return &erase{d.Kind, d.Title, d.ID, files}
-}
-
 type season struct {
 	Number   int
 	Speaks   string // its languages, when those of the seasons differ
@@ -146,7 +128,8 @@ type episode struct {
 	Number int
 	State  supervisor.State
 	About  string
-	Open   *opened // what pressing it shows, or nil
+	Open   *opened     // what pressing it shows, or nil
+	Pick   *selectable // for what is done with several at once, or nil
 }
 
 // opened is what the dialog about an episode has.
@@ -316,6 +299,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 		}
 	}
 	canStart := d.CanStart && !d.NotLive
+	shares := sharing(d)
 	total := 0
 	for _, s := range d.Seasons {
 		out := season{Number: s.Number}
@@ -343,6 +327,10 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 				if p.MarkAt == 0 && !e.Seen && (d.Watched == nil || !d.Watched.Past(s.Number, e.Number)) {
 					p.MarkAt = e.ID
 				}
+			}
+			if !d.NotLive && (e.State != supervisor.Unaired || e.File != 0) {
+				square.Pick = &selectable{e.ID, s.Number, e.File, e.Size, shares[e.From], e.Seen}
+				p.CanSelect = true
 			}
 			square.Open.Picks = p.CanPick && (e.State == supervisor.Looking || d.Kept && e.State == supervisor.Deleted)
 			if d.Kept && p.CanSwap && e.State == supervisor.Ready {
@@ -380,6 +368,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	if p.turn(d.Off) || p.saving(d) {
 		return p
 	}
+	p.List = newBookmark(d.TitleStatus, d.Kept, d.Following, "")
 	if !d.NotLive {
 		p.Main, p.Others, p.Urgent = p.arrange()
 	}

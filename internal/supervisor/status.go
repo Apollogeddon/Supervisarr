@@ -166,6 +166,7 @@ func (t TitleStatus) CanSearch() bool { return t.Has(Looking) }
 
 // Status is what the web page shows.
 type Status struct {
+	Follow  config.Follow // watchlist.follow
 	DryRun  bool
 	Streams bool // whether titles are streamed, and not downloaded
 	Limits  Limits
@@ -184,7 +185,7 @@ type Status struct {
 // Status reads where every managed title is up to. It's safe to call during a pass.
 func (s *Supervisor) Status(ctx context.Context) (Status, error) {
 	s.mu.Lock()
-	out := Status{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream, Last: s.last, Health: s.health}
+	out := Status{Follow: s.cfg.Watchlist.Follow, DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream, Last: s.last, Health: s.health}
 	s.mu.Unlock()
 	out.Health.Refused = slices.DeleteFunc(slices.Clone(out.Health.Refused), func(r Refused) bool { return s.dealtWith(r.Kind, r.Hash, out.Health.At) })
 	out.Limits, out.Libraries = s.limits(), s.libraryNames()
@@ -253,7 +254,8 @@ type Details struct {
 	Wants     *Wants   // what Sonarr is to have of a show that it looks after
 	Speaks    []Speaks // the languages by season, when some are wanted
 	Specials  Specials
-	Leaves    bool // the title leaves its app when all of its files are removed
+	Following config.Follow // watchlist.follow
+	Leaves    bool          // the title leaves its app when all of its files are removed
 }
 
 // Specials are the episodes of a show that no season has, and which have a file.
@@ -264,7 +266,7 @@ type Specials struct {
 
 // Details reads where one title is up to and what was done about it.
 func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details, error) {
-	out := Details{DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream}
+	out := Details{Following: s.cfg.Watchlist.Follow, DryRun: s.cfg.DryRun, Streams: s.cfg.Watchlist.Mode == config.Stream}
 	if id <= 0 {
 		return out, ErrUnknownTitle
 	}

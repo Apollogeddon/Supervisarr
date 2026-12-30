@@ -23,6 +23,7 @@ import (
 const password = "correct horse battery"
 
 type fakeSource struct {
+	gone       bool // what is removed was all there was
 	asked      string
 	about      supervisor.EpisodeInfo
 	aboutErr   error
@@ -109,6 +110,21 @@ func (f *fakeSource) KeepOff(_ context.Context, kind string, id int) error {
 func (f *fakeSource) StartFrom(_ context.Context, kind string, id, episode int) error {
 	f.calls = append(f.calls, fmt.Sprintf("start %s %d %d", kind, id, episode))
 	return f.refuse
+}
+
+func (f *fakeSource) RemoveFiles(_ context.Context, kind string, id int, which supervisor.Which) (bool, error) {
+	f.calls = append(f.calls, fmt.Sprintf("remove files %s %d %+v", kind, id, which))
+	return f.gone, f.refuse
+}
+
+func (f *fakeSource) List(_ context.Context, kind string, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("list %s %d", kind, id))
+	return f.refuse
+}
+
+func (f *fakeSource) Unlist(_ context.Context, kind string, id int) (bool, error) {
+	f.calls = append(f.calls, fmt.Sprintf("unlist %s %d", kind, id))
+	return f.gone, f.refuse
 }
 
 func (f *fakeSource) MarkWatched(_ context.Context, kind string, id int, part supervisor.Stretch, watched bool) error {

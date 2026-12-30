@@ -71,6 +71,7 @@ var said = map[string][2]string{
 	"not add":             {"Didn't add %s again, as it was deleted in {app}", "Wouldn't add %s again, as it was deleted in {app}"},
 	"unlist":              {"Took %s off your watchlist", "Would take %s off your watchlist"},
 	"delete":              {"Removed %s and its files", "Would remove %s and its files"},
+	"delete files":        {"Removed files of %s", "Would remove files of %s"},
 	"undo":                {"Took %s off your watchlist again", "Would take %s off your watchlist"},
 	"request":             {"Put %s on your watchlist", "Would put %s on your watchlist"},
 	"remove movie":        {"Let go of %s, as it left your watchlist", "Would let go of %s, as it left your watchlist"},
