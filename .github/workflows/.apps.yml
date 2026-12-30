@@ -29,8 +29,10 @@ jobs:
         include:
           - name: swaps
             tests: -run '^TestSwapsInRealApps$'
+          - name: follows
+            tests: -run '^TestFollowsInRealSonarr$'
           - name: rest
-            tests: -skip '^TestSwapsInRealApps$'
+            tests: -skip '^(TestSwapsInRealApps|TestFollowsInRealSonarr)$'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
