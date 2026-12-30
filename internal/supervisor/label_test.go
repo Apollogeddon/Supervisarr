@@ -58,6 +58,7 @@ func TestLabelsFiles(t *testing.T) {
 		"with the group it has":      {"x", "One 1080p.mkv", obj{"releaseGroup": "GRP"}, map[string]obj{"One.1080p": parsedAs(true, "HDTV-1080p", "", 0), "One.1080p.[GRP]": parsedAs(true, "HDTV-1080p", "GRP", 50)}, "One.1080p.[GRP]", "HDTV-1080p"},
 		"a guess isn't better":       {"x", "One.mkv", obj{"quality": obj{"quality": obj{"id": 7, "name": "Bluray-1080p"}}}, map[string]obj{"One": parsedAs(true, "HDTV-1080p", "GRP", 50)}, "One", "Bluray-1080p"},
 		"rated well enough":          {"x", spaced + ".mkv", obj{"releaseGroup": "GRP", "customFormatScore": 200}, map[string]obj{dotted: parsedAs(true, "Bluray-1080p", "GRP", 200)}, "", ""},
+		"rated better as it is":      {"One 1080p GRP", spaced + ".mkv", obj{"customFormatScore": 250}, map[string]obj{dotted: with(parsedAs(true, "Bluray-1080p", "GRP", 250), obj{"movie": obj{"id": 2}}), "One.1080p.GRP": parsedAs(true, "HDTV-1080p", "GRP", 210)}, "", ""},
 		"named already":              {"x", spaced + ".mkv", obj{"sceneName": "One-GRP"}, map[string]obj{dotted: parsedAs(true, "Bluray-1080p", "GRP", 200)}, "", ""},
 		"nobody knows the group":     {"x", "One 1080p.mkv", nil, map[string]obj{"One.1080p": parsedAs(true, "HDTV-1080p", "", 50)}, "", ""},
 		"a name of something else":   {"x", spaced + ".mkv", nil, map[string]obj{dotted: with(parsedAs(true, "Bluray-1080p", "GRP", 200), obj{"movie": obj{"id": 2}})}, "", ""},

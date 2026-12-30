@@ -110,14 +110,19 @@ jobs:
             tests: -run '^TestSwapsInRealApps$'
           - name: passes
             tests: -run '^(TestRealApps|TestReadsHealthOfRealApps|TestFixesDownloadsInRealSonarr)$'
+          - name: follows
+            tests: -run '^TestFollowsInRealSonarr$'
           - name: rest
-            tests: -skip '^(TestSwapsInRealApps|TestRealApps|TestReadsHealthOfRealApps|TestFixesDownloadsInRealSonarr)$'
+            tests: -skip '^(TestSwapsInRealApps|TestFollowsInRealSonarr|TestRealApps|TestReadsHealthOfRealApps|TestFixesDownloadsInRealSonarr)$'
           - name: swaps
             apps: oldest
             tests: -run '^TestSwapsInRealApps$'
+          - name: follows
+            apps: oldest
+            tests: -run '^TestFollowsInRealSonarr$'
           - name: rest
             apps: oldest
-            tests: -skip '^TestSwapsInRealApps$'
+            tests: -skip '^(TestSwapsInRealApps|TestFollowsInRealSonarr)$'
     env:
       SUPERVISARR_APPS: ${{ matrix.apps }}
     steps:

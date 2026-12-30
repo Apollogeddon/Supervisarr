@@ -248,7 +248,9 @@ h1 { font-size: 1.6rem; }
 .scores .warn meter::-moz-meter-bar { background: var(--warn); }
 .profiles .card { padding: 1rem 1.1rem; }
 .profiles ol { display: grid; gap: 0.35rem; margin-bottom: 0.6rem; }
-.profiles li { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.profiles li { display: grid; gap: 0.35rem; }
+.profiles li p { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; }
+.profiles small { color: var(--text-2); font-size: 0.875rem; }
 .profiles li + li { padding-top: 0.35rem; border-top: 1px solid var(--border); }
 .profiles { grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1rem; }
 .states.rules-state { margin-top: 1.25rem; }
@@ -410,6 +412,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .versus .better, .marks .better .icon, .rules .icon { color: var(--ok); }
 .versus .worse, .marks .worse .icon { color: var(--warn); }
 .rules { display: flex; align-items: center; gap: 0.3rem; margin-top: 0.4rem; font-weight: 600; }
+.rules.fewer .icon { color: var(--warn); }
 .release { font-size: 0.875rem; overflow-wrap: anywhere; }
 .rows .marks { display: flex; flex-wrap: wrap; gap: 0.1rem 0.8rem; margin-top: 0.4rem; font-weight: 600; }
 .found small { display: block; }

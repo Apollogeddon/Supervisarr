@@ -89,8 +89,5 @@ func TestBetterCopySaysWhatLanguagesChange(t *testing.T) {
 		Languages: []lang.Change{{Language: lang.Language{Name: "English"}, Effect: lang.Adds}},
 	}}}}
 	_, body, _ := send(t, &fakeSource{better: &found}, get("/better"))
-	wants(t, "the page", body, "Adds English audio</span>")
-	if strings.Contains(body, "Better version</p>") {
-		t.Error("says that the rules prefer it")
-	}
+	wants(t, "the page", body, "Adds English audio</span>", `<p class="rules fewer">`, "\u221240 points</p>")
 }

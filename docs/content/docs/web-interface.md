@@ -118,7 +118,7 @@ With [`torrent.save_folder`](../configuration/#torrent-client) set, keeping a ti
 
 ## Better copies
 
-With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. **Better version** means that only your rules tell them apart. **Details** has the scores and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy. When your quality rules or languages change, everything is compared again.
+With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. Below them is how many more points your rules give it, and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy. When your quality rules or languages change, everything is compared again.
 
 - **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
 - **A season counts only when every episode gets better,** so one good pack doesn't replace episodes that are better than it.
@@ -141,7 +141,7 @@ What a title has comes from Radarr and Sonarr, which read it in the video file. 
 
 ## Quality rules
 
-With [`quality`](../configuration/#quality-rules) set, **Quality rules** in **Titles** shows how copies are chosen: the scores, which qualities win, and how long a release waits. At the top is whether Radarr and Sonarr have those rules, or what is different. The rules are changed in the configuration file.
+With [`quality`](../configuration/#quality-rules) set, **Quality rules** in **Titles** shows how copies are chosen: the scores, which qualities win and how large each may be, and how long a release waits. At the top is whether Radarr and Sonarr have those rules, or what is different. The rules are changed in the configuration file.
 
 ## Find something new
 

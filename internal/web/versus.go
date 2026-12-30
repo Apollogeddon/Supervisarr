@@ -13,7 +13,6 @@ type side struct{ Sharp, Source, Size string }
 type versus struct {
 	Had, New        side
 	Sharper, Source string // how the new one compares: better, same, worse, or "" when nobody can tell
-	Rules           bool   // it's only better by the user's rules
 	More            string // the space that it takes, on top
 }
 
@@ -35,7 +34,6 @@ func compare(quality, had string, size, hadSize int64) versus {
 		return 1 + slices.IndexFunc(sources, func(s string) bool { return strings.HasSuffix(qualityName(q), s) })
 	}
 	out := versus{New: newSide(quality, size), Had: newSide(had, hadSize), Sharper: beats(lines(quality), lines(had)), Source: beats(source(quality), source(had))}
-	out.Rules = qualityName(had) != "" && out.Sharper != "better" && out.Source != "better"
 	if hadSize > 0 {
 		out.More = difference(size - hadSize)
 	}
