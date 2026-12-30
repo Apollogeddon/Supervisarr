@@ -12,7 +12,7 @@ it adds the title and picks a release that will actually download.
 
 - A Plex account.
 - Radarr 6 or later, Sonarr 4 or later, or both, with their indexers and a torrent client set up. Packs of
-  several seasons need Sonarr 5. The overview says so when yours is a version that supervisarr isn't tested with.
+  several seasons need Sonarr 5. A service on the overview is marked when its version is one that supervisarr isn't tested with.
 - Docker, or a binary from the [releases page](https://github.com/Apollogeddon/supervisarr/releases).
 
 ## 1. Write the config file

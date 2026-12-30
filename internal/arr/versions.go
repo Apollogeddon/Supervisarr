@@ -58,12 +58,14 @@ func Sentences(app string) (all []string, since map[string]int) {
 			"in the grabbed release",
 		}, nil
 	}
-	return slices.Concat(besideThePoint, []string{
+	since = map[string]int{
+		seriesPack: seriesPacksFrom, "Season pack does not meet the upgrade criteria": seriesPacksFrom, "File is in a season ": seriesPacksFrom,
+	}
+	all = []string{
 		"Recent grab event in history", "CDH is disabled", "Has same torrent hash", "Has same release name", "Series is not monitored",
 		"Episode is not monitored", "One or more episodes is not monitored", "grab event in history and Quality Profile",
 		"Unable to identify correct episode", "Unknown Series", "Not an upgrade", "Episode file already imported",
 		"Episode has already been imported", "File is in a season ", "in the grabbed release", "unexpected considering the",
-	}), map[string]int{
-		seriesPack: seriesPacksFrom, "Season pack does not meet the upgrade criteria": seriesPacksFrom, "File is in a season ": seriesPacksFrom,
 	}
+	return slices.Concat(besideThePoint, all), since
 }

@@ -104,7 +104,7 @@
 </div>
 {{template "bottom" "For You"}}{{end}}
 
-{{define "state"}}<li class="state {{.Mark}}">{{icon .Mark}}<span>{{.Name}}{{if .Says}}<small>{{.Says}}</small>{{else}}<span class="sr-only">: working</span>{{end}}</span></li>
+{{define "state"}}<li class="state {{.Mark}}">{{icon .Mark}}<span>{{.Name}}{{if eq .Mark "circle-check"}}<span class="sr-only">: OK</span>{{end}}{{with .Says}}<small>{{.}}</small>{{end}}</span></li>
 {{end}}
 
 {{define "overview"}}{{template "top" "Overview"}}
@@ -135,7 +135,9 @@
 <section><h2 class="states-top">Indexers</h2>
 {{if .Indexers}}<ul class="states">{{range .Indexers}}{{template "state" .}}{{end}}</ul>{{else}}<p class="quiet">{{if .Unlooked}}Not checked yet{{else}}None set up{{end}}</p>{{end}}</section>
 </div>
-{{if or .Way .Needs}}<div class="pair">
+{{with .Storage}}<section><h2 class="states-top">Storage and downloads</h2>
+<ul class="states">{{range .}}{{template "state" .}}{{end}}</ul></section>
+{{end}}{{if or .Way .Needs}}<div class="pair">
 {{if .Way}}<section>
 <header class="section-top"><h2>On its way</h2></header>
 <ul class="rows">
@@ -162,10 +164,7 @@
 {{range .Soon}}<li><p class="quiet">{{.Day}}</p><div><h3><a href="{{.Path}}">{{.Title}}</a></h3><p class="quiet">{{.Part}}</p></div></li>
 {{end}}</ul>
 </section>{{end}}
-<div class="foot"><details data-key="checks"><summary>Other checks</summary>
-<ul>{{range .Checks}}<li>{{icon .Mark}}<span>{{.Text}}</span></li>
-{{end}}</ul></details>
-{{if not .Way}}{{with .Usual}}<p>Titles usually take about {{.}} to arrive.</p>{{end}}{{end}}
+<div class="foot">{{if not .Way}}{{with .Usual}}<p>Titles usually take about {{.}} to arrive.</p>{{end}}{{end}}
 {{with .Checked}}<p>{{.}}</p>{{end}}</div>
 {{template "bottom" "Overview"}}{{end}}
 

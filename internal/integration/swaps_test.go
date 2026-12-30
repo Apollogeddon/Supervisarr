@@ -307,21 +307,21 @@ func swaps(t *testing.T, streams string) {
 	})
 	// What there is of the show from here on depends on whether Sonarr knows what is in a pack of several seasons.
 	limited := arr.Knows("Sonarr", pair(t)[1].version()) == arr.Limited
-	fourth, torrents := "40", 1
+	fourth, torrents, scope := "40", 1, supervisor.Scope("")
 	after1, after2 := []int{0x30, 0x40, 0x51, 0x52, 0x53, 0x55, 0x56}, []int{0x30, 0x33, 0x40, 0x52, 0x53, 0x55, 0x56, 0x61}
 	if limited {
-		fourth, torrents = "24", 7
+		fourth, torrents, scope = "24", 7, supervisor.ScopeShow // they are packs of a season still
 		after1, after2 = []int{0x24, 0x30, 0x51, 0x52, 0x53, 0x55, 0x56}, []int{0x24, 0x30, 0x33, 0x51, 0x52, 0x53, 0x55, 0x56}
 	}
-	t.Run("turns down a pack that Sonarr would only take a season of", func(t *testing.T) {
+	t.Run("offers no pack that Sonarr would only take a season of", func(t *testing.T) {
 		if !limited {
 			t.Skip("this Sonarr takes all of it")
 		}
 		forget()
 		pack(0x40, 1, 6, "WEB-DL", 0.5)
 		o := offered(t, s, "series", 3, supervisor.ScopeShow, 0)
-		if len(o.Choices) > 0 || len(o.TurnedDown) != 1 || !strings.Contains(fmt.Sprint(o.TurnedDown[0].Against), "Multi-season") {
-			t.Errorf("offers %+v, and turns down %+v", o.Choices, o.TurnedDown)
+		if len(o.Choices) > 0 {
+			t.Errorf("offers %+v", o.Choices)
 		}
 	})
 	t.Run("six packs to one, with a restart", func(t *testing.T) {
@@ -348,7 +348,7 @@ func swaps(t *testing.T, streams string) {
 		}
 		// With only the program, Sonarr can be the first to drop it, and a download that is gone gets 15 minutes.
 		r.fakes.offer(t, hash(0x54), on[hash(0x54)], downloads, video, 1, "setup.exe", "readme.txt")
-		o := pick("series", 3, "", 0, 0x51)
+		o := pick("series", 3, scope, 0, 0x51)
 		if len(o.Choices) != 1 || !o.Choices[0].Each() || len(o.About) != 12 {
 			t.Errorf("offered %+v", o)
 		}

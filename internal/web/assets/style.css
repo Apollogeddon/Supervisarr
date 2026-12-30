@@ -461,10 +461,6 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .state.triangle-alert :is(.icon, small) { color: var(--warn); }
 
 .foot { color: var(--text-2); font-size: 0.9375rem; }
-.foot ul { margin: 0.25rem 0 0.5rem; padding: 0; list-style: none; }
-.foot li { display: flex; gap: 0.5rem; }
-.foot li span { min-width: 0; overflow-wrap: anywhere; }
-.foot li .icon { margin-top: 0.15em; }
 .foot > * + * { margin-top: 0.25rem; }
 .legend li { display: inline-flex; align-items: center; gap: 0.4rem; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
