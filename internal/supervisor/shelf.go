@@ -103,7 +103,7 @@ func (s *Supervisor) keptFilms(ctx context.Context, keeps map[string]store.Keep)
 		}
 	}
 	for _, m := range movies {
-		t := KeptTitle{Kind: kindFilm, ID: m.ID, Title: m.Title, Added: m.Added, State: Looking, Idle: !m.Monitored, Size: m.Size, Quality: m.File.Quality.Quality.Name, Genres: sameNames(m.Genres), Score: float64(m.Score)}
+		t := KeptTitle{Kind: kindFilm, ID: m.ID, Title: m.Title, Added: m.Added, State: Looking, Idle: !m.Monitored, Size: m.Size, Quality: arr.Called(m.File.Quality.Quality.Name, m.File.Name), Genres: sameNames(m.Genres), Score: float64(m.Score)}
 		t.Library = s.libraryOf(kindFilm, m.Details, m.Path, s.cfg.Libraries.Permanent)
 		// Until it's handed over, any file is its stream.
 		_, t.Keeping = keeps[s.key(s.forTitle(ctx, kindFilm, m.Details), kindFilm, m.ID)]

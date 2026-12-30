@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
@@ -506,7 +507,7 @@ func (p *titlePage) about(d supervisor.Details, now time.Time) {
 	}
 	quality := d.Quality
 	if d.Grab != nil {
-		quality = or(quality, d.Grab.Quality)
+		quality = or(quality, arr.Called(d.Grab.Quality, d.Grab.Release))
 		p.Found = &found{d.Grab.Release, "Chosen " + ago(now.Sub(d.Grab.At)) + ", shared by " + people(d.Grab.Seeders)}
 		if d.Took > 0 {
 			p.Found.How += ", took " + short(d.Took)

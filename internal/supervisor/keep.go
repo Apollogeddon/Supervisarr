@@ -97,7 +97,7 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 			return out, cmp.Or(err, ErrUnknownTitle)
 		}
 		m := movies[i]
-		files, out.About, out.Runtime, out.Quality, out.Size, out.Idle = m.HasFile, m.Details, m.Runtime, m.File.Quality.Quality.Name, m.Size, !m.Monitored
+		files, out.About, out.Runtime, out.Quality, out.Size, out.Idle = m.HasFile, m.Details, m.Runtime, arr.Called(m.File.Quality.Quality.Name, m.File.Name), m.Size, !m.Monitored
 		switch out.State = Looking; {
 		case m.HasFile:
 			out.State = Ready

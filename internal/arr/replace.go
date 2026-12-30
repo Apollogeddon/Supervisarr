@@ -371,20 +371,25 @@ var (
 	fromDisc = regexp.MustCompile(`(?i)\b(Blu-?Ray|BDRip|BRRip)\b`)
 )
 
-// Called returns the name of a file's quality. An app takes what it can't place for a TV recording, even when the name
-// of the release says otherwise.
-func (f HeldFile) Called() string {
-	name := f.Quality.Quality.Name
-	lines, ok := strings.CutPrefix(name, "HDTV-")
-	if !ok || fromTV.MatchString(f.Name) {
-		return name
+// Called returns the name of a file's quality, see Called.
+func (f HeldFile) Called() string { return Called(f.Quality.Quality.Name, f.Name) }
+
+// Called returns the name of a release's quality, see Called.
+func (r Release) Called() string { return Called(r.Quality.Quality.Name, r.Title) }
+
+// Called is the name of a quality by what a release calls itself. An app takes what it can't place for a TV recording,
+// even when the name says otherwise. When that has no source, only the resolution is left, as in 1080p.
+func Called(quality, release string) string {
+	lines, ok := strings.CutPrefix(quality, "HDTV-")
+	if !ok || fromTV.MatchString(release) {
+		return quality
 	}
-	if fromDisc.MatchString(f.Name) {
+	if fromDisc.MatchString(release) {
 		return "Bluray-" + lines
 	}
-	switch web := fromWeb.FindStringSubmatch(f.Name); {
+	switch web := fromWeb.FindStringSubmatch(release); {
 	case web == nil:
-		return name
+		return lines
 	case web[1] != "":
 		return "WEBRip-" + lines
 	}
