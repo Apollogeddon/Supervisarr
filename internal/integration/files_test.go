@@ -199,8 +199,9 @@ func TestChoosesFilesInRealApps(t *testing.T) {
 		waitFor(t, r.sonarr, "the show gone", func() bool {
 			var left []row
 			r.sonarr.call(t, http.MethodGet, "series", nil, &left)
-			// It drops the episodes a moment after the show, and until then they have the numbers that are used again.
-			return len(left) == 0 && r.sonarr.count(t, `SELECT COUNT(*) FROM "Episodes" WHERE "SeriesId" = 2`) == 0
+			// It drops the episodes and files a moment after the show, and until then they have the numbers that are used again.
+			return len(left) == 0 && r.sonarr.count(t, `SELECT COUNT(*) FROM "Episodes" WHERE "SeriesId" = 2`) == 0 &&
+				r.sonarr.count(t, `SELECT COUNT(*) FROM "EpisodeFiles" WHERE "SeriesId" = 2`) == 0
 		})
 		seedFinishedShow(t, r.sonarr, filepath.Join(media, "tv"))
 		waitFor(t, r.sonarr, "the files that are there", func() bool {
