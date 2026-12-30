@@ -460,7 +460,7 @@ func placeOf(t supervisor.TitleStatus, seen, now time.Time) placed {
 		return marked(onWay, "heart", keepingPill.Text, keepingPill.Tone)
 	case film && t.State == supervisor.Ready && seen.After(t.Arrived), next == nil && t.Watched != nil && t.Count(supervisor.Ready) > 0,
 		finished(t) && t.Has(supervisor.Ready):
-		return placed{onFinished, "Watched", "tone-ok", nil}
+		return marked(onFinished, "eye", "Watched", "tone-ok")
 	case film && t.State == supervisor.Ready:
 		return placed{onNext, "Ready", "tone-ok", nil}
 	case ready != nil && t.Watched == nil && !t.CanStart: // nobody follows how far the user is

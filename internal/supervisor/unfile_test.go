@@ -20,8 +20,10 @@ func aShow(t *testing.T, theirs, joined bool, listed ...string) (*harness, *fake
 	if theirs {
 		tags = []int{}
 	}
-	f := &fakeArr{titles: []obj{series(1, obj{"title": "Signal Hill", "tags": tags, "monitored": true, "path": "/tv/Signal Hill",
-		"statistics": obj{"episodeFileCount": 6, "sizeOnDisk": 60}})}, broken: map[string]bool{}}
+	f := &fakeArr{titles: []obj{series(1, obj{
+		"title": "Signal Hill", "tags": tags, "monitored": true, "path": "/tv/Signal Hill",
+		"statistics": obj{"episodeFileCount": 6, "sizeOnDisk": 60},
+	})}, broken: map[string]bool{}}
 	client := &fakeTorrents{more: map[string][]obj{}}
 	for season := 1; season <= 3; season++ {
 		hash := "season" + string(rune('0'+season))

@@ -642,8 +642,12 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 /* what is on a poster: where its files are at the left, and what is unusual at the right */
 .corner { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--surface); color: var(--text-2); box-shadow: var(--shadow); }
 .corner.home { right: auto; left: 6px; }
+.corner.lower { inset: auto auto 6px 6px; }
+/* the line below the title says it there */
+.shelf .corner.stage { display: none; }
 .corner.warn { color: var(--warn); }
-.poster-box { position: relative; }
+.poster-box { position: relative; margin-bottom: 0.6rem; }
+.poster-box .poster { margin-bottom: 0; }
 .poster-box form { position: absolute; right: 6px; bottom: 6px; z-index: 2; }
 .mark { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); color: var(--text-2); box-shadow: var(--shadow); cursor: pointer; }
 /* easier to hit than it looks */
@@ -740,7 +744,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #erase .sub label { padding-left: 2.6rem; }
 #erase .tells { min-height: 3em; margin: 0.9rem 0 0; }
 #erase .tells.sure { color: var(--danger); }
-#erase .choice { margin-top: 0.6rem; }
+#erase div.choice { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 0.6rem; }
 #watched .scope li { display: flex; align-items: center; }
 #watched .scope label { flex: 1; padding-right: 0; }
 #watched .scope select { flex: none; width: 7.5rem; margin-right: 0.5rem; }
@@ -781,6 +785,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 /* picking several episodes */
 .season h3 label { display: flex; gap: 0.6rem; align-items: center; cursor: pointer; }
 .season h3 input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--accent); }
+[data-select] .icon + .icon, .selecting [data-select] .icon { display: none; }
+.selecting [data-select] .icon + .icon { display: block; }
 .selecting .season > .btn { visibility: hidden; }
 .selecting .season li:not([data-id]) { opacity: 0.45; }
 .season li.picked { outline: 3px solid var(--accent); outline-offset: 2px; }

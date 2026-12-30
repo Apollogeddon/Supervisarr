@@ -44,18 +44,21 @@ func TestAsksWhatToRemove(t *testing.T) {
 }
 
 func TestAsksWhichSeasonsToRemove(t *testing.T) {
-	d := supervisor.Details{Kept: true, Specials: supervisor.Specials{Files: 2, Size: 1e9}, TitleStatus: supervisor.TitleStatus{Kind: "series", ID: 4, Title: "Low Tide", State: supervisor.Ready, OnDisk: 31e9,
+	d := supervisor.Details{Kept: true, Specials: supervisor.Specials{Files: 2, Size: 1e9}, TitleStatus: supervisor.TitleStatus{
+		Kind: "series", ID: 4, Title: "Low Tide", State: supervisor.Ready, OnDisk: 31e9,
 		Seasons: []supervisor.Season{
 			// The first two share a file.
 			{Number: 1, Episodes: []supervisor.Episode{
-				{ID: 11, Number: 1, State: supervisor.Ready, File: 5, Size: 10e9, From: "abcdef"}, {ID: 12, Number: 2, State: supervisor.Ready, File: 5, Size: 10e9, From: "abcdef"},
+				{ID: 11, Number: 1, State: supervisor.Ready, File: 5, Size: 10e9, From: "abcdef"},
+				{ID: 12, Number: 2, State: supervisor.Ready, File: 5, Size: 10e9, From: "abcdef"},
 				{ID: 13, Number: 3, State: supervisor.Skipped},
 			}},
 			{Number: 2, Episodes: []supervisor.Episode{{ID: 21, Number: 1, State: supervisor.Ready, File: 6, Size: 20e9, Seen: true}}},
 			{Number: 3, Episodes: []supervisor.Episode{{ID: 31, Number: 1, State: supervisor.Unaired}}},
-		}}}
+		},
+	}}
 	_, body, _ := send(t, &fakeSource{details: d}, get("/title/series/4"))
-	wants(t, "the page", body, "three episodes and two specials, 31 GB", `name="season" value="1"><span>Season 01<small>two episodes, 10 GB`, `name="season" value="2"><span>Season 02<small>one episode, 20 GB`,
+	wants(t, "the page", body, "3 episodes and 2 specials, 31 GB", `name="season" value="1"><span>Season 01<small>2 episodes, 10 GB`, `name="season" value="2"><span>Season 02<small>1 episode, 20 GB`,
 		`data-id="11" data-season="1" data-file="5" data-bytes="10000000000" data-share="1"`, `data-id="13" data-season="1">`, `data-id="21" data-season="2" data-file="6" data-bytes="20000000000" data-seen`, "data-specials hidden")
 	if strings.Contains(body, `name="season" value="3"`) || strings.Contains(body, `data-id="31"`) || strings.Contains(body, "abcdef") {
 		t.Error("offers what isn't there, or gives away the download")

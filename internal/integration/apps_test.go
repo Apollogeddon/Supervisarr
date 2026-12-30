@@ -327,6 +327,7 @@ func (a *app) call(t *testing.T, method, path string, in, out any) int {
 }
 
 type titleInfo struct {
+	ID        int    `json:"id"`
 	TMDB      int    `json:"tmdbId"`
 	Path      string `json:"path"`
 	Monitored bool   `json:"monitored"`

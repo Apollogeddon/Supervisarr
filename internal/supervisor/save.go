@@ -210,11 +210,11 @@ func (s *Supervisor) endSavings(ctx context.Context) error {
 	return nil
 }
 
-// savingNow returns what is being saved of a title, if anything.
-func (s *Supervisor) savingNow(ctx context.Context, kind string, id int) (store.Saving, bool, error) {
+// savingNow reports whether a copy of a title is being saved.
+func (s *Supervisor) savingNow(ctx context.Context, kind string, id int) (bool, error) {
 	all, err := s.store.Savings(ctx)
 	r, ok := all[s.key(ctx, kind, id)]
-	return r, ok && r.Active(), err
+	return ok && r.Active(), err
 }
 
 // inSaving reports whether a torrent is being saved, or imported from there.

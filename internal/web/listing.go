@@ -118,6 +118,7 @@ type erase struct {
 	App         string
 	Whole       bool   // there are no files, so all that can go is the title
 	Film        string // the size of its file
+	Size        string // the same, or "" for a stream
 	All         string // what there is of a show
 	Specials    supervisor.Specials
 	Seasons     []erasable
@@ -142,7 +143,10 @@ func newErase(d supervisor.Details) *erase {
 		return sizeOf(n)
 	}
 	if d.Kind == "movie" {
-		if out.Film = sentence(size(d.OnDisk)); d.State == supervisor.Ready {
+		if d.State == supervisor.Ready {
+			if out.Film = sentence(size(d.OnDisk)); !streams {
+				out.Size = out.Film
+			}
 			return out
 		}
 	}
@@ -159,13 +163,13 @@ func newErase(d supervisor.Details) *erase {
 			}
 		}
 		if n > 0 {
-			out.Seasons = append(out.Seasons, erasable{s.Number, strings.TrimSuffix(several(n, "episode")+", "+size(of), ", ")})
+			out.Seasons = append(out.Seasons, erasable{s.Number, strings.TrimSuffix(plural(n, "episode")+", "+size(of), ", ")})
 		}
 		files, total = files+n, total+of
 	}
 	if files+d.Specials.Files > 0 {
-		if out.All = several(files, "episode"); d.Specials.Files > 0 {
-			out.All += " and " + several(d.Specials.Files, "special")
+		if out.All = plural(files, "episode"); d.Specials.Files > 0 {
+			out.All += " and " + plural(d.Specials.Files, "special")
 		}
 		out.Specials, out.All = d.Specials, strings.TrimSuffix(out.All+", "+size(total), ", ")
 		return out

@@ -179,7 +179,7 @@ func (s *Supervisor) mayUnfile(ctx context.Context, kind string, id int) error {
 	if err != nil {
 		return err
 	}
-	_, saving, err := s.savingNow(ctx, kind, id)
+	saving, err := s.savingNow(ctx, kind, id)
 	if err != nil {
 		return err
 	}

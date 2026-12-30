@@ -184,12 +184,13 @@ const bytesOf = (all) => [...new Map(withFile(all).map((li) => [li.dataset.file,
 // A download is only deleted once nothing uses any of it.
 const staysFor = (all) => {
   const rest = new Set(withFile(squares()).filter((li) => !all.includes(li)).map((li) => li.dataset.share));
-  return all.some((li) => li.dataset.share && rest.has(li.dataset.share)) ? " Some of that space is only free once the rest of the download goes too." : "";
+  return all.some((li) => li.dataset.share && rest.has(li.dataset.share)) ? " (some only free once the rest of the download goes)" : "";
 };
 
 // Names episodes, such as S01 E01 to E03 and all of season 2.
 function named(all, of) {
   const two = (n) => String(n).padStart(2, "0"), out = [];
+  let last;
   for (const season of new Set(all.map((li) => li.dataset.season))) {
     const there = of.filter((li) => li.dataset.season === season), at = all.filter((li) => li.dataset.season === season);
     if (there.length > 1 && at.length === there.length) {
@@ -200,7 +201,8 @@ function named(all, of) {
     for (let i = 0; i < at.length; i++) {
       const from = i;
       while (there.indexOf(at[i + 1]) === there.indexOf(at[i]) + 1) i++;
-      const S = out.at(-1)?.startsWith(`S${two(season)}`) ? "" : `S${two(season)} `;
+      const S = last === season ? "" : `S${two(season)} `;
+      last = season;
       if (i > from + 1) out.push(`${S}E${two(number(at[from]))} to E${two(number(at[i]))}`);
       else for (let k = from; k <= i; k++) out.push(`${k > from ? "" : S}E${two(number(at[k]))}`);
     }
@@ -235,7 +237,7 @@ function tally() {
   form.querySelector("[name=all]").value = every ? "yes" : "";
   remove.disabled = files.length === 0;
   remove.dataset.asks = `Remove ${count(files.length, "episode")} of ${title}?`;
-  remove.dataset.tells = `Deletes ${named(files, here)}${much && `, ${much}`}. ${every && leaves ? `It leaves ${leaves} too.` : "They won't be fetched again."}${streams ? "" : staysFor(files)} This can't be undone.`;
+  remove.dataset.tells = `Deletes ${named(files, here)}${much && `, ${much}${staysFor(files)}`}. ${every && leaves ? `It leaves ${leaves} too.` : "They won't be fetched again."} This can't be undone.`;
 }
 
 function selecting(on) {
@@ -286,11 +288,11 @@ function erases(form, ticked) {
   form.querySelector(".btn-danger").disabled = !some;
   says.classList.toggle("sure", some);
   if (!some) return void (says.textContent = "Pick what to delete.");
-  const film = "film" in all.dataset, more = all.checked && specials > 0;
-  const much = main.querySelector(".selected[data-streams]") ? "" : size(bytesOf(gone) + (more ? Number(form.dataset.bytes) : 0));
-  const what = film ? "the file" : `${count(gone.length, "episode")}${more ? ` and ${count(specials, "special")}` : ""}`;
-  const after = all.checked && form.dataset.leaves ? ` ${film ? "The film" : "The show"} leaves ${form.dataset.leaves} too.` : "";
-  says.textContent = `Deletes ${what}${much && `, ${much}`}.${after}${film ? "" : staysFor(gone)} This can't be undone.`;
+  const film = form.dataset.film, isFilm = film !== undefined, more = all.checked && specials > 0;
+  const much = main.querySelector(".selected[data-streams]") ? "" : film || size(bytesOf(gone) + (more ? Number(form.dataset.bytes) : 0));
+  const what = isFilm ? "the file" : `${count(gone.length, "episode")}${more ? ` and ${count(specials, "special")}` : ""}`;
+  const after = all.checked && form.dataset.leaves ? ` ${isFilm ? "The film" : "The show"} leaves ${form.dataset.leaves} too.` : "";
+  says.textContent = `Deletes ${what}${much && `, ${much}${staysFor(gone)}`}.${after} This can't be undone.`;
 }
 main.addEventListener("change", (event) => {
   const form = event.target.closest("form.erase");
