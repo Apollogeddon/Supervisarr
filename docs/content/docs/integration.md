@@ -34,7 +34,7 @@ Good to know:
 
 - Answers about your titles can be a minute old.
 - A dry run refuses requests, and so does a title that `watchlist.only` leaves out.
-- Deleting a request answers the same when the title was off the watchlist already. The next check then lets go of it, or stops following it if it's in your permanent library. To delete the files as well, first use **Remove** on [the web page](../web-interface/).
+- Deleting a request answers the same when the title was off the watchlist already. The next check then stops getting anything new for it. Without files, it leaves Radarr or Sonarr. To delete the files as well, first use **Remove** on [the web page](../web-interface/).
 - A request is always for a whole show, whichever seasons were asked for.
 - A show can only be asked for after a search has found it, as Sonarr can't look one up by its TMDB ID.
 - Shows have no poster in the API, as Seerr's posters come from TMDB and Sonarr's don't.

@@ -31,7 +31,10 @@ func newBookmark(t supervisor.TitleStatus, kept bool, follow config.Follow, filt
 		tells := only
 		switch {
 		case !kept:
-			tells = "It stays as it is, and isn't dropped at the next check."
+			tells = "It stays as it is."
+			if !film {
+				tells = "Gets its new episodes again."
+			}
 		case follow == config.FollowPreview && here:
 			tells += " Following is still a preview."
 		case follow == config.FollowOn && here && film:
@@ -45,8 +48,10 @@ func newBookmark(t supervisor.TitleStatus, kept bool, follow config.Follow, filt
 	switch {
 	case !here:
 		tells = "It isn't looked for any more, and leaves " + appOf(t.Kind) + "."
-	case !kept: // its page goes with it
-		tells = "It leaves supervisarr, and its files stay. To delete those too, use Remove first."
+	case !kept && !film:
+		tells = "New episodes stop. Your files stay, and Remove deletes them."
+	case !kept:
+		tells = "Your file stays, and Remove deletes it."
 	case follow == config.FollowOn && film:
 		tells = "Better copies stop. Your files stay."
 	case follow == config.FollowOn:

@@ -167,7 +167,7 @@ func TestAPartialLibraryAddsNothing(t *testing.T) {
 // supervisarr removes a title itself when it leaves the watchlist, and that isn't a deletion.
 func TestAddsATitleAgainThatLeftTheWatchlist(t *testing.T) {
 	t.Parallel()
-	r := &fakeArr{titles: []obj{movie(1, obj{"hasFile": true}), movie(2, obj{"hasFile": true})}, adds: true}
+	r := &fakeArr{titles: []obj{movie(1, nil), movie(2, obj{"hasFile": true})}, adds: true}
 	h := newHarness(t, r, nil, []string{"m1", "m2"}, nil)
 	h.pass(t)
 	if err := h.plex.RemoveFromWatchlist(t.Context(), "m1"); err != nil {

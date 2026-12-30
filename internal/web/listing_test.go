@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/lang"
@@ -27,7 +28,8 @@ func TestTheBookmark(t *testing.T) {
 		"followed film":  {film, true, config.FollowOn, "Better copies stop. Your files stay.", "Gets better copies as they come. Your copy stays."},
 		"preview":        {show, true, config.FollowPreview, "Only your Plex watchlist changes. Your files stay.", "Only your Plex watchlist changes. Following is still a preview."},
 		"not followed":   {show, true, config.FollowOff, "Only your Plex watchlist changes. Your files stay.", "Only your Plex watchlist changes."},
-		"stream":         {show, false, config.FollowOn, "It leaves supervisarr, and its files stay. To delete those too, use Remove first.", "It stays as it is, and isn't dropped at the next check."},
+		"stream":         {show, false, config.FollowOn, "New episodes stop. Your files stay, and Remove deletes them.", "Gets its new episodes again."},
+		"streamed film":  {film, false, config.FollowOn, "Your file stays, and Remove deletes it.", "It stays as it is."},
 		"without a file": {bare, true, config.FollowOn, "It isn't looked for any more, and leaves Radarr.", "Only your Plex watchlist changes."},
 	} {
 		b := newBookmark(c.title, c.kept, c.follow, "")
@@ -110,4 +112,16 @@ func TestAWarningTakesThePlaceOfWatched(t *testing.T) {
 	f.status.Titles[0].Lacks = nil
 	_, body, _ = send(t, f, get("/titles?in=streaming"))
 	wants(t, "without a warning", body, `<span class="corner stage ok" title="Watched"`)
+}
+
+// One that was let go isn't to be watched next, and nothing of it can be looked for.
+func TestATitleThatWasLetGo(t *testing.T) {
+	show := supervisor.TitleStatus{Kind: "series", ID: 4, Title: "Low Tide", State: supervisor.Ready, Listing: supervisor.OffList, LetGo: true}
+	if got := placeOf(show, time.Time{}, time.Now()); got.Shelf != onRest {
+		t.Errorf("it's on %q", got.Shelf)
+	}
+	show.LetGo = false
+	if got := placeOf(show, time.Time{}, time.Now()); got.Shelf == onRest {
+		t.Error("so is one that wasn't")
+	}
 }

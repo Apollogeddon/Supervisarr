@@ -298,7 +298,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 			p.Missing = "Get all"
 		}
 	}
-	canStart := d.CanStart && !d.NotLive
+	canStart := d.CanStart && !d.NotLive && !d.LetGo
 	shares := sharing(d)
 	total := 0
 	for _, s := range d.Seasons {
@@ -404,7 +404,7 @@ func (p titlePage) arrange() (first, others []string, urgent bool) {
 		{"fix", p.Fix != "", false, true},
 		{"stop-swap", p.Swap != nil && p.Swap.Button != "", false, false},
 		{"search", !p.IsKept && p.CanSearch(), false, true},
-		{"again", !p.IsKept && p.Again != "", !deleted, deleted},
+		{"again", !p.IsKept && !p.LetGo && p.Again != "", !deleted, deleted},
 		{"missing", p.Missing != "", false, p.Kind == "movie"},
 		{"pick", p.CanPick, p.State != supervisor.Looking, false},
 		{"keep", p.KeepsIn != "" && !p.IsKept && !p.Keeping, false, false},

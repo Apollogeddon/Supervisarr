@@ -196,7 +196,7 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 
 func (s *Supervisor) fetchShows(ctx context.Context, lib *library, dry bool, deadline time.Time) (err error) {
 	shows := slices.DeleteFunc(slices.Clone(lib.series), func(sh arr.Series) bool {
-		return !managed(sh.Tags, lib.forTV.Tag) || s.dry(s.forTitle(ctx, kindShow, sh.Details)) != dry
+		return !managed(sh.Tags, lib.forTV.Tag) || lib.letGo[titleKey{kindShow, sh.ID}] || s.dry(s.forTitle(ctx, kindShow, sh.Details)) != dry
 	})
 	if len(shows) == 0 {
 		return nil

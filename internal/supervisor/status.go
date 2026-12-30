@@ -104,6 +104,7 @@ type TitleStatus struct {
 	About     arr.Details
 	OnDisk    int64 // what its files take, as its app sees them
 	Listing   Listing
+	LetGo     bool     // it left the watchlist, and nothing more is fetched for it
 	Lacks     []Speaks // the languages by season, as far as they were read
 }
 
@@ -475,6 +476,9 @@ func (s *Supervisor) movieStatuses(ctx context.Context, why reasons, movies []ar
 		ctx := s.forTitle(ctx, kindFilm, m.Details)
 		t := TitleStatus{Kind: kindFilm, ID: m.ID, Title: m.Title, State: Looking, Added: m.Added, Since: m.Added, Runtime: m.Runtime, KeepsIn: s.keepsIn(kindFilm, m.Details), About: m.Details, OnDisk: m.Size}
 		t.Library = s.libraryOf(kindFilm, m.Details, m.Path, s.cfg.Libraries.Temporary)
+		if t.LetGo, err = s.isLetGo(ctx, kindFilm, m.ID); err != nil {
+			return out, err
+		}
 		if t.Seen, err = s.filmSeen(ctx, m); err != nil {
 			return out, err
 		}
@@ -587,6 +591,12 @@ func (s *Supervisor) showStatus(ctx context.Context, sh arr.Series, queued arr.Q
 		return t, err
 	}
 	p := s.plan(episodes, had, asked, seen, from)
+	if t.LetGo, err = s.isLetGo(ctx, kindShow, sh.ID); err != nil {
+		return t, err
+	}
+	if t.LetGo {
+		p.missing = nil
+	}
 	t.CanStart, t.From = s.ahead() > 0, from
 	if from.Seen {
 		t.Watched = &from

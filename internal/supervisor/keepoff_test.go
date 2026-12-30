@@ -772,14 +772,14 @@ func TestStaysThoughTheWatchlistIsOld(t *testing.T) {
 	}
 	other := []title{{plex.Item{Title: "Other", Type: plex.Show}, 50}}
 	d.remove(t.Context(), other, lib)
-	if len(d.titles) != 1 {
-		t.Fatal("it was removed")
+	if letGo, err := d.isLetGo(t.Context(), kindShow, 1); err != nil || letGo {
+		t.Fatalf("it was let go: %t, %v", letGo, err)
 	}
 	// Once it has been seen there, leaving it means what it always does.
 	d.remove(t.Context(), append(other, title{plex.Item{Title: "Signal Hill", Type: plex.Show}, 2}), lib)
 	d.remove(t.Context(), other, lib)
-	if len(d.titles) != 0 {
-		t.Error("it was not removed")
+	if letGo, err := d.isLetGo(t.Context(), kindShow, 1); err != nil || !letGo || len(d.titles) != 1 {
+		t.Errorf("let go %t, %v; has %v", letGo, err, d.titles)
 	}
 }
 

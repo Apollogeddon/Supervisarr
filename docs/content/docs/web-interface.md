@@ -66,7 +66,7 @@ Those are for titles from your watchlist. Every button says what it will do and 
 
 **Watchlist** on a title's page is filled when the title is on your Plex watchlist, as is the bookmark on its poster. Press it to add the title or take it off. It never deletes anything, and says first what changes:
 
-- **A stream** you take off leaves supervisarr, and its files stay.
+- **A stream** you take off gets no new episodes. Its files and its page stay, so you can still watch it or remove it. Put it back and it goes on from there.
 - **A title you keep** gets missing episodes, new ones or better copies only while it's on the list, if [`watchlist.follow`](../configuration/) is on.
 - **A title without files** isn't looked for any more, and leaves Radarr or Sonarr.
 
@@ -77,7 +77,7 @@ Those are for titles from your watchlist. Every button says what it will do and 
 - **The files** are deleted by Radarr or Sonarr. If it has a recycling bin, they go there first. A file with several episodes goes as a whole.
 - **The downloads** go too, if they were grabbed for the title and nothing else uses them. After removing part of a pack, some of the space may only be free once the rest goes. The pack of a streamed show stays while the show is on your watchlist, as later episodes may come from it.
 
-To clear a title completely, turn [**Watchlist**](#watchlist) off and remove all of its files. It then leaves Radarr or Sonarr too. Remove the files of a stream first, as a stream that isn't on your watchlist leaves supervisarr at the next check, and its files stay. When another title's folder is inside, only the files go.
+To clear a title completely, turn [**Watchlist**](#watchlist) off and remove all of its files. It then leaves Radarr or Sonarr too. The order doesn't matter. When another title's folder is inside, only the files go.
 
 If Radarr or Sonarr is busy or doesn't answer, the page says **Being removed** and the next check finishes it. The title isn't suggested again, but you can add it again from a search or your watchlist whenever you like.
 
