@@ -733,15 +733,16 @@ func (m *mover) end(ctx context.Context, p *store.Part, o copies) error {
 			why = u.Why
 		}
 	}
+	did, stopped, failed := acts(m.swap)
 	switch {
 	case lost > 0:
 		_ = m.act(ctx, "lose", m.swap.Kind, what, "there is no copy of it any more, so it's looked for again: "+p.Release.Title, nil)
 	case moved > 0:
-		_ = m.act(ctx, "replace", m.swap.Kind, what, "you have "+p.Release.Title+" now"+of, nil)
+		_ = m.act(ctx, did, m.swap.Kind, what, "you have "+p.Release.Title+" now"+of, nil)
 	case m.swap.Stopped:
-		_ = m.act(ctx, "stop swap", m.swap.Kind, what, "you stopped the swap to "+p.Release.Title, nil)
+		_ = m.act(ctx, stopped, m.swap.Kind, what, "you stopped getting "+p.Release.Title, nil)
 	default:
-		_ = m.act(ctx, "not swap", m.swap.Kind, what, strings.TrimSuffix(why+": ", ": ")+": "+p.Release.Title, nil)
+		_ = m.act(ctx, failed, m.swap.Kind, what, strings.TrimSuffix(why+": ", ": ")+": "+p.Release.Title, nil)
 	}
 	return nil
 }

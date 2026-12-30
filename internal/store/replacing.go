@@ -46,6 +46,8 @@ type Replacing struct {
 	Around  int // the episode that it started from
 	// Fix is the download that couldn't be imported, for a title that its app looks after, and "" otherwise.
 	Fix string
+	// Fresh is for a title that had no copy yet, and gets the one that the user picked.
+	Fresh bool
 	// Theirs is for a title that its app looks after.
 	Theirs bool
 	// Left is for a title whose old files stay where they were, out of its app's sight, so nothing goes for this.

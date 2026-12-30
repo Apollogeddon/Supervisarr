@@ -114,8 +114,7 @@ main.addEventListener("click", (event) => {
     if (dialog.id === "episode") about(dialog, opener.dataset);
     if (season) dialog.querySelector("[name=season]").value = season;
     if (adds) dialog.querySelector(".adds").textContent = adds;
-    const swap = dialog.querySelector("[data-opens=swap]");
-    if (swap) [swap.hidden, swap.dataset.episode] = [!("swaps" in opener.dataset), episode];
+    for (const one of dialog.querySelectorAll("[data-for]")) [one.hidden, one.dataset.episode] = [!(one.dataset.for in opener.dataset), episode];
     if (dialog.id === "swap") {
       opener.closest("dialog")?.close();
       first ??= dialog.querySelector(".offer").cloneNode(true);
@@ -219,7 +218,7 @@ async function offer(dialog, query) {
 main.addEventListener("click", (event) => {
   const link = event.target.closest("#swap .link");
   if (!link) return;
-  if (!("scopes" in link.dataset)) { // another pack for one season
+  if (!("scopes" in link.dataset)) { // another copy for one part
     const pick = link.nextElementSibling;
     [link.hidden, pick.hidden] = [true, false];
     link.closest("li").querySelector("small").hidden = true; // the list says it

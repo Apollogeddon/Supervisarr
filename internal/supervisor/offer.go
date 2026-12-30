@@ -61,6 +61,9 @@ func (p picker) pieces() []piece {
 		return []piece{{theirs: p.theirs}}
 	}
 	var out []piece
+	if p.fresh {
+		return p.freshPieces()
+	}
 	files, seasons := map[int]bool{}, map[int]bool{}
 	for _, h := range p.have {
 		if p.first[h.ID] {
@@ -186,6 +189,7 @@ type Offered struct {
 	Choices    []Choice      // best first
 	TurnedDown []Choice
 	Beats      bool            // whether the first choice is better than what the user has
+	Fresh      bool            // there is nothing yet, and it's for what the title waits for
 	Ours       map[string]bool // the torrents that supervisarr brought, which it can remove
 }
 
@@ -303,7 +307,7 @@ type Picked struct {
 	Scope   Scope
 	Episode int            // that the dialog was opened from, or 0
 	Choice  string         // its ID
-	Seasons map[int]string // the pack to have for a season instead of the best, by its ID
+	Seasons map[int]string // the copy to have for a part instead of the best, by the part's key
 	Never   bool
 }
 
@@ -342,7 +346,7 @@ func (s *Supervisor) chosen(ctx context.Context, p *picker, pick Picked) (Choice
 	}
 	c := good[i]
 	for n, id := range pick.Seasons {
-		if !c.Each() || id == "" {
+		if len(c.Others) == 0 || id == "" {
 			continue
 		}
 		j := slices.IndexFunc(c.Others[n], func(o Copy) bool { return o.ID == id })
@@ -350,7 +354,7 @@ func (s *Supervisor) chosen(ctx context.Context, p *picker, pick Picked) (Choice
 			return Choice{}, ErrOldChoice
 		}
 		for k := range c.Parts {
-			if c.Parts[k].Replaces[0].Season == n {
+			if c.Key(c.Parts[k]) == n {
 				c.Parts[k] = c.Others[n][j]
 			}
 		}
@@ -360,14 +364,15 @@ func (s *Supervisor) chosen(ctx context.Context, p *picker, pick Picked) (Choice
 
 // startSwap notes a swap, for the next step to begin with.
 func (s *Supervisor) startSwap(ctx context.Context, p picker, c Choice, never bool) error {
-	r := store.Replacing{Kind: p.kind, ID: p.id, Title: p.Title, Known: appID(p.kind, p.Details), Never: never, Parts: p.parts(c), Theirs: p.theirs}
+	r := store.Replacing{Kind: p.kind, ID: p.id, Title: p.Title, Known: appID(p.kind, p.Details), Never: never, Parts: p.parts(c), Theirs: p.theirs, Fresh: p.fresh}
 	if p.theirs {
 		if ok, err := s.fits(ctx, p.kind, p.folder, c.Size()); err != nil || !ok {
 			return cmp.Or(err, ErrNoRoom)
 		}
 	}
 	if s.dry(ctx) {
-		return s.act(ctx, "replace", p.kind, p.Title, "you chose "+c.Parts[0].Title, nil)
+		moved, _, _ := acts(r)
+		return s.act(ctx, moved, p.kind, p.Title, "you chose "+c.Parts[0].Title, nil)
 	}
 	return s.begin(ctx, r)
 }
@@ -487,6 +492,7 @@ func (s *Supervisor) huntAll(ctx context.Context, p picker) (all []found, err er
 
 // SwapState is how a swap is going.
 type SwapState struct {
+	Fresh    bool // there was no copy before
 	Looking  bool // nothing was found to swap to yet
 	Next     time.Time
 	Over     bool        // nothing more happens, and something went wrong
@@ -514,7 +520,7 @@ func (s *Supervisor) swapState(ctx context.Context, kind string, id int) (*SwapS
 	if err != nil || !ok || r.Left || r.Settled() && !r.Troubled() {
 		return nil, err
 	}
-	out := &SwapState{Looking: r.Looking, Over: r.Settled(), Stopping: r.Stopped}
+	out := &SwapState{Fresh: r.Fresh, Looking: r.Looking, Over: r.Settled(), Stopping: r.Stopped}
 	if r.Looking {
 		out.Next, err = s.next(ctx, s.key(ctx, "swap/"+kind, id), nil)
 		return out, err

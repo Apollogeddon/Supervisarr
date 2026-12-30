@@ -263,6 +263,16 @@ func (f *fakeSource) Swap(_ context.Context, kind string, id int, pick superviso
 	return f.refuse
 }
 
+func (f *fakeSource) OfferPick(_ context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error) {
+	f.calls = append(f.calls, fmt.Sprintf("offer pick %s %d %q %d", kind, id, scope, episode))
+	return f.offered, f.err
+}
+
+func (f *fakeSource) Pick(_ context.Context, kind string, id int, pick supervisor.Picked) error {
+	f.calls = append(f.calls, fmt.Sprintf("pick %s %d %+v", kind, id, pick))
+	return f.refuse
+}
+
 func (f *fakeSource) KeepLooking(_ context.Context, kind string, id int, pick supervisor.Picked) error {
 	f.calls = append(f.calls, fmt.Sprintf("look %s %d %+v", kind, id, pick))
 	return f.refuse

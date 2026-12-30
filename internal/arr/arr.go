@@ -355,6 +355,12 @@ func (r Release) UnknownMovie() bool {
 	return len(r.Rejections) == 1 && (strings.HasPrefix(r.Rejections[0], "Unknown Movie") || strings.HasPrefix(r.Rejections[0], "Unable to parse release"))
 }
 
+// UnknownTitle reports whether the app can't tell what the release is of. One whose quality isn't known has a reason
+// that starts alike.
+func (r Release) UnknownTitle() bool {
+	return len(r.Rejections) > 0 && strings.HasPrefix(r.Rejections[0], "Unknown ") && !strings.Contains(r.Rejections[0], "not wanted")
+}
+
 // Unidentified reports whether all that Sonarr has against the release is that it can't tell which show or
 // episodes it has. It hasn't looked at anything else then.
 func (r Release) Unidentified() bool {
