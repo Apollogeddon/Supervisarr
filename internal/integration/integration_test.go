@@ -448,7 +448,7 @@ func TestRealApps(t *testing.T) {
 	})
 	t.Run("adds titles", func(t *testing.T) {
 		// The apps look a title up online before they add it.
-		for path, a := range map[string]*app{"movie/lookup/tmdb?tmdbId=550": r.radarr, "series/lookup?term=" + url.QueryEscape("tvdb:121361"): r.sonarr} {
+		for path, a := range map[string]*app{"movie/lookup/tmdb?tmdbId=550": r.radarr, "series/lookup?term=" + url.QueryEscape("tvdb:79126"): r.sonarr} {
 			if code := a.call(t, http.MethodGet, path, nil, nil); code != http.StatusOK {
 				t.Skipf("the metadata service can't be reached (status %d)", code)
 			}
@@ -457,8 +457,8 @@ func TestRealApps(t *testing.T) {
 		r.eager = true
 		s, _ := r.supervisor(t, true, config.Stream)
 		for term, want := range map[string]func(supervisor.Found) bool{
-			"Fight Club":      func(f supervisor.Found) bool { return f.TMDB == 550 && f.TMDBImage("poster") != "" },
-			"Game of Thrones": func(f supervisor.Found) bool { return f.TVDB == 121361 && f.TMDB != 0 },
+			"Fight Club": func(f supervisor.Found) bool { return f.TMDB == 550 && f.TMDBImage("poster") != "" },
+			"The Wire":   func(f supervisor.Found) bool { return f.TVDB == 79126 && f.TMDB != 0 },
 		} {
 			if found, err := s.Find(t.Context(), term); err != nil || !slices.ContainsFunc(found, want) {
 				t.Errorf("searching for %s: %d titles, error %v", term, len(found), err)
@@ -483,7 +483,7 @@ func TestRealApps(t *testing.T) {
 			}
 		}
 		// In download mode, as stream mode would go on to search for every episode.
-		r.pass(t, false, config.Download, "m604", "m550", "s121361")
+		r.pass(t, false, config.Download, "m604", "m550", "s79126")
 		movies, shows := r.radarr.titles(t, "movie"), r.sonarr.titles(t, "series")
 		added, stayed := 0, 0
 		for _, x := range append(movies, shows...) {
@@ -512,7 +512,7 @@ func TestRealApps(t *testing.T) {
 		addKept(t)
 		// One picked from a search and kept is added without ever being on the watchlist.
 		r.libraries.Permanent = permanent
-		s, _ = r.supervisor(t, false, config.Download, "m604", "m550", "s121361")
+		s, _ = r.supervisor(t, false, config.Download, "m604", "m550", "s79126")
 		if err := s.Pass(t.Context()); err != nil {
 			t.Fatal(err)
 		}
