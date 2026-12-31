@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.1](https://github.com/Apollogeddon/supervisarr/compare/v0.40.0...v0.40.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* stop repeating searches that take too long ([#134](https://github.com/Apollogeddon/supervisarr/issues/134)) ([c70f7ec](https://github.com/Apollogeddon/supervisarr/commit/c70f7ec47176d697af497003ffeb7ede9d956c68))
+
 ## [0.40.0](https://github.com/Apollogeddon/supervisarr/compare/v0.39.4...v0.40.0) (2026-12-31)
 
 
