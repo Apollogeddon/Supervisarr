@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.4](https://github.com/Apollogeddon/supervisarr/compare/v0.39.3...v0.39.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* read releases of a show whose name ends in marks ([#130](https://github.com/Apollogeddon/supervisarr/issues/130)) ([f6bee71](https://github.com/Apollogeddon/supervisarr/commit/f6bee71d3e4551f9fac15660ba532142d9c42d42))
+
 ## [0.39.3](https://github.com/Apollogeddon/supervisarr/compare/v0.39.2...v0.39.3) (2026-12-31)
 
 
