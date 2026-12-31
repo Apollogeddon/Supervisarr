@@ -188,12 +188,12 @@ func streamsKept(t *testing.T, streams string) {
 			t.Errorf("%s is down as %s by %q", f.Path, f.Quality.Quality.Name, f.Group)
 		}
 	}
-	label := films[0].Label("/x/Test Movie (2020) (1080p BluRay x265 Ghost) [QxR].mkv")
-	label.Group, label.Edition = "QxR", "Extended"
+	label := films[0].Label("/x/Test Movie (2020) (1080p BluRay x265 Ghost) [GRP].mkv")
+	label.Group, label.Edition = "GRP", "Extended"
 	if err := at.radarr.Relabel(t.Context(), map[int]arr.Label{films[0].ID: label}); err != nil {
 		t.Error(err)
 	}
-	if films, err = at.radarr.Files(t.Context(), 1); err != nil || label.Lost(films[0]) || films[0].Name != "Test.Movie.(2020).(1080p.BluRay.x265.Ghost).[QxR]" {
+	if films, err = at.radarr.Files(t.Context(), 1); err != nil || label.Lost(films[0]) || films[0].Name != "Test.Movie.(2020).(1080p.BluRay.x265.Ghost).[GRP]" {
 		t.Errorf("the film is now %+v: %v", films, err)
 	}
 	for _, folder := range []string{filepath.Join(keptFilms, "Test Movie"), filepath.Join(keptShows, "Long Show")} {
