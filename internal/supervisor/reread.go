@@ -3,6 +3,7 @@ package supervisor
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -22,7 +23,48 @@ var (
 	// qualifiers tell shows of the same name apart: a year or a country.
 	qualifiers = regexp.MustCompile(`\s*\([^)]*\)\s*$`)
 	wordBreaks = regexp.MustCompile(`[^\pL\pN]+`)
+	// itsSeason ends a name that is of one season, as in "Show Second Season", "Show S2" and "Show 3rd Season".
+	itsSeason = regexp.MustCompile(`(?i)[\s:-]+(?:(?:the\s+)?(?:final|second|third|fourth|fifth|sixth|\d+(?:st|nd|rd|th))\s+season|season\s*\d+|s\d+)$`)
 )
+
+// rightSeason turns down the releases that Sonarr takes for another season than they are. Some seasons have a name of
+// their own, and uploaders count from there: the "S02" of such a name isn't the show's second season.
+func (s *Supervisor) rightSeason(ctx context.Context, releases []arr.Release, err error) ([]arr.Release, error) {
+	of := slices.IndexFunc(releases, func(r arr.Release) bool { return r.Series != 0 && r.Season > 0 })
+	if err != nil || of < 0 {
+		return releases, err
+	}
+	show, err := s.sonarr.One(ctx, releases[of].Series)
+	if err != nil {
+		return nil, err
+	}
+	seasons := seasonNames(show)
+	for i, r := range releases {
+		if n := seasons[plain(r.Show)]; n != 0 && r.Series == show.ID && r.Season > 0 && r.Season != n {
+			releases[i].Approved = false
+			releases[i].Rejections = append(slices.Clone(r.Rejections), fmt.Sprintf("Named after season %d, but Sonarr takes it for season %d", n, r.Season))
+		}
+	}
+	return releases, nil
+}
+
+// seasonNames returns the later season that each name is of, for those that don't say which themselves.
+func seasonNames(show arr.Series) map[string]int {
+	out, whole := map[string]int{}, namesOf(show)
+	for _, n := range show.Names {
+		name := plain(n.Name)
+		// Sonarr can count seasons that the show doesn't have, and those say nothing here.
+		has := slices.ContainsFunc(show.Seasons, func(s arr.SeasonInfo) bool { return s.Number == n.Season })
+		if n.Season < 2 || !has || itsSeason.MatchString(n.Name) || slices.Contains(whole, name) {
+			continue
+		}
+		if at, twice := out[name]; twice && at != n.Season {
+			n.Season = 0 // of both
+		}
+		out[name] = n.Season
+	}
+	return out
+}
 
 // readAgain has Sonarr judge the releases that it couldn't identify by the part of their name that counts. Those that
 // it still can't stay as they are.
@@ -117,8 +159,9 @@ func (s *Supervisor) identify(ctx context.Context, show arr.Series, name string)
 	return p, nil
 }
 
-// namesOf returns what a show goes by: its title, and what its folder has if that is another name, as the title may
-// have been that once. A folder that only lacks the year or country of the title could be any show of that name.
+// namesOf returns what a show goes by: its title, what the names of its seasons start with, and what its folder has if
+// that is another name, as the title may have been that once. A folder that only lacks the year or country of the title
+// could be any show of that name.
 func namesOf(show arr.Series) []string {
 	short := func(n string) string { return plain(qualifiers.ReplaceAllString(n, "")) }
 	folder := folderIDs.ReplaceAllString(path.Base(strings.ReplaceAll(show.Path, `\`, "/")), "")
@@ -127,6 +170,11 @@ func namesOf(show arr.Series) []string {
 		names = append(names, short(folder))
 	} else if plain(folder) == short(show.Title) {
 		names = names[:1]
+	}
+	for _, n := range show.Names {
+		if name := itsSeason.ReplaceAllString(n.Name, ""); name != n.Name {
+			names = append(names, plain(name))
+		}
 	}
 	return slices.DeleteFunc(names, func(n string) bool { return n == "" })
 }

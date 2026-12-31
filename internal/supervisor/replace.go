@@ -560,11 +560,13 @@ func (s *Supervisor) searchMovie(ctx context.Context, id, profile int) ([]arr.Re
 
 func (s *Supervisor) searchSeason(ctx context.Context, id, season, profile int) ([]arr.Release, error) {
 	found, err := s.sonarr.SearchSeason(ctx, id, season)
+	found, err = s.rightSeason(ctx, found, err)
 	return weighed(ctx, &s.sonarr.Client, profile, found, err)
 }
 
 func (s *Supervisor) searchEpisode(ctx context.Context, id, profile int) ([]arr.Release, error) {
 	found, err := s.sonarr.SearchEpisode(ctx, id)
+	found, err = s.rightSeason(ctx, found, err)
 	return weighed(ctx, &s.sonarr.Client, profile, found, err)
 }
 
