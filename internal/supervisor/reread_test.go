@@ -51,6 +51,32 @@ func TestReadsNamesThatSonarrCant(t *testing.T) {
 			map[string]obj{"[Grp] Signaal Hil S01 [1080p]": unknown("Signaal Hil"), "[Grp] Signal Hill S01 [1080p]": is(1, 3, 0, 101, 102)},
 			true, "", 0, nil,
 		},
+		"by a name that ends in marks": {
+			"Signaal.Hil!!.S01.1080p-Grp", "", "Unknown Series",
+			map[string]obj{"Signaal.Hil!!.S01.1080p-Grp": unknown("Signaal Hil!!"), "Signal Hill.S01.1080p-Grp": is(1, 3, 0, 101, 102)},
+			true, "", 0, nil,
+		},
+		"by a name that ends in marks, before a bracket": {
+			"[Grp] Signaal Hil!! (Season 1) [1080p]", "", "Unknown Series",
+			map[string]obj{"[Grp] Signaal Hil!! (Season 1) [1080p]": unknown("Signaal Hil!!"), "[Grp] Signal Hill (Season 1) [1080p]": is(1, 3, 0, 101, 102)},
+			true, "", 0, nil,
+		},
+		"without the other name, which confuses Sonarr": {
+			"[Grp] Signal Hill S01 | Signaal Hil 1st Season (1080p)", "", "Unknown Series",
+			map[string]obj{
+				"[Grp] Signal Hill S01": is(1, 3, 0, 101, 102), "[Grp] Signal Hill S01 (1080p)": is(1, 3, 0, 101, 102),
+				"[Grp] Signal Hill S01 | Signaal Hil 1st Season (1080p)": unknown("Signal Hill S01"),
+			},
+			true, "", 0, nil,
+		},
+		"not without other words": {
+			"[Grp] Signal Hill S01 | Signaal Hil Doblado (1080p)", "", "Unknown Series",
+			map[string]obj{
+				"[Grp] Signal Hill S01": is(1, 3, 0, 101, 102), "[Grp] Signal Hill S01 (1080p)": is(1, 3, 0, 101, 102),
+				"[Grp] Signal Hill S01 | Signaal Hil Doblado (1080p)": unknown("Signal Hill S01"),
+			},
+			false, whyNoStream, 0, nil,
+		},
 		"another show": {
 			"[Grp] Signal Hill Two S01", "", "Unknown Series", map[string]obj{"[Grp] Signal Hill Two S01": unknown("Signal Hill Two"), "[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)}, false, whyNoStream, 0, nil,
 		},

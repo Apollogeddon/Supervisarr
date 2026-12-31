@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 )
@@ -22,7 +23,6 @@ var (
 	folderIDs = regexp.MustCompile(`\s*[[{][^]}]*[]}]`) // as in "Show (2020) {tvdb-1}"
 	// qualifiers tell shows of the same name apart: a year or a country.
 	qualifiers = regexp.MustCompile(`\s*\([^)]*\)\s*$`)
-	wordBreaks = regexp.MustCompile(`[^\pL\pN]+`)
 	// itsSeason ends a name that is of one season, as in "Show Second Season", "Show S2" and "Show 3rd Season".
 	itsSeason = regexp.MustCompile(`(?i)[\s:-]+(?:(?:the\s+)?(?:final|second|third|fourth|fifth|sixth|\d+(?:st|nd|rd|th))\s+season|season\s*\d+|s\d+)$`)
 )
@@ -135,11 +135,7 @@ func (s *Supervisor) identify(ctx context.Context, show arr.Series, name string)
 		if p.Show == "" || !slices.ContainsFunc(called, func(n string) bool { return slices.Contains(namesOf(show), plain(n)) }) {
 			return p, nil
 		}
-		words := wordBreaks.Split(p.Show, -1)
-		for i := range words {
-			words[i] = regexp.QuoteMeta(words[i])
-		}
-		at := regexp.MustCompile(`(?i)` + strings.Join(words, `[^\pL\pN]+`)).FindStringIndex(first)
+		at := nameAt(p.Show, first)
 		if at == nil {
 			return p, nil
 		}
@@ -152,11 +148,31 @@ func (s *Supervisor) identify(ctx context.Context, show arr.Series, name string)
 		return p, nil
 	}
 	whole, err := s.sonarr.Parse(ctx, first+nameParts+rest)
+	if err == nil && whole.Series != show.ID {
+		// Without the other name, if that's all that is left out.
+		if at := strings.IndexAny(rest, "[("); at > 0 && slices.Contains(namesOf(show), plain(itsSeason.ReplaceAllString(strings.TrimSpace(rest[:at]), ""))) {
+			whole, err = s.sonarr.Parse(ctx, first+" "+rest[at:])
+		}
+	}
 	if err != nil || whole.Series != show.ID {
 		return arr.Parsed{}, err // nobody knows what it's worth then
 	}
 	p.Languages, p.Score, p.Formats = whole.Languages, whole.Score, whole.Formats
 	return p, nil
+}
+
+// nameAt returns where a show's name is in a release's, which may have other marks between the words. What follows the
+// name stays out of it, as Sonarr can't read "Show!!S01".
+func nameAt(show, release string) []int {
+	words := strings.FieldsFunc(show, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	if len(words) == 0 {
+		return nil
+	}
+	end := show[strings.LastIndex(show, words[len(words)-1])+len(words[len(words)-1]):]
+	for i := range words {
+		words[i] = regexp.QuoteMeta(words[i])
+	}
+	return regexp.MustCompile(`(?i)` + strings.Join(words, `[^\pL\pN]+`) + `(?:` + regexp.QuoteMeta(strings.TrimSpace(end)) + `)?`).FindStringIndex(release)
 }
 
 // namesOf returns what a show goes by: its title, what the names of its seasons start with, and what its folder has if
