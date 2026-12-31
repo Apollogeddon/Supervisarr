@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.3](https://github.com/Apollogeddon/supervisarr/compare/v0.39.2...v0.39.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* know a show by its other names, and turn down the wrong season ([#127](https://github.com/Apollogeddon/supervisarr/issues/127)) ([93d54c9](https://github.com/Apollogeddon/supervisarr/commit/93d54c9b582bb986e452cd6e759b112a6c343b13))
+
 ## [0.39.2](https://github.com/Apollogeddon/supervisarr/compare/v0.39.1...v0.39.2) (2026-12-30)
 
 
