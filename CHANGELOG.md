@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://github.com/Apollogeddon/supervisarr/compare/v0.39.4...v0.40.0) (2026-12-31)
+
+
+### Features
+
+* look for the missing seasons of a download itself, for better packs ([#132](https://github.com/Apollogeddon/supervisarr/issues/132)) ([ff1c76d](https://github.com/Apollogeddon/supervisarr/commit/ff1c76de65e06fcc2f95c632b439405e2a01fd65))
+
 ## [0.39.4](https://github.com/Apollogeddon/supervisarr/compare/v0.39.3...v0.39.4) (2026-12-31)
 
 
