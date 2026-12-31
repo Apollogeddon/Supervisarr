@@ -33,6 +33,8 @@ type Series struct {
 	Profile   int       `json:"qualityProfileId"`
 	// NewItems is "none" when Sonarr is to leave out seasons that it hears of later.
 	NewItems string `json:"monitorNewItems"`
+	// Names are what else the show goes by.
+	Names []AltName `json:"alternateTitles"`
 	// NextAiring is of the next episode that Sonarr is to fetch, or nil.
 	NextAiring *time.Time `json:"nextAiring"`
 	Statistics struct {
@@ -40,6 +42,12 @@ type Series struct {
 		Wanted int   `json:"episodeCount"` // those with a file, and those that are out and monitored
 		Size   int64 `json:"sizeOnDisk"`
 	} `json:"statistics"`
+}
+
+// AltName is another name of a show. Season is the one that it's of, or below 1 when it's of the whole show.
+type AltName struct {
+	Name   string `json:"title"`
+	Season int    `json:"sceneSeasonNumber"`
 }
 
 // Episode is an episode of a show. Season 0 holds its specials.

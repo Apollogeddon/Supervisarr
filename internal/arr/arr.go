@@ -213,19 +213,22 @@ type Details struct {
 		URL  string `json:"remoteUrl"`
 	} `json:"images"`
 	// The dates are nil until they are known. A show has the last two.
-	Cinemas    *time.Time `json:"inCinemas"`
-	Digital    *time.Time `json:"digitalRelease"`
-	Physical   *time.Time `json:"physicalRelease"`
-	FirstAired *time.Time `json:"firstAired"`
-	LastAired  *time.Time `json:"lastAired"`
-	Seasons    []struct {
-		Number     int `json:"seasonNumber"`
-		Statistics struct {
-			Episodes int   `json:"totalEpisodeCount"`
-			Files    int   `json:"episodeFileCount"`
-			Size     int64 `json:"sizeOnDisk"`
-		} `json:"statistics"`
-	} `json:"seasons"`
+	Cinemas    *time.Time   `json:"inCinemas"`
+	Digital    *time.Time   `json:"digitalRelease"`
+	Physical   *time.Time   `json:"physicalRelease"`
+	FirstAired *time.Time   `json:"firstAired"`
+	LastAired  *time.Time   `json:"lastAired"`
+	Seasons    []SeasonInfo `json:"seasons"`
+}
+
+// SeasonInfo is a season of a show, and what there is of it.
+type SeasonInfo struct {
+	Number     int `json:"seasonNumber"`
+	Statistics struct {
+		Episodes int   `json:"totalEpisodeCount"`
+		Files    int   `json:"episodeFileCount"`
+		Size     int64 `json:"sizeOnDisk"`
+	} `json:"statistics"`
 }
 
 // Score is how a title is rated, out of 10, or 0 when it isn't.
@@ -300,6 +303,9 @@ type Release struct {
 	Group      string  `json:"releaseGroup"`
 	Movie      int     `json:"mappedMovieId"`  // which it's of, or 0
 	Series     int     `json:"mappedSeriesId"` // likewise
+	// Show and Season are what its name says it's of. Season is 0 when it says none.
+	Show   string `json:"seriesTitle"`
+	Season int    `json:"seasonNumber"`
 	// Rejections is why the app didn't approve the release.
 	Rejections []string `json:"rejections"`
 	Minutes    float64  `json:"ageMinutes"` // since it was posted

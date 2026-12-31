@@ -46,6 +46,11 @@ func TestReadsNamesThatSonarrCant(t *testing.T) {
 		"by another name that it gives": {
 			"[Grp] Hugel S01 | Signal Hill", "", "Unknown Series", map[string]obj{"[Grp] Hugel S01": unknown("Hugel"), "[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)}, true, "", 0, nil,
 		},
+		"by what the names of its seasons start with": {
+			"[Grp] Signaal Hil S01 [1080p]", "", "Unknown Series",
+			map[string]obj{"[Grp] Signaal Hil S01 [1080p]": unknown("Signaal Hil"), "[Grp] Signal Hill S01 [1080p]": is(1, 3, 0, 101, 102)},
+			true, "", 0, nil,
+		},
 		"another show": {
 			"[Grp] Signal Hill Two S01", "", "Unknown Series", map[string]obj{"[Grp] Signal Hill Two S01": unknown("Signal Hill Two"), "[Grp] Signal Hill S01": is(1, 3, 0, 101, 102)}, false, whyNoStream, 0, nil,
 		},
@@ -93,6 +98,7 @@ func TestReadsNamesThatSonarrCant(t *testing.T) {
 		},
 	} {
 		d := newDisked(t, false, true, map[int]string{101: "old", 102: "old"}, nil)
+		d.titles[0]["alternateTitles"] = []obj{{"title": "Signaal Hil 2nd Season", "sceneSeasonNumber": 2}}
 		if tt.folder != "" {
 			d.titles[0]["path"] = keptIn + tt.folder
 			for _, id := range []int{101, 102} {
@@ -153,5 +159,59 @@ func TestNamesOfAShow(t *testing.T) {
 		if got = slices.Compact(got); !slices.Equal(got, tt.want) {
 			t.Errorf("%s in %s goes by %q, want %q", tt.title, tt.folder, got, tt.want)
 		}
+	}
+}
+
+func TestTurnsDownAnotherSeason(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		called  string
+		season  int
+		grabbed bool
+	}{
+		"counted from the season's own name": {"Signal Hill: Into the Valley", 1, false},
+		"the season it's named after":        {"Signal Hill: Into the Valley", 2, true},
+		"no season in its name":              {"Signal Hill: Into the Valley", 0, true},
+		"the show's name":                    {"Signal Hill", 1, true},
+		"a name with its season in it":       {"Signal Hill S2", 1, true},
+		"a season that the show hasn't got":  {"Signal Hill: The Return", 1, true},
+		"a name of the whole show":           {"Signaal Hil", 1, true},
+	} {
+		d := newDisked(t, false, true, map[int]string{101: "old", 102: "old"}, nil)
+		d.titles[0]["alternateTitles"] = []obj{
+			{"title": "Signal Hill - Into the Valley", "sceneSeasonNumber": 2},
+			{"title": "Signal Hill S2", "sceneSeasonNumber": 2},
+			{"title": "Signal Hill: The Return", "sceneSeasonNumber": 5},
+			{"title": "Signaal Hil"},
+		}
+		d.finds("new", 50, nil)
+		d.season = []obj{with(d.season[0], obj{"mappedSeriesId": 1, "seriesTitle": tt.called, "seasonNumber": tt.season})}
+		d.gets("new", 0.5)
+		d.turnOff(t)
+		d.goOn(3 * time.Minute)
+		if got := len(d.grabs) == 1; got != tt.grabbed {
+			t.Errorf("%s: grabbed %v, says %+v", name, d.grabs, d.offOf(t))
+		}
+	}
+}
+
+func TestNamesOfSeasons(t *testing.T) {
+	t.Parallel()
+	show := arr.Series{Details: arr.Details{Title: "Signal Hill", Seasons: []arr.SeasonInfo{{Number: 1}, {Number: 2}, {Number: 3}}}, Path: "/tv/Signal Hill"}
+	show.Names = []arr.AltName{
+		{Name: "Signaal Hil: Second Season", Season: 2},
+		{Name: "Signaal Hil the Final Season", Season: 3},
+		{Name: "Hugel", Season: 1},
+		{Name: "Into the Valley", Season: 2},
+		{Name: "Both Halves", Season: 2},
+		{Name: "Both halves", Season: 3},
+		{Name: "Signal Hill", Season: 3},
+		{Name: "Beyond", Season: 4},
+	}
+	if got, want := fmt.Sprint(seasonNames(show)), "map[bothhalves:0 intothevalley:2]"; got != want {
+		t.Errorf("seasons are named %s, want %s", got, want)
+	}
+	if got := namesOf(show); !slices.Contains(got, "signaalhil") || slices.Contains(got, "intothevalley") || slices.Contains(got, "hugel") {
+		t.Errorf("goes by %q", got)
 	}
 }
