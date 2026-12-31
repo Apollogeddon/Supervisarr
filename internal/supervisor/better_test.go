@@ -3,6 +3,7 @@ package supervisor
 import (
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -146,6 +147,54 @@ func TestComparesStreams(t *testing.T) {
 	got := l.looks(t, 2)
 	if got.Of != 1 || len(got.Copies) != 1 || got.Copies[0].Season != 2 || !got.Copies[0].Stream || len(l.searches) != 1 {
 		t.Errorf("got %+v, searched %v", got, l.searches)
+	}
+}
+
+// A search that fails each time would ask every indexer all day.
+func TestWaitsLongerEachTimeALookFails(t *testing.T) {
+	t.Parallel()
+	l := newCompared(t, true)
+	l.scored(3, 0)
+	l.broken = map[string]bool{"GET release": true}
+	for i, wait := range []time.Duration{retryFailed, time.Hour, 4 * time.Hour, 16 * time.Hour, betterBack, betterBack} {
+		if err := l.lookForBetter(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		looks, err := l.store.Better(t.Context())
+		if err != nil || len(looks) != 1 {
+			t.Fatalf("looks %v, %v", looks, err)
+		}
+		for _, look := range looks {
+			if got := (betterOf{size: look.Size, rules: look.Rules}).again(look, nil).Sub(l.clock); !look.Failed || got != wait {
+				t.Errorf("try %d: failed %v, again after %s, want %s", i+1, look.Failed, got, wait)
+			}
+		}
+		l.clock = l.clock.Add(wait)
+	}
+	l.broken = nil
+	if got := l.looks(t, 1); got.Failed != 0 || got.Looked != 1 {
+		t.Errorf("once it works: %+v", got)
+	}
+}
+
+func TestLeavesALookThatIsTooSlowForADay(t *testing.T) {
+	t.Parallel()
+	l := newCompared(t, false)
+	l.scored(3, 0, 0, 0, 0)
+	l.slow, l.sonarr.SearchTimeout = true, 30*time.Millisecond
+	var searches atomic.Int32
+	l.onSearch = func() { searches.Add(1) }
+	if got := l.looks(t, 2); got.Failed != 2 { // each season once
+		t.Fatalf("got %+v", got)
+	}
+	before := searches.Load()
+	l.clock = l.clock.Add(betterBack - 3*betterEvery)
+	if l.looks(t, 1); searches.Load() != before {
+		t.Error("searched again within a day")
+	}
+	l.clock = l.clock.Add(2 * betterEvery)
+	if l.looks(t, 1); searches.Load() != before+1 {
+		t.Error("not searched for again after a day")
 	}
 }
 

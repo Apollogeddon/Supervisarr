@@ -28,6 +28,8 @@ const (
 	// betterBack is the least wait before one is searched for again that an indexer was off for. Some go on and
 	// off all day.
 	betterBack = 24 * time.Hour
+	// manyFails is as good as a day's wait.
+	manyFails = 5
 	// betterReads is how many are read in one pass to find one that needs a search.
 	betterReads = 10
 )
@@ -90,7 +92,12 @@ func (b betterOf) again(last store.Better, off []string) time.Time {
 	case !b.holds(last):
 		return time.Time{}
 	case last.Failed:
-		return last.At.Add(retryFailed)
+		// An app that restarts is back soon. After that, each try waits four times as long, for a day at most.
+		wait := retryFailed
+		for range last.Fails - 1 {
+			wait = min(4*wait, betterBack)
+		}
+		return last.At.Add(wait)
 	case slices.ContainsFunc(last.Without, func(name string) bool { return !slices.Contains(off, name) }):
 		return last.At.Add(betterBack)
 	}
@@ -289,7 +296,13 @@ func (s *Supervisor) lookForBetter(ctx context.Context) error {
 		}
 		if err != nil {
 			s.log.Warn("could not look for a better copy", "title", b.Title, "season", b.season, "err", err)
-			look = store.Better{Failed: true}
+			look = store.Better{Failed: true, Fails: 1}
+			if last := looks[b.key()]; last.Failed && b.holds(last) {
+				look.Fails = min(max(last.Fails, 1)+1, manyFails)
+			}
+			if errors.Is(err, arr.ErrTooSlow) {
+				look.Fails = manyFails
+			}
 		}
 		look.At, look.Size, look.Rules = s.now(), b.size, b.rules
 		if searched {

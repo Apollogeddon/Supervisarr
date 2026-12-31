@@ -68,7 +68,7 @@ func TestKeyIsNotSentToAnotherHost(t *testing.T) {
 func TestSearchGivesUp(t *testing.T) {
 	r := server(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 	r.SearchTimeout = 50 * time.Millisecond
-	if _, err := r.SearchMovie(context.Background(), 1); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.SearchMovie(context.Background(), 1); !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, ErrTooSlow) {
 		t.Errorf("got %v", err)
 	}
 }

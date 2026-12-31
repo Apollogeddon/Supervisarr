@@ -282,7 +282,7 @@
 {{define "swapping"}}<dialog class="modal" id="swap" aria-labelledby="swap-title" data-from=""><div class="modal-body">
 <header><h2 id="swap-title">Swap for a better copy?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <p class="sr-only" role="status"></p>
-<div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Searching, up to a minute.</p></div></div>
+<div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Searching. This can take a few minutes.</p></div></div>
 </div></dialog>{{end}}
 
 {{define "new"}}{{template "top" "Titles"}}
@@ -393,7 +393,7 @@
 {{if or .CanSwap .OtherCopy .CanPick}}<dialog class="modal" id="swap" aria-labelledby="swap-title" data-from="/swap/{{.Kind}}/{{.ID}}"><div class="modal-body">
 <header><h2 id="swap-title">Swap {{.Title}}?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <p class="sr-only" role="status"></p>
-<div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Searching, up to a minute.</p></div></div>
+<div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Searching. This can take a few minutes.</p></div></div>
 </div></dialog>{{end}}
 {{if .Waiting}}<section>
 <header class="section-top"><h2>{{if eq (len .Waiting) 1}}Download{{else}}Downloads{{end}}</h2></header>
@@ -581,7 +581,7 @@
 {{if .CanReplace}}<dialog class="modal" id="swap" aria-labelledby="swap-title" data-from="/fix/{{.Kind}}/{{.Hash}}/copies"><div class="modal-body">
 <header><h2 id="swap-title">Swap {{or .Title "this download"}}?</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
 <p class="sr-only" role="status"></p>
-<div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Searching, up to a minute.</p></div></div>
+<div class="offer"><div class="wait"><progress class="meter" aria-label="Searching"></progress><p>Searching. This can take a few minutes.</p></div></div>
 </div></dialog>{{end}}
 {{template "remove" (removal .Down .Title .RemoveID "" 0)}}{{end}}
 {{template "bottom" "Titles"}}{{end}}

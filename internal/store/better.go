@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS better (
 type Better struct {
 	At     time.Time
 	Failed bool   // the search went wrong
+	Fails  int    // how many times in a row
 	Size   int64  // of what was there, by which it shows when that has changed
 	Rules  string // that they were compared by, for the same
 	Rated  string // how the app rated what was there, for the same

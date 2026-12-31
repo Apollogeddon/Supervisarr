@@ -430,7 +430,9 @@ func (s *Supervisor) lookForSwaps(ctx context.Context) error {
 		}
 		if err := s.lookForSwap(ctx, key, r); err != nil {
 			s.log.Error("could not look for another copy", "title", r.Title, "err", err)
-			s.retrySoon(ctx, searched, nil)
+			if !errors.Is(err, arr.ErrTooSlow) {
+				s.retrySoon(ctx, searched, nil)
+			}
 		}
 		return nil
 	}

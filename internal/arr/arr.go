@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,18 +28,22 @@ type Client struct {
 	base string
 	key  string
 	http *http.Client
-	// SearchTimeout is how long a search may take, as it waits on every indexer.
+	// SearchTimeout is how long a search may take, as it waits on every indexer, for every name that a title has.
 	SearchTimeout time.Duration
 	// Allow is asked before anything is changed, if set.
 	Allow func(context.Context) error
 }
 
 func newClient(base, key string) Client {
-	return Client{base: strings.TrimRight(base, "/"), key: key, SearchTimeout: 2 * time.Minute, http: &http.Client{
+	return Client{base: strings.TrimRight(base, "/"), key: key, SearchTimeout: 5 * time.Minute, http: &http.Client{
 		// A redirect would carry the key to another host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
+
+// ErrTooSlow means that a search took longer than SearchTimeout. The next one most likely does too, and asks every
+// indexer all over again.
+var ErrTooSlow = errors.New("the search took too long")
 
 // StatusError is a reply other than success.
 type StatusError struct {
@@ -377,6 +382,9 @@ func (r Release) Unidentified() bool {
 func (c *Client) search(ctx context.Context, query url.Values) ([]Release, error) {
 	var out []Release
 	err := c.do(ctx, c.SearchTimeout, http.MethodGet, "release", query, nil, &out)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return nil, fmt.Errorf("%w: %w", ErrTooSlow, err)
+	}
 	return out, err
 }
 

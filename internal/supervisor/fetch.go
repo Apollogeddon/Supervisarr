@@ -136,7 +136,7 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		return err
 	}
 	defer func() {
-		if err != nil {
+		if err != nil && !errors.Is(err, arr.ErrTooSlow) {
 			s.retrySoon(ctx, key, nil)
 		}
 	}()
@@ -412,7 +412,9 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 		releases, err := s.search(ctx, func() ([]arr.Release, error) { return s.searchEpisode(ctx, e.ID, sh.Profile) })
 		if err != nil {
 			s.logSearch(ctx, target, nil, 0, 0, err)
-			s.retrySoon(ctx, key, e.Aired)
+			if !errors.Is(err, arr.ErrTooSlow) {
+				s.retrySoon(ctx, key, e.Aired)
+			}
 			return err
 		}
 		if releases, err = s.usable(ctx, sh.ID, want.need, want.withPacks(releases)); err != nil {
@@ -454,7 +456,7 @@ func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, profile int, 
 		found, err := s.search(ctx, func() ([]arr.Release, error) { return s.searchEpisode(ctx, e.ID, profile) })
 		if err != nil {
 			s.logSearch(ctx, t, nil, 0, 0, err)
-			return errors.Join(err, s.searched(ctx, episodes, true))
+			return errors.Join(err, s.searched(ctx, episodes, !errors.Is(err, arr.ErrTooSlow)))
 		}
 		for _, r := range found {
 			i := slices.IndexFunc(releases, func(have arr.Release) bool { return have.GUID == r.GUID })
