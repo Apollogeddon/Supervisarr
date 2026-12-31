@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,6 +84,25 @@ func TestRetriesSoonAfterAFailure(t *testing.T) {
 			equal(t, "movie grabs", r.grabs, []string{"a"})
 			equal(t, "episode grabs", s.grabs, []string{"e1"})
 		})
+	}
+}
+
+// A search that is too slow asks every indexer again each time, so it isn't tried again soon.
+func TestLeavesASearchThatIsTooSlow(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil, &fakeArr{titles: []obj{series(1, nil)}, episodes: []obj{episode(1, nil)}}, []string{"s1"}, nil)
+	h.Supervisor.sonarr.SearchTimeout = 30 * time.Millisecond
+	var searches atomic.Int32 // as the app is still at it when the test goes on
+	h.sonarr.onSearch = func() {
+		searches.Add(1)
+		time.Sleep(60 * time.Millisecond)
+	}
+	_ = h.Pass(t.Context()) // which says so
+	tries := searches.Load()
+	h.clock = h.clock.Add(2 * retryFailed)
+	h.pass(t)
+	if tries == 0 || searches.Load() != tries {
+		t.Errorf("searched %d times, and %d after a while", tries, searches.Load())
 	}
 }
 

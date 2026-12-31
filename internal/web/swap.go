@@ -234,7 +234,7 @@ func (p *offerPage) forFix(hash string) {
 // searching says how the searches are going.
 func searching(o supervisor.Offered) string {
 	if o.Of < 2 {
-		return "Searching, up to a minute."
+		return "Searching. This can take a few minutes."
 	}
 	noun := "times"
 	if len(o.About) > 1 && !o.Fresh {
