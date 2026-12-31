@@ -43,7 +43,7 @@ Choosing the files needs qBittorrent (tested with 5.3), or a client whose qBitto
 
 A download is a title that Radarr or Sonarr has without the tag. With `watchlist.follow` set to `on`, your watchlist says which of them go on:
 
-- **On your watchlist**, a show gets its missing episodes and its new ones, also those that were turned off in Sonarr. Episodes you deleted or have watched stay away: use **Seasons** to get them again. Shows and films get better copies if their quality profile takes those. When several shows have episodes missing, they are searched for one show at a time.
+- **On your watchlist**, a show gets its missing episodes and its new ones, also those that were turned off in Sonarr. Episodes you deleted or have watched stay away: use **Seasons** to get them again. Shows and films get better copies if their quality profile takes those. When several shows have episodes missing, they are searched for one show at a time. For a season that is missing altogether, supervisarr looks for the best pack that Sonarr's own rules allow, on the indexers you keep for searches by hand too. Without one, or when only some episodes are missing, Sonarr searches as it always does.
 - **Taken off**, Radarr or Sonarr gets nothing more. The files stay, and episodes you asked for that aren't here yet still come.
 - **Taken off once you've seen it all**, a show stays followed, as Plex can take it off by itself. This needs `plex.url`. Press **Unfollow** on its page to end it.
 - **Never on your watchlist**, a title is left alone.

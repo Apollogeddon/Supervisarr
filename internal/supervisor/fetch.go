@@ -35,6 +35,10 @@ func (s *Supervisor) fetch(ctx context.Context, lib *library) error {
 			}
 		}
 	}
+	// After the streams, as someone may be waiting for those.
+	if err := s.findSeasons(ctx, lib, deadline); err != nil {
+		errs = append(errs, fmt.Errorf("sonarr: %w", err))
+	}
 	return errors.Join(errs...)
 }
 

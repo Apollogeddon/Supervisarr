@@ -161,12 +161,7 @@ func (s *Supervisor) startFollowing(ctx context.Context, key string, d download,
 			if err := s.sonarr.Monitor(ctx, d.id, p.Monitoring); err != nil {
 				return err
 			}
-			for _, n := range p.seasons {
-				if err := s.sonarr.StartSeasonSearch(ctx, d.id, n); err != nil {
-					return err
-				}
-			}
-			return nil
+			return s.findLater(ctx, d.id, p.seasons)
 		}
 	}
 	if err := s.act(ctx, "follow", d.kind, d.Title, reason, do); err != nil {

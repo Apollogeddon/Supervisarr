@@ -130,12 +130,7 @@ func (s *Supervisor) SetWants(ctx context.Context, id int, seasons []int, fresh 
 		if err := s.sonarr.Monitor(ctx, id, m); err != nil {
 			return err
 		}
-		for _, n := range again {
-			if err := s.sonarr.StartSeasonSearch(ctx, id, n); err != nil {
-				return err
-			}
-		}
-		return nil
+		return s.findLater(ctx, id, again)
 	}); err != nil {
 		return err
 	}
