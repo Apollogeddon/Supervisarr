@@ -181,7 +181,7 @@ func TestLeavesALookThatIsTooSlowForADay(t *testing.T) {
 	t.Parallel()
 	l := newCompared(t, false)
 	l.scored(3, 0, 0, 0, 0)
-	l.slow, l.sonarr.SearchTimeout = true, 30*time.Millisecond
+	l.slow, l.Supervisor.sonarr.SearchTimeout = true, 30*time.Millisecond
 	var searches atomic.Int32
 	l.onSearch = func() { searches.Add(1) }
 	if got := l.looks(t, 2); got.Failed != 2 { // each season once
