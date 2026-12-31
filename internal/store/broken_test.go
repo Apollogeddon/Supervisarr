@@ -25,6 +25,7 @@ func reads(s *Store) map[string]struct {
 		"Feed":             {"feed", func(ctx context.Context) error { _, _, err := s.Feed(ctx); return err }},
 		"Marks":            {"feed_marks", func(ctx context.Context) error { _, err := s.Marks(ctx); return err }},
 		"Cached":           {"feed_cache", func(ctx context.Context) error { _, err := s.Cached(ctx, "x", old); return err }},
+		"Finds":            {"finds", func(ctx context.Context) error { _, err := s.Finds(ctx); return err }},
 		"Keeps":            {"keeps", func(ctx context.Context) error { _, err := s.Keeps(ctx); return err }},
 		"GrabbedReleases":  {"grabs", func(ctx context.Context) error { _, err := s.GrabbedReleases(ctx, "x", 1); return err }},
 		"LatestGrabs":      {"grabs", func(ctx context.Context) error { _, err := s.LatestGrabs(ctx); return err }},

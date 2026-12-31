@@ -48,7 +48,7 @@ func TestFollowsAShow(t *testing.T) {
 	f.episodes[1]["monitored"] = false // the user picked its copy
 	before := f.episodes
 	h.follows(t, plex.Show, 4)
-	if got, want := f.monitored(), "SeasonSearch 2; SeasonSearch 3; SeasonSearch 4; false [1 12]; show true new all; true [11 21 22 31 32 41 42]"; got != want {
+	if got, want := h.noted(t)+f.monitored(), "find 2; find 3; find 4; false [1 12]; show true new all; true [11 21 22 31 32 41 42]"; got != want {
 		t.Errorf("got %s\nwant %s", got, want)
 	}
 	if got := h.reasons(t); got != "follow: on the watchlist; Sonarr gets new episodes and the 5 missing episodes" {
@@ -83,11 +83,11 @@ func TestFollowsWhatAShowLacks(t *testing.T) {
 		want, says string
 	}{
 		"off": {
-			"all", false, true, false, "SeasonSearch 4; false [1 21 22 31 32]; show true new all; true [11 12 41 42]",
+			"all", false, true, false, "find 4; false [1 21 22 31 32]; show true new all; true [11 12 41 42]",
 			"; Sonarr gets new episodes and the 1 missing episode, but not the 4 episodes you deleted or watched",
 		},
 		"on, and it lacks some": {
-			"all", true, true, false, "SeasonSearch 2; SeasonSearch 4; " + rest,
+			"all", true, true, false, "find 2; find 4; " + rest,
 			"; Sonarr gets new episodes and the 3 missing episodes, but not the 2 episodes you deleted or watched",
 		},
 		"an episode to come is off": {"all", true, false, true, rest, "; Sonarr gets new episodes, but not the 2 episodes you deleted or watched"},
@@ -106,7 +106,7 @@ func TestFollowsWhatAShowLacks(t *testing.T) {
 			f.episodes[i]["hasFile"] = c.here
 		}
 		h.follows(t, plex.Show, 4)
-		if got := f.monitored(); got != c.want {
+		if got := h.noted(t) + f.monitored(); got != c.want {
 			t.Errorf("%s: got %s\nwant %s", name, got, c.want)
 		}
 		if got := h.reasons(t); got != "follow: on the watchlist"+c.says {

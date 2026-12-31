@@ -81,12 +81,12 @@ func TestChoosesSeasons(t *testing.T) {
 		want    string
 	}{
 		"as it was":         {seasons: []int{1, 2, 4}, fresh: true, want: "false [31 32 1]; show true new all; true [11 12 21 22 41 42]"},
-		"one more":          {seasons: []int{1, 2, 3, 4}, fresh: true, want: "SeasonSearch 3; false [1]; show true new all; true [11 12 21 22 31 32 41 42]"},
+		"one more":          {seasons: []int{1, 2, 3, 4}, fresh: true, want: "find 3; false [1]; show true new all; true [11 12 21 22 31 32 41 42]"},
 		"one less":          {seasons: []int{1, 4}, fresh: true, want: "false [21 22 31 32 1]; show true new all; true [11 12 41 42]"},
 		"nothing new":       {seasons: []int{1, 2, 4}, want: "false [31 32 42 1]; show true new none; true [11 12 21 22 41]"},
 		"only new":          {fresh: true, want: "false [11 12 21 22 31 32 41 1]; show true new all; true [42]"},
 		"nothing":           {want: "false [11 12 21 22 31 32 41 42 1]; show false new none"},
-		"a show that's off": {show: obj{"monitored": false}, seasons: []int{2}, want: "SeasonSearch 2; false [11 12 31 32 41 42 1]; show true new none; true [21 22]"},
+		"a show that's off": {show: obj{"monitored": false}, seasons: []int{2}, want: "find 2; false [11 12 31 32 41 42 1]; show true new none; true [21 22]"},
 		// Some of a season is left as it is.
 		"part of a season": {change: func(f *fakeArr) { f.episodes[2]["monitored"] = false }, seasons: []int{1, 2, 4}, fresh: true, want: "false [21 31 32 1]; show true new all; true [11 12 22 41 42]"},
 		"what is there":    {change: func(f *fakeArr) { f.episodes[0]["monitored"], f.episodes[1]["monitored"] = false, false }, seasons: []int{1, 2, 4}, fresh: true, want: "false [31 32 1]; show true new all; true [11 12 21 22 41 42]"},
@@ -95,8 +95,8 @@ func TestChoosesSeasons(t *testing.T) {
 		if c.change != nil {
 			c.change(f)
 		}
-		if err := h.SetWants(t.Context(), 4, c.seasons, c.fresh); err != nil || f.monitored() != c.want {
-			t.Errorf("%s: %v\n got %s\nwant %s", name, err, f.monitored(), c.want)
+		if err := h.SetWants(t.Context(), 4, c.seasons, c.fresh); err != nil || h.noted(t)+f.monitored() != c.want {
+			t.Errorf("%s: %v\n got %s\nwant %s", name, err, h.noted(t)+f.monitored(), c.want)
 		}
 	}
 }
