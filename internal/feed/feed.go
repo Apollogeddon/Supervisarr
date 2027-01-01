@@ -1004,12 +1004,12 @@ func (r *ranker) genre(t Title) float64 {
 	return sum / max(most, math.SmallestNonzeroFloat64)
 }
 
-// linked reports whether something that was watched and liked leads to a title.
 // again reports whether a title is another version of one that was watched.
 func (r *ranker) again(t Title) bool {
 	return slices.ContainsFunc(r.Tastes, func(o Taste) bool { return o.played() && strings.EqualFold(o.Name, t.Name) })
 }
 
+// linked reports whether something that was watched and liked leads to a title.
 func (r *ranker) linked(t Title) bool { return r.liked(t) > 0 }
 
 func (r *ranker) liked(t Title) int {
