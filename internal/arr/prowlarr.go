@@ -134,9 +134,14 @@ func (p *Prowlarr) compareApps(ctx context.Context, r *ruler, want ProwlarrSetup
 		if has["syncLevel"] != "fullSync" {
 			found = append(found, Difference{app.Kind, "gets the indexers", text(has["syncLevel"]), "fullSync"})
 		}
+		key := object{"apiKey": app.Key}
+		renew := !moved && r.turnedDown(ctx, "applications", with(has, values), key)
+		if renew {
+			found = append(found, Difference{app.Kind, plainly("apiKey"), "", "the new one"})
+		}
 		if len(found) > 0 {
-			if moved {
-				values["apiKey"] = app.Key // the one that it has is for the app before
+			if moved || renew {
+				maps.Copy(values, key) // the one that it has is for the app before, or no longer good
 			}
 			body := with(has, values)
 			body["syncLevel"] = "fullSync"

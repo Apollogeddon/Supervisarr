@@ -137,3 +137,87 @@ func TestFindsTheSolverInAnotherCase(t *testing.T) {
 		t.Errorf("%v, and sends %s", err, sent())
 	}
 }
+
+// keeping is an app that has a password for another, which it only ever shows as hidden.
+func keeping(t *testing.T, path, field, item, has, good string) (address string, now func() string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, at, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/"), "/")
+		if r.Method == http.MethodGet {
+			reply, ok := map[string]string{"config/naming": aNaming, path: item}[at]
+			if !ok {
+				reply = "[]"
+			}
+			_, _ = fmt.Fprint(w, reply)
+			return
+		}
+		var body object
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent, _ := fieldOf(body, field)
+		if sent == hidden {
+			sent = has
+		}
+		switch {
+		case strings.HasSuffix(at, "/test"):
+			if category, _ := fieldOf(body, "movieCategory"); text(category) != "" {
+				t.Error("trying it out could add a category")
+			}
+			if good == "" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = fmt.Fprintf(w, `[{"isWarning": true}, {"isWarning": %t}]`, sent == good)
+		case r.Method == http.MethodPut:
+			has = text(sent)
+		default:
+			t.Errorf("sends %s %s", r.Method, at)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, func() string { return has }
+}
+
+func TestRenewsAPasswordThatChanged(t *testing.T) {
+	t.Parallel()
+	client := aClient("Seedbox", "box")
+	link := `[{"id": 1, "name": "Films", "implementation": "Radarr", "syncLevel": "fullSync", "fields": [{"name": "baseUrl", "value": "http://films"}, {"name": "prowlarrUrl", "value": "http://p"}, {"name": "apiKey", "value": "********"}]}]`
+	plex := `[{"id": 1, "name": "Mine", "implementation": "PlexServer", "onDownload": true, "onUpgrade": true, "onRename": true, "fields": [{"name": "host", "value": "plex"}, {"name": "port", "value": 80}, {"name": "updateLibrary", "value": true}, {"name": "authToken", "value": "********"}]}]`
+	for name, test := range map[string]struct {
+		path, field, item, has, good, want string
+		says                               string
+	}{
+		"a client":               {"downloadclient", "password", client, "old-secret", "new-secret", "new-secret", "[{Torrent client password  the new one}]"},
+		"Plex":                   {"notification", "authToken", plex, "old-secret", "new-secret", "new-secret", "[{Plex token  the new one}]"},
+		"an app in Prowlarr":     {"applications", "apiKey", link, "old-secret", "new-secret", "new-secret", "[{Radarr key  the new one}]"},
+		"one that is good":       {"downloadclient", "password", client, "new-secret", "new-secret", "new-secret", "[]"},
+		"neither is good":        {"downloadclient", "password", client, "old-secret", "another", "old-secret", "[]"},
+		"the client is away":     {"downloadclient", "password", client, "old-secret", "", "old-secret", "[]"},
+		"one that isn't hidden":  {"downloadclient", "password", strings.ReplaceAll(client, hidden, "old-secret"), "old-secret", "", "new-secret", "[{Torrent client password  the new one}]"},
+		"the same, as it should": {"downloadclient", "password", strings.ReplaceAll(client, hidden, "new-secret"), "new-secret", "", "new-secret", "[]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			at, now := keeping(t, test.path, test.field, test.item, test.has, test.good)
+			var compare func() ([]Difference, error)
+			var setUp func() error
+			if test.path == "applications" {
+				p, want := NewProwlarr(at, "k"), ProwlarrSetup{Address: "http://p", Apps: []LinkedApp{{"Radarr", "http://films", "new-secret"}}}
+				compare, setUp = func() ([]Difference, error) { return p.SetupDifferences(t.Context(), want) }, func() error { return p.SetUp(t.Context(), want) }
+			} else {
+				c, want := NewRadarr(at, "k"), Setup{Client: &TorrentClient{URL: "http://box", Password: "new-secret"}}
+				if test.path == "notification" {
+					want = Setup{Plex: &PlexLink{"http://plex", "new-secret"}}
+				}
+				compare, setUp = func() ([]Difference, error) { return c.SetupDifferences(t.Context(), want) }, func() error { return c.SetUp(t.Context(), want) }
+			}
+			found, err := compare()
+			if got := fmt.Sprint(append([]Difference{}, found...)); err != nil || got != test.says || now() != test.has {
+				t.Errorf("says %s, %v, and it has %s", got, err, now())
+			}
+			if err := setUp(); err != nil || now() != test.want {
+				t.Errorf("has %s, %v", now(), err)
+			}
+		})
+	}
+}
