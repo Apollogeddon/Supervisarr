@@ -95,8 +95,8 @@ type Supervisor struct {
 	last LastPass
 	// health is from the latest look, which is made apart from the passes.
 	health Health
-	// The latest contact with the apps that only a pass talks to.
-	plexHeard, homeHeard contact
+	// The latest contact with Plex, which only a pass talks to.
+	plexHeard contact
 	// permanent is the root folder of each permanent library, by name.
 	permanent map[string]string
 	// found holds the titles that searches turned up, and asked those that were picked from them.
@@ -196,7 +196,6 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 		s.log.Error("could not follow the downloads on the watchlist", "err", err)
 	}
 	s.logWaits(ctx, lib)
-	s.announce(ctx, lib)
 	full = lib.forMovies.full || lib.forTV.full
 	s.Swaps(ctx)
 	if err := s.checkQueued(ctx, lib); err != nil {
@@ -221,7 +220,7 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err := s.labelFiles(ctx, lib); err != nil {
 		s.log.Error("could not check what the files are", "err", err)
 	}
-	if err := s.lookForBetter(ctx); err != nil {
+	if err := s.lookForBetter(arr.Recent(ctx)); err != nil { // by the titles that this pass began with
 		s.log.Error("could not look for better copies", "err", err)
 	}
 	s.readLanguages(ctx, lib)
@@ -265,8 +264,8 @@ func (s *Supervisor) followTitles(ctx context.Context, titles []title, readAt ti
 	s.add(ctx, titles, lib, deleted)
 	left := s.remove(ctx, titles, lib)
 	if !s.cfg.DryRun {
-		// Read again, for what was just added and removed.
-		if lib, err = s.library(ctx, lib); err != nil {
+		// Read again, for what was just added and removed, if anything was.
+		if lib, err = s.library(arr.Recent(ctx), lib); err != nil {
 			return nil, err
 		}
 		left.drop(lib)

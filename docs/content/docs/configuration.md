@@ -41,7 +41,6 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `languages.audio` | | The [languages](../web-interface/#languages) you want to listen to, such as `[original, English]` |
 | `languages.subtitles` | | The languages you want to read, such as `[English]` |
 | `quality` | | Sets the [quality rules](#quality-rules) in Radarr and Sonarr |
-| `home_assistant.url` | | Where Home Assistant hears that a title is ready or stuck |
 
 ## Radarr and Sonarr
 

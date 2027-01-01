@@ -2,7 +2,6 @@ package web
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -62,49 +61,5 @@ func TestAPI(t *testing.T) {
 	f.status.Problems, f.err = nil, errors.New("private")
 	if code, _ := ask(http.MethodGet, issues, "a key"); code != http.StatusBadGateway {
 		t.Errorf("without the database: status %d", code)
-	}
-}
-
-func TestAPIWebhook(t *testing.T) {
-	const path = "/api/v1/settings/notifications/webhook"
-	const settings = `{"enabled":true,"types":12,"options":{"webhookUrl":"http://ha/api/webhook/x","jsonPayload":"{\\n}"}}`
-	f := &fakeSource{}
-	h := NewAPI(f, "a key", "1", slog.New(slog.DiscardHandler), func() {})
-	ask := func(method, path, body string) (int, string) {
-		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Header.Set("X-Api-Key", "a key")
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		return w.Code, strings.TrimSpace(w.Body.String())
-	}
-	steps := []struct {
-		method, path, body string
-		code               int
-		want               string
-	}{
-		{"GET", path, "", 200, `{"enabled":false,"types":0,"options":{"webhookUrl":"","jsonPayload":""}}`},
-		{"POST", path + "/test", settings, 204, ""},
-		{"POST", path, settings, 200, settings},
-		{"GET", path, "", 200, settings},
-		{"POST", path, "{", 400, `{"message":"The webhook's settings couldn't be read.","status":400}`},
-		{"POST", path, `{"options":{"jsonPayload":"` + strings.Repeat("x", maxBody) + `"}}`, 400, `{"message":"The webhook's settings couldn't be read.","status":400}`},
-	}
-	for i, s := range steps {
-		if code, body := ask(s.method, s.path, s.body); code != s.code || body != s.want {
-			t.Errorf("step %d: %d %s", i, code, body)
-		}
-	}
-	if want := []string{"test http://ha/api/webhook/x"}; len(f.calls) != 1 || f.calls[0] != want[0] {
-		t.Errorf("calls %v", f.calls)
-	}
-	for err, want := range map[error]int{
-		supervisor.ErrNoEvents: 404, supervisor.ErrNotAWebhook: 400, fmt.Errorf("private"): 502,
-	} {
-		f.err = err
-		for _, s := range steps[1:4] {
-			if code, body := ask(s.method, s.path, s.body); code != want || strings.Contains(body, "private") {
-				t.Errorf("%v: %s %s: %d %s", err, s.method, s.path, code, body)
-			}
-		}
 	}
 }

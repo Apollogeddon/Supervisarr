@@ -80,6 +80,7 @@ type fakeArr struct {
 	bodies   []obj
 	grabs    []string
 	delays   []obj          // its delay profiles
+	formats  []obj          // the custom formats themselves
 	extra    []obj          // formats of the profile beside its own
 	names    map[string]obj // what it makes of file names
 	inPack   []obj          // the files of a pack from before
@@ -209,6 +210,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 			{"allowed": true, "items": []obj{{"allowed": true, "quality": obj{"id": 3}}}},
 		}}}
 	})
+	reply("customformat", func(*http.Request) any { return append([]obj{}, f.formats...) })
 	reply("rootfolder", func(*http.Request) any {
 		out := []obj{}
 		for _, path := range f.roots {

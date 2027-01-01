@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Profiles are the quality profiles of an app. It only lists all of them at once, so whoever wants to know several
@@ -140,8 +141,7 @@ func (p Profiles) Rules(id int) string {
 	one.Formats = slices.DeleteFunc(slices.Clone(one.Formats), func(f profileFormat) bool { return f.Score == 0 })
 	slices.SortFunc(one.Formats, func(a, b profileFormat) int { return cmp.Compare(a.ID, b.ID) })
 	text, _ := json.Marshal(one)
-	sum := sha256.Sum256(text)
-	return hex.EncodeToString(sum[:8])
+	return digest(text)
 }
 
 // Scores returns what a profile gives each custom format, by its ID, and the least that it takes in all.
@@ -152,6 +152,66 @@ func (p Profiles) Scores(id int) (by map[int]int, least int) {
 		by[f.ID] = f.Score
 	}
 	return by, one.Least
+}
+
+// scoreTooLow is how the apps turn down a release for its score.
+const scoreTooLow = "Custom Formats "
+
+// TooLow returns why a profile turns down a release with that score, as the apps say it, or "" when it doesn't.
+func (p Profiles) TooLow(id, score int, matches []Match) string {
+	least := p.of(id).Least
+	if score >= least {
+		return ""
+	}
+	var names []string
+	for _, m := range matches {
+		names = append(names, m.Name)
+	}
+	return fmt.Sprintf("%s[%s] have score %d below Series' profile minimum %d", scoreTooLow, strings.Join(names, ", "), score, least)
+}
+
+// Adds reports whether the score of every release is what a profile gives the formats that it matches, and so can be
+// worked out again for other scores.
+func (p Profiles) Adds(id int, releases []Release) bool {
+	by, _ := p.Scores(id)
+	return !slices.ContainsFunc(releases, func(r Release) bool { return r.Score != total(by, r.Formats) })
+}
+
+func total(by map[int]int, matches []Match) (out int) {
+	for _, m := range matches {
+		out += by[m.ID]
+	}
+	return out
+}
+
+// Rescore gives a release the score that a profile does now.
+func (p Profiles) Rescore(id int, r Release) Release {
+	by, _ := p.Scores(id)
+	r.Score = total(by, r.Formats)
+	r.Rejections = slices.DeleteFunc(slices.Clone(r.Rejections), func(why string) bool { return strings.HasPrefix(why, scoreTooLow) })
+	if why := p.TooLow(id, r.Score, r.Formats); why != "" && !r.UnknownTitle() && !r.Unidentified() && !r.UnknownMovie() {
+		r.Rejections = append(r.Rejections, why)
+	}
+	return r
+}
+
+// Takes tells whether the qualities that a profile accepts have changed, and in which order: it's the same text for as
+// long as they haven't.
+func (p Profiles) Takes(id int) string {
+	text, _ := json.Marshal(p.of(id).Items)
+	return digest(text)
+}
+
+func digest(text []byte) string {
+	sum := sha256.Sum256(text)
+	return hex.EncodeToString(sum[:8])
+}
+
+// Formats tells whether what the custom formats match has changed, in the same way.
+func (c *Client) Formats(ctx context.Context) (string, error) {
+	var all json.RawMessage
+	err := c.get(ctx, "customformat", nil, &all)
+	return digest(all), err
 }
 
 // QualityProfile returns the ID of the profile called name, or of the first when name is empty.

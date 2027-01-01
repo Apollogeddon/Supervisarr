@@ -140,7 +140,7 @@ With [`torrent.save_folder`](../configuration/#torrent-client) set, keeping a ti
 
 ## Better copies
 
-With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. Below them is how many more points your rules give it, for the average episode, and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy. When your quality rules or languages change, everything is compared again.
+With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. Below them is how many more points your rules give it, for the average episode, and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy. When your scores or languages change, what the last searches found is compared again. Other changes to your quality rules take new searches.
 
 - **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
 - **A season counts only when every episode gets better,** so one good pack doesn't replace episodes that are better than it.

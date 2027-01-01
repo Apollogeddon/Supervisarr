@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
-	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // counted counts the requests to the apps and the torrent client by what they are for.
@@ -73,38 +72,6 @@ func TestReadsTheHistoryOfAShowOnce(t *testing.T) {
 	}
 	if of, all := count(); of["GET history/series"] != 0 || all > 60 {
 		t.Errorf("%d requests for shows that are up to date: %v", all, of)
-	}
-}
-
-func TestLooksForStuckTitlesAmongThoseThatWait(t *testing.T) {
-	t.Parallel()
-	home := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	t.Cleanup(home.Close)
-	h := manyShows(50, func(c *config.Config) { c.HomeAssistant.URL = home.URL })(t)
-	count := h.counted(t)
-	lib, err := h.library(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	count()
-	if err := h.findStuck(t.Context(), lib); err != nil {
-		t.Fatal(err)
-	}
-	if of, all := count(); all != 0 {
-		t.Errorf("none waits, and it asked for %v", of)
-	}
-	if err := h.store.Record(t.Context(), store.Decision{At: testNow, Action: "wait", Kind: kindShow, Title: "S S01E02", Reason: "no releases found"}); err != nil {
-		t.Fatal(err)
-	}
-	h.sonarr.titles[0]["title"] = "S"
-	for _, s := range h.sonarr.titles[1:] {
-		s["title"] = "Another"
-	}
-	if err := h.findStuck(t.Context(), lib); err != nil {
-		t.Fatal(err)
-	}
-	if of, _ := count(); of["GET episode"] != 1 {
-		t.Errorf("one waits, and it asked for %v", of)
 	}
 }
 
@@ -248,5 +215,17 @@ func TestDoesAFewThingsAtOnce(t *testing.T) {
 	done.Store(0)
 	if err := together(1000, func(int) error { done.Add(1); return broken }); !errors.Is(err, broken) || done.Load() > 2*readsAtOnce {
 		t.Errorf("did %d after a failure, %v", done.Load(), err)
+	}
+}
+
+func TestAPassReadsEveryShowOnce(t *testing.T) {
+	t.Parallel()
+	h := manyShows(5, func(c *config.Config) { c.BetterCopies = true })(t)
+	h.pass(t)
+	h.pass(t)
+	count := h.counted(t)
+	h.pass(t)
+	if of, _ := count(); of["GET series"] != 1 {
+		t.Errorf("asked for %v", of)
 	}
 }

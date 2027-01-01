@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS decisions (
 	title   TEXT NOT NULL,
 	reason  TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);` + metricsSchema + swapsSchema + eventsSchema + feedSchema + placesSchema + packsSchema + keepsSchema + asksSchema + replacingSchema + betterSchema + followsSchema + removalsSchema + keepOffsSchema + savingsSchema + knownSchema + leftStreamsSchema + leftTorrentsSchema + watchedSchema + findsSchema
+CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);` + metricsSchema + swapsSchema + retiredSchema + feedSchema + placesSchema + packsSchema + keepsSchema + asksSchema + replacingSchema + betterSchema + followsSchema + removalsSchema + keepOffsSchema + savingsSchema + knownSchema + leftStreamsSchema + leftTorrentsSchema + watchedSchema + findsSchema
 
 // Store is a SQLite database.
 type Store struct{ db *sql.DB }
@@ -205,7 +205,6 @@ func (s *Store) Prune(ctx context.Context, t, metrics time.Time) error {
 		{`DELETE FROM swapped WHERE at < ?`, metrics},
 		{`DELETE FROM search_log WHERE at < ?`, metrics},
 		{`DELETE FROM grabs WHERE at < ?`, metrics},
-		{`DELETE FROM events WHERE at < ?`, metrics},
 		{`DELETE FROM waits WHERE ready < ?`, metrics},
 	} {
 		if _, err := s.db.ExecContext(ctx, d.query, d.before.Unix()); err != nil {

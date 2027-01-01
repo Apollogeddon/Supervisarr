@@ -180,7 +180,7 @@ func (a *api) health(w http.ResponseWriter, r *http.Request) {
 		case c.At.IsZero() && c.Version == "":
 			state = "unused"
 		}
-		connections[map[string]string{"Plex": "plex", client: "torrentClient", "Radarr": "radarr", "Sonarr": "sonarr", "Home Assistant": "homeAssistant"}[c.Name]] = state
+		connections[map[string]string{"Plex": "plex", client: "torrentClient", "Radarr": "radarr", "Sonarr": "sonarr"}[c.Name]] = state
 	}
 	last := obj{"at": nil, "ok": false}
 	if !st.Last.At.IsZero() {
@@ -458,7 +458,7 @@ func onePage(results []obj) obj {
 
 func (a *api) search(w http.ResponseWriter, r *http.Request) {
 	term := r.URL.Query().Get("query")
-	// Home Assistant encodes it twice.
+	// Some clients encode it twice.
 	if again, err := url.PathUnescape(term); err == nil {
 		term = again
 	}

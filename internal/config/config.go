@@ -44,14 +44,15 @@ type Config struct {
 	BetterCopies bool `yaml:"better_copies"`
 	// BetterCopiesGain is the fewest points that a copy has to add to be on it, and twice that when a download takes
 	// twice the space.
-	BetterCopiesGain int           `yaml:"better_copies_gain"`
-	Languages        Languages     `yaml:"languages"`
-	Watchlist        Watchlist     `yaml:"watchlist"`
-	HomeAssistant    HomeAssistant `yaml:"home_assistant"`
-	Releases         Releases      `yaml:"releases"`
-	Download         DownloadRules `yaml:"download"`
-	Stream           StreamRules   `yaml:"stream"`
-	Quality          Quality       `yaml:"quality"`
+	BetterCopiesGain int       `yaml:"better_copies_gain"`
+	Languages        Languages `yaml:"languages"`
+	Watchlist        Watchlist `yaml:"watchlist"`
+	// HomeAssistant does nothing any more. It's still read so that a config file from before doesn't stop the app.
+	HomeAssistant any           `yaml:"home_assistant"`
+	Releases      Releases      `yaml:"releases"`
+	Download      DownloadRules `yaml:"download"`
+	Stream        StreamRules   `yaml:"stream"`
+	Quality       Quality       `yaml:"quality"`
 }
 
 // Web is the web page, which is only served when it has a password.
@@ -59,11 +60,6 @@ type Web struct {
 	Password string `yaml:"password"`
 	// APIKey is for the API, which is only served when it's set.
 	APIKey string `yaml:"api_key"`
-}
-
-// HomeAssistant is told when a title is ready or stuck, if it has a URL.
-type HomeAssistant struct {
-	URL string `yaml:"url"`
 }
 
 // These are long enough that guessing over the network is hopeless. Guesses at a password are also
@@ -308,8 +304,6 @@ func (c Config) validate() error {
 	check(c.Torrent.StreamFolder == "" || path.IsAbs(c.Torrent.StreamFolder), "torrent.stream_folder is not a full path such as /media/streams")
 	check(c.Torrent.StreamFolder == "" || c.Torrent.SaveFolder == "" || !within(c.Torrent.StreamFolder, c.Torrent.SaveFolder) && !within(c.Torrent.SaveFolder, c.Torrent.StreamFolder),
 		"torrent.stream_folder and torrent.save_folder can't be the same, or one in the other")
-	check(c.HomeAssistant.URL == "" || c.Web.APIKey != "", "home_assistant.url needs web.api_key, which Home Assistant connects with")
-	check(c.HomeAssistant.URL == "" || isServer(c.HomeAssistant.URL), "home_assistant.url is not an address such as http://homeassistant:8123")
 	check(!c.ForYou.Enabled || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	check(!c.BetterCopies || c.Web.Password != "", "better_copies needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	c.Languages.check(check)

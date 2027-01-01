@@ -134,15 +134,6 @@ func (s *Supervisor) logWait(ctx context.Context, t wanted, known bool) error {
 		if at.IsZero() {
 			at = s.now()
 		}
-		// Before the wait ends, as it only does once.
-		if s.cfg.HomeAssistant.URL != "" {
-			err := s.store.Announce(ctx, store.Event{
-				At: s.now(), Key: key, What: eventReady, Kind: t.kind, Title: t.title, Message: "Ready to watch", TMDB: t.tmdb, TVDB: t.tvdb,
-			})
-			if err != nil {
-				return err
-			}
-		}
 		return s.store.EndWait(ctx, key, at)
 	case !t.out || !known && t.added.IsZero():
 		return s.store.StartWait(ctx, key, t.title, s.now())

@@ -15,7 +15,7 @@ func TestConnections(t *testing.T) {
 	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	defer refuses.Close()
 	h := newHarness(t, &fakeArr{}, &fakeArr{broken: map[string]bool{"GET system/status": true}}, nil, func(c *config.Config) {
-		c.HomeAssistant.URL, c.Torrent.URL = refuses.URL, refuses.URL
+		c.Torrent.URL = refuses.URL
 	})
 	look := func() map[string]Connection {
 		out := map[string]Connection{}
@@ -25,22 +25,16 @@ func TestConnections(t *testing.T) {
 		return out
 	}
 	got := look()
-	if len(got) != 5 || !errors.Is(got["Torrent"].Err, ErrWrongKey) || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
+	if len(got) != 4 || !errors.Is(got["Torrent"].Err, ErrWrongKey) || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
 		t.Errorf("apps: %+v", got)
 	}
 	if p := got["Plex"]; !p.At.IsZero() || p.Err != nil {
 		t.Errorf("Plex before a pass: %+v", p)
 	}
 	h.pass(t)
-	if err := h.TestWebhook(t.Context(), "http://x/api/webhook/1"); err == nil {
-		t.Error("no error from Home Assistant")
-	}
 	got = look()
 	if p := got["Plex"]; !p.At.Equal(testNow) || p.Err != nil {
 		t.Errorf("Plex after a pass: %+v", p)
-	}
-	if got["Home Assistant"].Err == nil {
-		t.Error("Home Assistant looks fine")
 	}
 
 	h = newHarness(t, &fakeArr{}, nil, nil, func(c *config.Config) { c.Radarr.URL = refuses.URL })
@@ -68,9 +62,9 @@ func TestOrderOfConnections(t *testing.T) {
 	}
 	broken := &fakeArr{broken: map[string]bool{"GET system/status": true}}
 	for _, client := range []string{works.URL, "http://127.0.0.1:1"} {
-		all := func(c *config.Config) { c.Torrent.URL, c.HomeAssistant.URL = client, works.URL }
+		all := func(c *config.Config) { c.Torrent.URL = client }
 		for _, radarr := range []*fakeArr{{}, broken} {
-			if got := names(newHarness(t, radarr, &fakeArr{}, nil, all)); !slices.Equal(got, []string{"Plex", "Torrent", "Radarr", "Sonarr", "Home Assistant"}) {
+			if got := names(newHarness(t, radarr, &fakeArr{}, nil, all)); !slices.Equal(got, []string{"Plex", "Torrent", "Radarr", "Sonarr"}) {
 				t.Errorf("got %q", got)
 			}
 		}

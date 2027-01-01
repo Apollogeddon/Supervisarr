@@ -25,7 +25,7 @@ type Parsed struct {
 	FullSeason bool
 	// Score is what the title's profile gives it, for the custom formats in Formats.
 	Score   int
-	Formats []string
+	Formats []Match
 }
 
 type parsedInfo struct {
@@ -48,19 +48,14 @@ func (c *Client) Parse(ctx context.Context, name string) (Parsed, error) {
 		Episodes  []title         `json:"episodes"`
 		Languages json.RawMessage `json:"languages"`
 		Score     int             `json:"customFormatScore"`
-		Formats   []struct {
-			Name string `json:"name"`
-		} `json:"customFormats"`
-		ForMovie *parsedInfo `json:"parsedMovieInfo"`
-		ForShow  *parsedInfo `json:"parsedEpisodeInfo"`
+		Formats   []Match         `json:"customFormats"`
+		ForMovie  *parsedInfo     `json:"parsedMovieInfo"`
+		ForShow   *parsedInfo     `json:"parsedEpisodeInfo"`
 	}
 	if err := c.get(ctx, "parse", url.Values{"title": {name}}, &got); err != nil {
 		return Parsed{}, err
 	}
-	p := Parsed{Languages: got.Languages, Score: got.Score}
-	for _, f := range got.Formats {
-		p.Formats = append(p.Formats, f.Name)
-	}
+	p := Parsed{Languages: got.Languages, Score: got.Score, Formats: got.Formats}
 	if got.Movie != nil {
 		p.Movie = got.Movie.ID
 	}
