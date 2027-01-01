@@ -178,14 +178,14 @@ func (s *Supervisor) Pass(ctx context.Context) error {
 }
 
 func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
+	// First, as the libraries need their folders in the apps, and whether or not plex.tv answers.
+	s.setUpApps(serverWide(ctx))
 	readAt := s.now()
 	items, err := s.plex.Watchlist(ctx)
 	s.heard(&s.plexHeard, err)
 	if err != nil {
 		return false, fmt.Errorf("read the watchlist: %w", err)
 	}
-	// First, as the libraries need their folders in the apps.
-	s.setUpApps(serverWide(ctx))
 	if err := s.findLibraries(serverWide(ctx)); err != nil {
 		return false, fmt.Errorf("find the Plex libraries: %w", err)
 	}

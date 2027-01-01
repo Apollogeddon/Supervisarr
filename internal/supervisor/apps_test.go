@@ -10,6 +10,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/plex"
 )
 
 // An app that isn't up yet is looked at again in the next pass, rather than in an hour.
@@ -72,5 +73,25 @@ func TestIsAway(t *testing.T) {
 	}
 	if isAway(nil) {
 		t.Error("nothing wrong is away")
+	}
+}
+
+// What is set up in the apps has nothing to do with plex.tv, which can be away for hours.
+func TestSetsUpTheAppsWithoutPlexTV(t *testing.T) {
+	t.Parallel()
+	asked := false
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = asked || r.URL.Path == "/api/v3/config/indexer"
+		_, _ = w.Write([]byte(`{"id": 1, "rssSyncInterval": 60}`))
+	}))
+	defer app.Close()
+	every := time.Hour
+	h := newHarness(t, nil, nil, nil, func(c *config.Config) {
+		c.Radarr.URL, c.Radarr.APIKey = app.URL, "k"
+		c.Apps.Manage, c.Apps.NewReleases = config.ManagePreview, &every
+	})
+	h.plex = plex.New("http://127.0.0.1:1", "t")
+	if err := h.Pass(t.Context()); err == nil || !asked {
+		t.Errorf("%v, and the app was asked: %v", err, asked)
 	}
 }

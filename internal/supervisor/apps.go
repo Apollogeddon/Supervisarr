@@ -69,14 +69,21 @@ func (s *Supervisor) inProwlarr() (out []setUp) {
 		change:  func(ctx context.Context) error { return s.prowlarr.SetUp(ctx, want) },
 	})
 	kinds := arr.Setup{SearchedFor: s.searchedFor()}
-	if len(kinds.SearchedFor) == 0 {
-		return out
-	}
 	for _, a := range s.arrs() {
 		out = append(out, setUp{
 			app: a.name, part: "prowlarr", manage: s.cfg.Prowlarr.Manage,
-			compare: func(ctx context.Context) ([]arr.Difference, error) { return a.client.SetupDifferences(ctx, kinds) },
-			change:  func(ctx context.Context) error { return a.client.SetUp(ctx, kinds) },
+			compare: func(ctx context.Context) ([]arr.Difference, error) {
+				astray, err := s.prowlarr.Astray(ctx, a.client)
+				found, other := a.client.SetupDifferences(ctx, kinds)
+				return append(astray, found...), errors.Join(err, other)
+			},
+			change: func(ctx context.Context) error {
+				astray, err := s.prowlarr.Astray(ctx, a.client)
+				if len(astray) > 0 {
+					err = errors.Join(err, s.prowlarr.Sync(ctx))
+				}
+				return errors.Join(err, a.client.SetUp(ctx, kinds))
+			},
 		})
 	}
 	return out
