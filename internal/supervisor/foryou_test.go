@@ -35,6 +35,7 @@ type fakeCatalogue struct {
 	history   []obj
 	pages     map[string][]string // the titles on the page of each genre
 	episodes  map[string][]obj    // of each show
+	ticked    map[string]bool     // what the account has as watched
 	broken    string              // the start of the paths that fail
 	added     []string
 	asked     []string
@@ -88,6 +89,11 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 			reply(obj{"SearchResults": []obj{{"id": "external", "SearchResult": []obj{{"Metadata": item("f999")}, {"Metadata": item(id)}}}}})
 		case "/actions/addToWatchlist":
 			f.added = append(f.added, r.URL.Query().Get("ratingKey"))
+		case "/actions/scrobble", "/actions/unscrobble":
+			if f.ticked == nil {
+				f.ticked = map[string]bool{}
+			}
+			f.ticked[r.URL.Query().Get("key")] = r.URL.Path == "/actions/scrobble"
 		default:
 			if genre, ok := strings.CutPrefix(r.URL.Path, "/library/categories/"); ok {
 				genre, shelf, one := strings.Cut(genre, "/")
@@ -109,6 +115,40 @@ func (f *fakeCatalogue) serve(t *testing.T) string {
 				return
 			}
 			id, ok := strings.CutPrefix(r.URL.Path, "/library/metadata/")
+			if id, state := strings.CutSuffix(id, "/userState"); state {
+				seen := 0
+				for _, e := range f.episodes[id] {
+					if f.ticked[fmt.Sprint(e["ratingKey"])] {
+						seen++
+					}
+				}
+				views := 0
+				if f.ticked[id] {
+					views = 1
+				}
+				reply(obj{"UserState": obj{"viewCount": views, "viewedLeafCount": seen, "lastViewedAt": lastSeen(500)}})
+				return
+			}
+			if id, children := strings.CutSuffix(id, "/children"); children {
+				show, season, one := strings.Cut(id, "-")
+				out := []obj{}
+				for _, e := range f.episodes[show] {
+					n := e["parentIndex"].(int)
+					key := fmt.Sprintf("%s-%d", show, n)
+					switch {
+					case one && strconv.Itoa(n) == season:
+						e = maps.Clone(e)
+						if f.ticked[fmt.Sprint(e["ratingKey"])] {
+							e["viewCount"] = 1
+						}
+						out = append(out, e)
+					case !one && !slices.ContainsFunc(out, func(x obj) bool { return x["ratingKey"] == key }):
+						out = append(out, obj{"ratingKey": key, "index": n})
+					}
+				}
+				reply(obj{"Metadata": out})
+				return
+			}
 			if id, related := strings.CutSuffix(id, "/related"); related {
 				hubs := []obj{{"hubIdentifier": "similarTitles", "key": "/hubs/filler"}}
 				if len(f.credits[id]) > 0 {
@@ -240,7 +280,7 @@ func TestForYouReadsAboutATitleOnce(t *testing.T) {
 	h.refresh(t)
 	read := 0
 	for _, path := range f.asked {
-		if strings.HasPrefix(path, "/library/metadata/") {
+		if strings.HasPrefix(path, "/library/metadata/") && !strings.HasSuffix(path, "/userState") {
 			read++
 		}
 	}
@@ -396,10 +436,10 @@ func TestForYouOff(t *testing.T) {
 func TestLike(t *testing.T) {
 	t.Parallel()
 	recent, old := testNow.AddDate(0, 0, -10), testNow.AddDate(0, 0, -90)
-	episodes := func(n int) map[string]bool {
-		out := map[string]bool{}
+	episodes := func(n int) map[spot]bool {
+		out := map[spot]bool{}
 		for i := range n {
-			out[strconv.Itoa(i)] = true
+			out[spot{1, i}] = true
 		}
 		return out
 	}
@@ -413,6 +453,7 @@ func TestLike(t *testing.T) {
 		"a film":                           {kindFilm, viewing{played: true, at: old}, 1},
 		"a film, twice":                    {kindFilm, viewing{played: true, at: old, views: 2}, 1.3},
 		"a film, ticked as watched":        {kindFilm, viewing{at: recent}, 0.3},
+		"a film, marked here":              {kindFilm, viewing{at: testNow.AddDate(-3, 0, 0), marked: true}, 0.3},
 		"a film, before the history":       {kindFilm, viewing{at: testNow.AddDate(-3, 0, 0)}, 1},
 		"a show, just started":             {kindShow, viewing{played: true, at: recent, episodes: episodes(3)}, 0.5},
 		"a show, dropped":                  {kindShow, viewing{played: true, at: old, episodes: episodes(3)}, 0},
@@ -831,9 +872,9 @@ func TestAsksForTheStrongestTastes(t *testing.T) {
 func TestWhenAShowIsLikedOrDroppedCanBeSet(t *testing.T) {
 	t.Parallel()
 	left := func(days, episodes int) viewing {
-		v := viewing{played: true, at: testNow.AddDate(0, 0, -days), episodes: map[string]bool{}}
+		v := viewing{played: true, at: testNow.AddDate(0, 0, -days), episodes: map[spot]bool{}}
 		for i := range episodes {
-			v.episodes[strconv.Itoa(i)] = true
+			v.episodes[spot{1, i}] = true
 		}
 		return v
 	}
@@ -852,5 +893,57 @@ func TestWhenAShowIsLikedOrDroppedCanBeSet(t *testing.T) {
 		if got := tc.like(kindShow, testNow, tc.taste); math.Abs(got-tc.want) > 0.001 {
 			t.Errorf("%s: got %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+func TestAFavouriteGenreCanBeAny(t *testing.T) {
+	t.Parallel()
+	f := &fakeCatalogue{
+		held:   []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", obj{"viewCount": 1, "lastViewedAt": lastSeen(4)})},
+		genres: map[string]string{"f1": "Documentary", "f2": "Documentary"},
+		pages:  map[string][]string{"documentary": {"f50", "f51", "f52"}},
+	}
+	for _, id := range f.pages["documentary"] {
+		f.genres[id] = "Documentary"
+	}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	got, err := h.ForYou(t.Context(), "")
+	if err != nil || len(got.Rows) != 1 || got.Rows[0].Heading != "Documentary for you" || len(got.Rows[0].Picks) != 3 {
+		t.Errorf("got %+v, error %v", got.Rows, err)
+	}
+	if slices.Contains(got.Genres, "Documentary") {
+		t.Error("the filter isn't the same for everybody")
+	}
+}
+
+func TestReadsAgainWhatHasNoAge(t *testing.T) {
+	t.Parallel()
+	f, h := some(t, nil)
+	ctx := t.Context()
+	times := func(id string) int {
+		n := 0
+		for _, path := range f.asked {
+			if path == "/library/metadata/"+id {
+				n++
+			}
+		}
+		return n
+	}
+	if err := h.store.Cache(ctx, aboutKey("f2"), []byte(`{"title": "Title f2"}`), h.now()); err != nil {
+		t.Fatal(err)
+	}
+	old, others := times("f2"), times("f3")
+	for range 2 {
+		a, err := h.about(ctx, "f2")
+		if err != nil || a.Age() != 15 {
+			t.Errorf("for %d, error %v", a.Age(), err)
+		}
+		if _, err := h.about(ctx, "f3"); err != nil {
+			t.Error(err)
+		}
+	}
+	if times("f2") != old+1 || times("f3") != others {
+		t.Errorf("read the old one %d times and the other %d times", times("f2")-old, times("f3")-others)
 	}
 }

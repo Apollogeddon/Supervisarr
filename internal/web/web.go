@@ -133,6 +133,8 @@ type Source interface {
 	ForYou(ctx context.Context, genre string) (supervisor.ForYou, error)
 	AddSuggested(ctx context.Context, kind, id string) error
 	Dismiss(ctx context.Context, kind, id string, why store.Mark) error
+	SeeTitle(ctx context.Context, kind, id string, part supervisor.Part) error
+	UnseeTitle(ctx context.Context, kind, id string) error
 	SuggestedPoster(ctx context.Context, kind, id string) ([]byte, error)
 	Suggestion(ctx context.Context, kind, id string) (supervisor.Suggestion, error)
 	Result(ctx context.Context, kind string, tmdb int) (supervisor.Result, error)
@@ -169,6 +171,7 @@ func New(source Source, guard *Guard, log *slog.Logger, wake func()) http.Handle
 	mux.HandleFunc("GET /new/{kind}/{id}", h.guard.protect(h.result))
 	mux.HandleFunc("GET /new/poster/{kind}/{id}", h.guard.protect(h.foundPoster))
 	mux.HandleFunc("POST /new", h.guard.protect(h.pickOffer))
+	mux.HandleFunc("POST /seen", h.guard.protect(h.see))
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
 	mux.HandleFunc("GET /plex/poster/{key}", h.guard.protect(func(w http.ResponseWriter, r *http.Request) {
@@ -206,6 +209,7 @@ func New(source Source, guard *Guard, log *slog.Logger, wake func()) http.Handle
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
 		mux.HandleFunc("GET /for-you/{kind}/{id}", h.guard.protect(h.suggestion))
+		mux.HandleFunc("GET /for-you/watched/{kind}/{id}", h.guard.protect(h.seePart))
 		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
 		mux.HandleFunc("POST /for-you", h.guard.protect(h.answer))
 	}

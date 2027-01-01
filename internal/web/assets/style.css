@@ -799,6 +799,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 #erase .tells { min-height: 3em; margin: 0.9rem 0 0; }
 #erase .tells.sure { color: var(--danger); }
 #erase div.choice { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 0.6rem; }
+.sees { display: contents; }
 #watched .scope li { display: flex; align-items: center; }
 #watched .scope label { flex: 1; padding-right: 0; }
 #watched .scope select { flex: none; width: 7.5rem; margin-right: 0.5rem; }

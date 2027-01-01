@@ -168,3 +168,14 @@ func TestAnyScore(t *testing.T) {
 		t.Errorf("got %v", a.AnyScore())
 	}
 }
+
+func TestAge(t *testing.T) {
+	t.Parallel()
+	for rating, want := range map[string]int{
+		"G": 1, "de/0": 1, "TV-Y7": 7, "gb/12A": 12, "PG-13": 13, "au/M": 15, "MA 15+": 15, "TV-MA": 17, "NC-17": 17, "au/R 18+": 18, "Not Rated": 0, "": 0,
+	} {
+		if got := (About{Certification: rating}).Age(); got != want {
+			t.Errorf("%q: got %d, want %d", rating, got, want)
+		}
+	}
+}

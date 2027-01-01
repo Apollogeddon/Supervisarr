@@ -152,7 +152,8 @@ func (p *Prowlarr) solver(ctx context.Context, address string) (object, error) {
 	if err := p.get(ctx, "indexerproxy", nil, &all); err != nil {
 		return nil, err
 	}
-	all = slices.DeleteFunc(all, func(o object) bool { return o["implementation"] != solverKind })
+	// Prowlarr keeps the name of the kind as it was given, which may be in another case.
+	all = slices.DeleteFunc(all, func(o object) bool { return !strings.EqualFold(text(o["implementation"]), solverKind) })
 	here := slices.IndexFunc(all, func(o object) bool { at, _ := fieldOf(o, "host"); return sameAddress(at, address) })
 	if here >= 0 {
 		return all[here], nil

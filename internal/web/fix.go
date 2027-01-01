@@ -379,7 +379,11 @@ func newAsk(what, title string, streams bool) ask {
 	case "wait":
 		return ask{"Add " + title + "?", "Adds it to your Plex watchlist and gets it once it's out."}
 	case "seen":
-		return ask{"Watched " + title + "?", "Stops suggesting it. Nothing is marked in Plex."}
+		return ask{"Watched " + title + "?", "Marks it in Plex, and counts towards your suggestions. Nothing is added to your library."}
+	case "unseen":
+		return ask{"Unwatch " + title + "?", "Takes the mark back in Plex. It can be suggested again."}
+	case "drop":
+		return ask{"Skip " + title + "?", "Stops suggesting it. This can't be undone."}
 	case "no":
 		return ask{"Skip " + title + "?", "Stops suggesting it, and shows less like it. This can't be undone."}
 	}

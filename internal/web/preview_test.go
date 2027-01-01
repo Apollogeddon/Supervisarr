@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,7 @@ func TestSuggestionPage(t *testing.T) {
 	}
 	has(t, body, true, "<h1>Low Tide</h1>", "Show from 2024, 1 season, 50 min an episode", "Drama, Sci-Fi and mystery, rated 8.3, M",
 		"Two &lt;sisters&gt;.", "Because you liked Dunes", "Season 1", `<li class="later"`, `<li class="unaired"`, "Out</li>", "Not out yet</li>",
-		`src="/for-you/poster/series/abc"`, `name="genre" value="drama"`, `>Stream</button>`, `data-asks="Stream Low Tide?"`, `value="seen"`, `value="no"`, `href="/for-you?genre=drama"`)
+		`src="/for-you/poster/series/abc"`, `name="genre" value="drama"`, `>Stream</button>`, `data-asks="Stream Low Tide?"`, `action="/seen"`, `<option value="1/1">S01 E01</option>`, `<small>1 episode</small>`, `value="no"`, `href="/for-you?genre=drama"`)
 
 	change := func(edit func(*supervisor.Suggestion)) string {
 		t.Helper()
@@ -66,18 +67,28 @@ func TestSuggestionPage(t *testing.T) {
 	has(t, change(func(d *supervisor.Suggestion) { d.Mark = store.Added }), true, ">Added</p>")
 	has(t, change(func(d *supervisor.Suggestion) { d.Mark = store.Added }), false, `name="answer"`)
 	has(t, change(func(d *supervisor.Suggestion) { d.NotLive = true }), false, `value="add"`)
-	has(t, change(func(d *supervisor.Suggestion) { d.Released = time.Now().AddDate(0, 1, 0) }), false, `value="seen"`)
+	has(t, change(func(d *supervisor.Suggestion) { d.Released = time.Now().AddDate(0, 1, 0) }), false, `action="/seen"`)
 	has(t, change(func(d *supervisor.Suggestion) { d.Kind = "series" }), false, "<h2>Episodes")
+	has(t, change(func(d *supervisor.Suggestion) { d.Finished = true }), false, `action="/seen"`)
+	has(t, change(func(d *supervisor.Suggestion) { d.Mark = store.Seen }), true, ">Watched</p>", "Unwatch</button>", `value="none"`)
+	has(t, change(func(d *supervisor.Suggestion) { d.Mark = store.Seen }), false, `name="answer"`)
+	has(t, change(func(d *supervisor.Suggestion) { d.Mark, d.Again = store.Seen, true }), true, `value="add"`, `value="all"`)
 }
 
 func TestResultPage(t *testing.T) {
 	d := supervisor.Result{Preview: aPreview(), Streams: true, Offer: supervisor.Offer{
 		Found: supervisor.Found{Kind: "series", Details: arr.Details{TMDB: 5, Title: "Low Tide", Year: 2024}}, KeepsIn: "Series",
 	}}
+	d.On, d.Seen = "abc", true
 	f := &fakeSource{result: d}
 	_, body, _ := send(t, f, get("/new/series/5?find=tide"))
 	has(t, body, true, "<h1>Low Tide</h1>", "rated 8.3", "Season 1", `src="/new/poster/series/5"`, `value="stream"`, `value="keep"`,
 		`href="/titles?find=tide"`, `name="filter" value="find=tide"`, `data-opens="keep-0"`)
+
+	has(t, body, true, "Unwatch</button>")
+	f.result.Seen = false
+	_, body, _ = send(t, f, get("/new/series/5?find=tide"))
+	has(t, body, true, `data-opens="watched"`, `name="id" value="abc"`, `name="filter" value="find=tide"`)
 
 	f.result.Seasons, f.result.Seasons, f.result.Asked = nil, nil, true
 	_, body, _ = send(t, f, get("/new/series/5?find=tide"))
@@ -121,5 +132,62 @@ func TestInfo(t *testing.T) {
 		if got := newInfo(c.genres, c.score, c.cert, "").Line; got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
+	}
+}
+
+func TestMarksAsWatchedWhatNoAppHas(t *testing.T) {
+	for name, tc := range map[string]struct {
+		form   url.Values
+		refuse error
+		call   string
+		status int
+		to     string
+	}{
+		"all":            {url.Values{"part": {"all"}, "season": {"2"}, "episode": {"2/7"}}, nil, "see series abc 0 0", 303, "/for-you?done=seen"},
+		"a season":       {url.Values{"part": {"season"}, "season": {"2"}, "episode": {"3/7"}, "genre": {"drama"}}, nil, "see series abc 2 0", 303, "/for-you?done=seen&genre=drama"},
+		"up to":          {url.Values{"part": {"along"}, "season": {"1"}, "episode": {"2/7"}}, nil, "see series abc 2 7", 303, "/for-you?done=seen"},
+		"from a search":  {url.Values{"part": {"all"}, "filter": {"find=tide"}}, nil, "see series abc 0 0", 303, "/titles?find=tide&new=seen"},
+		"taken back":     {url.Values{"part": {"none"}}, nil, "unsee series abc", 303, "/for-you?done=unseen"},
+		"in a dry run":   {url.Values{"part": {"all"}}, supervisor.ErrDryRun, "see series abc 0 0", 303, "/for-you?done=seen-dry"},
+		"not live":       {url.Values{"part": {"all"}}, supervisor.ErrNotLive, "see series abc 0 0", 409, ""},
+		"nothing is out": {url.Values{"part": {"all"}}, supervisor.ErrNoSeason, "see series abc 0 0", 409, ""},
+		"unknown":        {url.Values{"part": {"all"}}, supervisor.ErrUnknownTitle, "see series abc 0 0", 404, ""},
+		"Plex is down":   {url.Values{"part": {"all"}}, errors.New("private"), "see series abc 0 0", 502, ""},
+		"no season":      {url.Values{"part": {"season"}, "season": {"x"}}, nil, "", 400, ""},
+		"no episode":     {url.Values{"part": {"along"}, "episode": {"2"}}, nil, "", 400, ""},
+		"no part":        {nil, nil, "", 400, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSource{forYou: suggestions(), refuse: tc.refuse}
+			if tc.form == nil {
+				tc.form = url.Values{}
+			}
+			tc.form.Set("kind", "series")
+			tc.form.Set("id", "abc")
+			res, body, woken := send(t, f, form("/seen", tc.form))
+			if res.Code != tc.status || res.Header().Get("Location") != tc.to || strings.Join(f.calls, ",") != tc.call || strings.Contains(body, "private") {
+				t.Errorf("status %d, location %q, calls %v", res.Code, res.Header().Get("Location"), f.calls)
+			}
+			if want := tc.status == http.StatusSeeOther && tc.refuse == nil; (woken == 1) != want {
+				t.Errorf("woken %d times", woken)
+			}
+		})
+	}
+	if _, body, _ := send(t, &fakeSource{}, get("/titles?new=seen")); !strings.Contains(body, "Watched in Plex") {
+		t.Error("the search doesn't say that it worked")
+	}
+}
+
+func TestAsksHowMuchWasWatched(t *testing.T) {
+	f := &fakeSource{forYou: suggestions(), suggestion: aSuggestion("series")}
+	res, body, _ := send(t, f, get("/for-you/watched/series/abc?genre=Drama"))
+	if res.Code != http.StatusOK {
+		t.Fatalf("status %d", res.Code)
+	}
+	has(t, body, true, `class="sees"`, "Marks it in Plex", `<option value="1">Season 01</option>`, `<option value="1/1">S01 E01</option>`, `name="genre" value="drama"`)
+	has(t, body, false, "S01 E02", "<h1>") // which isn't out yet
+	f.err = errors.New("private")
+	if res, body, _ := send(t, f, get("/for-you/watched/series/abc")); res.Code != http.StatusBadGateway || strings.Contains(body, "private") {
+		t.Errorf("status %d", res.Code)
 	}
 }

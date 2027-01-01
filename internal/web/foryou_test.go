@@ -30,7 +30,7 @@ func TestForYouPage(t *testing.T) {
 	}{
 		"rows": {
 			suggestions(),
-			[]string{"Films for you", "Haze &lt;1&gt;", "Film from 1995", "From Michael Marsh", ">Show<", "/for-you/poster/movie/abc", "Updated 3 hours ago", `value="add"`, `value="seen"`, `value="no"`},
+			[]string{"Films for you", "Haze &lt;1&gt;", "Film from 1995", "From Michael Marsh", ">Show<", "/for-you/poster/movie/abc", "Updated 3 hours ago", `value="add"`, `formaction="/seen"`, `data-sees="/for-you/watched/series/def"`, `value="no"`},
 			"This is a dry run",
 		},
 		"the first is being made":   {&supervisor.ForYou{}, []string{"first suggestions are being made"}, "Updated"},
@@ -97,8 +97,7 @@ func TestAnswersToSuggestions(t *testing.T) {
 		"add in dry run": {"add", supervisor.ErrDryRun, "add movie abc", 303, "/for-you?done=dry", 0},
 		"not live":       {"add", supervisor.ErrNotLive, "add movie abc", 409, "", 0},
 		"plex is down":   {"add", errors.New("down"), "add movie abc", 502, "", 0},
-		"gone":           {"seen", supervisor.ErrUnknownTitle, "seen movie abc", 404, "", 0},
-		"seen":           {"seen", nil, "seen movie abc", 303, "/for-you?done=seen", 0},
+		"gone":           {"no", supervisor.ErrUnknownTitle, "not interested movie abc", 404, "", 0},
 		"no":             {"no", nil, "not interested movie abc", 303, "/for-you?done=no", 0},
 		"nonsense":       {"burn", nil, "", 400, "", 0},
 	} {
@@ -110,7 +109,7 @@ func TestAnswersToSuggestions(t *testing.T) {
 			}
 		})
 	}
-	for done, want := range map[string]string{"add": "Added to your Plex watchlist", "dry": "it wasn&#39;t added", "seen": "Hidden, as", "no": "Hidden for good"} {
+	for done, want := range map[string]string{"add": "Added to your Plex watchlist", "dry": "it wasn&#39;t added", "seen": "Watched in Plex", "no": "Hidden for good"} {
 		if _, body, _ := send(t, &fakeSource{forYou: suggestions()}, get("/for-you?done="+done)); !strings.Contains(body, want) {
 			t.Errorf("%s: the page doesn't say %q", done, want)
 		}
@@ -129,10 +128,12 @@ func TestSuggestedPosters(t *testing.T) {
 func TestReadyTitlesHaveNoStreamButton(t *testing.T) {
 	feed := suggestions()
 	for i := range feed.Rows {
-		feed.Rows[i].Ready = true
+		for j := range feed.Rows[i].Picks {
+			feed.Rows[i].Picks[j].Ready = true
+		}
 	}
 	_, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you"))
-	if strings.Contains(body, `value="add"`) || strings.Contains(body, "puts it on your Plex watchlist") || !strings.Contains(body, `value="seen"`) {
+	if strings.Contains(body, `value="add"`) || strings.Contains(body, "puts it on your Plex watchlist") || !strings.Contains(body, `formaction="/seen"`) {
 		t.Error("offers to fetch what is there already, or can't hide it")
 	}
 }
@@ -156,8 +157,8 @@ func TestForYouGenres(t *testing.T) {
 			}
 		}
 	}
-	res, _, _ := send(t, &fakeSource{forYou: feed}, form("/for-you", url.Values{"kind": {"movie"}, "id": {"abc"}, "answer": {"seen"}, "genre": {"sci-fi"}}))
-	if to := res.Header().Get("Location"); to != "/for-you?done=seen&genre=sci-fi" {
+	res, _, _ := send(t, &fakeSource{forYou: feed}, form("/for-you", url.Values{"kind": {"movie"}, "id": {"abc"}, "answer": {"no"}, "genre": {"sci-fi"}}))
+	if to := res.Header().Get("Location"); to != "/for-you?done=no&genre=sci-fi" {
 		t.Errorf("an answer goes to %s", to)
 	}
 	feed.Rows = nil

@@ -42,6 +42,7 @@ func TestToCome(t *testing.T) {
 	in := input([]Taste{saga, watched("x", "Drama", 1, "alike", "far"), no},
 		next, behind, starring, disputed, trio, soon("alike", "Drama", 100), soon("far", "Drama", 500), soon("sooner", "Drama", 5), soon("later", "Drama", 250),
 		soon("scary", "Horror", 5), soon("other", "War", 5), show(soon("series", "Drama", 20)), listed)
+	in.Tastes[1].Leads = append(in.Tastes[1].Leads, Lead{Key: Key{Kind: "series", ID: "series"}, Strength: 1})
 	got := made(in, 12)
 	order(t, got, FilmsToCome, "alike", "next", "sooner", "disputed", "starring", "later")
 	order(t, got, ShowsToCome, "series")
@@ -82,7 +83,7 @@ func TestToComeIsWellPlaced(t *testing.T) {
 	for _, g := range groups {
 		got = append(got, g.heading)
 	}
-	if i := slices.Index(got, "New and popular"); !slices.Equal(got[i+1:i+3], []string{"Films to come", "Shows to come"}) {
+	if !slices.Equal(got[len(got)-2:], []string{"Films to come", "Shows to come"}) {
 		t.Errorf("got %q", got)
 	}
 }

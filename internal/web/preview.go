@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ type previewPage struct {
 	Key                         []episodeState
 	On                          string // where its episodes are asked about
 	Missing                     bool   // whether it's a show whose episodes couldn't be read
+
+	Sees   *sees // what marks it as watched, or nil when that can't be done
+	Unsees bool  // it was marked so
 
 	Pick    *pick
 	Genre   string // of the page that the suggestion was on, as in the address
@@ -158,15 +162,21 @@ func (h *handler) suggestion(w http.ResponseWriter, r *http.Request) {
 	p.Reason, p.DryRun, p.Trial = d.Reason, d.DryRun, trial(d.Limits)
 	p.About = aboutTitle(kind, d.Year, len(d.Seasons), d.Runtime)
 	p.Missing = kind != "movie" && len(p.Seasons) == 0
-	one := pick{Pick: d.Pick, NotLive: d.NotLive, Ready: d.Ready, ToCome: d.Released.After(h.now()), Add: addWord(d.Streams)}
+	one := pick{Pick: d.Pick, NotLive: d.NotLive, Finished: d.Finished, ToCome: d.Released.After(h.now()), Add: addWord(d.Streams)}
 	if one.ToCome {
 		p.About, one.Add = p.About+". "+outOn(d.Released), addWord(false)
 	}
 	switch {
 	case d.Mark == store.Added:
 		p.Pill = &pill{"Added", "tone-wait"}
-	case d.Mark == "" || d.Ready:
+	case d.Mark == store.Seen && !d.Again:
+		p.Pill, p.Unsees = &pill{"Watched", "tone-ok"}, true
+	case d.Mark == "" || d.Ready || d.Again:
 		p.Pick = &one
+	}
+	if p.Unsees || p.Pick != nil && !one.ToCome && !one.Finished {
+		p.Sees = newSees(kind, id, d.Name, p.Seasons)
+		p.Sees.Genre = p.Genre
 	}
 	h.render(w, http.StatusOK, "preview", p)
 }
@@ -203,5 +213,127 @@ func (h *handler) result(w http.ResponseWriter, r *http.Request) {
 	p.About, p.Pill = aboutTitle(kind, d.Year, max(one.Seasons, len(p.Seasons)), d.Offer.Runtime), one.Pill
 	p.Missing = kind != "movie" && len(p.Seasons) == 0
 	p.Offer, p.Add, p.Streams = &one, addWord(d.Streams), d.Streams
+	if d.On != "" && (kind == "movie" || len(p.Seasons) > 0) {
+		p.Sees, p.Unsees = newSees(kind, d.On, d.Title, p.Seasons), d.Seen
+		p.Sees.Search = f.Query()
+		if d.Seen && p.Pill == nil {
+			p.Pill = &pill{"Watched", "tone-ok"}
+		}
+	}
 	h.render(w, http.StatusOK, "preview", p)
+}
+
+// sees is what marks a title that no app has as watched.
+type sees struct {
+	Kind, ID, Name string
+	Genre, Search  string // the page that it was on
+	Count          string // of the episodes that are out
+	Seasons        []int
+	Episodes       []seenEpisode
+}
+
+// seenEpisode is an episode that can be picked, where At is such as 2/7.
+type seenEpisode struct{ At, Name string }
+
+func newSees(kind, id, name string, seasons []season) *sees {
+	out := &sees{Kind: kind, ID: id, Name: name}
+	for _, s := range seasons {
+		for _, e := range s.Episodes {
+			if e.State == supervisor.Unaired {
+				continue
+			}
+			if !slices.Contains(out.Seasons, s.Number) {
+				out.Seasons = append(out.Seasons, s.Number)
+			}
+			out.Episodes = append(out.Episodes, seenEpisode{fmt.Sprintf("%d/%d", s.Number, e.Number), fmt.Sprintf("S%02d E%02d", s.Number, e.Number)})
+		}
+	}
+	out.Count = plural(len(out.Episodes), "episode")
+	return out
+}
+
+// seePart draws what the dialog for a suggested show asks.
+func (h *handler) seePart(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
+	defer cancel()
+	kind, id := r.PathValue("kind"), r.PathValue("id")
+	d, err := h.source.Suggestion(ctx, kind, id)
+	if err != nil {
+		h.log.Error("could not read the episodes of a suggestion", "err", err)
+		http.Error(w, "Plex didn't answer.", http.StatusBadGateway)
+		return
+	}
+	out := newSees(kind, id, d.Name, newPreview(d.Preview, h.now()).Seasons)
+	out.Genre = strings.ToLower(r.URL.Query().Get("genre"))
+	h.render(w, http.StatusOK, "see-part", out)
+}
+
+// see marks a title that no app has as watched, or not.
+func (h *handler) see(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<13) // the filter holds what was typed
+	kind, id, genre := r.PostFormValue("kind"), r.PostFormValue("id"), r.PostFormValue("genre")
+	tab, back, name := "For You", forYouPath(genre, ""), "For You"
+	search := r.PostForm.Has("filter")
+	if search {
+		f := readFilter(r.PostFormValue("filter"))
+		tab, back, name = "Titles", f.Path(), "your search"
+	}
+	refuse := func(status int, why failure) { h.fail(w, status, why.at(tab, back, name)) }
+	part, err := partIn(r)
+	if err != nil {
+		refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
+		return
+	}
+	done := "seen"
+	if r.PostFormValue("part") == "none" {
+		done, err = "unseen", h.source.UnseeTitle(r.Context(), kind, id)
+	} else {
+		err = h.source.SeeTitle(r.Context(), kind, id, part)
+	}
+	switch {
+	case errors.Is(err, supervisor.ErrDryRun):
+		done = "seen-dry"
+	case errors.Is(err, supervisor.ErrNotLive):
+		refuse(http.StatusConflict, notLive)
+		return
+	case errors.Is(err, supervisor.ErrUnknownTitle):
+		refuse(http.StatusNotFound, notSuggested)
+		return
+	case errors.Is(err, supervisor.ErrNoSeason):
+		refuse(http.StatusConflict, failure{What: "Plex has no episodes of that", Instead: "Pick another season or episode."})
+		return
+	case err != nil:
+		h.log.Error("could not mark a title as watched", "err", err)
+		refuse(http.StatusBadGateway, noAnswer("Plex"))
+		return
+	default:
+		h.wake()
+	}
+	if search {
+		query := readFilter(r.PostFormValue("filter")).query()
+		query.Set("new", done)
+		http.Redirect(w, r, "/titles?"+query.Encode(), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, forYouPath(genre, done), http.StatusSeeOther)
+}
+
+// partIn is how much of a show the form says was watched.
+func partIn(r *http.Request) (supervisor.Part, error) {
+	var out supervisor.Part
+	var err error
+	switch r.PostFormValue("part") {
+	case "all", "none":
+	case "season":
+		if out.Season, err = strconv.Atoi(r.PostFormValue("season")); err == nil && out.Season < 1 {
+			err = supervisor.ErrNoSeason
+		}
+	case "along":
+		if n, _ := fmt.Sscanf(r.PostFormValue("episode"), "%d/%d", &out.Season, &out.Episode); n != 2 || out.Season < 1 || out.Episode < 1 {
+			err = supervisor.ErrNoSeason
+		}
+	default:
+		err = supervisor.ErrNoSeason
+	}
+	return out, err
 }

@@ -76,6 +76,12 @@ func (s *Supervisor) followWatched(ctx context.Context, lib *library, titles []t
 	if err := s.followTicks(ctx, lib, titles, held, told); err != nil {
 		s.log.Warn(failed, "err", err)
 	}
+	if err := s.tellSeen(ctx, held); err != nil {
+		s.log.Warn("could not mark in Plex what you marked as watched, trying again in the next pass", "err", err)
+	}
+	if err := s.startAgain(ctx, lib); err != nil {
+		s.log.Warn("could not start a show again, trying again in the next pass", "err", err)
+	}
 }
 
 // heldNow returns what the Plex server has now, of the kinds that there are titles of, or nil without a server.

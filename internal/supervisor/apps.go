@@ -197,11 +197,12 @@ func (s *Supervisor) setUpApps(ctx context.Context) {
 			s.rulesNext[key] = s.now() // the next pass looks again
 		}
 		found, err := one.compare(ctx)
-		if err != nil {
+		switch {
+		case isAway(err):
+			s.log.Warn("could not compare how an app is set up, trying again in the next check", "app", one.app, "err", err)
+			s.rulesNext[key] = s.now() // as it may only be starting
+		case err != nil:
 			s.log.Error("could not compare how an app is set up", "app", one.app, "err", err)
-		}
-		if isAway(err) {
-			s.rulesNext[key] = s.now() // the next pass looks again, as it may only be starting
 		}
 		if len(found) == 0 {
 			s.keepFaults(one, err)

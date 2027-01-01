@@ -39,7 +39,7 @@ type pick struct {
 	feed.Pick
 	Initials, About string
 	NotLive         bool // it can't be added yet
-	Ready           bool // it can be played already
+	Finished        bool // it's there to watch again
 	ToCome          bool // it isn't out yet
 	Add             string
 	Path            string // of its own page
@@ -89,8 +89,8 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 			} else if p.Year > 0 {
 				about += " from " + strconv.Itoa(p.Year)
 			}
-			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Ready: row.Ready, ToCome: toCome, Add: add, Path: suggestionPath(p.Kind, p.ID, f.Genre)})
-			v.Addable = v.Addable || !row.Ready && !f.NotLive[p.Key]
+			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Finished: row.Heading == feed.WatchAgain, ToCome: toCome, Add: add, Path: suggestionPath(p.Kind, p.ID, f.Genre)})
+			v.Addable = v.Addable || !p.Ready && !f.NotLive[p.Key]
 		}
 		v.Rows = append(v.Rows, s)
 	}
@@ -137,7 +137,11 @@ func answered(done string) string {
 	case "dry":
 		return "This is a dry run, so it wasn't added to your watchlist."
 	case "seen":
-		return "Hidden, as you've seen it."
+		return "Watched in Plex. Your next suggestions take it into account."
+	case "seen-dry":
+		return "This is a dry run, so Plex isn't told that you watched it."
+	case "unseen":
+		return "No longer watched, in Plex as well."
 	case "no":
 		return "Hidden for good. The next suggestions have less like it."
 	}
@@ -147,12 +151,12 @@ func answered(done string) string {
 // answer does what a button on a suggestion says.
 func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
-	dismiss := func(why store.Mark) func(context.Context, string, string) error {
-		return func(ctx context.Context, kind, id string) error { return h.source.Dismiss(ctx, kind, id, why) }
-	}
 	done, genre := r.PostFormValue("answer"), r.PostFormValue("genre")
 	do := map[string]func(context.Context, string, string) error{
-		"add": h.source.AddSuggested, "seen": dismiss(store.Seen), "no": dismiss(store.NotInterested),
+		"add": h.source.AddSuggested,
+		"no": func(ctx context.Context, kind, id string) error {
+			return h.source.Dismiss(ctx, kind, id, store.NotInterested)
+		},
 	}[done]
 	refuse := func(status int, why failure) { h.fail(w, status, why.at("For You", forYouPath(genre, ""), "For You")) }
 	if do == nil {
