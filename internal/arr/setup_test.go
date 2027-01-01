@@ -21,6 +21,9 @@ func anApp(t *testing.T, has map[string]string) (address string, sent func() str
 			if !ok {
 				body = "[]"
 			}
+			if strings.HasPrefix(path, "command/") {
+				body = `{"status": "completed"}`
+			}
 			_, _ = fmt.Fprint(w, body)
 			return
 		}
@@ -148,6 +151,9 @@ func keeping(t *testing.T, path, field, item, has, good string) (address string,
 			if !ok {
 				reply = "[]"
 			}
+			if strings.HasPrefix(at, "command/") {
+				reply = `{"status": "completed"}`
+			}
 			_, _ = fmt.Fprint(w, reply)
 			return
 		}
@@ -170,6 +176,8 @@ func keeping(t *testing.T, path, field, item, has, good string) (address string,
 			_, _ = fmt.Fprintf(w, `[{"isWarning": true}, {"isWarning": %t}]`, sent == good)
 		case r.Method == http.MethodPut:
 			has = text(sent)
+		case at == "command":
+			_, _ = fmt.Fprint(w, `{"id": 9}`)
 		default:
 			t.Errorf("sends %s %s", r.Method, at)
 		}
@@ -219,5 +227,24 @@ func TestRenewsAPasswordThatChanged(t *testing.T) {
 				t.Errorf("has %s, %v", now(), err)
 			}
 		})
+	}
+}
+
+func TestIndexersSearchTheirOwnSite(t *testing.T) {
+	t.Parallel()
+	at, sent := anApp(t, map[string]string{"indexer": `[{"id": 7, "name": "One"}, {"id": 8, "name": "Two"}, {"id": 9, "name": "Three"}]`})
+	p := NewProwlarr(at, "k")
+	app, _ := anApp(t, map[string]string{"indexer": `[
+		{"name": "One (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/7/"}]},
+		{"name": "Two (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/7/"}]},
+		{"name": "Three (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/99/"}]},
+		{"name": "Gone (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/3/"}]},
+		{"name": "Two", "fields": [{"name": "baseUrl", "value": "http://elsewhere/"}]}]`})
+	found, err := p.Astray(t.Context(), &NewSonarr(app, "k").Client)
+	if got := fmt.Sprint(found); err != nil || got != "[{Indexer Two searches One Two} {Indexer Three searches another site Three}]" {
+		t.Errorf("got %s, %v", got, err)
+	}
+	if err := p.Sync(t.Context()); err != nil || !strings.Contains(sent(), "ApplicationIndexerSync") {
+		t.Errorf("%v, and sends %s", err, sent())
 	}
 }

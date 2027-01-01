@@ -1,6 +1,7 @@
 package arr
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +37,8 @@ const (
 	usualPriority = 25
 	// tryTimeout is long, as it can go through a solver.
 	tryTimeout = 90 * time.Second
+	// syncTimeout is long, as the apps try each indexer that changed.
+	syncTimeout = 5 * time.Minute
 )
 
 // IndexerSetup is how Prowlarr has an indexer.
@@ -75,7 +79,60 @@ func (p *Prowlarr) SetupDifferences(ctx context.Context, want ProwlarrSetup) ([]
 // SetUp changes what isn't as the setup has it. An indexer that can't be added doesn't hold up the rest.
 func (p *Prowlarr) SetUp(ctx context.Context, want ProwlarrSetup) error {
 	found, err := p.compare(ctx, want)
-	return errors.Join(err, doAll(ctx, found))
+	err = errors.Join(err, doAll(ctx, found))
+	if len(found) > 0 {
+		err = errors.Join(err, p.Sync(ctx))
+	}
+	return err
+}
+
+// Sync has Prowlarr give Radarr and Sonarr its indexers again, and waits for that. It mixes up their addresses when
+// several change at about the same time, and only looks again by itself after hours.
+func (p *Prowlarr) Sync(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
+	defer cancel()
+	var started struct {
+		ID int `json:"id"`
+	}
+	if err := p.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "ApplicationIndexerSync"}, &started); err != nil {
+		return err
+	}
+	for {
+		busy, err := p.Busy(ctx, started.ID)
+		if err != nil || !busy {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// Astray returns the indexers in Radarr or Sonarr that search another site than the one they are named after.
+func (p *Prowlarr) Astray(ctx context.Context, app *Client) (out []Difference, err error) {
+	var own, theirs []object
+	if err := errors.Join(p.get(ctx, "indexer", nil, &own), app.get(ctx, "indexer", nil, &theirs)); err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, o := range own {
+		names[text(o["id"])] = text(o["name"])
+	}
+	for _, has := range theirs {
+		name, ours := strings.CutSuffix(text(has["name"]), FromProwlarr)
+		one := named(own, name)
+		if !ours || one == nil {
+			continue
+		}
+		at, _ := fieldOf(has, "baseUrl")
+		// Its address ends in the number that the indexer has in Prowlarr.
+		if id := path.Base(text(at)); id != text(one["id"]) {
+			out = append(out, Difference{"Indexer " + name, "searches", cmp.Or(names[id], "another site"), name})
+		}
+	}
+	return out, nil
 }
 
 func (p *Prowlarr) compare(ctx context.Context, want ProwlarrSetup) (out []change, err error) {

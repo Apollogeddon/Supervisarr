@@ -184,6 +184,8 @@ prowlarr:
 
 Sites that need an account are added in Prowlarr itself, so that your login stays there.
 
+supervisarr also checks that each indexer in Radarr and Sonarr searches its own site, as Prowlarr can mix up their addresses when several change at once.
+
 ## Quality rules
 
 Radarr and Sonarr choose releases by their quality profiles, custom formats and scores. With `quality`, you write those once and supervisarr sets them in both. It's off by default.

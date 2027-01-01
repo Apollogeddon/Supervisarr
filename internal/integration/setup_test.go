@@ -235,6 +235,26 @@ func TestSetsUpRealApps(t *testing.T) {
 		t.Errorf("the site isn't among %d, %v", len(known), err)
 	}
 
+	// Prowlarr can mix up the addresses that it gives the apps.
+	var theirs []map[string]any
+	r.radarr.call(t, http.MethodGet, "indexer", nil, &theirs)
+	address := func(of map[string]any) map[string]any {
+		for _, field := range of["fields"].([]any) {
+			if f := field.(map[string]any); f["name"] == "baseUrl" {
+				return f
+			}
+		}
+		return nil
+	}
+	address(theirs[0])["value"] = address(theirs[1])["value"]
+	r.radarr.call(t, http.MethodPut, fmt.Sprintf("indexer/%v?forceSave=true", theirs[0]["id"]), theirs[0], nil)
+	if got := strings.Join(differ(s), "\n"); strings.Count(got, "What:searches ") != 1 {
+		t.Errorf("with a wrong address it says %s", got)
+	}
+	if left := differ(pass()); len(left) > 0 {
+		t.Errorf("differs after giving the addresses again: %v", left)
+	}
+
 	// The apps hide the passwords that they have for each other, so that one has changed only shows when it's tried.
 	setPassword("another")
 	token.Store("another")
