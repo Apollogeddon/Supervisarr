@@ -31,6 +31,9 @@ const (
 	aNumber
 	aSwitch
 	aList
+	// The last two can be empty, which leaves the apps' own.
+	aTime
+	aChoice
 )
 
 // changeable is what the page can change. Addresses, keys and folders aren't in it: a mistake there would lock the user
@@ -43,6 +46,9 @@ var changeable = map[string]int{
 	"for_you.enabled": aSwitch, "for_you.liked_after": aNumber, "for_you.dropped_after_days": aNumber,
 	"better_copies": aSwitch, "better_copies_gain": aNumber,
 	"plex.language": aText, "plex.set_up": aSwitch, "plex.hide_channels": aSwitch, "plex.ratings": aText,
+	"apps.manage": aText, "apps.new_releases": aTime, "apps.block_programs": aChoice, "apps.region": aText,
+	"apps.names.film": aText, "apps.names.film_folder": aText, "apps.names.episode": aText, "apps.names.show_folder": aText, "apps.names.season_folder": aText,
+	"prowlarr.manage": aText, "prowlarr.indexers": aList,
 }
 
 // ErrFixed is for a setting that only the config file can change.
@@ -84,18 +90,30 @@ func (c Config) Change(changes map[string]string) (Config, error) {
 		if err != nil {
 			return c, err
 		}
-		group, name, nested := strings.Cut(key, ".")
-		if !nested {
-			saved[key] = form
-			continue
-		}
-		in, ok := saved[group].(map[string]any)
-		if !ok {
-			in = map[string]any{}
-			saved[group] = in
-		}
-		in[name] = form
+		put(saved, key, form)
 	}
+	return c.adopt(saved)
+}
+
+// put sets a setting by its key, such as "apps.names.film".
+func put(in map[string]any, key string, value any) {
+	for {
+		group, rest, nested := strings.Cut(key, ".")
+		if !nested {
+			in[key] = value
+			return
+		}
+		inner, ok := in[group].(map[string]any)
+		if !ok {
+			inner = map[string]any{}
+			in[group] = inner
+		}
+		in, key = inner, rest
+	}
+}
+
+// adopt returns the configuration with what was saved on the page, and saves it.
+func (c Config) adopt(saved map[string]any) (Config, error) {
 	next, err := build(c.from.file, saved)
 	if err == nil {
 		err = next.validate()
@@ -108,14 +126,18 @@ func (c Config) Change(changes map[string]string) (Config, error) {
 
 func formed(key, value string) (any, error) {
 	value = strings.TrimSpace(value)
-	switch changeable[key] {
+	form := changeable[key]
+	if value == "" && (form == aTime || form == aChoice) {
+		return nil, nil //nolint:nilnil // nothing is a setting too
+	}
+	switch form {
 	case aNumber:
 		n, err := strconv.Atoi(value)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %q is not a whole number", key, value)
 		}
 		return n, nil
-	case aSwitch:
+	case aSwitch, aChoice:
 		on, err := strconv.ParseBool(value)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %q is not true or false", key, value)

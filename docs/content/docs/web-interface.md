@@ -172,6 +172,13 @@ What a title has comes from Radarr and Sonarr, which read it in the video file. 
 - **What you change here is saved** as `settings.yaml` in the data folder, in the form of the config file.
 - **To keep every setting in the file,** set `web.setup: view`. The page then only shows them, and anything saved here before isn't used.
 - **Some settings are only in the file:** addresses, keys, folders, libraries, quality profiles and quality rules. Keys and passwords are never shown.
+- **Radarr and Sonarr can be [set up for you](../configuration/#setting-up-radarr-and-sonarr).** **Preview** lists what would change, and **Set up** does it.
+
+### Indexers
+
+**Indexers** in **Setup** shows where films and shows are searched for, once Prowlarr [is connected](../configuration/#indexers). Those under **Season packs** are left out of what Radarr and Sonarr search by themselves. A warning marks one that's failing, with when Prowlarr tries it again.
+
+Unless the config file lists them, you can change them here. **Add new** finds a site, tries it out and adds it. **Change** sets what it's used for, tests it, turns it off or removes it.
 
 ## Quality rules
 

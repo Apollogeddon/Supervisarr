@@ -51,6 +51,8 @@ type Config struct {
 	Download      DownloadRules `yaml:"download"`
 	Stream        StreamRules   `yaml:"stream"`
 	Quality       Quality       `yaml:"quality"`
+	Apps          Apps          `yaml:"apps"`
+	Prowlarr      Prowlarr      `yaml:"prowlarr"`
 
 	// Unsaved is why what was set on the page isn't used, if it isn't.
 	Unsaved error `yaml:"-"`
@@ -127,6 +129,9 @@ type Torrent struct {
 	SaveFolder string `yaml:"save_folder"`
 	// StreamFolder is where a torrent goes for the client to stream it, or "" for one that needs no telling.
 	StreamFolder string `yaml:"stream_folder"`
+	// RadarrCategory and SonarrCategory are what each of them files its downloads under, or "" to leave them.
+	RadarrCategory string `yaml:"radarr_category"`
+	SonarrCategory string `yaml:"sonarr_category"`
 }
 
 // Enabled reports whether the server is in use.
@@ -231,7 +236,7 @@ func Check(path string) error {
 	if err != nil {
 		return err
 	}
-	for _, secret := range []*string{&c.Plex.Token, &c.Radarr.APIKey, &c.Sonarr.APIKey, &c.Web.APIKey, &c.Web.Password} {
+	for _, secret := range []*string{&c.Plex.Token, &c.Radarr.APIKey, &c.Sonarr.APIKey, &c.Prowlarr.APIKey, &c.Web.APIKey, &c.Web.Password} {
 		if *secret == "" {
 			*secret = strings.Repeat("x", minAPIKey)
 		}
@@ -278,6 +283,7 @@ func (c *Config) environment() error {
 		"SUPERVISARR_PLEX_TOKEN":       &c.Plex.Token,
 		"SUPERVISARR_RADARR_API_KEY":   &c.Radarr.APIKey,
 		"SUPERVISARR_SONARR_API_KEY":   &c.Sonarr.APIKey,
+		"SUPERVISARR_PROWLARR_API_KEY": &c.Prowlarr.APIKey,
 		"SUPERVISARR_TORRENT_USERNAME": &c.Torrent.Username,
 		"SUPERVISARR_TORRENT_PASSWORD": &c.Torrent.Password,
 	} {
@@ -331,6 +337,7 @@ func (c Config) validate() error {
 	check(!c.ForYou.Enabled || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	check(!c.BetterCopies || c.Web.Password != "", "better_copies needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	c.Languages.check(check)
+	c.checkApps(check)
 	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
 	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(!c.Plex.SetUp || c.Plex.URL != "", "plex.set_up needs plex.url")

@@ -88,6 +88,19 @@ func (s *settings) ChangeSettings(changes map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next, err := s.now.Change(changes)
+	return s.take(next, err)
+}
+
+// ChangeIndexers saves which indexers there are, and has supervisarr start again with them.
+func (s *settings) ChangeIndexers(list []config.Indexer) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next, err := s.now.ChangeIndexers(list)
+	return s.take(next, err)
+}
+
+// take is for whoever holds mu.
+func (s *settings) take(next config.Config, err error) error {
 	if err != nil {
 		return err
 	}
@@ -109,7 +122,7 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	if err != nil {
 		return err
 	}
-	kept, problem := logs.Open(cfg.DataDir, cfg.Plex.Token, cfg.Radarr.APIKey, cfg.Sonarr.APIKey, cfg.Web.Password, cfg.Web.APIKey, cfg.Torrent.Password)
+	kept, problem := logs.Open(cfg.DataDir, cfg.Plex.Token, cfg.Radarr.APIKey, cfg.Sonarr.APIKey, cfg.Prowlarr.APIKey, cfg.Web.Password, cfg.Web.APIKey, cfg.Torrent.Password)
 	defer func() {
 		if err != nil {
 			// The caller prints it, which the page would never show.

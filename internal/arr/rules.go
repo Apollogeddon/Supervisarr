@@ -77,6 +77,7 @@ type change struct {
 
 // ruler compares an app with the rules.
 type ruler struct {
+	naming object
 	*Client
 	want      Rules
 	formats   []object

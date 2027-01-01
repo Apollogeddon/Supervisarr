@@ -251,19 +251,72 @@
 {{template "bottom" "Titles"}}{{end}}
 
 {{/* The pages of Setup, and a word on what can't be changed there. */}}
-{{define "setup-tabs"}}{{if quality}}<nav class="chips" aria-label="Setup"><a href="/setup"{{if eq . "Settings"}} aria-current="page"{{end}}>Settings</a>
-<a href="/quality"{{if eq . "Quality rules"}} aria-current="page"{{end}}>Quality rules</a></nav>{{end}}{{end}}
+{{define "setup-tabs"}}<nav class="chips" aria-label="Setup"><a href="/setup"{{if eq . "Settings"}} aria-current="page"{{end}}>Settings</a>
+<a href="/setup/indexers"{{if eq . "Indexers"}} aria-current="page"{{end}}>Indexers</a>{{if quality}}
+<a href="/quality"{{if eq . "Quality rules"}} aria-current="page"{{end}}>Quality rules</a>{{end}}</nav>{{end}}
+
+{{define "set-up"}}{{with .}}<div class="alert">{{icon "info"}}<span>{{.Text}}</span>{{if .Next}}<form method="post" action="/setup"><input type="hidden" name="{{.Key}}" value="{{.Next}}"><button class="btn-link" data-asks="{{.Ask}}" data-tells="{{.Tells}}">{{.Yes}}</button></form>{{end}}</div>
+{{with .Apps}}<ul class="states rules-state">{{range .}}{{template "state" .}}{{end}}</ul>
+{{range .}}{{template "changes" .}}{{end}}{{end}}{{end}}{{end}}
+
+{{define "changes"}}{{if .Changes}}<details class="more" data-key="changes {{.Name}}"><summary>What would change in {{.Name}}</summary>
+<ul class="changes">{{range .Changes}}<li><b>{{.Part}}</b> <span>{{.What}}</span> <span class="quiet">{{with .From}}{{.}} {{icon "arrow-right"}}<span class="sr-only"> to </span>{{end}}{{.To}}</span></li>
+{{end}}</ul></details>{{end}}{{end}}
+
+{{define "indexers"}}{{template "head" "Indexers"}}{{template "frame" "Setup"}}
+<h1>Setup</h1>
+{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span></div>{{end}}
+{{with .Problem}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.}}</span></div>{{end}}
+<div class="setup-bar">{{template "setup-tabs" "Indexers"}}{{if .Connected}}{{if .Locked}}<p class="quiet">{{icon "lock"}}Set in the config file</p>{{else}}<button type="button" class="btn btn-primary" data-opens="add-indexer">{{icon "plus"}}Add new</button>{{end}}{{end}}</div>
+{{template "set-up" .SetUp}}
+{{if not .Connected}}<div class="empty">{{icon "search"}}<p>Indexers are where films and shows are found. To see yours here, set <code>prowlarr.url</code> in the config file.</p></div>
+{{else}}<div class="setup indexers">
+{{range .Cards}}<section class="card"><h2>{{icon .Icon}}{{.Name}}</h2>
+{{if .Rows}}<dl>{{range .Rows}}<div><dt><span class="{{.Tone}}">{{icon .Mark}}{{with .Heard}}<span class="sr-only">{{.}}: </span>{{end}}</span>{{.Name}}</dt><dd><span>{{.Says}}</span>{{if .N}}<button type="button" class="btn btn-secondary" data-opens="indexer-{{.N}}">Change<span class="sr-only"> {{.Name}}</span></button>{{end}}</dd></div>
+{{end}}</dl>{{else}}<p class="quiet">None yet.</p>{{end}}</section>
+{{end}}</div>
+{{range .Ask}}<dialog class="modal" id="indexer-{{.N}}" aria-labelledby="indexer-title-{{.N}}"><div class="modal-body">
+<header><h2 id="indexer-title-{{.N}}">{{.Name}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+{{with .Says}}<p>{{.}}</p>{{end}}
+<form method="post" action="/setup/indexers" class="indexer"><input type="hidden" name="name" value="{{.Name}}">{{template "indexer-fields" .}}
+<div class="end"><button class="btn btn-primary" name="do" value="save">Save it</button>
+{{if .There}}<button class="btn btn-secondary" name="do" value="test" data-tries>{{if .Bad}}Retry{{else}}Test it{{end}}</button>{{end}}
+{{if .Off}}<button class="btn btn-secondary" name="do" value="on">Turn on</button>{{else}}<button class="btn btn-secondary" name="do" value="off" data-asks="Turn off {{.Name}}?" data-tells="It's not searched until you turn it on again." data-yes="Turn off">Turn off</button>{{end}}
+<button class="btn btn-danger" name="do" value="remove" data-danger data-asks="Remove {{.Name}}?" data-tells="It leaves Prowlarr, Radarr and Sonarr. What you have stays." data-yes="Remove">{{icon "trash-2"}}Remove</button></div></form>
+</div></dialog>
+{{end}}{{if not .Locked}}<dialog class="modal" id="add-indexer" aria-labelledby="add-indexer-title"><div class="modal-body">
+<header><h2 id="add-indexer-title">Add an indexer</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<div class="picking"><div class="find-box">{{icon "search"}}<input class="input" type="search" aria-label="Find an indexer" placeholder="Name" autocomplete="off"></div>
+<div class="sites" aria-live="polite"><div class="wait"><progress class="meter" aria-label="Reading the list"></progress></div></div></div>
+</div></dialog>{{end}}{{end}}
+{{template "bottom" "Setup"}}{{end}}
+
+{{define "sites"}}<div class="sites" aria-live="polite">{{if .}}<ul>{{range .}}<li data-words="{{.Words}}"><div><b>{{.Name}}</b><small>{{.About}}</small></div><button type="button" class="btn btn-secondary" data-site="{{.Definition}}">Pick it<span class="sr-only">: {{.Name}}</span></button></li>
+{{end}}</ul><p class="quiet" hidden>None by that name.</p>{{else}}<p>Prowlarr didn't give its list. Try again in a moment.</p>{{end}}</div>{{end}}
+
+{{define "add-indexer"}}<div class="picking"><h2 hidden>{{if .Bad}}{{.Name}}{{else}}Add {{.Name}}?{{end}}</h2>
+{{if .Bad}}<p>It needs an account, so add it in Prowlarr itself. It's listed here from then on.</p><div class="end"><button type="button" class="btn btn-secondary modal-close-too">Close</button></div>
+{{else}}<form method="post" action="/setup/indexers" class="indexer"><input type="hidden" name="site" value="{{.Site}}">{{template "indexer-fields" .}}
+<div class="end"><button class="btn btn-primary" name="do" value="add">Add it</button><button class="btn btn-secondary" name="do" value="test" data-tries>Test it</button><button type="button" class="btn btn-secondary modal-close-too">Cancel</button></div></form>{{end}}</div>{{end}}
+
+{{define "indexer-fields"}}{{if .Addresses}}<div class="field"><label for="address-{{.N}}">Address</label><select class="input" id="address-{{.N}}" name="address">{{range .Addresses}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>{{end}}
+<div class="field"><label for="for-{{.N}}">Use for</label><select class="input" id="for-{{.N}}" name="for">{{range .For}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+<div class="field"><label for="searches-{{.N}}">Search</label><select class="input" id="searches-{{.N}}" name="searches">{{range .Searches}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+<p class="say" role="status"></p>{{end}}
+
+{{define "tried"}}<p class="say {{if .OK}}ok{{else}}bad{{end}}" role="status">{{if .OK}}{{icon "circle-check"}}{{else}}{{icon "triangle-alert"}}{{end}}<span>{{.Text}}</span></p>{{end}}
 
 {{define "setup"}}{{template "top" "Setup"}}
 <h1>Setup</h1>
 {{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span></div>{{end}}
 {{with .Problem}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.}}</span></div>{{end}}
 <div class="setup-bar">{{template "setup-tabs" "Settings"}}{{if or .Locked .Some}}<p class="quiet">{{icon "lock"}}Set in the config file</p>{{end}}</div>
+{{template "set-up" .SetUp}}
 <form method="post" action="/setup" class="setup{{if not .Locked}} changes-it{{end}}">
 {{range .Cards}}<section class="card"><h2>{{icon .Icon}}{{.Name}}</h2>
 <dl>{{range .Rows}}<div><dt>{{if .Key}}<label for="set-{{.Key}}">{{.Name}}</label>{{else}}{{.Name}}{{end}}</dt><dd>{{if .Typed}}<input class="input" id="set-{{.Key}}" name="{{.Key}}" value="{{.Value}}" placeholder="{{.Hint}}" autocomplete="off">{{else if .Key}}<select class="input" id="set-{{.Key}}" name="{{.Key}}">{{range .Choices}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{else}}{{.Value}}{{if not $.Locked}}{{icon "lock"}}<span class="sr-only">, set in the config file</span>{{end}}{{end}}</dd></div>
 {{end}}</dl></section>
-{{end}}{{with .Libraries}}<section class="card wide"><h2>{{icon "folders"}}Libraries</h2>
+{{end}}{{with .Libraries}}<section class="card wide"><h2>{{icon "folder"}}Libraries</h2>
 <ul>{{range .}}<li><b>{{.Name}}</b><span>{{.Value}}</span></li>{{end}}</ul></section>
 {{end}}{{if not .Locked}}<div class="setup-end"><button class="btn btn-primary" data-asks="Save these settings?" data-tells="supervisarr starts again with them at once." data-yes="Save it">Save it</button><a class="btn btn-secondary" href="/setup">Cancel</a></div>
 {{end}}</form>
@@ -274,27 +327,18 @@
 <div class="setup-bar">{{template "setup-tabs" "Quality rules"}}<p class="quiet">{{icon "lock"}}Set in the config file</p></div>
 {{if .Status}}<div class="alert">{{icon "info"}}<span><strong>{{.Status}}</strong> {{range words .Notice}}{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}</span></div>{{end}}
 <ul class="states rules-state">{{range .Apps}}{{template "state" .}}{{end}}</ul>
-{{$title := .Changes}}{{range .Apps}}{{if .Changes}}<details class="more" data-key="changes {{.Name}}"><summary>{{$title}} in {{.Name}}</summary>
-<ul class="changes">{{range .Changes}}<li><b>{{.Part}}</b> <span>{{.What}}</span> <span class="quiet">{{with .From}}{{.}} {{icon "arrow-right"}}<span class="sr-only"> to </span>{{end}}{{.To}}</span></li>
-{{end}}</ul></details>{{end}}{{end}}
-{{if .Scores}}<section>
-<header class="section-top told"><h2>Scores</h2><p class="quiet">The copy with the most points wins.{{with .Enough}} {{.}} is good enough to stop looking.{{end}}</p></header>
-<div class="scores">{{range .Scores}}<div><h3>{{.Name}}</h3>
-<ul class="{{.Tone}}">{{$tone := .Tone}}{{range .Formats}}<li><span>{{.Name}}</span>{{if ne $tone "bad"}}<b>{{.Points}}</b><meter min="0" max="100" value="{{.Share}}" aria-hidden="true"></meter>{{end}}</li>
-{{end}}</ul></div>{{end}}</div>
-</section>{{end}}
-{{if .Profiles}}<section>
-<header class="section-top told"><h2>Which copies</h2><p class="quiet">The best is at the top. Points decide within a group.</p></header>
-<div class="profiles">{{range .Profiles}}<div class="card"><h3>{{.Name}} <span class="quiet">{{.App}}</span></h3>
-<ol>{{range .Tiers}}<li>{{range .}}<p><span class="tag">{{.Name}}</span>{{with .Size}} <small>{{.}}</small>{{end}}</p>{{end}}</li>{{end}}</ol>
-{{if .Leave}}<p class="quiet">Not fetched, but kept if you have it: {{range $i, $q := .Leave}}{{if $i}}, {{end}}{{$q}}{{end}}</p>{{end}}</div>
+{{range .Apps}}{{template "changes" .}}{{end}}
+<div class="setup rules-page">
+{{range .Scores}}<section class="card{{if .Wide}} wide{{end}}"><h2>{{icon .Icon}}{{.Name}}</h2>
+<dl>{{range .Formats}}<div><dt>{{.Name}}</dt>{{with .Points}}<dd>{{.}}</dd>{{end}}</div>
+{{end}}</dl></section>
+{{end}}{{range .Profiles}}<section class="card"><h2>{{icon "list-checks"}}{{.App}}: {{.Name}}</h2>
+<dl>{{range .Tiers}}<div><dt>{{.Name}}</dt><dd><ul>{{range .Copies}}<li>{{.Name}}{{with .Size}} <small>{{.}}</small>{{end}}</li>{{end}}</ul></dd></div>
+{{end}}</dl></section>
+{{end}}{{range .Facts}}<section class="card"><h2>{{icon .Icon}}{{.Name}}</h2>
+<dl>{{range .Facts}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>
+{{end}}</dl></section>
 {{end}}</div>
-</section>{{end}}
-{{if .Facts}}<section>
-<header class="section-top"><h2>Waiting and swapping</h2></header>
-<dl class="settings card">{{range .Facts}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>
-</section>{{end}}
-<details class="more" data-key="how"><summary>Changing the rules</summary><p>They are under <code>quality</code> in supervisarr's configuration file. It looks at Radarr and Sonarr every hour, and puts back what was changed there.</p><p>Rules that only Radarr or Sonarr have stay as they are.</p></details>
 {{template "bottom" "Setup"}}{{end}}
 
 {{define "beats"}}{{if eq . "better"}}<i class="better">{{icon "arrow-up"}}<span class="sr-only"> better</span></i>{{else if eq . "same"}}<i>{{icon "equal"}}<span class="sr-only"> the same</span></i>{{else if eq . "worse"}}<i class="worse">{{icon "arrow-down"}}<span class="sr-only"> lower</span></i>{{end}}{{end}}

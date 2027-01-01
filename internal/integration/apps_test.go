@@ -43,6 +43,11 @@ func sonarr(branch, version, sha256 string) build {
 	return build{"Sonarr", "https://github.com/Sonarr/Sonarr/releases/download/v" + version + "/Sonarr." + branch + "." + version + ".linux-x64.tar.gz", sha256}
 }
 
+var prowlarr = build{
+	"Prowlarr", "https://github.com/Prowlarr/Prowlarr/releases/download/v3.2.1.5871/Prowlarr.develop.3.2.1.5871.linux-core-x64.tar.gz",
+	"70997b717873236879c997141d52d30f767aad8f5c0bdb230559262a7c675593",
+}
+
 // pairs are the apps to test with, by what SUPERVISARR_APPS picks.
 var pairs = map[string][2]build{
 	"": {
@@ -289,12 +294,19 @@ func start(t *testing.T, b build, dir string) (*app, error) {
 	return nil, fmt.Errorf("%s did not start in time", b.name)
 }
 
+func (a *app) api() string {
+	if a.name == "Prowlarr" {
+		return "/api/v1/"
+	}
+	return "/api/v3/"
+}
+
 func (a *app) request(method, path string, in, out any) (int, error) {
 	body, err := json.Marshal(in)
 	if err != nil {
 		return 0, err
 	}
-	req, err := http.NewRequest(method, a.url+"/api/v3/"+path, bytes.NewReader(body))
+	req, err := http.NewRequest(method, a.url+a.api()+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, err
 	}

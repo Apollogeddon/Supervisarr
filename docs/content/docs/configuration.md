@@ -21,6 +21,7 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `SUPERVISARR_PLEX_TOKEN` | `plex.token` | Your Plex token. Required |
 | `SUPERVISARR_RADARR_API_KEY` | `radarr.api_key` | Radarr's API key |
 | `SUPERVISARR_SONARR_API_KEY` | `sonarr.api_key` | Sonarr's API key |
+| `SUPERVISARR_PROWLARR_API_KEY` | `prowlarr.api_key` | Prowlarr's API key. Only with [`prowlarr`](#indexers) |
 | `SUPERVISARR_PASSWORD` | `web.password` | Turns on the web page. At least 12 characters |
 | `SUPERVISARR_API_KEY` | `web.api_key` | Turns on [the API](../integration/). At least 24 characters |
 | `SUPERVISARR_TORRENT_USERNAME`, `SUPERVISARR_TORRENT_PASSWORD` | `torrent.username`, `torrent.password` | The torrent client's login, if it has one |
@@ -41,6 +42,8 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `better_copies_gain` | `50` | How many more points a better copy needs to be listed, or twice that when a download would take twice the space |
 | `languages.audio` | | The [languages](../web-interface/#languages) you want to listen to, such as `[original, English]` |
 | `languages.subtitles` | | The languages you want to read, such as `[English]` |
+| `apps` | | [Sets Radarr and Sonarr up](#setting-up-radarr-and-sonarr) |
+| `prowlarr` | | Looks after the [indexers](#indexers) |
 | `quality` | | Sets the [quality rules](#quality-rules) in Radarr and Sonarr |
 
 ## Radarr and Sonarr
@@ -118,6 +121,64 @@ libraries:
 | `download.ahead` | `3` | Episodes to have ready, in `download` mode |
 | `download.min_free_space_gb` | `50` | Stops fetching below this, in `download` mode |
 | `stream.ahead` | `3` | Episodes to have ready, in `stream` mode. `0` gets the whole show |
+
+## Setting up Radarr and Sonarr
+
+With `apps`, supervisarr sets up the parts of Radarr and Sonarr that it relies on, so you don't have to in each. It's off by default.
+
+1. Start with `manage: preview`. The [Setup](../web-interface/#setup) page then lists what would change, and nothing does.
+2. Set `manage: on`. What's changed in the apps later is put back within the hour.
+
+It adds the folders of your [libraries](#plex-and-libraries), your [torrent client](#torrent-client) and Plex to both. One that's there already is kept, with its name. Nothing is ever taken away, and files that you have keep their names.
+
+| Setting under `apps` | What it does |
+| --- | --- |
+| `manage` | `off`, `preview` or `on` |
+| `new_releases` | How often they read what's new on the indexers, from `10m` to `2h`. `0` turns it off |
+| `block_programs` | With `true`, a download with a program in it fails |
+| `region` | Whose dates and age ratings they show: `AU`, `CA`, `GB`, `IE`, `NZ` or `US` |
+| `names.film`, `names.film_folder` | What new films and their folders are called, such as `{Movie Title} ({Release Year})` |
+| `names.episode`, `names.show_folder`, `names.season_folder` | The same for shows, such as `S{season:00}E{episode:00}`, `{Series Title}` and `Season {season:00}` |
+
+What you leave out stays as it is. The names take the same parts as in Radarr and Sonarr. With a name for films or episodes, renaming is turned on.
+
+Downloads are filed under `radarr` and `sonarr` in a torrent client that's added. Set `torrent.radarr_category` and `torrent.sonarr_category` for others.
+
+## Indexers
+
+With `prowlarr`, supervisarr links [Prowlarr](https://prowlarr.com) to Radarr and Sonarr and looks after its indexers. You can add them on the [Indexers](../web-interface/#indexers) page or list them here.
+
+```yaml
+prowlarr:
+  url: http://prowlarr:9696
+  manage: preview # then on
+  solver: http://flaresolverr:8191
+  indexers:
+    - { name: Example One, definition: exampleone, for: anime }
+    - { name: Example Two, definition: exampletwo, for: not_anime, solver: true }
+    - { name: Example Two packs, definition: exampletwo, for: not_anime, searches: packs, priority: 24 }
+```
+
+| Setting under `prowlarr` | What it does |
+| --- | --- |
+| `url` | Where Prowlarr is. Radarr and Sonarr must reach it there too |
+| `manage` | `off`, `preview` or `on` |
+| `solver` | FlareSolverr, or one that works like it, at the address that Prowlarr sees |
+| `indexers` | All that supervisarr looks after. One that you take out is turned off in Prowlarr, and those you added there yourself are left alone |
+
+| Setting of an indexer | What it does |
+| --- | --- |
+| `name` | What it's called in Prowlarr |
+| `definition` | Which site it is: the name of its definition in Prowlarr. It defaults to `name` |
+| `address` | Which of the site's addresses to use |
+| `for` | `everything`, `anime` or `not_anime`. Radarr and Sonarr then tag each title as one or the other |
+| `searches` | `all`, or `packs` for one that's only searched when supervisarr looks for a season or you swap or pick |
+| `solver` | `true` for a site that checks for robots |
+| `priority` | From 1, the first, to 50. The usual is 25 |
+| `off` | `true` turns it off |
+| `settings` | Any other setting that the site has in Prowlarr, by its name in Prowlarr's API |
+
+Sites that need an account are added in Prowlarr itself, so that your login stays there.
 
 ## Quality rules
 

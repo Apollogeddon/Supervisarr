@@ -180,6 +180,36 @@ stream:
   # How many episodes of a show to have ready, from where you're up to. 0 gets the whole show.
   ahead: 3
 
+# Optional: sets Radarr and Sonarr up. It adds the folders of the libraries, the torrent client and Plex to them,
+# and takes nothing away.
+apps:
+  # off, preview, which only lists what it would change on the Setup page, or on.
+  manage: off
+  # # How often they read what is new on the indexers.
+  # new_releases: 1h
+  # # Have a download with a program in it fail.
+  # block_programs: true
+  # # Whose dates and age ratings they show: AU, CA, GB, IE, NZ or US.
+  # region: GB
+  # # What new files and folders are called. Those that are there keep their names.
+  # names:
+  #   film: '{Movie Title} ({Release Year})'
+  #   film_folder: '{Movie Title} ({Release Year})'
+  #   episode: 'S{season:00}E{episode:00}'
+  #   show_folder: '{Series Title}'
+  #   season_folder: 'Season {season:00}'
+
+# # Optional: looks after the indexers in Prowlarr. Set its key with SUPERVISARR_PROWLARR_API_KEY.
+# prowlarr:
+#   url: http://prowlarr:9696
+#   manage: preview
+#   # What gets Prowlarr past a site's check for robots.
+#   solver: http://flaresolverr:8191
+#   # Leave these out to add them on the Indexers page instead.
+#   indexers:
+#     - { name: Example One, definition: exampleone, for: anime }
+#     - { name: Example Two, definition: exampletwo, for: not_anime, searches: packs, solver: true }
+
 # Optional: how Radarr and Sonarr choose one release over another, so that you set it here once for both.
 # What you leave out stays as it is in them, and so do custom formats and profiles that aren't listed.
 quality:

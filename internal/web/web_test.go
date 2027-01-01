@@ -25,6 +25,12 @@ const password = "correct horse battery"
 
 type fakeSource struct {
 	settings   config.Config
+	setUp      supervisor.SetUpState
+	indexers   []supervisor.SetIndexer
+	unread     error // of what Prowlarr has
+	sites      []arr.Site
+	tried      []config.Indexer
+	fails      func(config.Indexer) error
 	gone       bool // what is removed was all there was
 	asked      string
 	about      supervisor.EpisodeInfo
@@ -160,6 +166,34 @@ func (f *fakeSource) BetterCopies(context.Context) (supervisor.BetterCopies, err
 }
 
 func (f *fakeSource) Settings() config.Config { return f.settings }
+
+func (f *fakeSource) SetUpState(context.Context) supervisor.SetUpState { return f.setUp }
+
+func (f *fakeSource) ProwlarrState(context.Context) supervisor.SetUpState { return f.setUp }
+
+func (f *fakeSource) SetIndexers(context.Context) ([]supervisor.SetIndexer, error) {
+	return f.indexers, f.unread
+}
+
+func (f *fakeSource) ChangeIndexers(list []config.Indexer) error {
+	next, err := f.settings.ChangeIndexers(list)
+	if err == nil {
+		f.settings = next
+	}
+	return err
+}
+
+func (f *fakeSource) Sites(context.Context) ([]arr.Site, error) { return f.sites, f.unread }
+
+func (f *fakeSource) TryIndexer(_ context.Context, i config.Indexer) error {
+	f.tried = append(f.tried, i)
+	return f.fails(i)
+}
+
+func (f *fakeSource) RemoveIndexer(_ context.Context, name string) error {
+	f.asked = "remove " + name
+	return f.refuse
+}
 
 func (f *fakeSource) ChangeSettings(changes map[string]string) error {
 	if f.err != nil {

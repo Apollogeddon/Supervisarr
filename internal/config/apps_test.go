@@ -1,0 +1,82 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func loaded(t *testing.T, yaml string) (Config, error) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "c.yaml")
+	if err := os.WriteFile(path, []byte("data_dir: '"+dir+"'\nplex: {token: t, url: http://plex}\nradarr: {url: http://r, api_key: k}\n"+yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Load(path)
+}
+
+func TestAppsAndProwlarr(t *testing.T) {
+	t.Parallel()
+	c, err := loaded(t, `
+apps: {manage: on, new_releases: 1h, block_programs: true, region: AU, names: {film: "{Movie Title}", episode: "S{season:00}E{episode:00}"}}
+prowlarr: {url: http://p, api_key: k, manage: preview, solver: http://s, indexers: [{name: Example One, for: anime, searches: packs, solver: true}]}
+`)
+	if err != nil || *c.Apps.NewReleases != time.Hour || c.Prowlarr.Indexers[0].Site() != "Example One" {
+		t.Fatalf("%+v, %v", c, err)
+	}
+	for yaml, want := range map[string]string{
+		"apps: {manage: maybe}":                           "apps.manage",
+		"apps: {new_releases: 5m}":                        "apps.new_releases",
+		"apps: {region: XX}":                              "apps.region",
+		"apps: {names: {episode: 'S{season:00}'}}":        "has no {episode",
+		"prowlarr: {manage: on}":                          "prowlarr.url",
+		"prowlarr: {url: http://p}":                       "prowlarr.api_key",
+		"prowlarr: {url: p, api_key: k}":                  "not an address",
+		"prowlarr: {indexers: [{name: A}, {name: a}]}":    "twice",
+		"prowlarr: {indexers: [{for: anime}]}":            "without a name",
+		"prowlarr: {indexers: [{name: A, for: films}]}":   "everything, anime or not_anime",
+		"prowlarr: {indexers: [{name: A, searches: x}]}":  "all or packs",
+		"prowlarr: {indexers: [{name: A, solver: true}]}": "prowlarr.solver",
+		"prowlarr: {indexers: [{name: A, priority: 99}]}": "1 to 50",
+	} {
+		if _, err := loaded(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", yaml, err)
+		}
+	}
+}
+
+func TestSavesAppsAndIndexers(t *testing.T) {
+	t.Parallel()
+	c, err := loaded(t, "prowlarr: {url: http://p, api_key: k}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err = c.Change(map[string]string{"apps.names.film": "{Movie Title}", "apps.new_releases": "0s", "apps.block_programs": "true", "apps.region": "NZ"}); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = c.Change(map[string]string{"apps.block_programs": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = c.ChangeIndexers([]Indexer{{Name: "Example One", For: ForAnime, Settings: map[string]any{"sort": 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(filepath.Join(c.DataDir, "c.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, p := again.Apps, again.Prowlarr
+	if a.Names.Film != "{Movie Title}" || a.NewReleases == nil || *a.NewReleases != 0 || a.BlockPrograms != nil || a.Region != "NZ" || p.Manage != ManageOn || len(p.Indexers) != 1 || p.Indexers[0].For != ForAnime {
+		t.Errorf("read back %+v, %+v", a, p)
+	}
+	fixed, err := loaded(t, "prowlarr: {url: http://p, api_key: k, indexers: []}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixed.ChangeIndexers(nil); !errors.Is(err, ErrFixed) {
+		t.Errorf("changing the config file's gives %v", err)
+	}
+}

@@ -26,12 +26,12 @@ func TestQualityPage(t *testing.T) {
 	f := &fakeSource{rules: &rules}
 	_, body, _ := send(t, f, get("/quality"))
 	wants(t, "a preview", body, "This is a preview.", "<code>quality.manage: on</code>", "1 difference", "What would change in Radarr", "Can&#39;t be compared",
-		"<b>&#43;50</b>", "<b>\u2212100</b>", "Never taken", "1080p Blu-ray remux", "up to 13 GB an hour", "6 hours", "Only when you swap")
-	if strings.Contains(body, "Neutral") || strings.Contains(body, "10,000") || strings.Contains(body, "private") || strings.Count(body, ">1080p web copy<") != 1 {
+		"<dd>&#43;50</dd>", "<dd>\u2212100</dd>", "<dt>1st choice</dt>", "Kept if you have it", "&#43;150", "Never taken", "1080p Blu-ray remux", "up to 13 GB an hour", "6 hours", "Only when you swap")
+	if strings.Contains(body, "Neutral") || strings.Contains(body, "10,000") || strings.Contains(body, "private") || strings.Count(body, "<li>1080p web copy<") != 1 {
 		t.Error("shows what is of no use")
 	}
 	rules.Manage, rules.Apps = config.ManageOn, []supervisor.AppRules{{Name: "Radarr"}}
-	if _, body, _ := send(t, f, get("/quality")); !strings.Contains(body, "Up to date") || strings.Contains(body, "This is a") {
+	if _, body, _ := send(t, f, get("/quality")); !strings.Contains(body, "Up to date") || !strings.Contains(body, "Put back each hour") || strings.Contains(body, "This is a") {
 		t.Error("still a preview")
 	}
 	rules.DryRun = true
@@ -55,7 +55,7 @@ func TestTiersSayHowLargeAFileMayBe(t *testing.T) {
 	if got := tiers(web, map[string]config.Size{"webdl-1080p": {Max: 100}, "WEBRip-1080p": {Max: 200}}); !slices.Equal(got, []tier{{"1080p web copy", "up to 13 GB an hour"}}) {
 		t.Errorf("two limits: %+v", got)
 	}
-	if got := tiers(web, map[string]config.Size{"WEBDL-1080p": {Max: 100}}); !slices.Equal(got, []tier{{"1080p web copy", "any size"}}) {
+	if got := tiers(web, map[string]config.Size{"WEBDL-1080p": {Max: 100}}); !slices.Equal(got, []tier{{"1080p web copy", ""}}) {
 		t.Errorf("one without: %+v", got)
 	}
 }

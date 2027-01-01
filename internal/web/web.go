@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/logs"
 	"github.com/Apollogeddon/supervisarr/internal/store"
@@ -137,6 +138,13 @@ type Source interface {
 	Result(ctx context.Context, kind string, tmdb int) (supervisor.Result, error)
 	Settings() config.Config
 	ChangeSettings(changes map[string]string) error
+	SetUpState(ctx context.Context) supervisor.SetUpState
+	ProwlarrState(ctx context.Context) supervisor.SetUpState
+	SetIndexers(ctx context.Context) ([]supervisor.SetIndexer, error)
+	ChangeIndexers(list []config.Indexer) error
+	Sites(ctx context.Context) ([]arr.Site, error)
+	TryIndexer(ctx context.Context, i config.Indexer) error
+	RemoveIndexer(ctx context.Context, name string) error
 }
 
 type handler struct {
@@ -209,6 +217,10 @@ func New(source Source, guard *Guard, log *slog.Logger, wake func()) http.Handle
 	}
 	mux.HandleFunc("GET /setup", h.guard.protect(h.setup))
 	mux.HandleFunc("POST /setup", h.guard.protect(h.saveSetup))
+	mux.HandleFunc("GET /setup/indexers", h.guard.protect(h.indexers))
+	mux.HandleFunc("POST /setup/indexers", h.guard.protect(h.changeIndexer))
+	mux.HandleFunc("GET /setup/indexers/sites", h.guard.protect(h.sites))
+	mux.HandleFunc("GET /setup/indexers/site", h.guard.protect(h.pickSite))
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
 	mux.HandleFunc("POST /login", h.login)
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {

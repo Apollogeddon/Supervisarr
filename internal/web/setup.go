@@ -1,6 +1,8 @@
 package web
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -9,11 +11,13 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
 // setupPage is every setting, in pairs of cards.
 type setupPage struct {
 	Notice, Problem string
+	SetUp           *setUpNote
 	Cards           []setupCard
 	Libraries       []fact
 	// Locked is that nothing can be changed here, and Some that a part can't.
@@ -42,8 +46,11 @@ type answer struct {
 // betterKeys sets two settings with one answer: whether better copies are listed, and from how many points.
 const betterKeys = "better_copies better_copies_gain"
 
+// filmKeys sets two settings to the same: what a film's file is called, and its folder.
+const filmKeys = "apps.names.film apps.names.film_folder"
+
 func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
-	p := newSetup(h.source.Settings())
+	p := h.newSetup(r.Context())
 	if r.URL.Query().Get("done") == "saved" {
 		p.Notice = "Saved. supervisarr is starting again with the new settings."
 	}
@@ -56,7 +63,21 @@ func (h *handler) saveSetup(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, http.StatusBadRequest, failure{"Setup", "supervisarr didn't understand that button", oldPage, "/setup", "See the settings"})
 		return
 	}
-	p, changes := newSetup(h.source.Settings()), map[string]string{}
+	c := h.source.Settings()
+	p, changes := newSetup(c), map[string]string{}
+	// The buttons that start setting an app up are on both pages, and change nothing else.
+	for key, page := range map[string]string{"apps.manage": "/setup", "prowlarr.manage": "/setup/indexers"} {
+		if !r.PostForm.Has(key) || c.Fixed(key) {
+			continue
+		}
+		if err := h.source.ChangeSettings(map[string]string{key: r.PostFormValue(key)}); err != nil {
+			h.log.Warn("could not save the settings", "err", err)
+			h.fail(w, http.StatusUnprocessableEntity, failure{"Setup", "That couldn't be saved", oldPage, page, "See the settings"})
+			return
+		}
+		http.Redirect(w, r, page, http.StatusSeeOther)
+		return
+	}
 	for i := range p.Cards {
 		for j := range p.Cards[i].Rows {
 			row := &p.Cards[i].Rows[j]
@@ -69,7 +90,9 @@ func (h *handler) saveSetup(w http.ResponseWriter, r *http.Request) {
 			}
 			row.set(given)
 			if row.Key != betterKeys {
-				changes[row.Key] = given
+				for _, key := range strings.Fields(row.Key) {
+					changes[key] = given
+				}
 				continue
 			}
 			changes["better_copies"] = strconv.FormatBool(given != "off")
@@ -134,6 +157,26 @@ func picks(c config.Config, name, key, now string, called func(string) string, v
 	}
 	return row
 }
+
+func (h *handler) newSetup(ctx context.Context) setupPage {
+	c := h.source.Settings()
+	p := newSetup(c)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var used []string
+	for _, a := range []struct {
+		name string
+		on   bool
+	}{{"Radarr", c.Radarr.Enabled()}, {"Sonarr", c.Sonarr.Enabled()}} {
+		if a.on {
+			used = append(used, a.name)
+		}
+	}
+	p.SetUp = h.setUpNote(c, strings.Join(used, " and "), "/setup", "apps.manage", c.Apps.Manage, func() supervisor.SetUpState { return h.source.SetUpState(ctx) })
+	return p
+}
+
+var regionNames = map[string]string{"": "Left alone", "AU": "Australian", "CA": "Canadian", "GB": "British", "IE": "Irish", "NZ": "New Zealand", "US": "American"}
 
 func newSetup(c config.Config) setupPage {
 	named := func(names map[string]string) func(string) string {
@@ -212,6 +255,24 @@ func newSetup(c config.Config) setupPage {
 		return strings.Join(out, ", ")
 	}
 
+	releases, programs := "", ""
+	if c.Apps.NewReleases != nil {
+		releases = short(*c.Apps.NewReleases)
+	}
+	if c.Apps.BlockPrograms != nil {
+		programs = strconv.FormatBool(*c.Apps.BlockPrograms)
+	}
+	each := func(v string) string {
+		said := lasts("Never")(v)
+		switch {
+		case v == "":
+			return "Left alone"
+		case said == "Never":
+			return said
+		}
+		return "Every " + strings.TrimSuffix(strings.TrimPrefix(said, "1 "), ".")
+	}
+
 	p := setupPage{Cards: []setupCard{
 		{"Watching", "tv", []setting{
 			picks(c, "Acts on", "dry_run", strconv.FormatBool(c.DryRun), named(map[string]string{"true": "Dry run", "false": every}), "false", "true"),
@@ -230,6 +291,12 @@ func newSetup(c config.Config) setupPage {
 			picks(c, "Between searches", "releases.search_gap", short(c.Releases.SearchGap), lasts("No wait"), "0s", "10s", "30s", "1m"),
 			picks(c, "Search again after", "releases.retry_after", short(c.Releases.RetryAfter), lasts(""), "1h", "3h", "6h", "12h", "24h"),
 			picks(c, "For a new episode", "releases.retry_new", short(c.Releases.RetryNew), lasts(""), "15m", "30m", "1h", "2h"),
+		}},
+		{"Downloads", "download", []setting{
+			picks(c, "Read new releases", "apps.new_releases", releases, each, "", "15m", "30m", "1h", "2h", "0s"),
+			picks(c, "Programs inside", "apps.block_programs", programs, named(map[string]string{"": "Left alone", "true": "Blocked", "false": "Allowed"}), "", "true", "false"),
+			{Name: "Saved in", Value: or(c.Torrent.SaveFolder, "Not set")},
+			{Name: "Streamed from", Value: or(c.Torrent.StreamFolder, "Not set")},
 		}},
 		{"Suggestions", "sparkles", []setting{
 			picks(c, "For You", "for_you.enabled", strconv.FormatBool(c.ForYou.Enabled), onOff, "true", "false"),
@@ -251,8 +318,14 @@ func newSetup(c config.Config) setupPage {
 		{"Radarr and Sonarr", "sliders", []setting{
 			{Name: "Usual profile", Value: places(func(a config.Arr) string { return a.QualityProfile }, "The first")},
 			{Name: "Kept titles", Value: places(func(a config.Arr) string { return a.KeepProfile }, "The same")},
-			{Name: "Tag for watchlist titles", Value: c.Watchlist.Tag},
-			{Name: "Kept streams saved in", Value: or(c.Torrent.SaveFolder, "Not set")},
+			{Name: "Tag for streams", Value: c.Watchlist.Tag},
+			picks(c, "Dates and ratings", "apps.region", c.Apps.Region, named(regionNames), append([]string{""}, config.Regions...)...),
+		}},
+		{"Names", "pencil", []setting{
+			picks(c, "Films", filmKeys, or(c.Apps.Names.Film, c.Apps.Names.FilmFolder), exampleName, "", "{Movie Title} ({Release Year})", "{Movie Title} ({Release Year}) {Quality Full}"),
+			picks(c, "Show folders", "apps.names.show_folder", c.Apps.Names.ShowFolder, exampleName, "", "{Series Title}", "{Series TitleYear}"),
+			picks(c, "Season folders", "apps.names.season_folder", c.Apps.Names.SeasonFolder, exampleName, "", "Season {season:00}", "Season {season}"),
+			picks(c, "Episodes", "apps.names.episode", c.Apps.Names.Episode, exampleName, "", "S{season:00}E{episode:00}", "{Series Title} - S{season:00}E{episode:00} - {Episode Title}"),
 		}},
 	}}
 	p.Locked = true
@@ -269,7 +342,12 @@ func newSetup(c config.Config) setupPage {
 		list    []config.Library
 		streams bool
 	}{{c.Libraries.Temporary, c.Watchlist.Mode == config.Stream}, {c.Libraries.Permanent, false}} {
-		for _, lib := range group.list {
+		// The one for everything comes before those for some, which are looked at first and so are first in the file.
+		list := slices.Clone(group.list)
+		slices.SortStableFunc(list, func(a, b config.Library) int {
+			return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(len(a.Match.Genre), len(b.Match.Genre)))
+		})
+		for _, lib := range list {
 			holds := "Films"
 			if lib.Type == config.Shows {
 				holds = "Shows"

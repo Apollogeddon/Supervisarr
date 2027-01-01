@@ -433,3 +433,64 @@ main.addEventListener("submit", async (event) => {
     form.ariaBusy = null;
   }
 });
+
+// Adding an indexer: the list, which is long, is read when it's first looked at, and then what is picked from it.
+const adding = document.getElementById("add-indexer");
+let blankPicking;
+async function fragment(url, options) {
+  try {
+    const res = await fetch(url, options);
+    if (!res.ok || res.redirected) throw 0;
+    return new DOMParser().parseFromString(await res.text(), "text/html").body.firstElementChild;
+  } catch {
+    const p = document.createElement("p");
+    p.className = "say bad";
+    p.textContent = "supervisarr didn't answer. Try again in a moment.";
+    return p;
+  }
+}
+main.addEventListener("click", async (event) => {
+  const title = adding?.querySelector("h2");
+  if (event.target.closest('[data-opens="add-indexer"]')) {
+    blankPicking ??= adding.querySelector(".picking").cloneNode(true);
+    adding.querySelector(".picking").replaceWith(blankPicking.cloneNode(true));
+    title.textContent = "Add an indexer";
+    const at = adding.querySelector(".sites"), list = await fragment("/setup/indexers/sites");
+    at.replaceWith(list);
+    narrow();
+  }
+  const pick = event.target.closest("[data-site]");
+  if (!pick) return;
+  const at = adding.querySelector(".picking"), next = await fragment(`/setup/indexers/site?is=${encodeURIComponent(pick.dataset.site)}`);
+  if (!at.isConnected) return;
+  title.textContent = next.querySelector("h2")?.textContent ?? title.textContent;
+  at.replaceWith(next);
+  next.querySelector("select, button")?.focus();
+});
+function narrow() {
+  const words = adding.querySelector(".find-box input").value.trim().toLowerCase(), rows = [...adding.querySelectorAll(".sites li")];
+  for (const row of rows) row.hidden = !row.dataset.words.includes(words);
+  const none = adding.querySelector(".sites p[hidden], .sites ul + p");
+  if (none) [none.hidden, none.previousElementSibling.hidden] = [rows.some((row) => !row.hidden), !rows.some((row) => !row.hidden)];
+}
+adding?.addEventListener("input", (event) => event.target.matches(".find-box input") && narrow());
+
+// Tries an indexer out, which can take a minute, and says how that went.
+main.addEventListener("submit", async (event) => {
+  const button = event.submitter;
+  if (!button || !event.target.matches("form.indexer")) return;
+  const form = event.target, says = (text) => {
+    const p = document.createElement("p");
+    [p.className, p.role, p.textContent] = ["say", "status", text];
+    form.querySelector(".say").replaceWith(p);
+  };
+  if (button.value === "add") return says("Trying it out first. This can take a minute.");
+  if (!("tries" in button.dataset)) return;
+  event.preventDefault();
+  button.disabled = true;
+  says("Trying it. This can take a minute.");
+  const body = new URLSearchParams(new FormData(form));
+  body.set("do", "test");
+  form.querySelector(".say").replaceWith(await fragment("/setup/indexers", { method: "POST", body }));
+  button.disabled = false;
+});
