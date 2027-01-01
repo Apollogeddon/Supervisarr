@@ -4,10 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/feed"
+	"github.com/Apollogeddon/supervisarr/internal/plex"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -118,5 +122,40 @@ func TestNoDateDoesNotMeanDropped(t *testing.T) {
 	v.at = testNow.AddDate(-1, 0, 0)
 	if got := v.like(kindShow, testNow, taste); got != 0 {
 		t.Errorf("one that was left a year ago counts for %v", got)
+	}
+}
+
+func TestATickedShowHasTheDateOfItsEpisodes(t *testing.T) {
+	t.Parallel()
+	ticked, played := testNow.AddDate(0, -2, 0).Truncate(time.Second), testNow.AddDate(0, -1, 0)
+	var asked []string
+	down := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		if down {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(obj{"MediaContainer": obj{"Metadata": []obj{
+			{"index": 1, "viewCount": 1, "lastViewedAt": ticked.AddDate(0, -5, 0).Unix()},
+			{"index": 2, "viewCount": 1, "lastViewedAt": ticked.Unix()},
+			{"index": 3},
+		}}})
+	}))
+	t.Cleanup(srv.Close)
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	l := &learner{Supervisor: h.Supervisor}
+	shows := map[string]*viewing{"1": {}, "2": {at: played}}
+	l.date(t.Context(), plex.New(srv.URL, "token"), shows)
+	if !shows["1"].at.Equal(ticked) || !shows["2"].at.Equal(played) {
+		t.Errorf("dated %v and %v", shows["1"].at, shows["2"].at)
+	}
+	equal(t, "asked", asked, []string{"/library/metadata/1/allLeaves"})
+
+	down, asked = true, nil
+	shows = map[string]*viewing{"1": {}, "2": {}}
+	l.date(t.Context(), plex.New(srv.URL, "token"), shows)
+	if len(asked) != 1 || !shows["1"].at.IsZero() {
+		t.Errorf("while Plex is down it asked %d times and has %v", len(asked), shows["1"].at)
 	}
 }

@@ -528,7 +528,7 @@ func (v viewing) like(kind string, now time.Time, taste config.ForYou) float64 {
 // depth goes by how much of a title was watched and how long that took, and not by whether it was played here or
 // ticked as watched, which is for what was seen elsewhere.
 func (v viewing) depth(kind string, now time.Time, taste config.ForYou) float64 {
-	// Plex doesn't always say when something was watched, and then nobody knows whether it was left.
+	// Without a date nobody knows whether it was left.
 	left := taste.DroppedAfterDays > 0 && !v.at.IsZero() && now.Sub(v.at) > time.Duration(taste.DroppedAfterDays)*24*time.Hour
 	if kind == kindFilm {
 		switch {
@@ -635,6 +635,7 @@ func (l *learner) fromServer(ctx context.Context) error {
 		return err
 	}
 	byKey := map[string]string{}
+	shows := map[string]*viewing{} // by their key on the server
 	for _, lib := range libraries {
 		kind := kindOf(lib.Type)
 		if kind == "" {
@@ -676,6 +677,9 @@ func (l *learner) fromServer(ctx context.Context) error {
 			if last := max(h.LastViewed, h.LastRated); last > 0 && time.Unix(last, 0).After(v.at) {
 				v.at = time.Unix(last, 0)
 			}
+			if kind == kindShow && h.Viewed > 0 {
+				shows[h.RatingKey] = v
+			}
 		}
 	}
 	history, err := retried(ctx, l.Supervisor, func() ([]plex.Watched, error) { return server.History(ctx, l.now().Add(-learnFrom)) })
@@ -704,7 +708,29 @@ func (l *learner) fromServer(ctx context.Context) error {
 			v.at = w.At
 		}
 	}
+	l.date(ctx, server, shows)
 	return nil
+}
+
+// date finds when shows were watched that have no date. Plex only dates the episodes of one that was ticked as a whole.
+func (l *learner) date(ctx context.Context, server *plex.Client, shows map[string]*viewing) {
+	for _, key := range slices.Sorted(maps.Keys(shows)) {
+		v := shows[key]
+		if !v.at.IsZero() {
+			continue
+		}
+		episodes, err := server.HeldEpisodes(ctx, key)
+		if err != nil {
+			// The others would most likely fail too, and the feed can do without.
+			l.log.Warn("could not read when a show was watched", "err", err)
+			return
+		}
+		for _, e := range episodes {
+			if at := time.Unix(e.LastViewed, 0); e.LastViewed > 0 && at.After(v.at) {
+				v.at = at
+			}
+		}
+	}
 }
 
 // named returns the ID of a title by its name, which has to be the same, or "". A wrong match would
