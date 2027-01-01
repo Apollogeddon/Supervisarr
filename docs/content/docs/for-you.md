@@ -22,7 +22,7 @@ The rows are:
 - **More like …**, for up to three favourites that enough titles are really like. Each is of another genre, unless only one has enough to show. Cartoons and anime are only matched with each other
 - **More from …**, for up to three people who directed or starred in at least two titles you liked, directors first
 - **Gems you missed**, for titles that are well rated and little known next to what you watch, in genres you like or close to several titles you liked
-- **A bit different**, for well-rated titles outside your three favourite genres
+- **A bit different**, for well-rated titles outside your three favourite genres. This row and the one before have only the best few
 - **Films to come** and **Shows to come**, for what isn't out yet and suits you, up to a year ahead
 
 A row with too little to show is left out, and a title is in one row at most. Only **More from …** has more than two titles by one person. **Pick up again** and **Watch it again** have titles you know, whether they are still in your library or not.

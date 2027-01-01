@@ -97,3 +97,34 @@ func TestOneGenreOrFavouriteDoesNotLeadADiscoveryRow(t *testing.T) {
 		t.Errorf("only %d are left", of)
 	}
 }
+
+func TestDiscoveryRowsHaveOnlyTheBestFew(t *testing.T) {
+	a, b := watched("Far Shore", "Drama", 1), watched("Low Tide", "Drama", 9)
+	var titles []Title
+	for i := range 20 {
+		x := title(fmt.Sprintf("w%02d", i), []string{"War", "Western", "Crime", "Mystery", "Music"}[i%5])
+		x.Score, x.Votes = 9-float64(i)/20, 1e6
+		titles = append(titles, x)
+		a.Leads = append(a.Leads, Lead{Key: x.Key, Strength: 1})
+	}
+	titles[0].Name = "low tide" // a remake of one that was watched
+	in := input([]Taste{a, b}, titles...)
+	r := newRanker(in)
+	for _, k := range r.different().keys {
+		if k == titles[0].Key {
+			t.Error("a remake of what was watched is something else")
+		}
+	}
+	found := false
+	for _, row := range Build(in, 12) {
+		if row.Heading == "A bit different" {
+			found = true
+			if len(row.Picks) != 6 {
+				t.Errorf("it has %d", len(row.Picks))
+			}
+		}
+	}
+	if !found {
+		t.Error("there is no such row")
+	}
+}

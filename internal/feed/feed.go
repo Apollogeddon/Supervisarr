@@ -297,7 +297,7 @@ type list struct {
 	leaves bool          // whether it leaves some for the other rows when there are few
 	genre  string        // of the favourite that it's about, as the next one is about another
 	person bool          // whether it's of titles by one person
-	spread bool          // whether others come before too many of one genre, or of one favourite
+	spread bool          // whether it's for finding something else: short, and not mostly of one genre or favourite
 	holds  int           // the number that titles are kept for it under, or 0
 }
 
@@ -446,6 +446,9 @@ func (r *ranker) build(n int, genre string) []Row {
 			most := n
 			if l.leaves {
 				most = min(n, max(len(l.keys)/3, fewestTop))
+			}
+			if l.spread && genre == "" {
+				most = max(n/2, leastPicks) // as the more there are to choose from, the less the last ones fit
 			}
 			picks := cmp.Or(l.ranks, r).pick(*l, used, most)
 			if short := min(leastLike, most) - len(picks); short > 0 && len(l.more) > 0 && len(picks) >= leastAlike {
@@ -832,7 +835,7 @@ func (r *ranker) different() list {
 	return list{spread: true, reason: r.why, score: func(t Title) float64 { return review(t) + r.lead(t) - r.tooFar(t)/reviewWeight }, keys: r.all(func(t Title) bool {
 		// Nearly everything is also a drama, so sharing a lesser genre is fine, but not the favourite.
 		h := r.habits(t)
-		return float64(t.Votes) >= h.minVotes && t.Score >= min(h.gem, gemScore) && !r.tooOld(t) && r.genre(t) >= 0 && r.linked(t) && !slices.Contains(tops, genreOf(t)) && !slices.Contains(r.usual, mainGenre(t)) && (len(r.usual) == 0 || r.share[r.usual[0]] > broad || !slices.Contains(t.Genres, r.usual[0]))
+		return float64(t.Votes) >= h.minVotes && t.Score >= min(h.gem, gemScore) && !r.tooOld(t) && r.genre(t) >= 0 && r.linked(t) && !r.again(t) && !slices.Contains(tops, genreOf(t)) && !slices.Contains(r.usual, mainGenre(t)) && (len(r.usual) == 0 || r.share[r.usual[0]] > broad || !slices.Contains(t.Genres, r.usual[0]))
 	})}
 }
 
@@ -1002,6 +1005,11 @@ func (r *ranker) genre(t Title) float64 {
 }
 
 // linked reports whether something that was watched and liked leads to a title.
+// again reports whether a title is another version of one that was watched.
+func (r *ranker) again(t Title) bool {
+	return slices.ContainsFunc(r.Tastes, func(o Taste) bool { return o.played() && strings.EqualFold(o.Name, t.Name) })
+}
+
 func (r *ranker) linked(t Title) bool { return r.liked(t) > 0 }
 
 func (r *ranker) liked(t Title) int {

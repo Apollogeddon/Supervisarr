@@ -142,7 +142,7 @@ func TestRows(t *testing.T) {
 	order(t, rows, top, "l00", "l01", "l02", "l03") // and leaves the others for their rows
 	order(t, rows, "More like Haze", "l04", "l05", "l06", "l07")
 	order(t, rows, "New and popular", "n0", "n1", "n2", "n3")
-	order(t, rows, "A bit different", "o0", "o1", "o2", "o3")
+	order(t, rows, "A bit different", "o0", "o1", "o2") // which is at most half a row
 	for id, want := range map[string]string{
 		"l00": "Because you watched Haze", "l04": "Similar to Haze", "n0": "Because you watched Kelp",
 		"o1": "Because you watched Kelp",
