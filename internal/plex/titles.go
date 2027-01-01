@@ -75,6 +75,25 @@ func (*unread) UnmarshalJSON([]byte) error { return nil }
 // Suits returns who the title is suitable for.
 func (a About) Suits() string { return suits(a.Certification) }
 
+// Age returns the youngest that the title is for, 1 for everybody, or 0 when it isn't rated.
+func (a About) Age() int { return age(a.Suits()) }
+
+var (
+	ageNumber = regexp.MustCompile(`\d+`)
+	// Countries name these by letters alone. Those that one uses for another age than the next are left out.
+	agesByName = map[string]int{
+		"G": 1, "U": 1, "TV-G": 1, "TV-Y": 1, "AL": 1, "TP": 1, "ATP": 1,
+		"PG": 8, "TV-PG": 8, "M": 15, "R": 17, "TV-MA": 17, "X": 18,
+	}
+)
+
+func age(suits string) int {
+	if n, err := strconv.Atoi(ageNumber.FindString(suits)); err == nil {
+		return max(n, 1)
+	}
+	return agesByName[strings.ToUpper(strings.TrimSpace(suits))]
+}
+
 // Date returns when the title came out, or the zero time.
 func (a About) Date() time.Time {
 	at, err := time.Parse(time.DateOnly, a.Released)

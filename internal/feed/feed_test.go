@@ -956,7 +956,7 @@ func TestGenreOf(t *testing.T) {
 	t.Parallel()
 	for genres, want := range map[string]string{
 		"Drama": "Drama", "Drama,Comedy": "Comedy", "Comedy,Action": "Comedy", "Action,Anime": "Anime", "Drama,Crime": "Crime",
-		"Animation,Family,Comedy": "", "Animation,Comedy": "Comedy", "Animation,Drama": "", "Drama,War": "Drama", "War": "", "": "",
+		"Animation,Family,Comedy": "Family", "Animation,Comedy": "Comedy", "Animation,Drama": "Animation", "Adventure,Drama,War": "War", "War": "War", "": "",
 	} {
 		if got := genreOf(Title{Genres: strings.Split(genres, ",")}); got != want {
 			t.Errorf("%s: got %q, want %q", genres, got, want)
@@ -1072,7 +1072,7 @@ func TestBeingDrawnIsNotAlike(t *testing.T) {
 	}
 }
 
-func TestOneRowIsAboutACartoon(t *testing.T) {
+func TestEachFavouriteIsOfAnotherGenre(t *testing.T) {
 	t.Parallel()
 	var titles []Title
 	var tastes []Taste
@@ -1104,10 +1104,109 @@ func TestOneRowIsAboutACartoon(t *testing.T) {
 	}
 	favourite("s", 4, "Spy")
 	favourite("t", 5, "Medical")
-	if got := about(tastes); !slices.Equal(got, []string{"p", "r", "s"}) {
+	if got := about(tastes); !slices.Equal(got, []string{"k", "p", "r"}) {
 		t.Errorf("got %v", got)
 	}
 	if got := about(tastes[:3]); !slices.Equal(got, []string{"k", "p", "q"}) {
 		t.Errorf("with nothing else: got %v", got)
+	}
+}
+
+// fan is somebody who watched 30 titles like one.
+func fan(like func(*Title)) []Taste {
+	var out []Taste
+	for i, id := range names(30, "w") {
+		t := watched(id, "Drama", i)
+		like(&t.Title)
+		out = append(out, t)
+	}
+	return out
+}
+
+func TestAsksForWhatTheUserWatches(t *testing.T) {
+	t.Parallel()
+	like := func(change func(*Title)) func(*Title) {
+		return func(x *Title) { x.Genres, x.Score, x.Votes = []string{"Horror"}, 7.5, 60000; change(x) }
+	}
+	usual := like(func(*Title) {})
+	for name, c := range map[string]struct {
+		watches, title func(*Title)
+		want, usually  bool
+	}{
+		"low ratings":          {like(func(x *Title) { x.Score = 5.8 }), like(func(x *Title) { x.Score = 6.2 }), true, false},
+		"worse than they like": {like(func(x *Title) { x.Score = 5.8 }), like(func(x *Title) { x.Score = 4 }), false, false},
+		"only the best":        {like(func(x *Title) { x.Score = 8.8 }), like(func(x *Title) { x.Score = 7 }), true, true},
+		"for all ages":         {like(func(x *Title) { x.Age = 8 }), like(func(x *Title) { x.Age = 17 }), false, true},
+		"a little older":       {like(func(x *Title) { x.Age = 13 }), like(func(x *Title) { x.Age = 15 }), true, true},
+		"for adults":           {like(func(x *Title) { x.Age = 17 }), like(func(x *Title) { x.Age = 18 }), true, true},
+		"not rated for an age": {like(func(x *Title) { x.Age = 8 }), usual, true, true},
+	} {
+		x := title("x", "")
+		c.title(&x)
+		shown := func(tastes []Taste) bool { return newRanker(input(tastes, x)).fits(x) }
+		if got := shown(fan(c.watches)); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+		if got := shown(fan(usual)); got != c.usually {
+			t.Errorf("%s, for most people: got %v", name, got)
+		}
+	}
+}
+
+func TestLittleKnownIsFineForWhoWatchesThat(t *testing.T) {
+	t.Parallel()
+	famous, obscure := title("f", ""), title("o", "")
+	famous.Votes, obscure.Votes = 900000, 1500
+	ahead := func(votes int) float64 {
+		r := newRanker(input(fan(func(x *Title) { x.Votes = votes }), famous, obscure))
+		return r.known(famous) - r.known(obscure)
+	}
+	if niche, most := ahead(1200), ahead(900000); niche >= most {
+		t.Errorf("being famous is worth %.2f to who watches what few know, and %.2f to who doesn't", niche, most)
+	}
+	gem := title("g", "Drama")
+	gem.Votes, gem.Score = 900, 7.8
+	has := func(votes int) bool {
+		r := newRanker(input(fan(func(x *Title) { x.Votes = votes }), gem))
+		return slices.Contains(r.gems().keys, gem.Key)
+	}
+	if !has(600) || has(900000) {
+		t.Error("the same gems for everybody")
+	}
+}
+
+func TestAnyGenreCanBeAFavourite(t *testing.T) {
+	t.Parallel()
+	for _, genres := range [][]string{{"Documentary", "Drama"}, {"Western"}, {"Animation", "Children"}} {
+		in := input(fan(func(x *Title) { x.Genres = genres }))
+		for _, id := range names(20, "x") {
+			x := title(id, "")
+			x.Genres = genres
+			in.Titles[x.Key] = x
+		}
+		want := genres[0]
+		if want == "Animation" {
+			want = genres[1]
+		}
+		if got := TopGenres(in); !slices.Equal(got, []string{want}) {
+			t.Errorf("%v: got %v", genres, got)
+		}
+		if made(in, 6)[want+" for you"] == nil {
+			t.Errorf("%v has no row", genres)
+		}
+	}
+}
+
+func TestSomebodyNewStartsFromWhatMostWatch(t *testing.T) {
+	t.Parallel()
+	r := newRanker(input(nil))
+	if want := (habits{leastFilm, worstFilm, gemScore, minVotes, gemVotes, 1}); r.habits(title("x", "")) != want || r.oldest != 0 {
+		t.Errorf("got %+v", r.habits(title("x", "")))
+	}
+	one := r.habits(title("x", ""))
+	few := newRanker(input(fan(func(x *Title) { x.Score = 5 })[:2])).habits(title("x", ""))
+	lots := newRanker(input(fan(func(x *Title) { x.Score = 5 }))).habits(title("x", ""))
+	if !(one.least > few.least && few.least > lots.least) {
+		t.Errorf("asks for %.1f, %.1f and %.1f", one.least, few.least, lots.least)
 	}
 }

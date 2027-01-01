@@ -977,7 +977,11 @@ func (l *learner) build(ctx context.Context, in *feed.Input) (savedFeed, error) 
 		}
 		from = nil
 		made := rowsOf(*in)
-		found, err := l.genres(ctx, in, made.Genres, hidden)
+		genres := feed.TopGenres(*in)
+		for _, g := range made.Genres {
+			genres = append(genres, g.Name)
+		}
+		found, err := l.genres(ctx, in, genres, hidden)
 		if err != nil {
 			return savedFeed{}, err
 		}
@@ -1038,16 +1042,20 @@ func (s *Supervisor) discover(ctx context.Context) []plex.Shelf {
 }
 
 // genres looks on Plex for titles of the genres that it hasn't yet, and reports whether there were any.
-func (l *learner) genres(ctx context.Context, in *feed.Input, genres []feed.Genre, hidden map[feed.Key]bool) (bool, error) {
+func (l *learner) genres(ctx context.Context, in *feed.Input, genres []string, hidden map[feed.Key]bool) (bool, error) {
 	found := false
 	for _, g := range genres {
-		if _, ok := in.Found[g.Name]; ok {
+		if _, ok := in.Found[g]; ok {
 			continue
 		}
-		in.Found[g.Name] = nil
-		shelves, err := retried(ctx, l.Supervisor, func() ([]plex.Shelf, error) { return l.plex.GenreShelves(ctx, g.Name) })
+		in.Found[g] = nil
+		shelves, err := retried(ctx, l.Supervisor, func() ([]plex.Shelf, error) { return l.plex.GenreShelves(ctx, g) })
+		var status *plex.StatusError
+		if errors.As(err, &status) && status.Code == http.StatusNotFound && !slices.Contains(feed.GenreNames, g) {
+			continue // Plex has no page for every genre that a title can have
+		}
 		if err != nil {
-			l.log.Warn("could not read what Plex has of a genre", "genre", g.Name, "err", err)
+			l.log.Warn("could not read what Plex has of a genre", "genre", g, "err", err)
 			continue
 		}
 		shelves = slices.DeleteFunc(shelves, func(s plex.Shelf) bool { return slices.Contains(otherShelves, path.Base(s.Key)) })
@@ -1057,7 +1065,7 @@ func (l *learner) genres(ctx context.Context, in *feed.Input, genres []feed.Genr
 				return false, err
 			}
 			if a.Title != "" && l.suggestable(key, a) {
-				in.Found[g.Name], found = append(in.Found[g.Name], newTitle(key, a)), true
+				in.Found[g], found = append(in.Found[g], newTitle(key, a)), true
 			}
 		}
 	}
@@ -1160,7 +1168,7 @@ const (
 )
 
 func newTitle(key feed.Key, a plex.About) feed.Title {
-	t := feed.Title{Key: key, Name: strings.TrimSuffix(a.Title, fmt.Sprintf(" (%d)", a.Year)), Year: a.Year, Released: a.Date(), Poster: a.Thumb, Score: a.TMDBScore(), Votes: a.Votes}
+	t := feed.Title{Key: key, Name: strings.TrimSuffix(a.Title, fmt.Sprintf(" (%d)", a.Year)), Year: a.Year, Released: a.Date(), Poster: a.Thumb, Score: a.TMDBScore(), Votes: a.Votes, Age: a.Age()}
 	if len(a.Collections) > 0 {
 		t.Franchise = a.Collections[0].GUID
 	}
@@ -1192,6 +1200,8 @@ func genreNames(name string) []string {
 		return []string{"Sci-Fi", "Fantasy"}
 	case "Science Fiction":
 		return []string{"Sci-Fi"}
+	case "Kids":
+		return []string{"Children"}
 	case "Talk Show":
 		return []string{"Talk"}
 	case "War & Politics":

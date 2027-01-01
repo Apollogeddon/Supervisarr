@@ -36,6 +36,7 @@ type Title struct {
 	Franchise string  // the collection that a film belongs to, or ""
 	Score     float64 // TMDB's, out of 10, or 0
 	Votes     int     // on IMDb, as Plex has no count of TMDB's
+	Age       int     // the youngest that it's for, or 0 when nobody says
 }
 
 // How is how a taste is known.
@@ -179,6 +180,8 @@ const (
 	mostVotes = 1000000
 )
 
+// These are what most people watch, and what somebody new starts from. The more the user has watched the more
+// their own titles say instead, when those are rated lower or less known. See habits.
 const (
 	leastPicks = 3 // that make a row
 	leastLike  = 5 // that a row like a favourite is filled up to
@@ -233,6 +236,10 @@ const (
 	gemVotes = 50000
 	// usualGem is how much the user likes its genres, unless several liked titles lead to it.
 	usualGem = 0.5
+	// sureHabits is how many titles of a kind it takes for what the user watches to count for as much as these do.
+	sureHabits = 10
+	// Nothing is for people over older years above what the user watches, once fewYears titles say who they are for.
+	older = 2
 )
 
 type ranker struct {
@@ -253,6 +260,9 @@ type ranker struct {
 	eras    map[int]float64      // how much the user watches shows from about each year, up to 1
 	started map[string]*Taste    // the last film that was watched of a franchise
 	first   map[string]time.Time // when the first film of a franchise that the user hasn't seen came out
+	ofFilms habits               // what the user's films say to ask of others, and the same for shows
+	ofShows habits
+	oldest  int // the age that the user watches titles for, or 0 when that isn't known
 }
 
 // link is a taste that leads to a title.
@@ -278,8 +288,7 @@ type list struct {
 	series bool          // whether it's of series that the user has started
 	soon   bool          // whether it's of titles that aren't out yet, of such a series or not
 	leaves bool          // whether it leaves some for the other rows when there are few
-	drawn  bool          // whether it's about a cartoon or an anime
-	young  bool          // whether it's about one for children
+	genre  string        // of the favourite that it's about, as the next one is about another
 	person bool          // whether it's of titles by one person
 	holds  int           // the number that titles are kept for it under, or 0
 }
@@ -371,20 +380,8 @@ func (r *ranker) build(n int, genre string) []Row {
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(groups[a].needs, groups[b].needs) })
 	for _, i := range order {
-		g, made, drew := groups[i], 0, false
-		// Only one row is about a cartoon or an anime, and none about one for children, unless nothing else has
-		// enough. Or they'd take every row from who likes them as well.
-		var turns []int
-		for j := range lists[i] {
-			turns = append(turns, j)
-		}
-		for at := 0; at < len(turns); at++ {
-			j := turns[at]
-			l := &lists[i][j]
-			if (l.drawn && drew || l.young) && at < len(lists[i]) {
-				turns = append(turns, j)
-				continue
-			}
+		g, made := groups[i], 0
+		byTurn(lists[i], func(l *list) bool {
 			if genre != "" {
 				l.fewest = 1
 				other := func(k Key) bool {
@@ -393,7 +390,7 @@ func (r *ranker) build(n int, genre string) []Row {
 				l.keys, l.more = slices.DeleteFunc(l.keys, other), slices.DeleteFunc(l.more, other)
 			}
 			if g.kept == 0 || made == g.most || len(r.Titles) < g.needs {
-				continue
+				return false
 			}
 			least := cmp.Or(l.fewest, leastPicks)
 			if l.person {
@@ -404,16 +401,16 @@ func (r *ranker) build(n int, genre string) []Row {
 				picks = r.fill(*l, picks, keeps, short)
 			}
 			if len(picks) < least {
-				continue // there won't be a row to keep them for
+				return false // there won't be a row to keep them for
 			}
 			made++
-			drew = drew || l.drawn
 			holds++
 			l.holds = holds
 			for _, p := range picks {
 				kept[p.Key], keeps[p.Key] = holds, true
 			}
-		}
+			return true
+		})
 		// The rows that titles are kept for come before those that may have too few.
 		slices.SortStableFunc(lists[i], func(a, b list) int { return cmp.Compare(min(b.holds, 1), min(a.holds, 1)) })
 	}
@@ -429,9 +426,9 @@ func (r *ranker) build(n int, genre string) []Row {
 	})
 	for _, i := range order {
 		g, made := groups[i], 0
-		for _, l := range lists[i] {
+		byTurn(lists[i], func(l *list) bool {
 			if made == g.most {
-				break
+				return false
 			}
 			others := func(k Key) bool {
 				at, ok := kept[k]
@@ -442,26 +439,45 @@ func (r *ranker) build(n int, genre string) []Row {
 			if l.leaves {
 				most = min(n, max(len(l.keys)/3, fewestTop))
 			}
-			picks := cmp.Or(l.ranks, r).pick(l, used, most)
+			picks := cmp.Or(l.ranks, r).pick(*l, used, most)
 			if short := min(leastLike, most) - len(picks); short > 0 && len(l.more) > 0 && len(picks) >= leastAlike {
-				picks = r.fill(l, picks, used, short)
+				picks = r.fill(*l, picks, used, short)
 			}
 			if short := most - len(picks); short > 0 && genre != "" && l.leaves {
 				// It was asked for, so one that is rated lower or liked less is better than a gap.
 				l.any, l.more = true, l.keys
-				picks = r.fill(l, picks, used, short)
+				picks = r.fill(*l, picks, used, short)
 			}
 			if len(picks) < cmp.Or(l.fewest, leastPicks) {
-				continue
+				return false
 			}
 			for _, p := range picks {
 				used[p.Key] = true
 			}
 			rows[i] = append(rows[i], Row{strings.ReplaceAll(g.heading, "%s", l.about), picks})
 			made++
-		}
+			return true
+		})
 	}
 	return slices.Concat(rows...)
+}
+
+// byTurn tries each list for a row. One about a favourite of a genre that has a row already comes after those of
+// other genres, so that the rows have as many as the user likes.
+func byTurn(lists []list, try func(*list) bool) {
+	had := map[string]bool{}
+	var later []*list
+	for i := range lists {
+		l := &lists[i]
+		if had[l.genre] {
+			later = append(later, l)
+		} else if try(l) && l.genre != "" {
+			had[l.genre] = true
+		}
+	}
+	for _, l := range later {
+		try(l)
+	}
 }
 
 // fill adds up to n to the picks of a list.
@@ -537,25 +553,30 @@ func ofKnown(known map[Key]Again) list {
 	}
 }
 
-// children are the genres of what is made for them, which isn't what someone who likes a genre looks for.
-var children = []string{"Children", "Kids", "Family"}
+// vague are the genres that nearly everything has or that only say how it's made, the vaguest last.
+var vague = []string{"Adventure", "Animation", "Drama"}
 
-// genreOf returns the genre that a title is the most, of those the page has, or "". Nearly everything is also
-// a drama, so it's only one when it's nothing else, and anime says more than what it's about.
+// genreOf returns the genre that a title is the most, or "" when it has none. Anime says more than what it's about,
+// and otherwise it's the first that isn't vague.
 func genreOf(t Title) string {
-	switch {
-	case slices.Contains(t.Genres, "Anime"):
+	if slices.Contains(t.Genres, "Anime") {
 		return "Anime"
-	case slices.Contains(t.Genres, "Animation") && len(both(t.Genres, children)) > 0:
-		return ""
 	}
-	if i := slices.IndexFunc(t.Genres, func(g string) bool { return g != "Drama" && slices.Contains(GenreNames, g) }); i >= 0 {
+	if i := slices.IndexFunc(t.Genres, func(g string) bool { return !slices.Contains(vague, g) }); i >= 0 {
 		return t.Genres[i]
 	}
-	if slices.Contains(t.Genres, "Drama") && !slices.Contains(t.Genres, "Animation") {
-		return "Drama"
+	for _, g := range vague {
+		if slices.Contains(t.Genres, g) {
+			return g
+		}
 	}
 	return ""
+}
+
+// TopGenres returns the genres that have a row of their own, the most watched first. They can be any.
+func TopGenres(in Input) []string {
+	tops := newRanker(in).topOnes()
+	return tops[:min(len(tops), topGenres)]
 }
 
 // topOnes returns the genres that the user watches, the most first.
@@ -602,12 +623,9 @@ func (r *ranker) series() list {
 }
 
 func (r *ranker) gems() list {
-	return list{score: func(t Title) float64 { return r.score(t) - knownWeight*known(t) }, reason: r.why, keys: r.all(func(t Title) bool {
-		least := gemShow
-		if t.film() {
-			least = gemScore
-		}
-		return t.Score >= least && t.Votes >= minVotes && t.Votes <= gemVotes && (r.liked(t) >= leastWith || r.genre(t) >= usualGem)
+	return list{score: func(t Title) float64 { return r.score(t) - knownWeight*r.known(t) }, reason: r.why, keys: r.all(func(t Title) bool {
+		h := r.habits(t)
+		return t.Score >= h.gem && float64(t.Votes) >= h.minVotes && float64(t.Votes) <= h.gemVotes && (r.liked(t) >= leastWith || r.genre(t) >= usualGem)
 	})}
 }
 
@@ -657,7 +675,7 @@ func (r *ranker) becauseWatched() []list {
 		if !ok {
 			i = len(out)
 			at[taste.Name] = i
-			out = append(out, list{about: taste.Name, drawn: drawn(taste.Title), young: drawn(taste.Title) && len(both(taste.Genres, children)) > 0, fewest: fewestLike, score: r.score, reason: func(t Title) string { return r.reason(t, taste) }})
+			out = append(out, list{about: taste.Name, genre: genreOf(taste.Title), fewest: fewestLike, score: r.score, reason: func(t Title) string { return r.reason(t, taste) }})
 		}
 		l := &out[i]
 		var more []Key
@@ -711,7 +729,7 @@ func sameFormat(t Title, to *Taste) bool {
 // closeTo reports whether a title is well rated and shares its genres and somebody who made or led it with one that was liked,
 // though Plex doesn't say that it's similar. It lists only about ten for each. A genre alone says too little.
 func (r *ranker) closeTo(t Title, to *Taste) bool {
-	if t.Kind != to.Kind || !sameFormat(t, to) || rating(t) <= average(t) {
+	if t.Kind != to.Kind || !sameFormat(t, to) || rating(t) <= min(average(t), r.habits(t).least) {
 		return false
 	}
 	return drawn(t) == drawn(to.Title) && r.tooFar(t) < longAgo && r.shared(t, to) >= alike && slices.ContainsFunc(t.People, func(p Person) bool { return !p.Minor && to.led(p) && to.sharesWith(p) })
@@ -756,7 +774,7 @@ func (r *ranker) followed(p Person) bool {
 func (r *ranker) newAndPopular() list {
 	l := list{reason: r.why, score: func(t Title) float64 { return r.score(t) + r.popular[t.Key] }}
 	for _, k := range r.Popular {
-		if t := r.Titles[k]; r.out(t) && r.Now.Sub(t.Released) < newFor && t.Votes >= minVotes && (r.genre(t) >= 0 || r.only != "") && r.fits(t) && !slices.Contains(l.keys, k) {
+		if t := r.Titles[k]; r.out(t) && r.Now.Sub(t.Released) < newFor && float64(t.Votes) >= r.habits(t).minVotes && (r.genre(t) >= 0 || r.only != "") && r.fits(t) && !slices.Contains(l.keys, k) {
 			l.keys = append(l.keys, k)
 		}
 	}
@@ -805,7 +823,8 @@ func (r *ranker) different() list {
 	tops = tops[:min(len(tops), topGenres)]
 	return list{reason: r.why, score: func(t Title) float64 { return review(t) + r.lead(t) - r.tooFar(t)/reviewWeight }, keys: r.all(func(t Title) bool {
 		// Nearly everything is also a drama, so sharing a lesser genre is fine, but not the favourite.
-		return t.Votes >= minVotes && t.Score >= 7.5 && r.genre(t) >= 0 && r.linked(t) && !slices.Contains(tops, genreOf(t)) && !slices.Contains(r.usual, mainGenre(t)) && (len(r.usual) == 0 || !slices.Contains(t.Genres, r.usual[0]))
+		h := r.habits(t)
+		return float64(t.Votes) >= h.minVotes && t.Score >= min(h.gem, gemScore) && !r.tooOld(t) && r.genre(t) >= 0 && r.linked(t) && !slices.Contains(tops, genreOf(t)) && !slices.Contains(r.usual, mainGenre(t)) && (len(r.usual) == 0 || !slices.Contains(t.Genres, r.usual[0]))
 	})}
 }
 
@@ -904,6 +923,7 @@ func newRanker(in Input) *ranker {
 	}
 	slices.SortFunc(r.usual, func(a, b string) int { return cmp.Or(cmp.Compare(r.genres[b], r.genres[a]), cmp.Compare(a, b)) })
 	r.usual = r.usual[:min(len(r.usual), 4)]
+	r.learnHabits()
 	return r
 }
 
@@ -920,7 +940,7 @@ func (r *ranker) favourites() []*Taste {
 }
 
 func (r *ranker) score(t Title) float64 {
-	return leadWeight*r.lead(t) + genreWeight*r.genre(t) + peopleWeight*r.person(t) + reviewWeight*review(t) + popularWeight*r.popular[t.Key] + knownWeight*known(t) - r.tooFar(t)
+	return leadWeight*r.lead(t) + genreWeight*r.genre(t) + peopleWeight*r.person(t) + reviewWeight*review(t) + popularWeight*r.popular[t.Key] + knownWeight*r.known(t) - r.tooFar(t)
 }
 
 // enough brings a sum under 1, so that the first few that add to it count the most.
@@ -967,20 +987,65 @@ func (r *ranker) out(t Title) bool { return !t.Released.IsZero() && !t.Released.
 
 // fits reports whether a title is good enough to suggest.
 func (r *ranker) fits(t Title) bool {
-	least := leastShow
-	if t.film() {
-		least = leastFilm
-	}
-	return !bad(t) && (t.Score == 0 || t.Score >= least || r.liked(t) >= leastLeads)
+	return !r.bad(t) && !r.tooOld(t) && (t.Score == 0 || t.Score >= r.habits(t).least || r.liked(t) >= leastLeads)
 }
 
 // bad reports whether a title is rated so low that nothing makes up for it.
-func bad(t Title) bool {
-	worst := worstShow
+func (r *ranker) bad(t Title) bool { return t.Score > 0 && t.Score < r.habits(t).worst }
+
+// tooOld reports whether a title is for older people than what the user watches.
+func (r *ranker) tooOld(t Title) bool { return r.oldest > 0 && t.Age > r.oldest+older }
+
+// habits are what the user's own titles of a kind say to ask of others.
+type habits struct {
+	least, worst, gem  float64 // scores
+	minVotes, gemVotes float64
+	known              float64 // how widely known they are, up to 1
+}
+
+func (r *ranker) habits(t Title) habits {
 	if t.film() {
-		worst = worstFilm
+		return r.ofFilms
 	}
-	return t.Score > 0 && t.Score < worst
+	return r.ofShows
+}
+
+// learnHabits never asks for more than what most people watch, as a taste for the best is no reason to hide what is good.
+func (r *ranker) learnHabits() {
+	var ages []int
+	of := func(films bool, h habits) habits {
+		var scores, votes, fame []float64
+		for _, t := range r.Tastes {
+			if !t.played() || t.film() != films {
+				continue
+			}
+			if t.Age > 0 {
+				ages = append(ages, t.Age)
+			}
+			if t.Score > 0 && t.Votes > 0 {
+				scores, votes, fame = append(scores, t.Score), append(votes, math.Log(float64(t.Votes))), append(fame, known(t.Title))
+			}
+		}
+		if len(scores) == 0 {
+			return h
+		}
+		toward := func(usual float64, own []float64, part float64) float64 {
+			slices.Sort(own)
+			n := float64(len(own))
+			return min(usual, (usual*sureHabits+own[int(part*(n-1))]*n)/(sureHabits+n))
+		}
+		return habits{
+			least: toward(h.least, scores, 0.25), worst: toward(h.worst, scores, 0.1), gem: toward(h.gem, scores, 0.5),
+			minVotes: math.Exp(toward(math.Log(h.minVotes), votes, 0.1)), gemVotes: math.Exp(toward(math.Log(h.gemVotes), votes, 0.25)),
+			known: toward(h.known, fame, 0.5),
+		}
+	}
+	r.ofFilms = of(true, habits{leastFilm, worstFilm, gemScore, minVotes, gemVotes, 1})
+	r.ofShows = of(false, habits{leastShow, worstShow, gemShow, minVotes, gemVotes, 1})
+	if len(ages) >= fewYears {
+		slices.Sort(ages)
+		r.oldest = ages[len(ages)-leastWith] // one may be a coincidence
+	}
 }
 
 // tooFar is what a title loses for being from years that the user doesn't watch.
@@ -995,7 +1060,7 @@ func (r *ranker) tooFar(t Title) float64 {
 	for _, y := range r.years {
 		apart = append(apart, max(y-t.Year, t.Year-y))
 	}
-	if t.Year == 0 || len(apart) < fewYears || t.Score >= classic && t.Votes >= minVotes {
+	if t.Year == 0 || len(apart) < fewYears || t.Score >= classic && float64(t.Votes) >= r.habits(t).minVotes {
 		return 0
 	}
 	slices.Sort(apart)
@@ -1057,6 +1122,9 @@ func known(t Title) float64 {
 	return min(max(math.Log(float64(max(t.Votes, 1))/fewVotes)/math.Log(mostVotes/fewVotes), 0), 1)
 }
 
+// known is from 0 to 1, for how close a title comes to being as widely known as what the user watches.
+func (r *ranker) known(t Title) float64 { return min(known(t)/max(r.habits(t).known, 0.1), 1) }
+
 // pick takes the best titles, one at a time so that each makes others like it less likely.
 func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 	type scored struct {
@@ -1071,7 +1139,7 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 		if known {
 			t, ok = l.known[k].Title, true
 		}
-		if !ok || used[k] || seen[k] || l.soon != r.soon(t) || !l.soon && !r.out(t) || !known && !r.inTurn(l, t) || !l.any && !r.fits(t) && (!l.person || !t.film() || t.Score < leastBy) || !known && !l.soon && bad(t) {
+		if !ok || used[k] || seen[k] || l.soon != r.soon(t) || !l.soon && !r.out(t) || !known && !r.inTurn(l, t) || !l.any && !r.fits(t) && (!l.person || !t.film() || t.Score < r.ofFilms.least-leastFilm+leastBy) || !known && (r.tooOld(t) || !l.soon && r.bad(t)) {
 			continue
 		}
 		seen[k] = true
@@ -1169,7 +1237,7 @@ func (r *ranker) reason(t Title, row *Taste) string {
 	case r.popular[t.Key] > 0:
 		return "Popular right now"
 	}
-	return rated(t)
+	return r.rated(t)
 }
 
 // likeBoth names the favourite that a row is about with another that leads to a title, if any.
@@ -1229,8 +1297,8 @@ func (r *ranker) knownFor(t Title, row *Taste) string {
 	return best.role()
 }
 
-func rated(t Title) string {
-	if t.Votes < minVotes || t.Score == 0 {
+func (r *ranker) rated(t Title) string {
+	if float64(t.Votes) < r.habits(t).minVotes || t.Score == 0 {
 		return "Something you may have missed"
 	}
 	return fmt.Sprintf("Rated %.1f on TMDB", t.Score)

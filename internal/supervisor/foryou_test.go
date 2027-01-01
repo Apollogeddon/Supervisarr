@@ -895,3 +895,24 @@ func TestWhenAShowIsLikedOrDroppedCanBeSet(t *testing.T) {
 		}
 	}
 }
+
+func TestAFavouriteGenreCanBeAny(t *testing.T) {
+	t.Parallel()
+	f := &fakeCatalogue{
+		held:   []obj{film("f1", obj{"viewCount": 1, "lastViewedAt": lastSeen(3)}), film("f2", obj{"viewCount": 1, "lastViewedAt": lastSeen(4)})},
+		genres: map[string]string{"f1": "Documentary", "f2": "Documentary"},
+		pages:  map[string][]string{"documentary": {"f50", "f51", "f52"}},
+	}
+	for _, id := range f.pages["documentary"] {
+		f.genres[id] = "Documentary"
+	}
+	h := f.harness(t, &fakeArr{}, nil, nil)
+	h.refresh(t)
+	got, err := h.ForYou(t.Context(), "")
+	if err != nil || len(got.Rows) != 1 || got.Rows[0].Heading != "Documentary for you" || len(got.Rows[0].Picks) != 3 {
+		t.Errorf("got %+v, error %v", got.Rows, err)
+	}
+	if slices.Contains(got.Genres, "Documentary") {
+		t.Error("the filter isn't the same for everybody")
+	}
+}
