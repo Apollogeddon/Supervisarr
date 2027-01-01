@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.1](https://github.com/Apollogeddon/supervisarr/compare/v0.45.0...v0.45.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **arr:** keep each indexer on its own site ([#150](https://github.com/Apollogeddon/supervisarr/issues/150)) ([b20a8a8](https://github.com/Apollogeddon/supervisarr/commit/b20a8a8abc7ee28f2464bc158cb7d225877e8d28))
+
 ## [0.45.0](https://github.com/Apollogeddon/supervisarr/compare/v0.44.0...v0.45.0) (2027-01-01)
 
 
