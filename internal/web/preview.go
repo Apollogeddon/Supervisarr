@@ -293,6 +293,9 @@ func (h *handler) see(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, supervisor.ErrDryRun):
 		done = "seen-dry"
+	case errors.Is(err, supervisor.ErrNotLive):
+		refuse(http.StatusConflict, notLive)
+		return
 	case errors.Is(err, supervisor.ErrUnknownTitle):
 		refuse(http.StatusNotFound, notSuggested)
 		return

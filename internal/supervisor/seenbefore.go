@@ -73,6 +73,12 @@ func (s *Supervisor) SeeTitle(ctx context.Context, kind, id string, part Part) e
 		what += ": " + part.named()
 	}
 	t := newTitle(feed.Key{Kind: kind, ID: id}, a)
+	if s.limits().On {
+		tmdb, tvdb := a.IDs()
+		if ctx, err = s.picked(ctx, kind, arr.Details{Title: t.Name, TMDB: tmdb, TVDB: tvdb}); err != nil {
+			return err
+		}
+	}
 	if s.cfg.DryRun { // nothing is kept, or Plex would be told once the dry run is over
 		return errors.Join(s.act(ctx, "mark watched", kind, t.Name, what, nil), ErrDryRun)
 	}
@@ -95,6 +101,11 @@ func (s *Supervisor) UnseeTitle(ctx context.Context, kind, id string) error {
 	if err := s.store.Unsee(ctx, kind, id); err != nil {
 		return err
 	}
+	tmdb, tvdb, err := s.knownIDs(ctx, id)
+	if err != nil {
+		return err
+	}
+	ctx = s.forTitle(ctx, kind, arr.Details{Title: m.Title, TMDB: tmdb, TVDB: tvdb})
 	return s.act(ctx, "mark unwatched", kind, m.Title, "you asked to", nil)
 }
 

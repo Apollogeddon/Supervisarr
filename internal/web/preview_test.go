@@ -149,6 +149,7 @@ func TestMarksAsWatchedWhatNoAppHas(t *testing.T) {
 		"from a search":  {url.Values{"part": {"all"}, "filter": {"find=tide"}}, nil, "see series abc 0 0", 303, "/titles?find=tide&new=seen"},
 		"taken back":     {url.Values{"part": {"none"}}, nil, "unsee series abc", 303, "/for-you?done=unseen"},
 		"in a dry run":   {url.Values{"part": {"all"}}, supervisor.ErrDryRun, "see series abc 0 0", 303, "/for-you?done=seen-dry"},
+		"not live":       {url.Values{"part": {"all"}}, supervisor.ErrNotLive, "see series abc 0 0", 409, ""},
 		"nothing is out": {url.Values{"part": {"all"}}, supervisor.ErrNoSeason, "see series abc 0 0", 409, ""},
 		"unknown":        {url.Values{"part": {"all"}}, supervisor.ErrUnknownTitle, "see series abc 0 0", 404, ""},
 		"Plex is down":   {url.Values{"part": {"all"}}, errors.New("private"), "see series abc 0 0", 502, ""},

@@ -290,3 +290,26 @@ func TestStartsAShowAgain(t *testing.T) {
 		t.Errorf("starts it again every pass: %v, %v", at, err)
 	}
 }
+
+func TestMarksOnlyTheTitlesThatAreLive(t *testing.T) {
+	t.Parallel()
+	f := &fakeCatalogue{}
+	h := f.harness(t, &fakeArr{}, nil, func(c *config.Config) { c.Watchlist.Only = config.Values{"tmdb:1"} })
+	if err := h.SeeTitle(t.Context(), kindFilm, "f2", Part{}); !errors.Is(err, ErrNotLive) {
+		t.Errorf("left out: got %v", err)
+	}
+	if err := h.SeeTitle(t.Context(), kindFilm, "f1", Part{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tellSeen(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "told", f.has(), []string{"f1"})
+	if err := h.UnseeTitle(t.Context(), kindFilm, "f1"); err != nil {
+		t.Fatal(err)
+	}
+	all, err := h.store.Decisions(t.Context(), 9)
+	if err != nil || len(all) != 2 || all[0].DryRun || all[1].DryRun {
+		t.Errorf("says %+v, %v", all, err)
+	}
+}
