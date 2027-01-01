@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -456,7 +457,13 @@ func (s *Supervisor) about(ctx context.Context, id string) (plex.About, error) {
 		}
 		return a, err
 	}
-	a, err := cached(ctx, s, aboutKey(id), read)
+	long := readAgain
+	if body, err := s.store.Cached(ctx, aboutKey(id), time.Time{}); err != nil {
+		return plex.About{}, err
+	} else if !bytes.Contains(body, []byte(`"contentRating"`)) {
+		long = -time.Minute // never, as an older version kept it without who it's for
+	}
+	a, err := cachedFor(ctx, s, aboutKey(id), long, read)
 	if err != nil || a.Date().Before(s.now().Add(-newlyOut)) {
 		return a, err
 	}

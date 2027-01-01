@@ -916,3 +916,34 @@ func TestAFavouriteGenreCanBeAny(t *testing.T) {
 		t.Error("the filter isn't the same for everybody")
 	}
 }
+
+func TestReadsAgainWhatHasNoAge(t *testing.T) {
+	t.Parallel()
+	f, h := some(t, nil)
+	ctx := t.Context()
+	times := func(id string) int {
+		n := 0
+		for _, path := range f.asked {
+			if path == "/library/metadata/"+id {
+				n++
+			}
+		}
+		return n
+	}
+	if err := h.store.Cache(ctx, aboutKey("f2"), []byte(`{"title": "Title f2"}`), h.now()); err != nil {
+		t.Fatal(err)
+	}
+	old, others := times("f2"), times("f3")
+	for range 2 {
+		a, err := h.about(ctx, "f2")
+		if err != nil || a.Age() != 15 {
+			t.Errorf("for %d, error %v", a.Age(), err)
+		}
+		if _, err := h.about(ctx, "f3"); err != nil {
+			t.Error(err)
+		}
+	}
+	if times("f2") != old+1 || times("f3") != others {
+		t.Errorf("read the old one %d times and the other %d times", times("f2")-old, times("f3")-others)
+	}
+}
