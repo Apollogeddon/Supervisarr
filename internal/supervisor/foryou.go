@@ -27,7 +27,7 @@ const (
 	feedRetry   = time.Hour
 	feedTimeout = 30 * time.Minute
 	// feedVersion goes up when a feed has something new, so that an older one is made again at once.
-	feedVersion = 2
+	feedVersion = 3
 	// readAgain is when what was read about a title is out of date.
 	readAgain = 30 * 24 * time.Hour
 	// learnFrom is how far back watch history says something about taste.
@@ -36,14 +36,17 @@ const (
 	maxLiked    = 60
 	maxMeasured = 90
 	maxListed   = 30
+	maxKept     = 150
 	maxDisliked = 20
 	// Titles by the same people are asked for by fewer, as each takes two requests more. They come on
 	// top of maxLikely, and count half as much as similar ones.
 	maxAsked       = 25
 	maxFromCredits = 100
 	creditStrength = 0.5
-	creditPause    = 250 * time.Millisecond
-	maxLibrary     = 150
+	// backStrength is for a title that lists a favourite as similar, when the favourite doesn't list it.
+	backStrength = 0.5
+	creditPause  = 250 * time.Millisecond
+	maxLibrary   = 150
 	// likedMost is what a show counts for at the most, as more hours say ever less. It starts from those of a film.
 	likedMost    = 2.2
 	filmHours    = 2
@@ -52,8 +55,13 @@ const (
 	justStarted = 0.4
 	// A show was dropped if it was left for for_you.dropped_after_days after so few episodes, and wasn't liked by then.
 	episodesTried = 3
-	// likeListed is for a title on the watchlist.
-	likeListed = 0.15
+	// likeListed is for a title on the watchlist, which is under what any that was watched in learnFrom counts for.
+	likeListed = 0.25
+	// likeKept is for one that the user has for good and hasn't watched. All of them count for at most keptShare of
+	// what was watched, or of fewWatched, as there can be hundreds.
+	likeKept   = 0.2
+	keptShare  = 0.5
+	fewWatched = 5
 	// forgotten is when a title that was suggested in vain can come back.
 	forgotten = feed.IgnoredAfter + 60*24*time.Hour
 	// seriesRounds is how often films of the series that are suggested are looked for.
@@ -348,7 +356,7 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	if err != nil {
 		return out, err
 	}
-	l := &learner{Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}}
+	l := &learner{Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}, kept: map[feed.Key]bool{}}
 	if err := l.learn(ctx); err != nil {
 		return out, err
 	}
@@ -568,6 +576,7 @@ type learner struct {
 	wanted map[feed.Key]int  // the place of each title on the watchlist
 	held   map[feed.Key]bool // what is in a library and can be played
 	owned  map[owned]bool
+	kept   map[feed.Key]bool // what is in a library for good
 }
 
 func (l *learner) learn(ctx context.Context) error {
@@ -650,6 +659,9 @@ func (l *learner) fromServer(ctx context.Context) error {
 			byKey[h.RatingKey] = id
 			if h.Playable() {
 				l.held[feed.Key{Kind: kind, ID: id}] = true
+				if !slices.ContainsFunc(l.cfg.Libraries.Temporary, func(x config.Library) bool { return x.Name == lib.Title }) {
+					l.kept[feed.Key{Kind: kind, ID: id}] = true
+				}
 			}
 			v := l.view(kind, id, h.Title, h.Year)
 			v.views = max(v.views, h.Views)
@@ -763,6 +775,11 @@ func (l *learner) measure(ctx context.Context) error {
 func (l *learner) tastes() []feed.Taste {
 	now := l.now()
 	var liked, listed, disliked []feed.Taste
+	kept := map[string][]feed.Taste{}
+	unwanted := map[feed.Key]bool{}
+	for _, m := range l.marks {
+		unwanted[feed.Key{Kind: m.Kind, ID: m.ID}] = turnedDown(m.Mark)
+	}
 	for key, v := range l.seen {
 		t := feed.Taste{Title: feed.Title{Key: key, Name: v.name}, At: v.at, Like: v.like(key.Kind, now, l.cfg.ForYou)}
 		switch _, wanted := l.wanted[key]; {
@@ -773,6 +790,10 @@ func (l *learner) tastes() []feed.Taste {
 		case wanted:
 			t.How, t.Like, t.At = feed.Listed, likeListed, now
 			listed = append(listed, t)
+			continue
+		case l.kept[key] && !unwanted[key]:
+			t.How, t.Like, t.At = feed.Kept, likeKept, now
+			kept[key.Kind] = append(kept[key.Kind], t)
 			continue
 		default:
 			continue
@@ -797,7 +818,18 @@ func (l *learner) tastes() []feed.Taste {
 		return tastes[:min(len(tastes), most)]
 	}
 	// The watchlist has its own share, so that a long one doesn't leave out what was watched.
-	return slices.Concat(strongest(liked, maxLiked), strongest(listed, maxListed), strongest(disliked, maxDisliked))
+	liked = strongest(liked, maxLiked)
+	library := slices.Concat(strongest(kept[kindFilm], maxKept/2), strongest(kept[kindShow], maxKept/2))
+	watched := 0.0
+	for _, t := range liked {
+		watched += t.Weight(now)
+	}
+	if most := keptShare * max(watched, fewWatched); float64(len(library))*likeKept > most {
+		for i := range library {
+			library[i].Like = most / float64(len(library))
+		}
+	}
+	return slices.Concat(liked, strongest(listed, maxListed), library, strongest(disliked, maxDisliked))
 }
 
 // hidden returns what isn't to be suggested, as the user knows it.
@@ -837,6 +869,9 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 		in.Tastes = append(in.Tastes, t)
 	}
 	l.fromCredits(ctx, in.Tastes)
+	if err := l.fromKnown(ctx, in.Tastes); err != nil {
+		return in, err
+	}
 	shelves := l.discover(ctx)
 	in.Popular = l.popular(ctx, shelves, hidden)
 	for _, key := range slices.Concat(l.likely(in, hidden), in.Popular, l.toCome(ctx, shelves, hidden)) {
@@ -849,6 +884,7 @@ func (l *learner) input(ctx context.Context) (feed.Input, error) {
 		}
 		if a.Title != "" && l.suggestable(key, a) {
 			in.Titles[key] = newTitle(key, a)
+			leadBack(in.Tastes, key, a)
 		}
 	}
 	return in, l.library(ctx, &in)
@@ -863,13 +899,36 @@ func leads(a plex.About) []feed.Lead {
 	return out
 }
 
+// fromKnown adds to the leads what lists a taste as similar, of the titles that were read about before.
+func (l *learner) fromKnown(ctx context.Context, tastes []feed.Taste) error {
+	return l.store.EachCached(ctx, aboutKey(""), func(key string, body []byte) error {
+		var a plex.About
+		// One that can't be read is asked for again when it's needed.
+		if bad := json.Unmarshal(body, &a); bad == nil && kindOf(a.Type) != "" {
+			leadBack(tastes, feed.Key{Kind: kindOf(a.Type), ID: strings.TrimPrefix(key, aboutKey(""))}, a)
+		}
+		return nil
+	})
+}
+
+// leadBack adds a title to the leads of each taste that it lists as similar.
+func leadBack(tastes []feed.Taste, key feed.Key, a plex.About) {
+	to := similar(a)
+	for i := range tastes {
+		t := &tastes[i]
+		if t.Key != key && slices.Contains(to, t.Key) && !slices.ContainsFunc(t.Leads, func(o feed.Lead) bool { return o.Key == key }) {
+			t.Leads = append(t.Leads, feed.Lead{Key: key, Strength: backStrength})
+		}
+	}
+}
+
 // fromCredits adds the titles by the same people to the leads of the strongest tastes. The feed can
 // do without, so a failure is only logged.
 func (l *learner) fromCredits(ctx context.Context, tastes []feed.Taste) {
 	kinds := map[string][]feed.Key{}
 	at := map[feed.Key]int{}
 	for i, t := range tastes { // the strongest come first
-		if t.How != feed.Listed && t.Like > 0 {
+		if !t.How.Unseen() && t.Like > 0 {
 			kinds[t.Kind] = append(kinds[t.Kind], t.Key)
 			at[t.Key] = i
 		}
@@ -920,7 +979,7 @@ func (l *learner) likely(in feed.Input, hidden map[feed.Key]bool) []feed.Key {
 				continue
 			}
 			keys = append(keys, x.Key)
-			if t.How != feed.Listed && t.Like > 0 {
+			if !t.How.Unseen() && t.Like > 0 {
 				liked[x.Key]++
 			}
 		}
@@ -1019,7 +1078,7 @@ func (l *learner) build(ctx context.Context, in *feed.Input) (savedFeed, error) 
 	done := map[string]bool{}
 	var from []feed.Title
 	for _, t := range in.Tastes {
-		if t.How != feed.Listed && t.Like > 0 {
+		if !t.How.Unseen() && t.Like > 0 {
 			from = append(from, t.Title)
 		}
 	}
