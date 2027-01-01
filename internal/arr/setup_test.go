@@ -126,3 +126,14 @@ func TestLeavesAnotherLinkAlone(t *testing.T) {
 		t.Errorf("its own: %v, and sends %s", err, sent())
 	}
 }
+
+func TestFindsTheSolverInAnotherCase(t *testing.T) {
+	t.Parallel()
+	at, sent := anApp(t, map[string]string{"indexerproxy": `[{"id": 1, "name": "Mine", "implementation": "Flaresolverr", "tags": [4], "fields": [
+		{"name": "host", "value": "http://localhost:8191"}, {"name": "requestTimeout", "value": 60}]}]`})
+	minute := time.Minute
+	want := ProwlarrSetup{Solver: "http://localhost:8191/", SolverTimeout: &minute}
+	if err := NewProwlarr(at, "k").SetUp(t.Context(), want); err != nil || sent() != "" {
+		t.Errorf("%v, and sends %s", err, sent())
+	}
+}
