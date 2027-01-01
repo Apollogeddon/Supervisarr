@@ -354,10 +354,12 @@ func (l *learner) again(ctx context.Context, in *feed.Input) error {
 			continue
 		}
 		left := l.now().Sub(v.at)
-		if key.Kind == kindShow && v.count() >= enoughSeen && (left > leftFor || v.marked) {
+		// Those that are known to be finished, or not, would only take the places of others.
+		known, finished := key.Kind == kindShow && v.out > 0, v.finished(v.out)
+		if key.Kind == kindShow && (!known || !finished) && v.count() >= enoughSeen && (left > leftFor || v.marked) {
 			stopped = append(stopped, candidate{key, v, like})
 		}
-		if left > longAgo {
+		if left > longAgo && (!known || finished) {
 			done = append(done, candidate{key, v, like})
 		}
 	}

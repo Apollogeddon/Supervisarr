@@ -142,7 +142,7 @@ func TestRows(t *testing.T) {
 	order(t, rows, top, "l00", "l01", "l02", "l03") // and leaves the others for their rows
 	order(t, rows, "More like Haze", "l04", "l05", "l06", "l07")
 	order(t, rows, "New and popular", "n0", "n1", "n2", "n3")
-	order(t, rows, "A bit different", "o0", "o1", "o2", "o3")
+	order(t, rows, "A bit different", "o0", "o1", "o2") // which is at most half a row
 	for id, want := range map[string]string{
 		"l00": "Because you watched Haze", "l04": "Similar to Haze", "n0": "Because you watched Kelp",
 		"o1": "Because you watched Kelp",
@@ -211,6 +211,14 @@ func TestDifferentMayShareALesserGenre(t *testing.T) {
 	}
 	if ids := different(input(tastes, titles...)); !slices.Equal(ids, []string{"t0", "t1", "t2"}) {
 		t.Errorf("a change from comedy: %v", ids)
+	}
+	// Nearly everything is a drama as well, so liking that the most doesn't rule the others out.
+	drama := slices.Clone(titles)
+	for i := range 20 {
+		drama = append(drama, title(fmt.Sprintf("drama%d", i), "Drama"))
+	}
+	if ids := different(input([]Taste{watched("d", "Drama", 1, "t0", "t2", "t3"), watched("e", "Drama", 1)}, drama...)); !slices.Equal(ids, []string{"t0", "t2"}) {
+		t.Errorf("a change from drama: %v", ids)
 	}
 	for i := range tastes {
 		tastes[i].Like = 0.1 // too little for any to stand out
@@ -328,8 +336,8 @@ func TestSmallerRows(t *testing.T) {
 		titles = append(titles, x)
 	}
 	for _, id := range names(3, "gem") {
-		x := title(id, "Crime")
-		x.Genres = append(x.Genres, "Drama", "Heist") // not much like x
+		x := title(id, "Drama")
+		x.Genres = append(x.Genres, "Crime", "Heist") // not much like x, and not a bit different either
 		titles = append(titles, x)
 	}
 	for i, id := range names(6, "p") {
@@ -532,11 +540,8 @@ func TestShowsAreFromTheYearsThatTheUserWatches(t *testing.T) {
 	for _, year := range []int{2016, 2017, 2018, 2018, 2019, 2020} {
 		tastes = append(tastes, Taste{Title: from(year), How: Watched, Like: 1, At: now})
 	}
-	// Nobody can tell when these were watched, or whether.
-	for range 20 {
-		tastes = append(tastes,
-			Taste{Title: from(1995), How: Watched, Like: 0.3, At: now, Ticked: true},
-			Taste{Title: from(1995), How: Listed, Like: 0.3, At: now})
+	for range 20 { // which weren't watched
+		tastes = append(tastes, Taste{Title: from(1995), How: Listed, Like: 0.3, At: now})
 	}
 	r := newRanker(input(tastes))
 	last := -1.0
