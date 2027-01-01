@@ -116,6 +116,26 @@ func (s *Store) Cached(ctx context.Context, key string, since time.Time) ([]byte
 	return body, err
 }
 
+// EachCached goes through what was cached under the keys that start with prefix, in their order.
+func (s *Store) EachCached(ctx context.Context, prefix string, do func(key string, body []byte) error) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, body FROM feed_cache WHERE substr(key, 1, length(?)) = ? ORDER BY key`, prefix, prefix)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		var body []byte
+		if err := rows.Scan(&key, &body); err != nil {
+			return err
+		}
+		if err := do(key, body); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // Cache keeps something that was read online for the feed.
 func (s *Store) Cache(ctx context.Context, key string, body []byte, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO feed_cache VALUES (?, ?, ?)`, key, at.Unix(), body)

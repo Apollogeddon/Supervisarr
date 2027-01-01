@@ -167,3 +167,21 @@ func TestSaysWhoATitleSuits(t *testing.T) {
 		t.Errorf("got %q for %q, %v", a.Suits(), asked, err)
 	}
 }
+
+func TestPartOfAFilm(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		held Held
+		want float64
+	}{
+		"not started":         {Held{Length: 100}, 0},
+		"half":                {Held{Length: 100, Stopped: 50}, 0.5},
+		"again after the end": {Held{Length: 100, Stopped: 50, Views: 1}, 0},
+		"no length":           {Held{Stopped: 50}, 0},
+		"past the end":        {Held{Length: 100, Stopped: 120}, 1},
+	} {
+		if got := tc.held.Part(); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

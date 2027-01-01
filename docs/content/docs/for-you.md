@@ -22,7 +22,7 @@ The rows are:
 - **More like …**, for up to three favourites that enough titles are really like. Each is of another genre, unless only one has enough to show. Cartoons and anime are only matched with each other
 - **More from …**, for up to three people who directed or starred in at least two titles you liked, directors first
 - **Gems you missed**, for titles that are well rated and little known next to what you watch, in genres you like or close to several titles you liked
-- **A bit different**, for well-rated titles outside your three favourite genres
+- **A bit different**, for well-rated titles outside your three favourite genres. This row and the one before have only the best few
 - **Films to come** and **Shows to come**, for what isn't out yet and suits you, up to a year ahead
 
 A row with too little to show is left out, and a title is in one row at most. Only **More from …** has more than two titles by one person. **Pick up again** and **Watch it again** have titles you know, whether they are still in your library or not.
@@ -49,11 +49,11 @@ A show you stream from **Watch it again** starts from its first episode.
 
 ## How they are picked
 
-Suggestions start from the titles Plex lists as similar to the ones you liked or as by the same people, and from what is popular, new or coming soon on Plex. They are ranked by simple rules: how many titles you liked lead to one, then the genres and people they share, TMDB's rating, which counts for less when few people voted, and a little for being about as widely known as what you watch.
+Suggestions start from the titles Plex lists as similar to the ones you liked or as by the same people, and from what is popular, new or coming soon on Plex. They are ranked by simple rules: how many titles you liked lead to one, and whether Plex lists it as similar to them or the other way round. Then TMDB's rating, which counts for less when few people voted, the people they share, and a little for being about as widely known as what you watch. Genres count mostly by the few favourites that a title is closest to, so liking both crime and comedy doesn't fill the page with crime comedies.
 
 Nothing is set for one kind of viewer. What counts as a good rating or as well known starts from what most people watch, and follows your own titles as you watch more. If you like horror, which is seldom rated high, it asks for less. It never asks for more than it does at the start.
 
-- **What counts most** is what you played, more so the more of a show you watched and the more recently. Ratings in Plex say the most. Your watchlist counts for a little, and so does a title you only marked as watched, here or in Plex, whenever that was. A show you left after three episodes or fewer doesn't count.
+- **What counts most** is what you watched, more so the further you got, the more hours it took and the more recently it was. One you finished counts more than one you left halfway, and one you are still watching counts more than one you stopped. Ratings in Plex say the most. A title you marked as watched, here or in Plex, counts the same as one you played, from the day you marked it. Your watchlist counts for a little, and so does what you have for good and haven't watched. However large your library is, that never comes to more than half of what you watched, except when you've watched very little. What is in a temporary library counts once you watch it. A show you left after three episodes or fewer doesn't count, unless that was half of it.
 - **What is left out** is what you've seen, have, had, or have on your watchlist, even after you delete it. So are titles with low ratings, unless several you liked lead there and the rating isn't terrible. Once it knows who at least five titles you watched are suitable for, so are those for people more than two years older than that. Titles without an age rating can still turn up. Shows from years you rarely watch come later, and so do films from years you never do. Of a series of films it suggests the first you haven't seen.
 - **What changes** is that a title you don't answer for two weeks makes way for others, and one franchise or genre can't fill a row.
 

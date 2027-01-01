@@ -36,8 +36,8 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `listen` | `:8787` | The address of the web page, the API and the health check |
 | `web.setup` | `change` | Whether the [Setup](../web-interface/#setup) page can change what this file leaves out. With `view` it only shows the settings, and this file has all of them |
 | `for_you.enabled` | `false` | Turns on [For You](../for-you/). `for_you: true` does too. Needs `SUPERVISARR_PASSWORD` |
-| `for_you.liked_after` | `6` | How many episodes you watch of a show once you like it |
-| `for_you.dropped_after_days` | `60` | A show that you left for this long after up to three episodes counts as dropped. Never with `0` |
+| `for_you.liked_after` | `6` | How many episodes you watch of a show once you like it, or half of it if that is fewer |
+| `for_you.dropped_after_days` | `60` | A show that you left for this long after up to three episodes, and under half of it, counts as dropped. Never with `0` |
 | `better_copies` | `false` | Lists the downloads and streams that have a [better copy](../web-interface/#better-copies). Needs `SUPERVISARR_PASSWORD` |
 | `better_copies_gain` | `50` | How many more points a better copy needs to be listed, or twice that when a download would take twice the space |
 | `languages.audio` | | The [languages](../web-interface/#languages) you want to listen to, such as `[original, English]` |
