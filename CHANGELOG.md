@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/Apollogeddon/supervisarr/compare/v0.41.1...v0.42.0) (2027-01-01)
+
+
+### Features
+
+* suggest in up to twenty rows, and learn from what you've already watched ([#141](https://github.com/Apollogeddon/supervisarr/issues/141)) ([9511ea9](https://github.com/Apollogeddon/supervisarr/commit/9511ea914f93b9cd7f6163a9e5972ad758056d4f))
+
 ## [0.41.1](https://github.com/Apollogeddon/supervisarr/compare/v0.41.0...v0.41.1) (2027-01-01)
 
 
