@@ -57,7 +57,7 @@ func TestOverview(t *testing.T) {
 func TestQuietOverview(t *testing.T) {
 	f := &fakeSource{status: supervisor.Status{Titles: []supervisor.TitleStatus{{Title: "Soon", State: supervisor.Unaired}}}}
 	_, body, _ := send(t, f, get("/"))
-	if !strings.Contains(body, "Nothing is ready yet") || strings.Count(body, "<h2>") != 1 {
+	if !strings.Contains(body, "Nothing is ready yet") || strings.Count(body, "<h2>") != 3 { // with Services and Indexers
 		t.Error("no words for nothing ready, or an empty section")
 	}
 	if _, body, _ := send(t, &fakeSource{}, get("/")); !strings.Contains(body, "No titles yet") {
@@ -147,7 +147,7 @@ func TestTitlesThatCantBeFound(t *testing.T) {
 		"without indexers": {supervisor.Status{Titles: stuck(5, true), Health: none}, 0, 1},
 	} {
 		_, body, _ := send(t, &fakeSource{status: tc.st}, get("/"))
-		if cards, rows := strings.Count(body, `class="card need"`), strings.Count(body, `data-key="trouble `); cards != tc.cards || rows != tc.rows {
+		if cards, rows := strings.Count(body, `class="need"`), strings.Count(body, `data-key="trouble `); cards != tc.cards || rows != tc.rows {
 			t.Errorf("%s: %d titles and %d problems", name, cards, rows)
 		}
 		if strings.Contains(body, "more can't be found") != (tc.cards == shownStuck) {
