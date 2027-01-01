@@ -26,7 +26,7 @@ function show(next) {
 }
 
 async function refresh() {
-  if (busy() || /^\/(new|logs)(\/|$)/.test(location.pathname)) return; // the first would search again, and logs.js has the other
+  if (busy() || /^\/(new|logs|setup)(\/|$)/.test(location.pathname)) return; // would search again, logs.js has it, or would undo what was picked
   try {
     const page = new URL(location.href);
     for (const said of ["done", "new", "on"]) page.searchParams.delete(said); // it has been read by now

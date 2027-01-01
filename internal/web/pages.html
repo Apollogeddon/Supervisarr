@@ -18,7 +18,8 @@
 {{define "nav"}}<li><a class="nav-link" href="/"{{if eq . "Overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}<span>Overview</span></a></li>
 <li><a class="nav-link" href="/titles"{{if eq . "Titles"}} aria-current="page"{{end}}>{{icon "tv"}}<span>Titles</span></a></li>
 {{if forYou}}<li><a class="nav-link" href="/for-you"{{if eq . "For You"}} aria-current="page"{{end}}>{{icon "sparkles"}}<span>For You</span></a></li>
-{{end}}<li><a class="nav-link" href="/logs"{{if eq . "Logs"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Logs</span></a></li>{{end}}
+{{end}}<li><a class="nav-link" href="/setup"{{if eq . "Setup"}} aria-current="page"{{end}}>{{icon "sliders"}}<span>Setup</span></a></li>
+<li><a class="nav-link" href="/logs"{{if eq . "Logs"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Logs</span></a></li>{{end}}
 
 {{define "logout"}}<form method="post" action="/logout"><button class="nav-button">{{icon "log-out"}}<span>Log out</span></button></form>{{end}}
 
@@ -173,7 +174,7 @@
 
 {{define "titles"}}{{template "top" "Titles"}}
 {{with .Back}}<p class="back"><a href="{{.}}">{{icon "arrow-left"}}Back</a></p>{{end}}
-<header class="section-top titles-top"><h1>Titles</h1>{{if or quality (and .Any betterCopies)}}<nav class="links" aria-label="Copies">{{if and .Any betterCopies}}<a href="/better">Better copies</a>{{end}}{{if quality}}<a href="/quality">Quality rules</a>{{end}}</nav>{{end}}</header>
+<header class="section-top titles-top"><h1>Titles</h1>{{if and .Any betterCopies}}<nav class="links" aria-label="Copies"><a href="/better">Better copies</a></nav>{{end}}</header>
 {{template "notices" .}}
 <div class="finder"><form class="find-box" method="get" action="/titles" role="search">{{icon "search"}}<label class="sr-only" for="find">Find a title</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Find or add a title" enterkeyhint="search"></form>
 {{if .Any}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="filter">{{icon "list-filter"}}Filter{{with .Chips}} <span class="on">{{len .}}<span class="sr-only"> on</span></span>{{end}}</button>{{end}}</div>
@@ -249,9 +250,28 @@
 {{template "swapping"}}
 {{template "bottom" "Titles"}}{{end}}
 
-{{define "quality"}}{{template "top" "Titles"}}
-<p class="back"><a href="/titles">{{icon "arrow-left"}}Titles</a></p>
-<h1>Quality rules</h1>
+{{/* The pages of Setup, and a word on what can't be changed there. */}}
+{{define "setup-tabs"}}{{if quality}}<nav class="chips" aria-label="Setup"><a href="/setup"{{if eq . "Settings"}} aria-current="page"{{end}}>Settings</a>
+<a href="/quality"{{if eq . "Quality rules"}} aria-current="page"{{end}}>Quality rules</a></nav>{{end}}{{end}}
+
+{{define "setup"}}{{template "top" "Setup"}}
+<h1>Setup</h1>
+{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span></div>{{end}}
+{{with .Problem}}<div class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.}}</span></div>{{end}}
+<div class="setup-bar">{{template "setup-tabs" "Settings"}}{{if or .Locked .Some}}<p class="quiet">{{icon "lock"}}Set in the config file</p>{{end}}</div>
+<form method="post" action="/setup" class="setup{{if not .Locked}} changes-it{{end}}">
+{{range .Cards}}<section class="card"><h2>{{icon .Icon}}{{.Name}}</h2>
+<dl>{{range .Rows}}<div><dt>{{if .Key}}<label for="set-{{.Key}}">{{.Name}}</label>{{else}}{{.Name}}{{end}}</dt><dd>{{if .Typed}}<input class="input" id="set-{{.Key}}" name="{{.Key}}" value="{{.Value}}" placeholder="{{.Hint}}" autocomplete="off">{{else if .Key}}<select class="input" id="set-{{.Key}}" name="{{.Key}}">{{range .Choices}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{else}}{{.Value}}{{if not $.Locked}}{{icon "lock"}}<span class="sr-only">, set in the config file</span>{{end}}{{end}}</dd></div>
+{{end}}</dl></section>
+{{end}}{{with .Libraries}}<section class="card wide"><h2>{{icon "folders"}}Libraries</h2>
+<ul>{{range .}}<li><b>{{.Name}}</b><span>{{.Value}}</span></li>{{end}}</ul></section>
+{{end}}{{if not .Locked}}<div class="setup-end"><button class="btn btn-primary" data-asks="Save these settings?" data-tells="supervisarr starts again with them at once." data-yes="Save it">Save it</button><a class="btn btn-secondary" href="/setup">Cancel</a></div>
+{{end}}</form>
+{{template "bottom" "Setup"}}{{end}}
+
+{{define "quality"}}{{template "head" "Quality rules"}}{{template "frame" "Setup"}}
+<h1>Setup</h1>
+<div class="setup-bar">{{template "setup-tabs" "Quality rules"}}<p class="quiet">{{icon "lock"}}Set in the config file</p></div>
 {{if .Status}}<div class="alert">{{icon "info"}}<span><strong>{{.Status}}</strong> {{range words .Notice}}{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}</span></div>{{end}}
 <ul class="states rules-state">{{range .Apps}}{{template "state" .}}{{end}}</ul>
 {{$title := .Changes}}{{range .Apps}}{{if .Changes}}<details class="more" data-key="changes {{.Name}}"><summary>{{$title}} in {{.Name}}</summary>
@@ -275,7 +295,7 @@
 <dl class="settings card">{{range .Facts}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>
 </section>{{end}}
 <details class="more" data-key="how"><summary>Changing the rules</summary><p>They are under <code>quality</code> in supervisarr's configuration file. It looks at Radarr and Sonarr every hour, and puts back what was changed there.</p><p>Rules that only Radarr or Sonarr have stay as they are.</p></details>
-{{template "bottom" "Titles"}}{{end}}
+{{template "bottom" "Setup"}}{{end}}
 
 {{define "beats"}}{{if eq . "better"}}<i class="better">{{icon "arrow-up"}}<span class="sr-only"> better</span></i>{{else if eq . "same"}}<i>{{icon "equal"}}<span class="sr-only"> the same</span></i>{{else if eq . "worse"}}<i class="worse">{{icon "arrow-down"}}<span class="sr-only"> lower</span></i>{{end}}{{end}}
 

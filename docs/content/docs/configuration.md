@@ -6,7 +6,7 @@ weight: 6
 
 supervisarr reads `/config/supervisarr.yaml`, or the file that `-config` names. The secrets can come from the environment, which wins
 over the file. [`supervisarr.example.yaml`](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml)
-has every setting with a comment.
+has every setting with a comment. Those that the file leaves out can be changed on the [Setup](../web-interface/#setup) page.
 
 To check a file without connecting to anything, add `-check`. It needs no secrets, and ends with an error if there is a mistake.
 
@@ -33,6 +33,7 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | `interval` | `5m` | How often to check the watchlist |
 | `data_dir` | `/data` | Where the database goes |
 | `listen` | `:8787` | The address of the web page, the API and the health check |
+| `web.setup` | `change` | Whether the [Setup](../web-interface/#setup) page can change what this file leaves out. With `view` it only shows the settings, and this file has all of them |
 | `for_you.enabled` | `false` | Turns on [For You](../for-you/). `for_you: true` does too |
 | `for_you.liked_after` | `6` | How many episodes you watch of a show once you like it |
 | `for_you.dropped_after_days` | `60` | A show that you left for this long after up to three episodes counts as dropped. Never with `0` |

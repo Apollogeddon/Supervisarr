@@ -15,6 +15,11 @@ listen: ":8787"
 # SUPERVISARR_PASSWORD, or web.password here, is set to at least 12 characters. It has
 # no HTTPS of its own, so put it behind a proxy that does if others share the network.
 
+# Its Setup page shows every setting, and can change those that this file leaves out. With view it only shows them, so
+# that everything comes from this file.
+web:
+  setup: change
+
 # Tools made for Seerr can read where titles are up to, and add to your Plex watchlist, through the
 # same calls. Set SUPERVISARR_API_KEY, or web.api_key here, to a random key of 24 characters or more.
 

@@ -164,9 +164,18 @@ It only suggests. Nothing is downloaded, swapped or turned down because of a lan
 
 What a title has comes from Radarr and Sonarr, which read it in the video file. They don't open every stream, and then nothing is said unless the name of the release tells. They don't list subtitles that are in a file of their own. What another copy has comes from its name, which can leave things out, so check **May lose** before you swap.
 
+## Setup
+
+**Setup** shows every setting, and changes those that your [config file](../configuration/) doesn't set. **Save it** has supervisarr start again with them at once, and you stay logged in.
+
+- **The config file wins.** What it sets has a lock here. Take a setting out of the file to change it on the page.
+- **What you change here is saved** as `settings.yaml` in the data folder, in the form of the config file.
+- **To keep every setting in the file,** set `web.setup: view`. The page then only shows them, and anything saved here before isn't used.
+- **Some settings are only in the file:** addresses, keys, folders, libraries, quality profiles and quality rules. Keys and passwords are never shown.
+
 ## Quality rules
 
-With [`quality`](../configuration/#quality-rules) set, **Quality rules** in **Titles** shows how copies are chosen: the scores, which qualities win and how large each may be, and how long a release waits. At the top is whether Radarr and Sonarr have those rules, or what is different. The rules are changed in the configuration file.
+With [`quality`](../configuration/#quality-rules) set, **Quality rules** in **Setup** shows how copies are chosen: the scores, which qualities win and how large each may be, and how long a release waits. At the top is whether Radarr and Sonarr have those rules, or what is different. The rules are changed in the configuration file.
 
 ## Find something new
 

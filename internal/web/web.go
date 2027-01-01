@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/logs"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
@@ -134,6 +135,8 @@ type Source interface {
 	SuggestedPoster(ctx context.Context, kind, id string) ([]byte, error)
 	Suggestion(ctx context.Context, kind, id string) (supervisor.Suggestion, error)
 	Result(ctx context.Context, kind string, tmdb int) (supervisor.Result, error)
+	Settings() config.Config
+	ChangeSettings(changes map[string]string) error
 }
 
 type handler struct {
@@ -141,15 +144,15 @@ type handler struct {
 	log    *slog.Logger
 	wake   func()
 	now    func() time.Time
-	guard  *guard
+	guard  *Guard
 	pages  *template.Template
 	paths  paths
 }
 
-// New returns the pages' handler, which asks for password. wake is called when a pass should run at
+// New returns the pages' handler, which guard keeps behind its password. wake is called when a pass should run at
 // once.
-func New(source Source, password string, log *slog.Logger, wake func()) http.Handler {
-	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: newGuard(password)}
+func New(source Source, guard *Guard, log *slog.Logger, wake func()) http.Handler {
+	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: guard}
 	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn, "betterCopies": source.BetterCopiesOn, "quality": source.QualityOn})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
@@ -204,6 +207,8 @@ func New(source Source, password string, log *slog.Logger, wake func()) http.Han
 	if source.QualityOn() {
 		mux.HandleFunc("GET /quality", h.guard.protect(h.quality))
 	}
+	mux.HandleFunc("GET /setup", h.guard.protect(h.setup))
+	mux.HandleFunc("POST /setup", h.guard.protect(h.saveSetup))
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, _ *http.Request) { h.render(w, http.StatusOK, "login", "") })
 	mux.HandleFunc("POST /login", h.login)
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {

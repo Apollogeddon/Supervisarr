@@ -38,8 +38,8 @@ func TestQualityPage(t *testing.T) {
 	if _, body, _ := send(t, f, get("/quality")); !strings.Contains(body, "This is a dry run.") {
 		t.Error("doesn't say that it's a dry run")
 	}
-	if _, body, _ := send(t, f, get("/titles")); !strings.Contains(body, `href="/quality"`) {
-		t.Error("no link from Titles")
+	if _, body, _ := send(t, f, get("/setup")); !strings.Contains(body, `href="/quality"`) {
+		t.Error("no link from Setup")
 	}
 	if res, _, _ := send(t, &fakeSource{}, get("/quality")); res.Code != http.StatusNotFound {
 		t.Errorf("when it's off: status %d", res.Code)
