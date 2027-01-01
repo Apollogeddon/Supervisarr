@@ -208,4 +208,4 @@ What you leave out stays as it is in the apps. So do custom formats and profiles
 
 A profile has the qualities in `equal`, which the score decides between, and those in `better`, which each beat the ones before. Those in `leave` are never fetched, and never replaced if you have them.
 
-A format can have `title`, `group` and `languages`, each one value or a list. A release needs one match for each that is there, and none for `not_title`, `not_group` and `not_languages`. Titles and groups are regular expressions. The [example file](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml) has one of each kind.
+A format can have `title`, `group` and `languages`, each one value or a list. A release needs one match for each that is there, and none for `not_title`, `not_group` and `not_languages`. Titles and groups are regular expressions. The [example file](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml) shows a few.
