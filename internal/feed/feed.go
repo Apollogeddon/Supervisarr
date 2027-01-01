@@ -827,7 +827,7 @@ func (r *ranker) different() list {
 	return list{reason: r.why, score: func(t Title) float64 { return review(t) + r.lead(t) - r.tooFar(t)/reviewWeight }, keys: r.all(func(t Title) bool {
 		// Nearly everything is also a drama, so sharing a lesser genre is fine, but not the favourite.
 		h := r.habits(t)
-		return float64(t.Votes) >= h.minVotes && t.Score >= min(h.gem, gemScore) && !r.tooOld(t) && r.genre(t) >= 0 && r.linked(t) && !slices.Contains(tops, genreOf(t)) && !slices.Contains(r.usual, mainGenre(t)) && (len(r.usual) == 0 || !slices.Contains(t.Genres, r.usual[0]))
+		return float64(t.Votes) >= h.minVotes && t.Score >= min(h.gem, gemScore) && !r.tooOld(t) && r.genre(t) >= 0 && r.linked(t) && !slices.Contains(tops, genreOf(t)) && !slices.Contains(r.usual, mainGenre(t)) && (len(r.usual) == 0 || r.share[r.usual[0]] > broad || !slices.Contains(t.Genres, r.usual[0]))
 	})}
 }
 
@@ -1258,6 +1258,9 @@ func (r *ranker) reason(t Title, row *Taste) string {
 			best = g
 		}
 	}
+	if r.genres[r.only] > 0 && slices.Contains(t.Genres, r.only) {
+		best = r.only // the row is about that one
+	}
 	switch {
 	case best != "":
 		return "For your taste in " + strings.ToLower(best)
@@ -1290,6 +1293,9 @@ func (r *ranker) because(t Title) string {
 		return "Like " + first.Name + ", in your library"
 	}
 	names := []string{first.Name}
+	if first.Name == t.Name && first.Year > 0 {
+		names[0] = fmt.Sprintf("%s (%d)", first.Name, first.Year)
+	}
 	// Two titles can have one name.
 	for _, l := range links[1:] {
 		if l.weight > 0 && !l.from.How.Unseen() && l.from.Name != first.Name {

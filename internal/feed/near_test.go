@@ -38,3 +38,22 @@ func TestWhyWhenItIsLikeOneInTheLibrary(t *testing.T) {
 		}
 	}
 }
+
+func TestReasonsFitTheirRow(t *testing.T) {
+	again := watched("old", "Drama", 1, "new")
+	again.Name, again.Year = "One Name", 2010
+	remake, other := title("new", "Drama"), title("other", "Comedy")
+	remake.Name = again.Name
+	other.Genres = []string{"Comedy", "Drama"}
+	r := newRanker(input([]Taste{again, watched("x", "Drama", 1), watched("y", "Comedy", 100)}, remake, other, title("rare", "War")))
+	if got := r.why(remake); got != "Because you watched One Name (2010)" {
+		t.Error(got)
+	}
+	if got := r.why(other); got != "For your taste in drama" {
+		t.Error(got)
+	}
+	r.only = "Comedy"
+	if got := r.why(other); got != "For your taste in comedy" {
+		t.Error(got)
+	}
+}

@@ -212,6 +212,14 @@ func TestDifferentMayShareALesserGenre(t *testing.T) {
 	if ids := different(input(tastes, titles...)); !slices.Equal(ids, []string{"t0", "t1", "t2"}) {
 		t.Errorf("a change from comedy: %v", ids)
 	}
+	// Nearly everything is a drama as well, so liking that the most doesn't rule the others out.
+	drama := slices.Clone(titles)
+	for i := range 20 {
+		drama = append(drama, title(fmt.Sprintf("drama%d", i), "Drama"))
+	}
+	if ids := different(input([]Taste{watched("d", "Drama", 1, "t0", "t2", "t3"), watched("e", "Drama", 1)}, drama...)); !slices.Equal(ids, []string{"t0", "t2"}) {
+		t.Errorf("a change from drama: %v", ids)
+	}
 	for i := range tastes {
 		tastes[i].Like = 0.1 // too little for any to stand out
 	}
@@ -328,8 +336,8 @@ func TestSmallerRows(t *testing.T) {
 		titles = append(titles, x)
 	}
 	for _, id := range names(3, "gem") {
-		x := title(id, "Crime")
-		x.Genres = append(x.Genres, "Drama", "Heist") // not much like x
+		x := title(id, "Drama")
+		x.Genres = append(x.Genres, "Crime", "Heist") // not much like x, and not a bit different either
 		titles = append(titles, x)
 	}
 	for i, id := range names(6, "p") {

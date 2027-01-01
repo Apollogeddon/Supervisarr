@@ -228,6 +228,33 @@ func TestRowsOfWhatTheUserKnows(t *testing.T) {
 	}
 }
 
+// Many long shows that were finished don't take the places of the ones that weren't.
+func TestFinishedShowsLeaveRoomForThoseThatWereNot(t *testing.T) {
+	t.Parallel()
+	f := &fakeCatalogue{episodes: map[string][]obj{}, ticked: map[string]bool{}}
+	h := f.harness(t, &fakeArr{}, &fakeArr{}, nil)
+	l := &learner{Supervisor: h.Supervisor, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}}
+	watch := func(id string, seen int) {
+		f.episodes[id] = someEpisodes(id, 10)
+		v := l.view(kindShow, id, "Title "+id, 2020)
+		v.watched, v.played, v.at, v.viewed = true, true, testNow.AddDate(-1, -2, 0), seen
+	}
+	for i := range maxAgain + 5 {
+		watch(fmt.Sprintf("s%d", 100+i), 10)
+	}
+	watch("s1", 5)
+	if err := l.measure(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var in feed.Input
+	if err := l.again(t.Context(), &in); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := in.PickUp[feed.Key{Kind: kindShow, ID: "s1"}]; !ok || len(in.PickUp) != 1 || len(in.Rewatch) != maxAgain {
+		t.Errorf("got %d to pick up and %d to watch again", len(in.PickUp), len(in.Rewatch))
+	}
+}
+
 func TestRoughly(t *testing.T) {
 	for days, want := range map[int]string{61: "2 months", 250: "8 months", 700: "23 months", 800: "2 years"} {
 		if got := roughly(time.Duration(days) * 24 * time.Hour); got != want {
