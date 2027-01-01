@@ -262,6 +262,25 @@ func newSetup(c config.Config) setupPage {
 	if c.Apps.BlockPrograms != nil {
 		programs = strconv.FormatBool(*c.Apps.BlockPrograms)
 	}
+	whole := func(n *int) string {
+		if n == nil {
+			return ""
+		}
+		return strconv.Itoa(*n)
+	}
+	burnedIn := ""
+	if c.Apps.BurnedInSubtitles != nil {
+		burnedIn = strconv.FormatBool(*c.Apps.BurnedInSubtitles)
+	}
+	allowed := named(map[string]string{"": "Left alone", "true": "Allowed", "false": "Blocked"})
+	leftAlone := func(says func(string) string) func(string) string {
+		return func(v string) string {
+			if v == "" {
+				return "Left alone"
+			}
+			return says(v)
+		}
+	}
 	each := func(v string) string {
 		said := lasts("Never")(v)
 		switch {
@@ -291,10 +310,12 @@ func newSetup(c config.Config) setupPage {
 			picks(c, "Between searches", "releases.search_gap", short(c.Releases.SearchGap), lasts("No wait"), "0s", "10s", "30s", "1m"),
 			picks(c, "Search again after", "releases.retry_after", short(c.Releases.RetryAfter), lasts(""), "1h", "3h", "6h", "12h", "24h"),
 			picks(c, "For a new episode", "releases.retry_new", short(c.Releases.RetryNew), lasts(""), "15m", "30m", "1h", "2h"),
+			picks(c, "After a film is out", "apps.film_delay_days", whole(c.Apps.FilmDelayDays), leftAlone(number("No wait", " day", " days")), "", "0", "7", "14", "30"),
 		}},
 		{"Downloads", "download", []setting{
 			picks(c, "Read new releases", "apps.new_releases", releases, each, "", "15m", "30m", "1h", "2h", "0s"),
 			picks(c, "Programs inside", "apps.block_programs", programs, named(map[string]string{"": "Left alone", "true": "Blocked", "false": "Allowed"}), "", "true", "false"),
+			picks(c, "Burned-in subtitles", "apps.burned_in_subtitles", burnedIn, allowed, "", "false", "true"),
 			{Name: "Saved in", Value: or(c.Torrent.SaveFolder, "Not set")},
 			{Name: "Streamed from", Value: or(c.Torrent.StreamFolder, "Not set")},
 		}},
@@ -320,11 +341,13 @@ func newSetup(c config.Config) setupPage {
 			{Name: "Kept titles", Value: places(func(a config.Arr) string { return a.KeepProfile }, "The same")},
 			{Name: "Tag for streams", Value: c.Watchlist.Tag},
 			picks(c, "Dates and ratings", "apps.region", c.Apps.Region, named(regionNames), append([]string{""}, config.Regions...)...),
+			picks(c, "Largest download", "apps.max_size_gb", whole(c.Apps.MaxSizeGB), leftAlone(number("No limit", " GB", " GB")), "", "20", "50", "100", "200", "0"),
 		}},
 		{"Names", "pencil", []setting{
 			picks(c, "Films", filmKeys, or(c.Apps.Names.Film, c.Apps.Names.FilmFolder), exampleName, "", "{Movie Title} ({Release Year})", "{Movie Title} ({Release Year}) {Quality Full}"),
 			picks(c, "Show folders", "apps.names.show_folder", c.Apps.Names.ShowFolder, exampleName, "", "{Series Title}", "{Series TitleYear}"),
 			picks(c, "Season folders", "apps.names.season_folder", c.Apps.Names.SeasonFolder, exampleName, "", "Season {season:00}", "Season {season}"),
+			picks(c, "Specials folder", "apps.names.specials_folder", c.Apps.Names.SpecialsFolder, exampleName, "", "Specials", "Season 00"),
 			picks(c, "Episodes", "apps.names.episode", c.Apps.Names.Episode, exampleName, "", "S{season:00}E{episode:00}", "{Series Title} - S{season:00}E{episode:00} - {Episode Title}"),
 		}},
 	}}

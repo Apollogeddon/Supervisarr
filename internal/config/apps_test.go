@@ -31,6 +31,8 @@ prowlarr: {url: http://p, api_key: k, manage: preview, solver: http://s, indexer
 	for yaml, want := range map[string]string{
 		"apps: {manage: maybe}":                           "apps.manage",
 		"apps: {new_releases: 5m}":                        "apps.new_releases",
+		"apps: {max_size_gb: -1}":                         "apps.max_size_gb",
+		"apps: {film_delay_days: 400}":                    "apps.film_delay_days",
 		"apps: {region: XX}":                              "apps.region",
 		"apps: {names: {episode: 'S{season:00}'}}":        "has no {episode",
 		"prowlarr: {manage: on}":                          "prowlarr.url",
@@ -55,7 +57,7 @@ func TestSavesAppsAndIndexers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, err = c.Change(map[string]string{"apps.names.film": "{Movie Title}", "apps.new_releases": "0s", "apps.block_programs": "true", "apps.region": "NZ"}); err != nil {
+	if c, err = c.Change(map[string]string{"apps.names.film": "{Movie Title}", "apps.new_releases": "0s", "apps.block_programs": "true", "apps.region": "NZ", "apps.max_size_gb": "50", "apps.film_delay_days": "0", "apps.burned_in_subtitles": "false", "apps.names.specials_folder": "Specials"}); err != nil {
 		t.Fatal(err)
 	}
 	if c, err = c.Change(map[string]string{"apps.block_programs": ""}); err != nil {
@@ -69,6 +71,9 @@ func TestSavesAppsAndIndexers(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, p := again.Apps, again.Prowlarr
+	if a.MaxSizeGB == nil || *a.MaxSizeGB != 50 || a.FilmDelayDays == nil || *a.FilmDelayDays != 0 || a.BurnedInSubtitles == nil || *a.BurnedInSubtitles || a.Names.SpecialsFolder != "Specials" {
+		t.Errorf("the limits are %+v", a)
+	}
 	if a.Names.Film != "{Movie Title}" || a.NewReleases == nil || *a.NewReleases != 0 || a.BlockPrograms != nil || a.Region != "NZ" || p.Manage != ManageOn || len(p.Indexers) != 1 || p.Indexers[0].For != ForAnime {
 		t.Errorf("read back %+v, %+v", a, p)
 	}

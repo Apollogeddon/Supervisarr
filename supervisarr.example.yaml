@@ -189,6 +189,12 @@ apps:
   # new_releases: 1h
   # # Have a download with a program in it fail.
   # block_programs: true
+  # # The largest release that they take. 0 is no limit.
+  # max_size_gb: 0
+  # # How many days after a film is out Radarr starts to look for it.
+  # film_delay_days: 0
+  # # Take films whose subtitles are part of the picture.
+  # burned_in_subtitles: false
   # # Whose dates and age ratings they show: AU, CA, GB, IE, NZ or US.
   # region: GB
   # # What new files and folders are called. Those that are there keep their names.
@@ -198,6 +204,7 @@ apps:
   #   episode: 'S{season:00}E{episode:00}'
   #   show_folder: '{Series Title}'
   #   season_folder: 'Season {season:00}'
+  #   specials_folder: Specials
 
 # # Optional: looks after the indexers in Prowlarr. Set its key with SUPERVISARR_PROWLARR_API_KEY.
 # prowlarr:
@@ -205,6 +212,7 @@ apps:
 #   manage: preview
 #   # What gets Prowlarr past a site's check for robots.
 #   solver: http://flaresolverr:8191
+#   solver_timeout: 60s
 #   # Leave these out to add them on the Indexers page instead.
 #   indexers:
 #     - { name: Example One, definition: exampleone, for: anime }

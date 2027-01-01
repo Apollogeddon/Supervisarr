@@ -53,10 +53,12 @@ type IndexerSetup struct {
 // ProwlarrSetup is how Prowlarr is set up.
 type ProwlarrSetup struct {
 	// Address is where Radarr and Sonarr reach it.
-	Address  string
-	Apps     []LinkedApp
-	Solver   string
-	Indexers []IndexerSetup
+	Address string
+	Apps    []LinkedApp
+	Solver  string
+	// SolverTimeout is how long that may take, or nil to leave it.
+	SolverTimeout *time.Duration
+	Indexers      []IndexerSetup
 	// Listed is that Indexers is all that supervisarr looks after, so that one that was taken out is turned off.
 	Listed bool
 }
@@ -167,23 +169,31 @@ func (p *Prowlarr) compareSolver(ctx context.Context, r *ruler, want ProwlarrSet
 	if err != nil {
 		return nil, err
 	}
-	var at any
-	if has != nil {
-		if at, _ = fieldOf(has, "host"); sameAddress(at, want.Solver) && len(ids(has["tags"])) > 0 {
-			return nil, nil
+	values := object{"host": want.Solver}
+	var found []Difference
+	if at, _ := fieldOf(has, "host"); !sameAddress(at, want.Solver) || len(ids(has["tags"])) == 0 {
+		found = append(found, Difference{"Solver", "address", text(at), want.Solver})
+	}
+	if want.SolverTimeout != nil {
+		seconds := int(want.SolverTimeout.Seconds())
+		values["requestTimeout"] = seconds
+		if was, _ := fieldOf(has, "requestTimeout"); !same(was, seconds) {
+			found = append(found, Difference{"Solver", "gives up after, in seconds", text(was), text(seconds)})
 		}
 	}
-	found := []Difference{{"Solver", "address", text(at), want.Solver}}
+	if len(found) == 0 {
+		return nil, nil
+	}
 	return []change{{found, func(ctx context.Context) error {
 		if has != nil && len(ids(has["tags"])) > 0 {
-			return r.putAnyway("indexerproxy", with(has, object{"host": want.Solver}))(ctx)
+			return r.putAnyway("indexerproxy", with(has, values))(ctx)
 		}
 		tag, err := p.label(ctx, solverTag)
 		if err != nil {
 			return err
 		}
 		if has != nil {
-			body := with(has, object{"host": want.Solver})
+			body := with(has, values)
 			body["tags"] = []int{tag}
 			return r.putAnyway("indexerproxy", body)(ctx)
 		}
@@ -191,7 +201,7 @@ func (p *Prowlarr) compareSolver(ctx context.Context, r *ruler, want ProwlarrSet
 		if err != nil {
 			return err
 		}
-		body := with(blank, object{"host": want.Solver})
+		body := with(blank, values)
 		body["name"], body["tags"] = "Solver", []int{tag}
 		return r.post("indexerproxy", body)(ctx)
 	}}}, nil

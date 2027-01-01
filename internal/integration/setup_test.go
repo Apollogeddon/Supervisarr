@@ -115,15 +115,15 @@ func TestSetsUpRealApps(t *testing.T) {
 		}
 	}
 
-	hour, yes := time.Hour, true
+	hour, yes, minute, none, week, limit := time.Hour, true, 90*time.Second, false, 7, 50
 	cfg := r.config(false, config.Download)
 	cfg.Plex.URL, cfg.Plex.Token = sites.URL, "token"
 	cfg.Torrent = config.Torrent{URL: r.fakes.url}
 	cfg.Radarr.RootFolder, cfg.Sonarr.RootFolder = films, shows
-	cfg.Apps = config.Apps{Manage: config.ManagePreview, NewReleases: &hour, BlockPrograms: &yes, Region: "AU", Names: config.Names{
-		Film: "{Movie Title} ({Release Year})", FilmFolder: "{Movie Title} ({Release Year})", Episode: "S{season:00}E{episode:00}", ShowFolder: "{Series Title}", SeasonFolder: "Season {season:00}",
+	cfg.Apps = config.Apps{Manage: config.ManagePreview, NewReleases: &hour, BlockPrograms: &yes, MaxSizeGB: &limit, FilmDelayDays: &week, BurnedInSubtitles: &none, Region: "AU", Names: config.Names{
+		Film: "{Movie Title} ({Release Year})", FilmFolder: "{Movie Title} ({Release Year})", Episode: "S{season:00}E{episode:00}", ShowFolder: "{Series Title}", SeasonFolder: "Season {season:00}", SpecialsFolder: "Season 00",
 	}}
-	cfg.Prowlarr = config.Prowlarr{URL: p.url, APIKey: apiKey, Manage: config.ManagePreview, Solver: sites.URL, Indexers: []config.Indexer{
+	cfg.Prowlarr = config.Prowlarr{URL: p.url, APIKey: apiKey, Manage: config.ManagePreview, Solver: sites.URL, SolverTimeout: &minute, Indexers: []config.Indexer{
 		{Name: "Example One", Definition: "example1", For: config.ForAnime},
 		{Name: "Example Two", Definition: "example2", For: config.ForNotAnime, Solver: true},
 		{Name: "Example Packs", Definition: "example3", For: config.ForNotAnime, Searches: config.SeasonPacks, Priority: 24, Settings: map[string]any{"sorted": false}},
@@ -186,6 +186,24 @@ func TestSetsUpRealApps(t *testing.T) {
 	for _, a := range []*app{r.radarr, r.sonarr} {
 		if got := indexers(a); !slices.Equal(got, want) {
 			t.Errorf("%s has %v", a.name, got)
+		}
+	}
+
+	// A setting that an app doesn't have is passed over, so look that they have these.
+	for _, one := range []struct {
+		app             *app
+		path, key, want string
+	}{
+		{r.radarr, "config/indexer", "maximumSize", "51200"},
+		{r.sonarr, "config/indexer", "maximumSize", "51200"},
+		{r.radarr, "config/indexer", "availabilityDelay", "7"},
+		{r.radarr, "config/indexer", "allowHardcodedSubs", "false"},
+		{r.sonarr, "config/naming", "specialsFolderFormat", "Season 00"},
+	} {
+		var has map[string]any
+		one.app.call(t, http.MethodGet, one.path, nil, &has)
+		if got := fmt.Sprint(has[one.key]); got != one.want {
+			t.Errorf("%s has %s %q, not %q", one.app.name, one.key, got, one.want)
 		}
 	}
 

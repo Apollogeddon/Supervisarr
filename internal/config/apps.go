@@ -15,6 +15,12 @@ type Apps struct {
 	NewReleases *time.Duration `yaml:"new_releases"`
 	// BlockPrograms has a download with a program in it fail.
 	BlockPrograms *bool `yaml:"block_programs"`
+	// MaxSizeGB is the largest release that they take, or 0 for any.
+	MaxSizeGB *int `yaml:"max_size_gb"`
+	// FilmDelayDays is how long after a film is out Radarr starts to look for it.
+	FilmDelayDays *int `yaml:"film_delay_days"`
+	// BurnedInSubtitles has Radarr take films with subtitles that are part of the picture.
+	BurnedInSubtitles *bool `yaml:"burned_in_subtitles"`
 	// Region is the country whose dates and age ratings they show.
 	Region string `yaml:"region"`
 	Names  Names  `yaml:"names"`
@@ -27,6 +33,8 @@ type Names struct {
 	Episode      string `yaml:"episode"`
 	ShowFolder   string `yaml:"show_folder"`
 	SeasonFolder string `yaml:"season_folder"`
+	// SpecialsFolder is the folder of season 0.
+	SpecialsFolder string `yaml:"specials_folder"`
 }
 
 // Regions are those that there are dates and age ratings for.
@@ -40,6 +48,8 @@ type Prowlarr struct {
 	Manage Manage `yaml:"manage"`
 	// Solver is what gets it past a site's check for robots, at the address that Prowlarr sees.
 	Solver string `yaml:"solver"`
+	// SolverTimeout is how long that may take.
+	SolverTimeout *time.Duration `yaml:"solver_timeout"`
 	// Indexers is all that supervisarr looks after. One that is taken out is turned off.
 	Indexers []Indexer `yaml:"indexers"`
 }
@@ -99,6 +109,8 @@ func (c Config) checkApps(check func(ok bool, format string, args ...any)) {
 	check(isManaged(a.Manage), "apps.manage is %q, not off, preview or on", a.Manage)
 	check(a.NewReleases == nil || *a.NewReleases == 0 || *a.NewReleases >= 10*time.Minute && *a.NewReleases <= 2*time.Hour && *a.NewReleases%time.Minute == 0,
 		"apps.new_releases is outside 10m to 2h; 0 turns it off")
+	check(a.MaxSizeGB == nil || *a.MaxSizeGB >= 0 && *a.MaxSizeGB <= 1000, "apps.max_size_gb is outside 0 to 1000; 0 is no limit")
+	check(a.FilmDelayDays == nil || *a.FilmDelayDays >= 0 && *a.FilmDelayDays <= 365, "apps.film_delay_days is outside 0 to 365")
 	check(a.Region == "" || slices.Contains(Regions, a.Region), "apps.region is %q, not one of %s", a.Region, strings.Join(Regions, ", "))
 	for _, n := range []struct {
 		key, value string
@@ -121,6 +133,9 @@ func (c Config) checkApps(check func(ok bool, format string, args ...any)) {
 	check(p.URL == "" || isServer(p.URL), "prowlarr.url is not an address such as http://prowlarr:9696")
 	check(p.URL == "" || p.APIKey != "", "prowlarr.api_key is required")
 	check(p.Solver == "" || isServer(p.Solver), "prowlarr.solver is not an address such as http://flaresolverr:8191")
+	check(p.SolverTimeout == nil || p.Solver != "", "prowlarr.solver_timeout needs prowlarr.solver")
+	check(p.SolverTimeout == nil || *p.SolverTimeout >= time.Second && *p.SolverTimeout <= 3*time.Minute && *p.SolverTimeout%time.Second == 0,
+		"prowlarr.solver_timeout is outside 1s to 3m")
 	names := map[string]bool{}
 	for _, i := range p.Indexers {
 		name := strings.ToLower(strings.TrimSpace(i.Name))

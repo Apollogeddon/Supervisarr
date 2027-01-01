@@ -136,9 +136,12 @@ It adds the folders of your [libraries](#plex-and-libraries), your [torrent clie
 | `manage` | `off`, `preview` or `on` |
 | `new_releases` | How often they read what's new on the indexers, from `10m` to `2h`. `0` turns it off |
 | `block_programs` | With `true`, a download with a program in it fails |
+| `max_size_gb` | The largest release that they take. `0` is no limit |
+| `film_delay_days` | How many days after a film is out Radarr starts to look for it |
+| `burned_in_subtitles` | With `true`, Radarr takes films whose subtitles are part of the picture |
 | `region` | Whose dates and age ratings they show: `AU`, `CA`, `GB`, `IE`, `NZ` or `US` |
 | `names.film`, `names.film_folder` | What new films and their folders are called, such as `{Movie Title} ({Release Year})` |
-| `names.episode`, `names.show_folder`, `names.season_folder` | The same for shows, such as `S{season:00}E{episode:00}`, `{Series Title}` and `Season {season:00}` |
+| `names.episode`, `names.show_folder`, `names.season_folder`, `names.specials_folder` | The same for shows, such as `S{season:00}E{episode:00}`, `{Series Title}`, `Season {season:00}` and `Specials` |
 
 What you leave out stays as it is. The names take the same parts as in Radarr and Sonarr. With a name for films or episodes, renaming is turned on.
 
@@ -164,6 +167,7 @@ prowlarr:
 | `url` | Where Prowlarr is. Radarr and Sonarr must reach it there too |
 | `manage` | `off`, `preview` or `on` |
 | `solver` | FlareSolverr, or one that works like it, at the address that Prowlarr sees |
+| `solver_timeout` | How long that may take, from `1s` to `3m` |
 | `indexers` | All that supervisarr looks after. One that you take out is turned off in Prowlarr, and those you added there yourself are left alone |
 
 | Setting of an indexer | What it does |

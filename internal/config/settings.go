@@ -31,9 +31,10 @@ const (
 	aNumber
 	aSwitch
 	aList
-	// The last two can be empty, which leaves the apps' own.
+	// The last three can be empty, which leaves the apps' own.
 	aTime
 	aChoice
+	aCount
 )
 
 // changeable is what the page can change. Addresses, keys and folders aren't in it: a mistake there would lock the user
@@ -46,8 +47,8 @@ var changeable = map[string]int{
 	"for_you.enabled": aSwitch, "for_you.liked_after": aNumber, "for_you.dropped_after_days": aNumber,
 	"better_copies": aSwitch, "better_copies_gain": aNumber,
 	"plex.language": aText, "plex.set_up": aSwitch, "plex.hide_channels": aSwitch, "plex.ratings": aText,
-	"apps.manage": aText, "apps.new_releases": aTime, "apps.block_programs": aChoice, "apps.region": aText,
-	"apps.names.film": aText, "apps.names.film_folder": aText, "apps.names.episode": aText, "apps.names.show_folder": aText, "apps.names.season_folder": aText,
+	"apps.manage": aText, "apps.new_releases": aTime, "apps.block_programs": aChoice, "apps.max_size_gb": aCount, "apps.film_delay_days": aCount, "apps.burned_in_subtitles": aChoice, "apps.region": aText,
+	"apps.names.film": aText, "apps.names.film_folder": aText, "apps.names.episode": aText, "apps.names.show_folder": aText, "apps.names.season_folder": aText, "apps.names.specials_folder": aText,
 	"prowlarr.manage": aText, "prowlarr.indexers": aList,
 }
 
@@ -127,11 +128,11 @@ func (c Config) adopt(saved map[string]any) (Config, error) {
 func formed(key, value string) (any, error) {
 	value = strings.TrimSpace(value)
 	form := changeable[key]
-	if value == "" && (form == aTime || form == aChoice) {
+	if value == "" && (form == aTime || form == aChoice || form == aCount) {
 		return nil, nil //nolint:nilnil // nothing is a setting too
 	}
 	switch form {
-	case aNumber:
+	case aNumber, aCount:
 		n, err := strconv.Atoi(value)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %q is not a whole number", key, value)

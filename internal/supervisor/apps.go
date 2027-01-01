@@ -94,12 +94,15 @@ func (s *Supervisor) arrs() (out []oneArr) {
 // setupOf returns how an app should be set up.
 func (s *Supervisor) setupOf(ctx context.Context, a oneArr) arr.Setup {
 	c := s.cfg
-	out := arr.Setup{Folders: s.foldersFor(ctx, a), NewReleases: c.Apps.NewReleases, BlockPrograms: c.Apps.BlockPrograms, Region: c.Apps.Region}
+	out := arr.Setup{
+		Folders: s.foldersFor(ctx, a), NewReleases: c.Apps.NewReleases, BlockPrograms: c.Apps.BlockPrograms, Region: c.Apps.Region,
+		MaxSizeGB: c.Apps.MaxSizeGB, FilmDelayDays: c.Apps.FilmDelayDays, BurnedInSubtitles: c.Apps.BurnedInSubtitles,
+	}
 	if c.Plex.URL != "" {
 		out.Plex = &arr.PlexLink{URL: c.Plex.URL, Token: c.Plex.Token}
 	}
 	category := c.Torrent.SonarrCategory
-	out.Names = arr.Names{File: c.Apps.Names.Episode, Folder: c.Apps.Names.ShowFolder, Season: c.Apps.Names.SeasonFolder}
+	out.Names = arr.Names{File: c.Apps.Names.Episode, Folder: c.Apps.Names.ShowFolder, Season: c.Apps.Names.SeasonFolder, Specials: c.Apps.Names.SpecialsFolder}
 	if a.holds == config.Movies {
 		category = c.Torrent.RadarrCategory
 		out.Names = arr.Names{File: c.Apps.Names.Film, Folder: c.Apps.Names.FilmFolder}
@@ -149,7 +152,7 @@ func (s *Supervisor) foldersFor(ctx context.Context, a oneArr) (out []string) {
 
 func (s *Supervisor) prowlarrSetup() arr.ProwlarrSetup {
 	p := s.cfg.Prowlarr
-	out := arr.ProwlarrSetup{Address: p.URL, Solver: p.Solver, Listed: p.Indexers != nil}
+	out := arr.ProwlarrSetup{Address: p.URL, Solver: p.Solver, SolverTimeout: p.SolverTimeout, Listed: p.Indexers != nil}
 	if s.cfg.Radarr.Enabled() {
 		out.Apps = append(out.Apps, arr.LinkedApp{Kind: "Radarr", URL: s.cfg.Radarr.URL, Key: s.cfg.Radarr.APIKey})
 	}

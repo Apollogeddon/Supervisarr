@@ -23,6 +23,11 @@ type Setup struct {
 	NewReleases *time.Duration
 	// BlockPrograms has a download with a program in it fail.
 	BlockPrograms *bool
+	// MaxSizeGB is the largest release it takes, or 0 for any.
+	MaxSizeGB *int
+	// FilmDelayDays and BurnedInSubtitles are Radarr's only.
+	FilmDelayDays     *int
+	BurnedInSubtitles *bool
 	// Region is the country whose dates and age ratings are shown, such as AU.
 	Region string
 	Names  Names
@@ -40,7 +45,7 @@ type TorrentClient struct {
 type PlexLink struct{ URL, Token string }
 
 // Names is how new files and folders are called, in the app's own form.
-type Names struct{ File, Folder, Season string }
+type Names struct{ File, Folder, Season, Specials string }
 
 // SearchedFor is the titles that an indexer is searched for.
 type SearchedFor string
@@ -363,17 +368,52 @@ func (r *ruler) settle(part, path string, has, want object, called func(key stri
 }
 
 func (r *ruler) compareReleases(ctx context.Context, want Setup) ([]change, error) {
-	if want.NewReleases == nil {
+	set := object{}
+	if want.NewReleases != nil {
+		set["rssSyncInterval"] = int(want.NewReleases.Minutes())
+	}
+	if want.MaxSizeGB != nil {
+		set["maximumSize"] = *want.MaxSizeGB * 1024
+	}
+	if want.FilmDelayDays != nil {
+		set["availabilityDelay"] = *want.FilmDelayDays
+	}
+	if want.BurnedInSubtitles != nil {
+		set["allowHardcodedSubs"] = *want.BurnedInSubtitles
+	}
+	if len(set) == 0 {
 		return nil, nil
 	}
 	var has object
 	if err := r.get(ctx, "config/indexer", nil, &has); err != nil {
 		return nil, err
 	}
-	every := want.NewReleases.Minutes()
-	return r.settle("New releases", "config/indexer", has, object{"rssSyncInterval": int(every)}, func(key string) (string, string, string) {
-		return "read every", minutes(number(has[key])), minutes(every)
+	// Sonarr doesn't have the last two, which settle then leaves out.
+	return r.settle("New releases", "config/indexer", has, set, func(key string) (string, string, string) {
+		say := releaseParts[key]
+		return say.name, say.as(has[key]), say.as(set[key])
 	}), nil
+}
+
+var releaseParts = map[string]struct {
+	name string
+	as   func(any) string
+}{
+	"rssSyncInterval":    {"read every", func(v any) string { return minutes(number(v)) }},
+	"maximumSize":        {"largest", megabytes},
+	"availabilityDelay":  {"films are looked for after", func(v any) string { return text(v) + " days" }},
+	"allowHardcodedSubs": {"burned-in subtitles", yes},
+}
+
+func megabytes(v any) string {
+	switch n := int(number(v)); {
+	case n == 0:
+		return "no limit"
+	case n%1024 == 0:
+		return strconv.Itoa(n/1024) + " GB"
+	default:
+		return strconv.Itoa(n) + " MB"
+	}
 }
 
 type region struct {
@@ -449,6 +489,7 @@ func (r *ruler) compareNames(ctx context.Context, want Setup) ([]change, error) 
 	} else {
 		use(want.Names.Folder, "seriesFolderFormat")
 		use(want.Names.Season, "seasonFolderFormat")
+		use(want.Names.Specials, "specialsFolderFormat")
 		use(want.Names.File, "standardEpisodeFormat", "dailyEpisodeFormat", "animeEpisodeFormat")
 	}
 	if want.Names.File != "" {
@@ -477,7 +518,7 @@ const (
 )
 
 var namingParts = map[string]string{
-	"movieFolderFormat": "folders", "standardMovieFormat": "films", "seriesFolderFormat": "show folders", "seasonFolderFormat": "season folders",
+	"movieFolderFormat": "folders", "standardMovieFormat": "films", "seriesFolderFormat": "show folders", "seasonFolderFormat": "season folders", "specialsFolderFormat": "specials folder",
 	"standardEpisodeFormat": "episodes", "dailyEpisodeFormat": "daily episodes", "animeEpisodeFormat": "anime episodes", "renameMovies": "new files are renamed",
 	"renameEpisodes": "new files are renamed", "replaceIllegalCharacters": "what a name can't have is replaced", "colonReplacementFormat": "colons", "multiEpisodeStyle": "several episodes in a file",
 }
