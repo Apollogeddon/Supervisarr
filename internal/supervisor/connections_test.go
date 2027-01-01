@@ -14,8 +14,16 @@ func TestConnections(t *testing.T) {
 	t.Parallel()
 	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	defer refuses.Close()
+	prowlarr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/system/status" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"version":"3.2.1.5"}`))
+	}))
+	defer prowlarr.Close()
 	h := newHarness(t, &fakeArr{}, &fakeArr{broken: map[string]bool{"GET system/status": true}}, nil, func(c *config.Config) {
-		c.Torrent.URL = refuses.URL
+		c.Torrent.URL, c.Prowlarr = refuses.URL, config.Prowlarr{URL: prowlarr.URL, APIKey: "k"}
 	})
 	look := func() map[string]Connection {
 		out := map[string]Connection{}
@@ -25,7 +33,7 @@ func TestConnections(t *testing.T) {
 		return out
 	}
 	got := look()
-	if len(got) != 4 || !errors.Is(got["Torrent"].Err, ErrWrongKey) || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
+	if len(got) != 5 || got["Prowlarr"].Version != "3.2.1.5" || !errors.Is(got["Torrent"].Err, ErrWrongKey) || got["Radarr"].Version != "7.1.0" || got["Radarr"].Err != nil || got["Sonarr"].Err == nil {
 		t.Errorf("apps: %+v", got)
 	}
 	if p := got["Plex"]; !p.At.IsZero() || p.Err != nil {
@@ -37,8 +45,10 @@ func TestConnections(t *testing.T) {
 		t.Errorf("Plex after a pass: %+v", p)
 	}
 
-	h = newHarness(t, &fakeArr{}, nil, nil, func(c *config.Config) { c.Radarr.URL = refuses.URL })
-	if got := look(); len(got) != 2 || !errors.Is(got["Radarr"].Err, ErrWrongKey) {
+	h = newHarness(t, &fakeArr{}, nil, nil, func(c *config.Config) {
+		c.Radarr.URL, c.Prowlarr = refuses.URL, config.Prowlarr{URL: refuses.URL, APIKey: "k"}
+	})
+	if got := look(); len(got) != 3 || !errors.Is(got["Radarr"].Err, ErrWrongKey) || !errors.Is(got["Prowlarr"].Err, ErrWrongKey) {
 		t.Errorf("with a wrong key: %+v", got)
 	}
 
@@ -62,9 +72,9 @@ func TestOrderOfConnections(t *testing.T) {
 	}
 	broken := &fakeArr{broken: map[string]bool{"GET system/status": true}}
 	for _, client := range []string{works.URL, "http://127.0.0.1:1"} {
-		all := func(c *config.Config) { c.Torrent.URL = client }
+		all := func(c *config.Config) { c.Torrent.URL, c.Prowlarr = client, config.Prowlarr{URL: client, APIKey: "k"} }
 		for _, radarr := range []*fakeArr{{}, broken} {
-			if got := names(newHarness(t, radarr, &fakeArr{}, nil, all)); !slices.Equal(got, []string{"Plex", "Torrent", "Radarr", "Sonarr"}) {
+			if got := names(newHarness(t, radarr, &fakeArr{}, nil, all)); !slices.Equal(got, []string{"Plex", "Torrent", "Radarr", "Sonarr", "Prowlarr"}) {
 				t.Errorf("got %q", got)
 			}
 		}

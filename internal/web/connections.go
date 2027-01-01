@@ -17,10 +17,11 @@ const client = "Torrent"
 
 // stops is what each app is for.
 var stops = map[string]string{
-	"Plex":   "New titles on your watchlist aren't picked up until it answers.",
-	"Radarr": "New films can't start, and your films are missing from this page, until it answers.",
-	"Sonarr": "New episodes can't start, and your shows are missing from this page, until it answers.",
-	client:   "New downloads can't start until it answers.",
+	"Plex":     "New titles on your watchlist aren't picked up until it answers.",
+	"Radarr":   "New films can't start, and your films are missing from this page, until it answers.",
+	"Sonarr":   "New episodes can't start, and your shows are missing from this page, until it answers.",
+	client:     "New downloads can't start until it answers.",
+	"Prowlarr": "Radarr and Sonarr can't search the indexers they have from it until it answers.",
 }
 
 // indicator is how one service or indexer is doing. Says is empty for one that works.
