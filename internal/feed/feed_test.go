@@ -990,7 +990,7 @@ func TestPlexCallsTooMuchAlike(t *testing.T) {
 	x.Title = with(show(x.Title), Person{Name: "Ann"}, Person{Name: "Ben", Maker: true})
 	x.Genres, x.Year = []string{"Comedy", "Drama", "Heist"}, now
 	r := newRanker(input(append(tastes, x), titles...))
-	for id, want := range map[string]bool{"broad": false, "rare": true, "old": false, "cast": false, "maker": true} {
+	for id, want := range map[string]bool{"broad": false, "rare": true, "old": false, "cast": true, "maker": true} {
 		i := slices.IndexFunc(titles, func(t Title) bool { return t.ID == id })
 		if got := r.like(titles[i], &x); got != want {
 			t.Errorf("%s: got %t", id, got)
@@ -1061,5 +1061,53 @@ func TestBeingDrawnIsNotAlike(t *testing.T) {
 	r := newRanker(input([]Taste{x}, other, same))
 	if r.like(other, &x) || !r.like(same, &x) {
 		t.Error("goes by how it's made")
+	}
+	x.People, other.People = []Person{{Name: "Ann"}, {Name: "Ben", Maker: true}}, []Person{{Name: "Ann"}}
+	if r.like(other, &x) {
+		t.Error("goes by a voice")
+	}
+	other.People = []Person{{Name: "Ben", Maker: true}}
+	if !r.like(other, &x) {
+		t.Error("leaves out the same maker")
+	}
+}
+
+func TestOneRowIsAboutACartoon(t *testing.T) {
+	t.Parallel()
+	var titles []Title
+	var tastes []Taste
+	favourite := func(id string, age int, genres ...string) {
+		w := watched(id, "Drama", age, names(10, id)...)
+		w.Name, w.Genres = id, genres
+		tastes = append(tastes, w)
+		for _, k := range names(10, id) {
+			x := title(k, "")
+			x.Genres = genres
+			titles = append(titles, x)
+		}
+	}
+	favourite("k", 1, "Magic", "Animation", "Family")
+	favourite("p", 1, "Heist", "Anime")
+	favourite("q", 2, "War", "Anime")
+	favourite("r", 3, "Legal")
+	for _, id := range names(plenty, "z") {
+		titles = append(titles, title(id, "Comedy"))
+	}
+	about := func(tastes []Taste) []string {
+		var out []string
+		for _, row := range Build(input(tastes, titles...), 12) {
+			if name, ok := strings.CutPrefix(row.Heading, "More like "); ok {
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+	favourite("s", 4, "Spy")
+	favourite("t", 5, "Medical")
+	if got := about(tastes); !slices.Equal(got, []string{"p", "r", "s"}) {
+		t.Errorf("got %v", got)
+	}
+	if got := about(tastes[:3]); !slices.Equal(got, []string{"k", "p", "q"}) {
+		t.Errorf("with nothing else: got %v", got)
 	}
 }

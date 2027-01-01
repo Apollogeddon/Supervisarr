@@ -278,6 +278,8 @@ type list struct {
 	series bool          // whether it's of series that the user has started
 	soon   bool          // whether it's of titles that aren't out yet, of such a series or not
 	leaves bool          // whether it leaves some for the other rows when there are few
+	drawn  bool          // whether it's about a cartoon or an anime
+	young  bool          // whether it's about one for children
 	person bool          // whether it's of titles by one person
 	holds  int           // the number that titles are kept for it under, or 0
 }
@@ -369,9 +371,20 @@ func (r *ranker) build(n int, genre string) []Row {
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(groups[a].needs, groups[b].needs) })
 	for _, i := range order {
-		g, made := groups[i], 0
+		g, made, drew := groups[i], 0, false
+		// Only one row is about a cartoon or an anime, and none about one for children, unless nothing else has
+		// enough. Or they'd take every row from who likes them as well.
+		var turns []int
 		for j := range lists[i] {
+			turns = append(turns, j)
+		}
+		for at := 0; at < len(turns); at++ {
+			j := turns[at]
 			l := &lists[i][j]
+			if (l.drawn && drew || l.young) && at < len(lists[i]) {
+				turns = append(turns, j)
+				continue
+			}
 			if genre != "" {
 				l.fewest = 1
 				other := func(k Key) bool {
@@ -394,6 +407,7 @@ func (r *ranker) build(n int, genre string) []Row {
 				continue // there won't be a row to keep them for
 			}
 			made++
+			drew = drew || l.drawn
 			holds++
 			l.holds = holds
 			for _, p := range picks {
@@ -643,7 +657,7 @@ func (r *ranker) becauseWatched() []list {
 		if !ok {
 			i = len(out)
 			at[taste.Name] = i
-			out = append(out, list{about: taste.Name, fewest: fewestLike, score: r.score, reason: func(t Title) string { return r.reason(t, taste) }})
+			out = append(out, list{about: taste.Name, drawn: drawn(taste.Title), young: drawn(taste.Title) && len(both(taste.Genres, children)) > 0, fewest: fewestLike, score: r.score, reason: func(t Title) string { return r.reason(t, taste) }})
 		}
 		l := &out[i]
 		var more []Key
@@ -651,7 +665,7 @@ func (r *ranker) becauseWatched() []list {
 			switch t := r.Titles[x.Key]; {
 			case !x.Credits && r.like(t, taste):
 				l.keys = append(l.keys, x.Key)
-			case x.Credits && sameFormat(t, taste) && r.shared(t, taste) >= alike && slices.ContainsFunc(t.People, taste.with):
+			case x.Credits && sameFormat(t, taste) && r.shared(t, taste) >= alike && slices.ContainsFunc(t.People, taste.sharesWith):
 				more = append(more, x.Key)
 			}
 		}
@@ -682,7 +696,7 @@ func (r *ranker) like(t Title, to *Taste) bool {
 	if len(r.Titles) >= plenty { // or there are too few to tell how many have a genre
 		same = slices.ContainsFunc(genres, func(g string) bool { return r.share[g] < broad })
 	}
-	return sameFormat(t, to) && drawn(t) == drawn(to.Title) && r.tooFar(t) < longAgo && (same || r.liked(t) > 1 && len(genres) > 0 || slices.ContainsFunc(t.People, to.madeBy))
+	return sameFormat(t, to) && drawn(t) == drawn(to.Title) && r.tooFar(t) < longAgo && (same || r.liked(t) > 1 && len(genres) > 0 || slices.ContainsFunc(t.People, to.sharesWith))
 }
 
 var drawing = []string{"Animation", "Anime"}
@@ -700,7 +714,7 @@ func (r *ranker) closeTo(t Title, to *Taste) bool {
 	if t.Kind != to.Kind || !sameFormat(t, to) || rating(t) <= average(t) {
 		return false
 	}
-	return drawn(t) == drawn(to.Title) && r.tooFar(t) < longAgo && r.shared(t, to) >= alike && slices.ContainsFunc(t.People, func(p Person) bool { return !p.Minor && to.led(p) })
+	return drawn(t) == drawn(to.Title) && r.tooFar(t) < longAgo && r.shared(t, to) >= alike && slices.ContainsFunc(t.People, func(p Person) bool { return !p.Minor && to.led(p) && to.sharesWith(p) })
 }
 
 // shared is how much of their genres two titles share, up to 1. Rarer ones count for more.
@@ -721,14 +735,10 @@ func (r *ranker) shared(t Title, to *Taste) float64 {
 	return shared / max(all, math.SmallestNonzeroFloat64)
 }
 
-// with reports whether a person had a part in a title.
-func (t Title) with(p Person) bool {
-	return slices.ContainsFunc(t.People, func(o Person) bool { return o.Name == p.Name })
-}
-
-// madeBy reports whether a person made both a title and the one that they are listed for.
-func (t Title) madeBy(p Person) bool {
-	return p.Maker && slices.ContainsFunc(t.People, func(o Person) bool { return o.Name == p.Name && o.Maker })
+// sharesWith reports whether a person being in both makes another title like this one. The same voice says nothing,
+// so for what is drawn they have to have made both.
+func (t Title) sharesWith(p Person) bool {
+	return slices.ContainsFunc(t.People, func(o Person) bool { return o.Name == p.Name && (!drawn(t) || o.Maker && p.Maker) })
 }
 
 // led reports whether a person made a title or had a leading role in it.

@@ -19,7 +19,7 @@ The rows are:
 - **Pick up again**, for shows you left unfinished for two months or more, after at least four episodes
 - **Watch it again**, for what you liked and finished over a year ago
 - **Comedy for you** and the like, for the three genres you watch the most. A title is only in the row of its main genre
-- **More like …**, for up to three favourites that enough titles are really like. Cartoons and anime are only matched with each other
+- **More like …**, for up to three favourites that enough titles are really like. Cartoons and anime are only matched with each other, and have one of the three rows unless nothing else fills them
 - **More from …**, for up to three people who directed or starred in at least two titles you liked, directors first
 - **Gems you missed**, for well-rated titles that few people have seen, in genres you like or close to several titles you liked
 - **A bit different**, for well-rated titles outside your three favourite genres
