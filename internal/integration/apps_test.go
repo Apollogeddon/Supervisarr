@@ -44,7 +44,7 @@ func sonarr(branch, version, sha256 string) build {
 }
 
 var prowlarr = build{
-	"Prowlarr", "https://github.com/Prowlarr/Prowlarr/releases/download/v3.2.1.5871/Prowlarr.develop.3.2.1.5871.linux-core-x64.tar.gz",
+	"Prowlarr", "https://github.com/Prowlarr/Prowlarr/releases/download/v3.2.1.5871/Prowlarr.master.3.2.1.5871.linux-core-x64.tar.gz",
 	"70997b717873236879c997141d52d30f767aad8f5c0bdb230559262a7c675593",
 }
 
