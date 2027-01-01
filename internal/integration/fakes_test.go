@@ -39,6 +39,7 @@ type fakes struct {
 	url  string
 
 	mu         sync.Mutex
+	password   string // of the torrent client, or "" for none
 	watchlist  []string
 	findable   []string // the keys of what Plex finds, whatever it's asked
 	libraries  []any
@@ -557,7 +558,27 @@ func startFakes(t *testing.T) *fakes {
 		_, _ = w.Write([]byte("Ok."))
 	})
 
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		password := f.password
+		f.mu.Unlock()
+		if password == "" || !strings.HasPrefix(r.URL.Path, "/api/v2/") {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		in, err := r.Cookie("SID")
+		switch {
+		case r.URL.Path == "/api/v2/auth/login" && r.FormValue("password") == password:
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: password, Path: "/"})
+			_, _ = w.Write([]byte("Ok."))
+		case r.URL.Path == "/api/v2/auth/login":
+			_, _ = w.Write([]byte("Fails."))
+		case err != nil || in.Value != password:
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			mux.ServeHTTP(w, r)
+		}
+	}))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
 	return f

@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,8 +49,8 @@ search:
     date: {text: now}
 `
 
-// startSites serves the sites, a solver, and a Plex that is only told of files.
-func startSites(t *testing.T) *httptest.Server {
+// startSites serves the sites, a solver, and a Plex that is only told of files, by those with the token.
+func startSites(t *testing.T, token *atomic.Value) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/list", func(w http.ResponseWriter, _ *http.Request) {
@@ -74,7 +76,13 @@ func startSites(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/:/prefs", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"MediaContainer":{"Setting":[]}}`))
 	})
-	s := httptest.NewServer(mux)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if has := cmp.Or(r.Header.Get("X-Plex-Token"), r.FormValue("X-Plex-Token")); has != token.Load() && strings.HasPrefix(r.URL.Path, "/library/") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -84,7 +92,9 @@ func TestSetsUpRealApps(t *testing.T) {
 	if os.Getenv("SUPERVISARR_INTEGRATION") == "" {
 		t.Skip("set SUPERVISARR_INTEGRATION to run")
 	}
-	sites, media := startSites(t), t.TempDir()
+	var token atomic.Value
+	token.Store("token")
+	sites, media := startSites(t, &token), t.TempDir()
 	r := rig{fakes: startFakes(t)}
 	started := make(chan error, 1)
 	var p *app
@@ -118,7 +128,13 @@ func TestSetsUpRealApps(t *testing.T) {
 	hour, yes, minute, none, week, limit := time.Hour, true, 90*time.Second, false, 7, 50
 	cfg := r.config(false, config.Download)
 	cfg.Plex.URL, cfg.Plex.Token = sites.URL, "token"
-	cfg.Torrent = config.Torrent{URL: r.fakes.url}
+	cfg.Torrent = config.Torrent{URL: r.fakes.url, Username: "user", Password: "password"}
+	setPassword := func(to string) {
+		r.fakes.mu.Lock()
+		defer r.fakes.mu.Unlock()
+		r.fakes.password = to
+	}
+	setPassword(cfg.Torrent.Password)
 	cfg.Radarr.RootFolder, cfg.Sonarr.RootFolder = films, shows
 	cfg.Apps = config.Apps{Manage: config.ManagePreview, NewReleases: &hour, BlockPrograms: &yes, MaxSizeGB: &limit, FilmDelayDays: &week, BurnedInSubtitles: &none, Region: "AU", Names: config.Names{
 		Film: "{Movie Title} ({Release Year})", FilmFolder: "{Movie Title} ({Release Year})", Episode: "S{season:00}E{episode:00}", ShowFolder: "{Series Title}", SeasonFolder: "Season {season:00}", SpecialsFolder: "Season 00",
@@ -217,6 +233,34 @@ func TestSetsUpRealApps(t *testing.T) {
 	known, err := s.Sites(t.Context())
 	if i := slices.IndexFunc(known, func(s arr.Site) bool { return s.Definition == "example1" }); err != nil || i < 0 || known[i].Holds() != "films and shows" || known[i].Privacy != "public" {
 		t.Errorf("the site isn't among %d, %v", len(known), err)
+	}
+
+	// The apps hide the passwords that they have for each other, so that one has changed only shows when it's tried.
+	setPassword("another")
+	token.Store("another")
+	cfg.Torrent.Password, cfg.Plex.Token = "another", "another"
+	s = r.start(t, cfg, data)
+	if got := strings.Join(differ(s), "\n"); strings.Count(got, "the new one") != 4 || strings.Count(got, "\n") != 3 || strings.Contains(got, "another") {
+		t.Errorf("after the passwords changed it says %s", got)
+	}
+	if left := differ(pass()); len(left) > 0 {
+		t.Errorf("differs after renewing the passwords: %v", left)
+	}
+	var links []map[string]any
+	p.call(t, http.MethodGet, "applications", nil, &links)
+	for _, link := range links {
+		for _, field := range link["fields"].([]any) {
+			if f := field.(map[string]any); f["name"] == "apiKey" {
+				f["value"] = strings.Repeat("0", 32)
+			}
+		}
+		p.call(t, http.MethodPut, fmt.Sprintf("applications/%v?forceSave=true", link["id"]), link, nil)
+	}
+	if got := differ(s); len(links) != 2 || len(got) != 2 {
+		t.Errorf("with the wrong keys in %d it says %v", len(links), got)
+	}
+	if left := differ(pass()); len(left) > 0 {
+		t.Errorf("differs after renewing the keys: %v", left)
 	}
 
 	// One that is taken out is turned off, and one that isn't supervisarr's stays as it is.
