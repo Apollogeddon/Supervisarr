@@ -20,11 +20,9 @@ type qualityPage struct {
 	Status   string // a preview or a dry run, or "" when the apps have the rules
 	Notice   string // what ends that
 	Apps     []appState
-	Changes  string // what the list of them is called
 	Scores   []scoreGroup
-	Enough   string // the score to stop at, or ""
 	Profiles []profileCard
-	Facts    []fact
+	Facts    []factCard
 }
 
 type appState struct {
@@ -35,23 +33,31 @@ type appState struct {
 type ruleChange struct{ Part, What, From, To string }
 
 type scoreGroup struct {
-	Name, About, Tone string
-	Formats           []scored
+	Name, Icon string
+	Wide       bool
+	Formats    []scored
 }
 
-type scored struct {
-	Name, Points string
-	Share        int // of the largest score that counts, in per cent
-}
+type scored struct{ Name, Points string }
 
 type profileCard struct {
 	Name, App string
-	Tiers     [][]tier // the best first
-	Leave     []string
+	Tiers     []ranking // the best first
+}
+
+// ranking is the copies that are as good as each other, so that the score decides.
+type ranking struct {
+	Name   string
+	Copies []tier
 }
 
 // tier is a quality, and the largest file taken of it.
 type tier struct{ Name, Size string }
+
+type factCard struct {
+	Name, Icon string
+	Facts      []fact
+}
 
 type fact struct{ Name, Value string }
 
@@ -68,56 +74,49 @@ func (h *handler) quality(w http.ResponseWriter, r *http.Request) {
 }
 
 func newQualityPage(q supervisor.QualityRules) qualityPage {
-	p := qualityPage{Changes: "Being changed"}
+	var p qualityPage
 	switch {
 	case q.Manage != config.ManageOn:
 		p.Status, p.Notice = "This is a preview.", "Radarr and Sonarr keep their own rules until you set `quality.manage: on`."
 	case q.DryRun:
 		p.Status, p.Notice = "This is a dry run.", "Radarr and Sonarr keep their own rules until you set `dry_run: false`."
 	}
-	if p.Status != "" {
-		p.Changes = "What would change"
-	}
 	for _, a := range q.Apps {
-		one := appState{Name: a.Name, Mark: "circle-check", Says: "Up to date"}
-		for _, d := range a.Differences {
-			one.Changes = append(one.Changes, ruleChange{d.Part, d.What, d.From, d.To})
-		}
-		switch n := len(a.Differences); {
-		case a.Err != nil:
-			one.Mark, one.Says = "triangle-alert", "Can't be compared"
-		case n > 0:
-			one.Mark, one.Says = "info", plural(n, "difference")
-		}
-		p.Apps = append(p.Apps, one)
+		p.Apps = append(p.Apps, stateOf(a))
 	}
 	p.Scores = scoreGroups(q.Quality)
-	if q.StopAt != nil {
-		p.Enough = points(*q.StopAt)
-	}
 	p.Profiles = append(profileCards("Radarr", q.Radarr), profileCards("Sonarr", q.Sonarr)...)
-	p.Facts = facts(q.Quality)
+	p.Facts = facts(q)
 	return p
+}
+
+// stateOf says how an app compares with the configuration.
+func stateOf(a supervisor.AppRules) appState {
+	one := appState{Name: a.Name, Mark: "circle-check", Says: "Up to date"}
+	for _, d := range a.Differences {
+		one.Changes = append(one.Changes, ruleChange{d.Part, d.What, d.From, d.To})
+	}
+	switch n := len(a.Differences); {
+	case a.Err != nil:
+		one.Mark, one.Says = "triangle-alert", "Can't be compared"
+	case n > 0:
+		one.Mark, one.Says = "info", plural(n, "difference")
+	}
+	return one
 }
 
 // scoreGroups splits the formats into what helps, what hurts, and what is never taken.
 func scoreGroups(q config.Quality) (out []scoreGroup) {
-	good, bad := scoreGroup{Name: "Preferred", Tone: "ok"}, scoreGroup{Name: "Avoided", Tone: "warn"}
-	never := scoreGroup{Name: "Never taken", Tone: "bad"}
+	good, bad := scoreGroup{Name: "Preferred", Icon: "star", Wide: true}, scoreGroup{Name: "Avoided", Icon: "thumbs-down"}
+	never := scoreGroup{Name: "Never taken", Icon: "x"}
 	formats := slices.Clone(q.Formats)
 	slices.SortStableFunc(formats, func(a, b config.Format) int { return cmp.Compare(b.Score, a.Score) })
 	refused := func(score int) bool { return q.Least != nil && score < *q.Least }
-	most := 1
 	for _, f := range formats {
-		if !refused(f.Score) {
-			most = max(most, f.Score, -f.Score)
-		}
-	}
-	for _, f := range formats {
-		one := scored{f.Name, points(f.Score), max(2, 100*max(f.Score, -f.Score)/most)}
+		one := scored{f.Name, points(f.Score)}
 		switch {
 		case refused(f.Score):
-			never.Formats = append(never.Formats, one)
+			never.Formats = append(never.Formats, scored{Name: f.Name})
 		case f.Score > 0:
 			good.Formats = append(good.Formats, one)
 		case f.Score < 0:
@@ -151,28 +150,30 @@ func points(n int) string {
 func profileCards(app string, q config.AppQuality) (out []profileCard) {
 	for _, p := range q.Profiles {
 		card := profileCard{Name: p.Name, App: app}
-		names := func(qualities []string) (out []string) {
-			for _, one := range qualities {
-				if name := sentence(qualityName(one)); !slices.Contains(out, name) {
-					out = append(out, name)
-				}
-			}
-			return out
-		}
+		var ranked [][]string
 		for _, one := range slices.Backward(p.Better) {
-			card.Tiers = append(card.Tiers, tiers([]string{one}, q.Sizes))
+			ranked = append(ranked, []string{one})
 		}
 		if len(p.Equal) > 0 {
-			card.Tiers = append(card.Tiers, tiers(p.Equal, q.Sizes))
+			ranked = append(ranked, p.Equal)
 		}
-		card.Leave = names(p.Leave)
+		for i, qualities := range ranked {
+			name := ordinal(i+1) + " choice"
+			if len(ranked) == 1 {
+				name = "Any of"
+			}
+			card.Tiers = append(card.Tiers, ranking{name, tiers(qualities, q.Sizes)})
+		}
+		if len(p.Leave) > 0 {
+			card.Tiers = append(card.Tiers, ranking{"Kept if you have it", tiers(p.Leave, nil)})
+		}
 		out = append(out, card)
 	}
 	return out
 }
 
-// tiers names the qualities, each once with the highest limit of those that go by its name. Without any limits
-// there is nothing to say about size.
+// tiers names the qualities, each once with the highest limit of those that go by its name. Without a
+// limit there is nothing to say about size.
 func tiers(qualities []string, sizes map[string]config.Size) (out []tier) {
 	most := map[string]float64{}
 	for _, one := range qualities {
@@ -188,37 +189,57 @@ func tiers(qualities []string, sizes map[string]config.Size) (out []tier) {
 		most[name] = max(most[name], limit)
 	}
 	for i := range out {
-		switch limit := most[out[i].Name]; {
-		case len(sizes) == 0:
-		case math.IsInf(limit, 1):
-			out[i].Size = "any size"
-		default:
+		if limit := most[out[i].Name]; !math.IsInf(limit, 1) {
 			out[i].Size = "up to " + sizeOf(int64(limit*60)<<20) + " an hour"
 		}
 	}
 	return out
 }
 
-func facts(q config.Quality) (out []fact) {
-	add := func(name, value string) { out = append(out, fact{name, value}) }
+func facts(q supervisor.QualityRules) (out []factCard) {
+	before, after := factCard{Name: "Before it's taken", Icon: "clock"}, factCard{Name: "After it's taken", Icon: "circle-check"}
 	pick := func(on *bool, name, yes, no string) {
 		if on != nil {
-			add(name, map[bool]string{true: yes, false: no}[*on])
+			after.Facts = append(after.Facts, fact{name, map[bool]string{true: yes, false: no}[*on]})
 		}
 	}
 	if q.Wait != nil {
-		add("New releases wait", waits(*q.Wait))
+		before.Facts = append(before.Facts, fact{"New releases wait", waits(*q.Wait)})
 	}
 	if q.StreamWait != nil {
-		add("New streams wait", waits(*q.StreamWait))
+		before.Facts = append(before.Facts, fact{"New streams wait", waits(*q.StreamWait)})
+	}
+	if q.StopAt != nil {
+		before.Facts = append(before.Facts, fact{"Good enough from", points(*q.StopAt)})
+	}
+	if q.Least != nil {
+		before.Facts = append(before.Facts, fact{"Lowest score taken", points(*q.Least)})
 	}
 	pick(q.Upgrades, "Better copies", "Swapped in by themselves", "Only when you swap")
 	pick(q.StayDeleted, "What you delete", "Stays deleted", "Is fetched again")
 	pick(q.ScoreRepacks, "Repacks", "Judged by score", "Always taken")
-	if q.Least != nil {
-		add("Lowest score taken", points(*q.Least))
+	if q.Manage == config.ManageOn && !q.DryRun {
+		after.Facts = append(after.Facts, fact{"Changes in the apps", "Put back each hour"})
+	}
+	for _, c := range []factCard{before, after} {
+		if len(c.Facts) > 0 {
+			out = append(out, c)
+		}
 	}
 	return out
+}
+
+func ordinal(n int) string {
+	switch {
+	case n%100/10 == 1:
+	case n%10 == 1:
+		return fmt.Sprint(n, "st")
+	case n%10 == 2:
+		return fmt.Sprint(n, "nd")
+	case n%10 == 3:
+		return fmt.Sprint(n, "rd")
+	}
+	return fmt.Sprint(n, "th")
 }
 
 func waits(d time.Duration) string {

@@ -164,9 +164,25 @@ It only suggests. Nothing is downloaded, swapped or turned down because of a lan
 
 What a title has comes from Radarr and Sonarr, which read it in the video file. They don't open every stream, and then nothing is said unless the name of the release tells. They don't list subtitles that are in a file of their own. What another copy has comes from its name, which can leave things out, so check **May lose** before you swap.
 
+## Setup
+
+**Setup** shows every setting, and changes those that your [config file](../configuration/) doesn't set. **Save it** has supervisarr start again with them at once, and you stay logged in.
+
+- **The config file wins.** What it sets has a lock here. Take a setting out of the file to change it on the page.
+- **What you change here is saved** as `settings.yaml` in the data folder, in the form of the config file.
+- **To keep every setting in the file,** set `web.setup: view`. The page then only shows them, and anything saved here before isn't used.
+- **Some settings are only in the file:** addresses, keys, folders, libraries, quality profiles and quality rules. Keys and passwords are never shown.
+- **Radarr and Sonarr can be [set up for you](../configuration/#setting-up-radarr-and-sonarr).** **Preview** lists what would change, and **Set up** does it.
+
+### Indexers
+
+**Indexers** in **Setup** shows where films and shows are searched for, once Prowlarr [is connected](../configuration/#indexers). Those under **Season packs** are left out of what Radarr and Sonarr search by themselves. A warning marks one that's failing, with when Prowlarr tries it again.
+
+Unless the config file lists them, you can change them here. **Add new** finds a site, tries it out and adds it. **Change** sets what it's used for, tests it, turns it off or removes it.
+
 ## Quality rules
 
-With [`quality`](../configuration/#quality-rules) set, **Quality rules** in **Titles** shows how copies are chosen: the scores, which qualities win and how large each may be, and how long a release waits. At the top is whether Radarr and Sonarr have those rules, or what is different. The rules are changed in the configuration file.
+With [`quality`](../configuration/#quality-rules) set, **Quality rules** in **Setup** shows how copies are chosen: the scores, which qualities win and how large each may be, and how long a release waits. At the top is whether Radarr and Sonarr have those rules, or what is different. The rules are changed in the configuration file.
 
 ## Find something new
 

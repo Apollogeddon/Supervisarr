@@ -40,11 +40,12 @@ const (
 type Supervisor struct {
 	cfg       config.Config
 	plex      *plex.Client
-	radarr    *arr.Radarr  // nil when not in use
-	sonarr    *arr.Sonarr  // nil when not in use
-	torrents  *qbit.Client // nil when not in use
-	catalogue *plex.Client // what plex.tv knows about titles
-	account   *plex.Client // the settings of the Plex account
+	radarr    *arr.Radarr   // nil when not in use
+	sonarr    *arr.Sonarr   // nil when not in use
+	prowlarr  *arr.Prowlarr // or nil
+	torrents  *qbit.Client  // nil when not in use
+	catalogue *plex.Client  // what plex.tv knows about titles
+	account   *plex.Client  // the settings of the Plex account
 	// accountNext is when to look at those again. Only a pass uses it.
 	accountNext time.Time
 	store       *store.Store
@@ -81,6 +82,8 @@ type Supervisor struct {
 	lookedForBetter time.Time
 	// rulesNext is when to look at the quality rules of an app again, by name. Only a pass uses it.
 	rulesNext map[string]time.Time
+	// synced is when Prowlarr was last changed. Only a pass uses it.
+	synced time.Time
 
 	removing sync.Mutex           // held while titles are added and removed
 	stepping sync.Mutex           // held while swaps go on
@@ -90,6 +93,10 @@ type Supervisor struct {
 	read     map[string]readFiles // of the downloads of swaps. Only the holder of stepping uses it.
 	// streams is what the searches found so far for the titles that Keep was turned off for. Only a pass uses it.
 	streams map[string]*streamHunt
+
+	siteLock   sync.Mutex // guards what Prowlarr can search, which is a long list
+	sites      []arr.Site
+	sitesUntil time.Time
 
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
@@ -117,6 +124,8 @@ type Supervisor struct {
 	onServer inPlex
 	// late holds what is to be streamed once the client has it, by hash.
 	late map[string]lateStream
+	// faults is why indexers aren't in Prowlarr, by name.
+	faults map[string]string
 	// asking is the look at Plex that is under way, or nil.
 	asking *asking
 	// feedErr is why the latest try at a new feed failed.
@@ -143,6 +152,10 @@ func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *
 	if cfg.Sonarr.Enabled() {
 		s.sonarr = arr.NewSonarr(cfg.Sonarr.URL, cfg.Sonarr.APIKey)
 		s.sonarr.Allow = s.mayWrite
+	}
+	if cfg.Prowlarr.Enabled() {
+		s.prowlarr = arr.NewProwlarr(cfg.Prowlarr.URL, cfg.Prowlarr.APIKey)
+		s.prowlarr.Allow = s.mayWrite
 	}
 	if c := cfg.Torrent; c.URL != "" {
 		s.torrents = qbit.New(c.URL, c.Username, c.Password)
@@ -171,6 +184,8 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err != nil {
 		return false, fmt.Errorf("read the watchlist: %w", err)
 	}
+	// First, as the libraries need their folders in the apps.
+	s.setUpApps(serverWide(ctx))
 	if err := s.findLibraries(serverWide(ctx)); err != nil {
 		return false, fmt.Errorf("find the Plex libraries: %w", err)
 	}

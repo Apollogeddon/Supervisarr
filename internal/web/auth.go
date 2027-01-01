@@ -20,8 +20,8 @@ const (
 	failureWindow = time.Minute
 )
 
-// guard lets in those who logged in with the password.
-type guard struct {
+// Guard lets in those who logged in with the password. It outlives the pages, which are made anew when a setting changes.
+type Guard struct {
 	password [sha256.Size]byte
 	now      func() time.Time
 
@@ -31,12 +31,13 @@ type guard struct {
 	since    time.Time // when the first of failures was
 }
 
-func newGuard(password string) *guard {
-	return &guard{password: sha256.Sum256([]byte(password)), now: time.Now, sessions: map[string]time.Time{}}
+// NewGuard returns the guard of a password.
+func NewGuard(password string) *Guard {
+	return &Guard{password: sha256.Sum256([]byte(password)), now: time.Now, sessions: map[string]time.Time{}}
 }
 
 // login returns a new session, or why there is none.
-func (g *guard) login(password string) (session, problem string, status int) {
+func (g *Guard) login(password string) (session, problem string, status int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
@@ -62,7 +63,7 @@ func (g *guard) login(password string) (session, problem string, status int) {
 }
 
 // valid reports whether a request is logged in, and keeps its session going.
-func (g *guard) valid(r *http.Request) bool {
+func (g *Guard) valid(r *http.Request) bool {
 	c, err := r.Cookie(cookieName)
 	if err != nil {
 		return false
@@ -77,7 +78,7 @@ func (g *guard) valid(r *http.Request) bool {
 	return true
 }
 
-func (g *guard) logout(r *http.Request) {
+func (g *Guard) logout(r *http.Request) {
 	if c, err := r.Cookie(cookieName); err == nil {
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -86,7 +87,7 @@ func (g *guard) logout(r *http.Request) {
 }
 
 // protect sends those who aren't logged in to the login page.
-func (g *guard) protect(next http.HandlerFunc) http.HandlerFunc {
+func (g *Guard) protect(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !g.valid(r) {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
+	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/logs"
 	"github.com/Apollogeddon/supervisarr/internal/store"
@@ -23,6 +24,13 @@ import (
 const password = "correct horse battery"
 
 type fakeSource struct {
+	settings   config.Config
+	setUp      supervisor.SetUpState
+	indexers   []supervisor.SetIndexer
+	unread     error // of what Prowlarr has
+	sites      []arr.Site
+	tried      []config.Indexer
+	fails      func(config.Indexer) error
 	gone       bool // what is removed was all there was
 	asked      string
 	about      supervisor.EpisodeInfo
@@ -155,6 +163,47 @@ func (f *fakeSource) BetterCopiesOn() bool { return f.better != nil }
 
 func (f *fakeSource) BetterCopies(context.Context) (supervisor.BetterCopies, error) {
 	return *f.better, f.err
+}
+
+func (f *fakeSource) Settings() config.Config { return f.settings }
+
+func (f *fakeSource) SetUpState(context.Context) supervisor.SetUpState { return f.setUp }
+
+func (f *fakeSource) ProwlarrState(context.Context) supervisor.SetUpState { return f.setUp }
+
+func (f *fakeSource) SetIndexers(context.Context) ([]supervisor.SetIndexer, error) {
+	return f.indexers, f.unread
+}
+
+func (f *fakeSource) ChangeIndexers(list []config.Indexer) error {
+	next, err := f.settings.ChangeIndexers(list)
+	if err == nil {
+		f.settings = next
+	}
+	return err
+}
+
+func (f *fakeSource) Sites(context.Context) ([]arr.Site, error) { return f.sites, f.unread }
+
+func (f *fakeSource) TryIndexer(_ context.Context, i config.Indexer) error {
+	f.tried = append(f.tried, i)
+	return f.fails(i)
+}
+
+func (f *fakeSource) RemoveIndexer(_ context.Context, name string) error {
+	f.asked = "remove " + name
+	return f.refuse
+}
+
+func (f *fakeSource) ChangeSettings(changes map[string]string) error {
+	if f.err != nil {
+		return f.err
+	}
+	next, err := f.settings.Change(changes)
+	if err == nil {
+		f.settings = next
+	}
+	return err
 }
 
 func (f *fakeSource) QualityOn() bool { return f.rules != nil }
@@ -304,7 +353,7 @@ func (f *fakeSource) GetAgain(_ context.Context, kind string, id int) error {
 // send makes a request as someone who has logged in.
 func send(t *testing.T, f *fakeSource, r *http.Request) (res *httptest.ResponseRecorder, body string, woken int) {
 	t.Helper()
-	h := New(f, password, slog.New(slog.DiscardHandler), func() { woken++ })
+	h := New(f, NewGuard(password), slog.New(slog.DiscardHandler), func() { woken++ })
 	r.AddCookie(logIn(t, h))
 	res = httptest.NewRecorder()
 	h.ServeHTTP(res, r)
@@ -342,7 +391,7 @@ func post(path, kind, id string) *http.Request {
 
 func TestNeedsALogin(t *testing.T) {
 	f := &fakeSource{}
-	h := New(f, password, slog.New(slog.DiscardHandler), func() { t.Error("woken") })
+	h := New(f, NewGuard(password), slog.New(slog.DiscardHandler), func() { t.Error("woken") })
 	for _, cookie := range []string{"", "made-up"} {
 		for _, r := range []*http.Request{get("/"), get("/titles"), get("/title/movie/1"), get("/poster/movie/1"), get("/logs"), get("/activity"), post("/search", "movie", "1"), post("/again", "movie", "1"), post("/swap", "movie", "1")} {
 			r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
@@ -356,7 +405,7 @@ func TestNeedsALogin(t *testing.T) {
 }
 
 func TestLogout(t *testing.T) {
-	h := New(&fakeSource{}, password, slog.New(slog.DiscardHandler), func() {})
+	h := New(&fakeSource{}, NewGuard(password), slog.New(slog.DiscardHandler), func() {})
 	c := logIn(t, h)
 	for i, want := range []int{http.StatusOK, http.StatusSeeOther, http.StatusSeeOther} {
 		r := get("/logs")
@@ -373,7 +422,7 @@ func TestLogout(t *testing.T) {
 }
 
 func TestWrongPasswords(t *testing.T) {
-	h := New(&fakeSource{}, password, slog.New(slog.DiscardHandler), func() {})
+	h := New(&fakeSource{}, NewGuard(password), slog.New(slog.DiscardHandler), func() {})
 	for range maxFailures {
 		if res := try(h, "wrong"); res.Code != http.StatusUnauthorized || res.Header().Get("Set-Cookie") != "" {
 			t.Fatalf("status %d", res.Code)
@@ -385,7 +434,7 @@ func TestWrongPasswords(t *testing.T) {
 }
 
 func TestSessionsRunOut(t *testing.T) {
-	g := newGuard(password)
+	g := NewGuard(password)
 	clock := time.Now()
 	g.now = func() time.Time { return clock }
 	session, _, _ := g.login(password)
@@ -413,7 +462,7 @@ func TestSecureCookieOverHTTPS(t *testing.T) {
 	r := form("/login", url.Values{"password": {password}})
 	r.Header.Set("X-Forwarded-Proto", "https")
 	res := httptest.NewRecorder()
-	New(&fakeSource{}, password, slog.New(slog.DiscardHandler), func() {}).ServeHTTP(res, r)
+	New(&fakeSource{}, NewGuard(password), slog.New(slog.DiscardHandler), func() {}).ServeHTTP(res, r)
 	if c := res.Header().Get("Set-Cookie"); !strings.Contains(c, "Secure") {
 		t.Errorf("cookie %q", c)
 	}

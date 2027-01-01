@@ -33,11 +33,12 @@ type Client struct {
 	// Allow is asked before anything is changed, if set.
 	Allow func(context.Context) error
 
-	all *listing
+	all     *listing
+	version string // of the API
 }
 
 func newClient(base, key string) Client {
-	return Client{base: strings.TrimRight(base, "/"), key: key, SearchTimeout: 5 * time.Minute, all: &listing{}, http: &http.Client{
+	return Client{base: strings.TrimRight(base, "/"), key: key, SearchTimeout: 5 * time.Minute, all: &listing{}, version: "v3", http: &http.Client{
 		// A redirect would carry the key to another host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -55,12 +56,13 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
-	return fmt.Sprintf("%s %s: status %d: %s", e.Method, e.Path, e.Code, e.Body)
+	return fmt.Sprintf("%s %s: status %d: %.300s", e.Method, e.Path, e.Code, e.Body)
 }
 
 // send makes a request, and returns a successful reply for the caller to close.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, in any) (*http.Response, error) {
-	if method != http.MethodGet && c.Allow != nil {
+	// Trying an indexer out changes nothing.
+	if method != http.MethodGet && path != tryIndexer && c.Allow != nil {
 		if err := c.Allow(ctx); err != nil {
 			return nil, fmt.Errorf("%s %s: %w", method, path, err)
 		}
@@ -77,7 +79,7 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 		}
 		body = bytes.NewReader(b)
 	}
-	u := c.base + "/api/v3/" + path
+	u := c.base + "/api/" + c.version + "/" + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
@@ -93,7 +95,7 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		defer func() { _ = res.Body.Close() }()
-		b, _ := io.ReadAll(io.LimitReader(res.Body, 300))
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
 		return nil, &StatusError{Method: method, Path: path, Code: res.StatusCode, Body: string(b)}
 	}
 	return res, nil

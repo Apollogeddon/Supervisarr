@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/goccy/go-yaml"
 )
 
 // Mode is how a download client makes a title watchable.
@@ -53,6 +51,12 @@ type Config struct {
 	Download      DownloadRules `yaml:"download"`
 	Stream        StreamRules   `yaml:"stream"`
 	Quality       Quality       `yaml:"quality"`
+	Apps          Apps          `yaml:"apps"`
+	Prowlarr      Prowlarr      `yaml:"prowlarr"`
+
+	// Unsaved is why what was set on the page isn't used, if it isn't.
+	Unsaved error `yaml:"-"`
+	from    origin
 }
 
 // Web is the web page, which is only served when it has a password.
@@ -60,6 +64,8 @@ type Web struct {
 	Password string `yaml:"password"`
 	// APIKey is for the API, which is only served when it's set.
 	APIKey string `yaml:"api_key"`
+	// Setup is whether the page can change settings. The config file wins either way.
+	Setup Setup `yaml:"setup"`
 }
 
 // These are long enough that guessing over the network is hopeless. Guesses at a password are also
@@ -123,6 +129,9 @@ type Torrent struct {
 	SaveFolder string `yaml:"save_folder"`
 	// StreamFolder is where a torrent goes for the client to stream it, or "" for one that needs no telling.
 	StreamFolder string `yaml:"stream_folder"`
+	// RadarrCategory and SonarrCategory are what each of them files its downloads under, or "" to leave them.
+	RadarrCategory string `yaml:"radarr_category"`
+	SonarrCategory string `yaml:"sonarr_category"`
 }
 
 // Enabled reports whether the server is in use.
@@ -200,6 +209,7 @@ func Default() Config {
 		Interval:         5 * time.Minute,
 		DryRun:           true,
 		DataDir:          "/data",
+		Web:              Web{Setup: SetupChange},
 		Listen:           ":8787",
 		Watchlist:        Watchlist{Mode: Download, Tag: "supervisarr", Follow: FollowOff},
 		BetterCopiesGain: 50,
@@ -210,9 +220,9 @@ func Default() Config {
 	}
 }
 
-// Load reads the file at path, then the environment, which wins.
+// Load reads what was set on the page, then the file at path, then the environment. Each wins over those before it.
 func Load(path string) (Config, error) {
-	c, err := read(path)
+	c, err := read(path, true)
 	if err != nil {
 		return c, err
 	}
@@ -222,11 +232,11 @@ func Load(path string) (Config, error) {
 // Check reports what is wrong with the file at path. Secrets that aren't set are left out of it, as
 // where files are checked is rarely where the secrets are.
 func Check(path string) error {
-	c, err := read(path)
+	c, err := read(path, false)
 	if err != nil {
 		return err
 	}
-	for _, secret := range []*string{&c.Plex.Token, &c.Radarr.APIKey, &c.Sonarr.APIKey, &c.Web.APIKey, &c.Web.Password} {
+	for _, secret := range []*string{&c.Plex.Token, &c.Radarr.APIKey, &c.Sonarr.APIKey, &c.Prowlarr.APIKey, &c.Web.APIKey, &c.Web.Password} {
 		if *secret == "" {
 			*secret = strings.Repeat("x", minAPIKey)
 		}
@@ -234,29 +244,46 @@ func Check(path string) error {
 	return c.validate()
 }
 
-func read(path string) (Config, error) {
-	c := Default()
-	b, err := os.ReadFile(path)
+func read(path string, page bool) (Config, error) {
+	file, err := os.ReadFile(path)
 	if err != nil {
-		return c, fmt.Errorf("read config: %w", err)
+		return Default(), fmt.Errorf("read config: %w", err)
 	}
-	if err := yaml.UnmarshalWithOptions(b, &c, yaml.Strict()); err != nil {
-		return c, fmt.Errorf("parse %s: %w", path, err)
+	c, err := build(file, nil)
+	if err != nil || !page || c.Web.Setup == SetupView {
+		return c, in(path, err)
 	}
-	if c.Plex.SetUp {
-		// Read again over what that turns on, so that what the file says of each still wins.
-		c = Default()
-		c.Plex.TurnOffAnalysis, c.Plex.TurnOffAutoTrash, c.Plex.AllowDeleting, c.Plex.Discover = true, true, true, true
-		if err := yaml.UnmarshalWithOptions(b, &c, yaml.Strict()); err != nil {
-			return c, fmt.Errorf("parse %s: %w", path, err)
+	saved, err := readSaved(c.DataDir)
+	if err == nil && len(saved) > 0 {
+		var both Config
+		if both, err = build(file, saved); err == nil {
+			err = both.validate()
+		}
+		if err == nil {
+			return both, nil
 		}
 	}
+	// The page can set them again, which it couldn't if supervisarr didn't start.
+	c.Unsaved = err
+	return c, nil
+}
+
+func in(path string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("parse %s: %w", path, err)
+}
+
+// environment reads what is set in the environment over the rest.
+func (c *Config) environment() error {
 	for name, field := range map[string]*string{
 		"SUPERVISARR_API_KEY":          &c.Web.APIKey,
 		"SUPERVISARR_PASSWORD":         &c.Web.Password,
 		"SUPERVISARR_PLEX_TOKEN":       &c.Plex.Token,
 		"SUPERVISARR_RADARR_API_KEY":   &c.Radarr.APIKey,
 		"SUPERVISARR_SONARR_API_KEY":   &c.Sonarr.APIKey,
+		"SUPERVISARR_PROWLARR_API_KEY": &c.Prowlarr.APIKey,
 		"SUPERVISARR_TORRENT_USERNAME": &c.Torrent.Username,
 		"SUPERVISARR_TORRENT_PASSWORD": &c.Torrent.Password,
 	} {
@@ -265,11 +292,13 @@ func read(path string) (Config, error) {
 		}
 	}
 	if v := os.Getenv("SUPERVISARR_DRY_RUN"); v != "" {
-		if c.DryRun, err = strconv.ParseBool(v); err != nil {
-			return c, fmt.Errorf("SUPERVISARR_DRY_RUN: %q is not true or false", v)
+		on, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("SUPERVISARR_DRY_RUN: %q is not true or false", v)
 		}
+		c.DryRun, c.from.fixed["dry_run"] = on, true
 	}
-	return c, nil
+	return nil
 }
 
 func isServer(address string) bool {
@@ -298,6 +327,7 @@ func (c Config) validate() error {
 		"web.password is under the minimum of %d characters", minPassword)
 	check(c.Web.APIKey == "" || len(c.Web.APIKey) >= minAPIKey,
 		"web.api_key is under the minimum of %d characters", minAPIKey)
+	check(c.Web.Setup == SetupChange || c.Web.Setup == SetupView, "web.setup is %q, not change or view", c.Web.Setup)
 	check(c.Torrent.URL == "" || isServer(c.Torrent.URL), "torrent.url is not an address such as http://qbittorrent:8080")
 	check(c.Torrent.URL != "" || c.Torrent == Torrent{}, "torrent needs a url")
 	check(c.Torrent.SaveFolder == "" || path.IsAbs(c.Torrent.SaveFolder), "torrent.save_folder is not a full path such as /media/saved")
@@ -307,6 +337,7 @@ func (c Config) validate() error {
 	check(!c.ForYou.Enabled || c.Web.Password != "", "for_you needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	check(!c.BetterCopies || c.Web.Password != "", "better_copies needs a password for the web page, which shows it: set SUPERVISARR_PASSWORD")
 	c.Languages.check(check)
+	c.checkApps(check)
 	check(slices.Contains([]Ratings{"", RottenTomatoes, IMDB, TMDB}, c.Plex.Ratings), "plex.ratings must be tmdb, imdb or rotten_tomatoes")
 	check(c.Plex.Ratings == "" || c.Plex.URL != "", "plex.ratings needs plex.url")
 	check(!c.Plex.SetUp || c.Plex.URL != "", "plex.set_up needs plex.url")
