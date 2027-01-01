@@ -17,6 +17,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/feed"
+	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
 // trial is one way to weigh and rank.
@@ -24,13 +25,15 @@ type trial struct {
 	name  string
 	w     weights
 	knobs feed.Knobs
+	hubs  float64 // how much less a title counts that is listed as similar to many
+	hop   float64 // how much what is similar to something similar counts
 	back  float64 // how much it counts that a candidate lists a title that was liked, rather than the other way
 }
 
 // comeback is how well a hidden title came back.
 type comeback struct {
 	place float64 // from 0 for the first of its kind to 1 for the last
-	first bool    // whether it's among the first 30
+	alike float64 // the same among those that about as many people know
 	page  bool    // whether the page shows it
 }
 
@@ -39,6 +42,8 @@ type watcher struct {
 	*recording
 	learner *learner
 	hide    map[string][]feed.Key // by where each is from
+	listed  map[feed.Key]int      // how many titles list each as similar
+	usual   float64               // how many do as a rule
 }
 
 func (r *recording) viewer(s *Supervisor) *watcher {
@@ -50,7 +55,15 @@ func (r *recording) viewer(s *Supervisor) *watcher {
 		}
 		l.seen[key] = x
 	}
-	out := &watcher{recording: r, learner: l, hide: map[string][]feed.Key{}}
+	out := &watcher{recording: r, learner: l, hide: map[string][]feed.Key{}, listed: map[feed.Key]int{}}
+	all := 0
+	for _, a := range r.About {
+		for _, k := range a.Similar {
+			out.listed[k]++
+			all++
+		}
+	}
+	out.usual = float64(all) / float64(max(len(out.listed), 1))
 	for key, v := range l.seen {
 		_, wanted := l.wanted[key]
 		from := ""
@@ -86,6 +99,7 @@ func (v *watcher) find(tr trial, key feed.Key) comeback {
 	l := *v.learner
 	l.weigh = &tr.w
 	l.seen, l.wanted, l.held = without(l.seen, key), without(l.wanted, key), without(l.held, key)
+	l.marks = slices.DeleteFunc(slices.Clone(l.marks), func(m store.Marked) bool { return m.Kind == key.Kind && m.ID == key.ID })
 	in := v.In
 	in.Now = v.Now
 	in.Library, in.Listed, in.PickUp, in.Rewatch, in.Shown = without(in.Library, key), without(in.Listed, key), nil, nil, nil
@@ -125,6 +139,37 @@ func (v *watcher) find(tr trial, key feed.Key) comeback {
 			}
 		}
 	}
+	if tr.hop > 0 {
+		for i := range in.Tastes {
+			t := &in.Tastes[i]
+			if t.Like <= 0 {
+				continue
+			}
+			direct := map[feed.Key]bool{t.Key: true}
+			for _, x := range t.Leads {
+				direct[x.Key] = true
+			}
+			far := map[feed.Key]float64{}
+			for _, x := range v.About[t.Key].Similar {
+				for _, k := range v.About[x].Similar {
+					if !direct[k] && !hidden[k] {
+						far[k] += tr.hop
+					}
+				}
+			}
+			for k, much := range far {
+				t.Leads = append(t.Leads, feed.Lead{Key: k, Strength: min(much, 1)})
+			}
+		}
+	}
+	if tr.hubs > 0 {
+		for i := range in.Tastes {
+			for j := range in.Tastes[i].Leads {
+				x := &in.Tastes[i].Leads[j]
+				x.Strength *= min(max(math.Pow(v.usual/float64(max(v.listed[x.Key], 1)), tr.hubs), 0.3), 2)
+			}
+		}
+	}
 	// Against everything that is known of, which is the same for each trial.
 	in.Titles = map[feed.Key]feed.Title{}
 	for k, a := range v.About {
@@ -132,9 +177,8 @@ func (v *watcher) find(tr trial, key feed.Key) comeback {
 			in.Titles[k] = a.Title
 		}
 	}
-	place, of := feed.Place(in, key)
-	out := comeback{place: float64(place-1) / float64(max(of-1, 1)), first: place <= 30}
-	out.place = min(out.place, 1)
+	var out comeback
+	out.place, out.alike = feed.Place(in, key)
 	// And as the page does it, with only what the tastes lead to.
 	page := map[feed.Key]feed.Title{}
 	for _, k := range slices.Concat(l.likely(in, hidden), in.Popular) {
@@ -187,38 +231,52 @@ func halfOf(k feed.Key) int {
 
 var sources = []string{"history", "watchlist", "kept", "streamed"}
 
-func (f comeback) value() float64 { return -math.Log(f.place + 0.002) } // the top counts the most
+func worth(place float64) float64 { return -math.Log(place + 0.002) } // the top counts the most
 
-// line says how each source did, and next to the first trial by how many standard errors it's better.
+// gain is how much better a trial did than the first, and by how many standard errors.
+func gain(got, first []comeback, of func(comeback) float64) string {
+	n, sum, squares := float64(len(got)), 0.0, 0.0
+	for i, f := range got {
+		d := worth(of(f)) - worth(of(first[i]))
+		sum += d
+		squares += d * d
+	}
+	mean := sum / max(n, 1)
+	if math.Abs(mean) < 1e-9 {
+		return "+0.000 (+0.0)"
+	}
+	return fmt.Sprintf("%+5.3f (%+.1f)", mean, mean/math.Sqrt(max(squares/n-mean*mean, 1e-12)/n))
+}
+
+func shown(all []comeback) float64 {
+	n := 0.0
+	for _, f := range all {
+		if f.page {
+			n++
+		}
+	}
+	return 100 * n / float64(max(len(all), 1))
+}
+
+func placed(f comeback) float64 { return f.place }
+func among(f comeback) float64  { return f.alike }
+
 func line(got, first map[string][]comeback) string {
 	var b strings.Builder
 	for _, from := range sources {
 		all := got[from]
-		if len(all) == 0 {
+		if len(all) < 5 {
 			continue
 		}
-		var places []float64
-		n, page, sum, squares := float64(len(all)), 0.0, 0.0, 0.0
-		top := 0.0
-		for i, f := range all {
-			places = append(places, f.place)
-			if f.page {
-				page++
+		middle := func(of func(comeback) float64) float64 {
+			var out []float64
+			for _, f := range all {
+				out = append(out, of(f))
 			}
-			if f.first {
-				top++
-			}
-			d := f.value() - first[from][i].value()
-			sum += d
-			squares += d * d
+			slices.Sort(out)
+			return 100 * out[len(out)/2]
 		}
-		slices.Sort(places)
-		mean := sum / n
-		sure := mean / math.Sqrt(max(squares/n-mean*mean, 1e-12)/n)
-		if math.Abs(mean) < 1e-9 {
-			sure = 0
-		}
-		fmt.Fprintf(&b, " | %s page %4.1f%% top30 %4.1f%% median %4.1f%% %+5.3f (%+.1f)", from, 100*page/n, 100*top/n, 100*places[len(places)/2], mean, sure)
+		fmt.Fprintf(&b, " | %s page %.1f%% all %.1f%% %s same-fame %.1f%% %s", from, shown(all), middle(placed), gain(all, first[from], placed), middle(among), gain(all, first[from], among))
 	}
 	return b.String()
 }
@@ -270,27 +328,41 @@ func trials(now time.Time) []trial {
 		}
 		return tr
 	}
-	out := []trial{as("now", nil), as("as in 0.42", func(t *trial) { t.w.viewed = before(now) })}
-	for _, x := range []float64{0, 0.3, 0.5} {
-		out = append(out, as(fmt.Sprintf("watchlist %v", x), func(t *trial) { t.w.listed = x }))
+	lib := weights{listed: likeListed, kept: 0.2, most: 150, share: 0.5}
+	both := lib
+	both.listed = 0.3
+	out := []trial{
+		as("now", nil),
+		as("as in 0.42", func(t *trial) { t.w.viewed = before(now) }),
+		as("library 0.2", func(t *trial) { t.w = lib }),
+		as("library 0.2, watchlist 0.3", func(t *trial) { t.w = both }),
+		as("rows by match", func(t *trial) { t.knobs.ByMatch = true }),
 	}
-	for _, x := range []weights{{kept: 0.1, most: 60, share: 1}, {kept: 0.2, most: 60, share: 1}, {kept: 0.3, most: 60, share: 1}, {kept: 0.2, most: 150, share: 0.5}, {kept: 0.2, most: 150, share: 1}, {kept: 0.2, most: 400, share: 1}, {kept: 0.2, streamed: 0.1, most: 150, share: 1}, {kept: 0.2, streamed: 0.2, most: 400, share: 1}} {
-		x.listed = likeListed
-		out = append(out, as(fmt.Sprintf("library kept %v streamed %v of %d up to %v", x.kept, x.streamed, x.most, x.share), func(t *trial) { t.w = x }))
+	alone := map[string]func(*trial){
+		"known x1.5": func(t *trial) { t.knobs.Known = 1.5 }, "known x2": func(t *trial) { t.knobs.Known = 2 },
+		"reviews x1.5": func(t *trial) { t.knobs.Review = 1.5 }, "reviews x2": func(t *trial) { t.knobs.Review = 2 },
+		"leads half 2": func(t *trial) { t.knobs.Half = 2 }, "leads half 3": func(t *trial) { t.knobs.Half = 3 }, "leads half 3 x1.3": func(t *trial) { t.knobs.Half, t.knobs.Lead = 3, 1.3 },
+		"both ways 0.5": func(t *trial) { t.back = 0.5 }, "both ways 1, half 2": func(t *trial) { t.back, t.knobs.Half = 1, 2 },
+		"hubs 0.25": func(t *trial) { t.hubs = 0.25 }, "hubs 0.5": func(t *trial) { t.hubs = 0.5 },
+		"two steps 0.1": func(t *trial) { t.hop = 0.1 }, "two steps 0.2, half 2": func(t *trial) { t.hop, t.knobs.Half = 0.2, 2 },
+		"near 1": func(t *trial) { t.knobs.Near = 1 }, "near 2": func(t *trial) { t.knobs.Near = 2 }, "near 2, genres x0.5": func(t *trial) { t.knobs.Near, t.knobs.Genre = 2, 0.5 }, "near 3, genres x0": func(t *trial) { t.knobs.Near, t.knobs.Genre = 3, 0 },
 	}
-	for name, change := range map[string]func(*feed.Knobs){
-		"fades in 2 years": func(k *feed.Knobs) { k.HalfLife = 2 }, "fades to a third": func(k *feed.Knobs) { k.Floor = 0.33 }, "fades to half": func(k *feed.Knobs) { k.Floor = 0.5 },
-		"leads x1.5": func(k *feed.Knobs) { k.Lead = 1.5 }, "leads x2": func(k *feed.Knobs) { k.Lead = 2 }, "leads add up longer": func(k *feed.Knobs) { k.Half = 2 }, "leads add up longest": func(k *feed.Knobs) { k.Half, k.Lead = 4, 1.5 },
-		"genres x0.5": func(k *feed.Knobs) { k.Genre = 0.5 }, "genres x1.5": func(k *feed.Knobs) { k.Genre = 1.5 }, "people x0.5": func(k *feed.Knobs) { k.People = 0.5 }, "people x1.5": func(k *feed.Knobs) { k.People = 1.5 },
-		"reviews x0.5": func(k *feed.Knobs) { k.Review = 0.5 }, "reviews x1.5": func(k *feed.Knobs) { k.Review = 1.5 }, "known x0.5": func(k *feed.Knobs) { k.Known = 0.5 }, "known x2": func(k *feed.Knobs) { k.Known = 2 },
-		"years x0.5": func(k *feed.Knobs) { k.Years = 0.5 }, "rows by match": func(k *feed.Knobs) { k.ByMatch = true },
-	} {
-		out = append(out, as(name, func(t *trial) { change(&t.knobs) }))
+	for _, name := range slices.Sorted(maps.Keys(alone)) {
+		out = append(out, as(name, alone[name]))
 	}
-	for _, x := range []float64{0.3, 0.6, 1} {
-		out = append(out, as(fmt.Sprintf("both ways %v", x), func(t *trial) { t.back = x }))
+	// Together, each with the library and the watchlist.
+	with := func(name string, change func(*trial)) {
+		out = append(out, as("all: "+name, func(t *trial) { t.w = both; change(t) }))
 	}
-	slices.SortStableFunc(out[2:], func(a, b trial) int { return cmp.Compare(a.name, b.name) })
+	with("half 2", func(t *trial) { t.knobs.Half = 2 })
+	with("half 2, reviews x1.5", func(t *trial) { t.knobs.Half, t.knobs.Review = 2, 1.5 })
+	with("half 2, reviews x1.5, known x1.5", func(t *trial) { t.knobs.Half, t.knobs.Review, t.knobs.Known = 2, 1.5, 1.5 })
+	with("half 2, reviews x1.5, both ways 0.5", func(t *trial) { t.knobs.Half, t.knobs.Review, t.back = 2, 1.5, 0.5 })
+	with("half 2, reviews x1.5, near 2, genres x0.5", func(t *trial) { t.knobs.Half, t.knobs.Review, t.knobs.Near, t.knobs.Genre = 2, 1.5, 2, 0.5 })
+	with("half 2, reviews x1.5, both ways 0.5, near 2, genres x0.5", func(t *trial) {
+		t.knobs.Half, t.knobs.Review, t.back, t.knobs.Near, t.knobs.Genre = 2, 1.5, 0.5, 2, 0.5
+	})
+	with("half 2, reviews x1.5, two steps 0.1, both ways 0.5", func(t *trial) { t.knobs.Half, t.knobs.Review, t.hop, t.back = 2, 1.5, 0.1, 0.5 })
 	return out
 }
 
@@ -386,15 +458,8 @@ func hideAndFind(r *recording, s *Supervisor) {
 	for _, tr := range all {
 		fmt.Printf("\n%s\n  tune %s\n  prove%s\n  others", tr.name, line(v.run(tr, 0), base[0]), line(v.run(tr, 1), base[1]))
 		for _, n := range names {
-			got := others[n].run(tr, -1)["history"]
-			sum, page := 0.0, 0.0
-			for i, f := range got {
-				sum += f.value() - theirs[n]["history"][i].value()
-				if f.page {
-					page++
-				}
-			}
-			fmt.Printf(" %s %+.2f/%.0f%%", n, sum/float64(max(len(got), 1)), 100*page/float64(max(len(got), 1)))
+			got, was := others[n].run(tr, -1)["history"], theirs[n]["history"]
+			fmt.Printf(" | %s page %.0f%% all %s same-fame %s", n, shown(got), gain(got, was, placed), gain(got, was, among))
 		}
 		fmt.Println()
 	}
@@ -420,6 +485,9 @@ func TestReplay(t *testing.T) {
 		case circle == 2 && i%3 == 0:
 			r.Seen[k], r.Held[k], r.Kept[k] = taped{Name: d.Title.Name}, true, true
 		}
+	}
+	for key, x := range r.Seen { // as the app keeps of everything
+		r.Marks = append(r.Marks, store.Marked{Kind: key.Kind, ID: key.ID, Title: x.Name, Mark: store.Had})
 	}
 	v := r.viewer(h.Supervisor)
 	mean := func(all []comeback) (out float64) {

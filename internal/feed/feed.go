@@ -936,7 +936,7 @@ func (r *ranker) favourites() []*Taste {
 }
 
 func (r *ranker) score(t Title) float64 {
-	return Try.Lead*leadWeight*r.lead(t) + Try.Genre*genreWeight*r.genre(t) + Try.People*peopleWeight*r.person(t) + Try.Review*reviewWeight*review(t) + popularWeight*r.popular[t.Key] + Try.Known*knownWeight*r.known(t) - Try.Years*r.tooFar(t)
+	return Try.Lead*leadWeight*r.lead(t) + Try.Genre*genreWeight*r.genre(t) + Try.People*peopleWeight*r.person(t) + Try.Review*reviewWeight*review(t) + popularWeight*r.popular[t.Key] + Try.Known*knownWeight*r.known(t) - Try.Years*r.tooFar(t) + r.near(t)
 }
 
 // enough brings a sum under 1, so that the first few that add to it count the most.
