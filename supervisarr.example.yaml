@@ -1,4 +1,5 @@
-# Every setting with its default, apart from the addresses. Leave out Radarr or Sonarr to do
+# Most settings with their default, apart from the addresses. What is set here can't be changed on the Setup page, so
+# keep only what you want to fix. Leave out Radarr or Sonarr to do
 # without movies or shows.
 
 # Show what would happen without doing it. Turn it off once the log looks right.
@@ -15,7 +16,7 @@ listen: ":8787"
 # SUPERVISARR_PASSWORD, or web.password here, is set to at least 12 characters. It has
 # no HTTPS of its own, so put it behind a proxy that does if others share the network.
 
-# Its Setup page shows every setting, and can change those that this file leaves out. With view it only shows them, so
+# Its Setup page shows most settings, and can change those that this file leaves out. With view it only shows them, so
 # that everything comes from this file.
 web:
   setup: change
@@ -138,7 +139,7 @@ watchlist:
   # download, for a client such as qBittorrent: stops when disk space runs low.
   # stream, for a client that plays a torrent without downloading all of it: can take whole packs, as only what you play takes space.
   mode: download
-  # Marks the titles supervisarr manages; it never touches one without it. Those with it are
+  # Marks the titles supervisarr manages; it leaves others alone unless you ask. Those with it are
   # unmonitored in Radarr and Sonarr, so that only supervisarr picks what to download. Give a download client
   # in Radarr and Sonarr the same tag to send these titles to that client. One client for everything needs no tag.
   tag: supervisarr

@@ -38,15 +38,25 @@ supervisarr is a Plex companion for Radarr and Sonarr. It follows your Plex watc
 - **Suggests what to watch** on a For You page, from what you watched and rated.
 - **Swaps and keeps.** Pick another copy of what you have, or move a favourite to your permanent library and back.
 - **Shows everything you have,** and fixes downloads that Radarr or Sonarr finished but couldn't add.
+- **Lists better copies** of what you have, and says which of your languages a title lacks.
 - **Sets Plex up for you,** with one setting.
+- **Sets up Radarr, Sonarr and Prowlarr too,** with their folders, indexers and quality rules, once you've seen a preview.
 
-It never deletes a film or show by itself. Only **Swap it**, **Keep it** and **Remove** delete files, and they ask first.
+It never deletes a film or show by itself. Only **Swap it**, **Fix it**, **Keep it** and **Remove** delete files you have, and **Stop it** and **Discard** those of a download. They all ask first.
 
 ## Quick start
 
 You need a Plex account, Radarr or Sonarr with a torrent client, and Docker.
 
-1. Copy [`supervisarr.example.yaml`](supervisarr.example.yaml) to `config/supervisarr.yaml`, and set the addresses of Radarr and Sonarr.
+1. Make `config/supervisarr.yaml` with the addresses of Radarr and Sonarr:
+
+   ```yaml
+   radarr:
+     url: http://radarr:7878
+   sonarr:
+     url: http://sonarr:8989
+   ```
+
 2. Make a `data` folder that user 65532 can write to.
 3. Set these variables to your [Plex token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/), the two API keys and a password of 12 characters or more, then start it:
 
@@ -60,7 +70,9 @@ You need a Plex account, Radarr or Sonarr with a torrent client, and Docker.
 
    If Radarr and Sonarr run in Docker, add `--network` and the name of the network they are on, or `http://radarr:7878` won't be found.
 
-4. Open `http://localhost:8787`. It only logs what it would do until you set `dry_run: false`.
+4. Open `http://localhost:8787`. It only logs what it would do until you set **Acts on** to **Every title** in **Setup**.
+
+Most other settings are in **Setup** too. What the config file sets can only be changed there: [`supervisarr.example.yaml`](supervisarr.example.yaml) explains the settings.
 
 [Getting started](https://apollogeddon.github.io/supervisarr/docs/) goes through it in more detail.
 
