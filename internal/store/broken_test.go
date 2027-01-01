@@ -19,9 +19,8 @@ func reads(s *Store) map[string]struct {
 		do    func(context.Context) error
 	}
 	return map[string]read{
+		"Results":          {"results", func(ctx context.Context) error { _, err := s.Results(ctx, "x"); return err }},
 		"Asks":             {"asks", func(ctx context.Context) error { _, err := s.Asks(ctx, "x"); return err }},
-		"Unsent":           {"events", func(ctx context.Context) error { _, err := s.Unsent(ctx, old); return err }},
-		"Webhook":          {"webhook", func(ctx context.Context) error { _, err := s.Webhook(ctx); return err }},
 		"Feed":             {"feed", func(ctx context.Context) error { _, _, err := s.Feed(ctx); return err }},
 		"Marks":            {"feed_marks", func(ctx context.Context) error { _, err := s.Marks(ctx); return err }},
 		"Cached":           {"feed_cache", func(ctx context.Context) error { _, err := s.Cached(ctx, "x", old); return err }},
@@ -85,13 +84,13 @@ func TestReadsSayWhenARowMakesNoSense(t *testing.T) {
 		"Marks":            `feed_marks VALUES ('x', 'x', 'x', 'x', 'x', 'x')`,
 		"Keeps":            `keeps VALUES ('x', 'x', 'x', 'x')`,
 		"Waits":            `waits (key, title, since) VALUES ('x', 'x', 'x')`,
+		"Results":          `results VALUES ('x', 'x', 'x', 'x', 'x', 'x')`,
 		"LastSearch":       `searches VALUES ('x', 'x')`,
 		"WantedAgain":      `against VALUES ('x', 'x')`,
 		"PlexIDs":          `plex_ids VALUES ('x', 'x', 'x')`,
 		"Place":            `places VALUES ('x', 'x', 'x', 'x', 'x')`,
 		"Ticks":            `watched VALUES ('x', 'x', 'x', 'x', 'x')`,
 		"SeeProgress":      `progress VALUES ('x', 'x', 'x', 'x')`,
-		"Unsent":           `events (at, key, what, kind, title, message, tmdb, tvdb) VALUES ('x', 'x', 'x', 'x', 'x', 'x', 'x', 'x')`,
 		"LatestGrabs":      `grabs (at, kind, title_id, title, season, episode, release, quality, indexer, seeders, enough_seeds, pack) VALUES ('x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x')`,
 		"LatestRejections": `search_log (at, kind, title_id, title, season, episode, found, approved, outcome, reason) VALUES ('x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'nothing', 'x')`,
 		"Decisions":        `decisions (at, dry_run, action, title, reason) VALUES ('x', 'x', 'x', 'x', 'x')`,

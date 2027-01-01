@@ -32,10 +32,12 @@ type Client struct {
 	SearchTimeout time.Duration
 	// Allow is asked before anything is changed, if set.
 	Allow func(context.Context) error
+
+	all *listing
 }
 
 func newClient(base, key string) Client {
-	return Client{base: strings.TrimRight(base, "/"), key: key, SearchTimeout: 5 * time.Minute, http: &http.Client{
+	return Client{base: strings.TrimRight(base, "/"), key: key, SearchTimeout: 5 * time.Minute, all: &listing{}, http: &http.Client{
 		// A redirect would carry the key to another host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -62,6 +64,10 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 		if err := c.Allow(ctx); err != nil {
 			return nil, fmt.Errorf("%s %s: %w", method, path, err)
 		}
+	}
+	if method != http.MethodGet {
+		c.all.forget()
+		defer c.all.forget() // what was read while this went on too
 	}
 	var body io.Reader
 	if in != nil {
@@ -292,11 +298,18 @@ type Quality struct {
 	Revision json.RawMessage `json:"revision,omitempty"`
 }
 
+// Match is a custom format that something matches.
+type Match struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
 // Release is a search result.
 type Release struct {
 	GUID       string  `json:"guid"`
 	IndexerID  int     `json:"indexerId"`
 	Title      string  `json:"title"`
+	Formats    []Match `json:"customFormats"`
 	Seeders    int     `json:"seeders"`
 	Approved   bool    `json:"approved"`
 	FullSeason bool    `json:"fullSeason"`

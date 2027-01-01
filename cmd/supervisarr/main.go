@@ -83,6 +83,9 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	if problem != nil {
 		log.Warn("the log is only kept until supervisarr stops", "err", problem)
 	}
+	if cfg.HomeAssistant != nil {
+		log.Warn("home_assistant does nothing any more: take it out of the config file, as a later version will refuse it")
+	}
 	st, err := store.Open(ctx, cfg.DataDir)
 	if err != nil {
 		return err

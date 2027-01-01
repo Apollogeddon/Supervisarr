@@ -1,6 +1,6 @@
 ---
 title: Integration
-description: Connect Home Assistant and other tools made for Seerr, and check that supervisarr is healthy.
+description: Connect tools made for Seerr, and check that supervisarr is healthy.
 weight: 7
 ---
 
@@ -8,7 +8,7 @@ weight: 7
 
 supervisarr answers the parts of [Seerr](https://github.com/seerr-team/seerr)'s API that make sense for one watchlist, so tools made for Seerr can use it. Set `SUPERVISARR_API_KEY` to a random key of at least 24 characters (`openssl rand -hex 32` makes one), and give them that key and supervisarr's address.
 
-**The key can change things:** whoever has it can add to your Plex watchlist, start a search and set where events go. It can't remove or delete anything.
+**The key can change things:** whoever has it can add to your Plex watchlist, and start a search. It can't remove or delete anything.
 
 | Path, after `/api/v1` | What it does |
 | :--- | :--- |
@@ -20,7 +20,6 @@ supervisarr answers the parts of [Seerr](https://github.com/seerr-team/seerr)'s 
 | `GET /search`, `/movie/{id}`, `/tv/{id}` | Finds and describes titles, through Radarr and Sonarr |
 | `GET /issue`, `/issue/{id}`, `/issue/count` | Titles that haven't been found in two days |
 | `GET /discover/watchlist`, `/user`, `/user/{id}`, `/auth/me` | The watchlist and its one user |
-| `GET` and `POST /settings/notifications/webhook` | Where events go |
 
 | Seerr calls it | It counts titles that are |
 | :--- | :--- |
@@ -39,12 +38,6 @@ Good to know:
 - A show can only be asked for after a search has found it, as Sonarr can't look one up by its TMDB ID.
 - Shows have no poster in the API, as Seerr's posters come from TMDB and Sonarr's don't.
 - The rest of Seerr's API isn't there: approving and declining requests, deleting files, discovering titles, and every other setting, which belongs in the config file.
-
-## Home Assistant
-
-Home Assistant's Seerr integration works with it.
-
-Home Assistant can also hear when a title is ready to watch, or stuck for two days, as the `available` and `failed` events of its Seerr integration. Set `home_assistant.url` to its address as supervisarr reaches it, then reload the integration. Events only ever go to that address. Each is sent once per title, and one that can't be delivered within a day is dropped. Without the setting, Home Assistant logs an error at start that it couldn't register its webhook, and its counts still work.
 
 ## Health check
 

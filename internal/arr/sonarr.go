@@ -70,7 +70,7 @@ type Episode struct {
 // Series returns every show.
 func (s *Sonarr) Series(ctx context.Context) ([]Series, error) {
 	var out []Series
-	err := s.get(ctx, "series", nil, &out)
+	err := s.every(ctx, "series", &out)
 	return out, err
 }
 

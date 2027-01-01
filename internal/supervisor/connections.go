@@ -41,15 +41,14 @@ func (s *Supervisor) heard(c *contact, err error) {
 	}
 }
 
-// connections asks Radarr and Sonarr. Plex and Home Assistant are as the last pass found them, so
-// that opening a page doesn't call either.
+// connections asks Radarr and Sonarr. Plex is as the last pass found it, so that opening
+// a page doesn't call it.
 func (s *Supervisor) connections(ctx context.Context) []Connection {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	s.mu.Lock()
-	out := make([]Connection, 0, 6) // room for every app, so that adding one moves none
+	out := make([]Connection, 0, 4) // room for every app, so that adding one moves none
 	out = append(out, Connection{Name: "Plex", At: s.plexHeard.at, Err: s.plexHeard.err})
-	home := Connection{Name: "Home Assistant", At: s.homeHeard.at, Err: s.homeHeard.err}
 	s.mu.Unlock()
 
 	var wg sync.WaitGroup
@@ -87,8 +86,5 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 		ask("Sonarr", s.sonarr.Version)
 	}
 	wg.Wait()
-	if s.cfg.HomeAssistant.URL != "" {
-		out = append(out, home)
-	}
 	return out
 }

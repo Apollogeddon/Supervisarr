@@ -5,14 +5,12 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/Apollogeddon/supervisarr/internal/store"
 	"github.com/Apollogeddon/supervisarr/internal/supervisor"
 )
 
@@ -47,9 +45,6 @@ type issueCount struct {
 // APISource is where the API's answers come from.
 type APISource interface {
 	Status(ctx context.Context) (supervisor.Status, error)
-	Webhook(ctx context.Context) (store.Webhook, error)
-	SetWebhook(ctx context.Context, w store.Webhook) error
-	TestWebhook(ctx context.Context, address string) error
 	Find(ctx context.Context, term string) ([]supervisor.Found, error)
 	LookUp(ctx context.Context, kind string, tmdb int) (supervisor.Found, error)
 	Request(ctx context.Context, kind string, tmdb int) (supervisor.Found, error)
@@ -57,7 +52,7 @@ type APISource interface {
 	Unrequest(ctx context.Context, kind string, known int) error
 }
 
-// maxBody is ample for the settings of a webhook, the largest thing that is sent.
+// maxBody is ample for a request, the largest thing that is sent.
 const maxBody = 64 << 10
 
 type api struct {
@@ -73,8 +68,7 @@ type api struct {
 }
 
 // NewAPI returns the parts of Seerr's API that make sense for one watchlist: what is on it and where
-// that is up to, searching for more and asking for it, and the webhook that hears of events. wake is
-// called when a pass should run at once.
+// that is up to, and searching for more and asking for it. wake is called when a pass should run at once.
 func NewAPI(source APISource, key, version string, log *slog.Logger, wake func()) http.Handler {
 	return newAPI(&api{source: source, version: version, log: log, wake: wake, now: time.Now}, key)
 }
@@ -82,27 +76,24 @@ func NewAPI(source APISource, key, version string, log *slog.Logger, wake func()
 func newAPI(a *api, key string) http.Handler {
 	mux := http.NewServeMux()
 	for pattern, answer := range map[string]http.HandlerFunc{
-		"GET /status":                   a.health,
-		"GET /auth/me":                  a.me,
-		"GET /user":                     a.users,
-		"GET /user/{id}":                a.user,
-		"GET /request":                  a.listRequests,
-		"POST /request":                 a.request,
-		"GET /request/count":            a.counts(func(r requestCount, _ issueCount) any { return r }),
-		"GET /request/{id}":             a.oneRequest,
-		"POST /request/{id}/retry":      a.retry,
-		"DELETE /request/{id}":          a.unrequest("Request not found."),
-		"DELETE /media/{id}":            a.unrequest("Media not found."),
-		"GET /issue":                    a.listIssues,
-		"GET /issue/count":              a.counts(func(_ requestCount, i issueCount) any { return i }),
-		"GET /issue/{id}":               a.oneIssue,
-		"GET /movie/{id}":               a.movie,
-		"GET /tv/{id}":                  a.tv,
-		"GET /search":                   a.search,
-		"GET /discover/watchlist":       a.watchlist,
-		"GET " + webhookPath:            a.webhook,
-		"POST " + webhookPath:           a.setWebhook,
-		"POST " + webhookPath + "/test": a.testWebhook,
+		"GET /status":              a.health,
+		"GET /auth/me":             a.me,
+		"GET /user":                a.users,
+		"GET /user/{id}":           a.user,
+		"GET /request":             a.listRequests,
+		"POST /request":            a.request,
+		"GET /request/count":       a.counts(func(r requestCount, _ issueCount) any { return r }),
+		"GET /request/{id}":        a.oneRequest,
+		"POST /request/{id}/retry": a.retry,
+		"DELETE /request/{id}":     a.unrequest("Request not found."),
+		"DELETE /media/{id}":       a.unrequest("Media not found."),
+		"GET /issue":               a.listIssues,
+		"GET /issue/count":         a.counts(func(_ requestCount, i issueCount) any { return i }),
+		"GET /issue/{id}":          a.oneIssue,
+		"GET /movie/{id}":          a.movie,
+		"GET /tv/{id}":             a.tv,
+		"GET /search":              a.search,
+		"GET /discover/watchlist":  a.watchlist,
 	} {
 		method, path, _ := strings.Cut(pattern, " ")
 		mux.HandleFunc(method+" /api/v1"+path, answer)
@@ -169,76 +160,6 @@ func (a *api) counts(pick func(requestCount, issueCount) any) http.HandlerFunc {
 		if titles, ok := a.titles(w, r); ok {
 			writeJSON(w, http.StatusOK, pick(countTitles(titles, a.now())))
 		}
-	}
-}
-
-const webhookPath = "/settings/notifications/webhook"
-
-// webhookSettings is a webhook as Seerr describes it.
-type webhookSettings struct {
-	Enabled bool `json:"enabled"`
-	Types   int  `json:"types"`
-	Options struct {
-		URL     string `json:"webhookUrl"`
-		Payload string `json:"jsonPayload"`
-	} `json:"options"`
-}
-
-func (a *api) webhook(w http.ResponseWriter, r *http.Request) {
-	hook, err := a.source.Webhook(r.Context())
-	if err != nil {
-		a.hookFailed(w, err)
-		return
-	}
-	out := webhookSettings{Enabled: hook.URL != "", Types: hook.Types}
-	out.Options.URL, out.Options.Payload = hook.URL, hook.Payload
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (a *api) setWebhook(w http.ResponseWriter, r *http.Request) {
-	in, ok := readWebhook(w, r)
-	if !ok {
-		return
-	}
-	err := a.source.SetWebhook(r.Context(), store.Webhook{URL: in.Options.URL, Types: in.Types, Payload: in.Options.Payload})
-	if err != nil {
-		a.hookFailed(w, err)
-		return
-	}
-	a.log.Info("Home Assistant will hear of events")
-	writeJSON(w, http.StatusOK, in)
-}
-
-func (a *api) testWebhook(w http.ResponseWriter, r *http.Request) {
-	in, ok := readWebhook(w, r)
-	if !ok {
-		return
-	}
-	if err := a.source.TestWebhook(r.Context(), in.Options.URL); err != nil {
-		a.hookFailed(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func readWebhook(w http.ResponseWriter, r *http.Request) (webhookSettings, bool) {
-	var in webhookSettings
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
-		refuse(w, http.StatusBadRequest, "The webhook's settings couldn't be read.")
-		return in, false
-	}
-	return in, true
-}
-
-func (a *api) hookFailed(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, supervisor.ErrNoEvents):
-		refuse(w, http.StatusNotFound, "Events are off: "+err.Error()+".")
-	case errors.Is(err, supervisor.ErrNotAWebhook):
-		refuse(w, http.StatusBadRequest, "That is "+err.Error()+".")
-	default:
-		a.log.Error("could not set up events for Home Assistant", "err", err)
-		refuse(w, http.StatusBadGateway, "That didn't work. The log has the details.")
 	}
 }
 

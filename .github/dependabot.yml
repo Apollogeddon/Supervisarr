@@ -93,17 +93,3 @@ updates:
       prefix: "fix(deps)"
     cooldown:
       default-days: 3
-
-  # the client library that the Seerr API is tested with, which no release contains
-  - package-ecosystem: "pip"
-    directory: "/internal/web/testdata/seerr"
-    schedule:
-      interval: "weekly"
-    groups:
-      clients:
-        patterns:
-          - "*"
-    commit-message:
-      prefix: "chore(deps)"
-    cooldown:
-      default-days: 3

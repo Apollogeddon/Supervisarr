@@ -134,26 +134,6 @@ jobs:
           go-version-file: go.mod
       - run: go tool -modfile=.forgego/task/go.mod task test:integration -- ${{ matrix.tests }}
 
-  # the Seerr API against the client library that Home Assistant uses
-  clients:
-    needs: changes
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
-      - run: go tool -modfile=.forgego/task/go.mod task test:clients
-
   # a pull request's image, only built, beside the other checks
   image:
     needs: changes
@@ -244,7 +224,7 @@ jobs:
 
   # every check in one, for main's branch protection to require
   passed:
-    needs: [changes, service, image, integration, clients, website]
+    needs: [changes, service, image, integration, website]
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

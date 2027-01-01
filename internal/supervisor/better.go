@@ -63,9 +63,10 @@ type betterOf struct {
 	size   int64
 	arr.Details
 	goal    arr.Goal
-	rules   string        // that the app compares by
-	managed bool          // it's from the watchlist
-	stream  bool          // it takes no space
+	rules   string // that the app compares by
+	managed bool   // it's from the watchlist
+	stream  bool   // it takes no space
+	profile int
 	sizes   map[int]int64 // of every season of a show that can be on the list
 }
 
@@ -125,7 +126,7 @@ func (s *Supervisor) comparable(ctx context.Context) (out []betterOf, err error)
 		goals := profiles.Goals()
 		for _, m := range movies {
 			if m.HasFile {
-				out = append(out, betterOf{kindFilm, m.ID, 0, m.Size, m.Details, goals[m.Profile], s.betterRules(profiles, m.Profile), managed(m.Tags, tag), s.isStream(m.Tags, tag), nil})
+				out = append(out, betterOf{kindFilm, m.ID, 0, m.Size, m.Details, goals[m.Profile], s.betterRules(profiles, m.Profile), managed(m.Tags, tag), s.isStream(m.Tags, tag), m.Profile, nil})
 			}
 		}
 	}
@@ -155,7 +156,7 @@ func (s *Supervisor) comparable(ctx context.Context) (out []betterOf, err error)
 			sizes := map[int]int64{}
 			for _, n := range sh.Seasons {
 				if n.Number >= first && n.Statistics.Files > 0 {
-					out = append(out, betterOf{kindShow, sh.ID, n.Number, n.Statistics.Size, sh.Details, goals[sh.Profile], rules, ours, s.isStream(sh.Tags, tag), sizes})
+					out = append(out, betterOf{kindShow, sh.ID, n.Number, n.Statistics.Size, sh.Details, goals[sh.Profile], rules, ours, s.isStream(sh.Tags, tag), sh.Profile, sizes})
 					sizes[n.Number] = n.Statistics.Size
 				}
 			}
@@ -290,7 +291,7 @@ func (s *Supervisor) lookForBetter(ctx context.Context) error {
 		return cmp.Or(looks[a.key()].At.Compare(looks[b.key()].At), rankOf(!a.managed)-rankOf(!b.managed))
 	})
 	for _, b := range due[:min(len(due), betterReads)] {
-		look, searched, err := s.betterThan(forTheirs(s.forTitle(ctx, b.kind, b.Details), !b.managed), b)
+		look, got, searched, err := s.betterThan(forTheirs(s.forTitle(ctx, b.kind, b.Details), !b.managed), b, looks[b.key()])
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -304,7 +305,10 @@ func (s *Supervisor) lookForBetter(ctx context.Context) error {
 				look.Fails = manyFails
 			}
 		}
-		look.At, look.Size, look.Rules = s.now(), b.size, b.rules
+		if look.At.IsZero() {
+			look.At = s.now()
+		}
+		look.Size, look.Rules = b.size, b.rules
 		if searched {
 			look.Without = off[b.kind]
 			// The search itself can have an indexer switched off.
@@ -314,6 +318,11 @@ func (s *Supervisor) lookForBetter(ctx context.Context) error {
 		}
 		if err := s.store.SetBetter(ctx, b.key(), look); err != nil {
 			return err
+		}
+		if got != nil {
+			if err := s.keepResults(ctx, b, look, got); err != nil {
+				s.log.Warn("could not keep what a search found", "title", b.Title, "season", b.season, "err", err)
+			}
 		}
 		if searched {
 			s.lookedForBetter = s.now()
@@ -344,14 +353,14 @@ func (s *Supervisor) betterRules(p arr.Profiles, id int) string {
 }
 
 // betterThan searches for a copy that is better than each file that it would replace, unless they're all as
-// good as their profile asks for.
-func (s *Supervisor) betterThan(ctx context.Context, b betterOf) (out store.Better, searched bool, err error) {
+// good as their profile asks for. It returns what it found too, unless it went by an earlier search.
+func (s *Supervisor) betterThan(ctx context.Context, b betterOf, last store.Better) (out store.Better, got []found, searched bool, err error) {
 	p, _, err := s.picker(ctx, b.kind, b.id, ScopeSeason(b.season), 0)
 	if errors.Is(err, ErrNothingToSwap) || errors.Is(err, ErrUnknownTitle) {
-		return out, false, nil
+		return out, nil, false, nil
 	}
 	if err != nil {
-		return out, false, err
+		return out, nil, false, err
 	}
 	p.wanted = s.cfg.Languages.Of(p.Language.Name)
 	rating := p.ratedNow(b.season)
@@ -362,20 +371,29 @@ func (s *Supervisor) betterThan(ctx context.Context, b betterOf) (out store.Bett
 			continue
 		}
 		if h.download { // whatever arrives changes the size
-			return out, false, nil
+			return out, nil, false, nil
 		}
 		short = short || !b.goal.Met(h.weight, h.score) || p.short(h)
 	}
 	if !short {
-		return out, false, nil
+		return out, nil, false, nil
 	}
-	all, err := s.huntAll(ctx, p)
+	all, before, err := s.results(ctx, b, last)
 	if err != nil {
-		return out, true, err
+		return out, nil, false, err
+	}
+	if before == nil {
+		searched = true
+		if all, err = s.huntAll(ctx, p); err != nil {
+			return out, nil, true, err
+		}
+		got = all
+	} else {
+		defer func() { out.At, out.Without = before.At, before.Without }()
 	}
 	wide := p
 	if err := s.offers(ctx, &p, all); err != nil {
-		return out, true, err
+		return out, nil, searched, err
 	}
 	out = s.pick(p, b, func(c Choice) bool {
 		return !slices.ContainsFunc(c.Parts, func(r Copy) bool { return p.reaches(r.Release, b) })
@@ -390,7 +408,7 @@ func (s *Supervisor) betterThan(ctx context.Context, b betterOf) (out store.Bett
 		tried[wide.scope] = true
 		wide.first, wide.releases = wide.about(wide.scope, wide.around), nil
 		if err := s.offers(ctx, &wide, all); err != nil {
-			return out, true, err
+			return out, nil, searched, err
 		}
 		found := s.pick(wide, b, Choice.Single)
 		if !found.Found || out.Wide != nil && !beatsLook(found, *out.Wide) {
@@ -402,7 +420,7 @@ func (s *Supervisor) betterThan(ctx context.Context, b betterOf) (out store.Bett
 		}
 		out.Wide = &found
 	}
-	return out, true, nil
+	return out, got, searched, nil
 }
 
 // seasonsOf returns the seasons in a release that can be on the list too.

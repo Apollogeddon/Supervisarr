@@ -7,7 +7,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -199,6 +198,7 @@ func namesOf(show arr.Series) []string {
 func judged(r arr.Release, p arr.Parsed, profiles arr.Profiles, profile int) arr.Release {
 	r.Reread, r.Rejections = true, nil
 	r.Series, r.FullSeason, r.Score, r.Quality, r.Languages = p.Series, p.FullSeason, p.Score, p.Quality, p.Languages
+	r.Formats = p.Formats
 	r.Group, r.Weight = p.Group, profiles.Weights(profile).Of(p.Quality)
 	r.Episodes = nil
 	for _, id := range p.Episodes {
@@ -209,8 +209,8 @@ func judged(r arr.Release, p arr.Parsed, profiles arr.Profiles, profile int) arr
 	if !profiles.Allowed(profile)[p.Quality.Quality.ID] {
 		r.Rejections = append(r.Rejections, p.Quality.Quality.Name+" is not wanted in profile")
 	}
-	if _, least := profiles.Scores(profile); p.Score < least {
-		r.Rejections = append(r.Rejections, "Custom Formats ["+strings.Join(p.Formats, ", ")+"] have score "+strconv.Itoa(p.Score)+" below Series' profile minimum "+strconv.Itoa(least))
+	if why := profiles.TooLow(profile, p.Score, p.Formats); why != "" {
+		r.Rejections = append(r.Rejections, why)
 	}
 	return r
 }

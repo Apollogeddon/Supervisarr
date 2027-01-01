@@ -64,7 +64,7 @@ func (p Placement) edit(ids string, id int, files bool) map[string]any {
 // Movies returns every movie.
 func (r *Radarr) Movies(ctx context.Context) ([]Movie, error) {
 	var out []Movie
-	err := r.get(ctx, "movie", nil, &out)
+	err := r.every(ctx, "movie", &out)
 	return out, err
 }
 

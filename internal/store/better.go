@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/Apollogeddon/supervisarr/internal/lang"
@@ -12,6 +14,14 @@ const betterSchema = `
 CREATE TABLE IF NOT EXISTS better (
 	key  TEXT PRIMARY KEY,
 	look TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS results (
+	key      TEXT PRIMARY KEY,
+	at       INTEGER NOT NULL,
+	size     INTEGER NOT NULL,
+	rules    TEXT NOT NULL,
+	without  TEXT NOT NULL,
+	releases BLOB NOT NULL
 );`
 
 // Better is the latest look for a better copy of a season, or of a film. Nothing is done with what it found.
@@ -81,8 +91,43 @@ func (s *Store) Better(ctx context.Context) (map[string]Better, error) {
 	return out, rows.Err()
 }
 
-// DropBetter forgets a look.
+// DropBetter forgets a look, and what its search found.
 func (s *Store) DropBetter(ctx context.Context, key string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM better WHERE key = ?`, key)
+	_, err := s.db.ExecContext(ctx, `DELETE FROM better WHERE key = ?; DELETE FROM results WHERE key = ?`, key, key)
 	return err
+}
+
+// Results is everything that the latest search for a better copy found.
+type Results struct {
+	At       time.Time
+	Size     int64  // of what was there
+	Rules    string // that decide what the app says of each, besides the scores
+	Without  []string
+	Releases []byte // packed
+}
+
+// SetResults saves what a search found in the place of the one before.
+func (s *Store) SetResults(ctx context.Context, key string, r Results) error {
+	without, err := json.Marshal(r.Without)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT OR REPLACE INTO results VALUES (?, ?, ?, ?, ?, ?)`, key, r.At.Unix(), r.Size, r.Rules, string(without), r.Releases)
+	return err
+}
+
+// Results returns what the latest search found, which is empty without one.
+func (s *Store) Results(ctx context.Context, key string) (Results, error) {
+	var r Results
+	var at int64
+	var without string
+	err := s.db.QueryRowContext(ctx, `SELECT at, size, rules, without, releases FROM results WHERE key = ?`, key).Scan(&at, &r.Size, &r.Rules, &without, &r.Releases)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	r.At = time.Unix(at, 0)
+	return r, json.Unmarshal([]byte(without), &r.Without)
 }

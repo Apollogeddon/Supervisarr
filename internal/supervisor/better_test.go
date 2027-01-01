@@ -251,6 +251,53 @@ func TestComparesAgainOnceTheRulesChange(t *testing.T) {
 	}
 }
 
+// A changed score only has what was found rated again, as another search would find the same.
+func TestRatesWhatWasFoundAgain(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		change   func(l *living)
+		searches int
+		title    string
+	}{
+		"another score":       {func(l *living) { l.extra = []obj{{"format": 9, "score": 500}} }, 1, "other"},
+		"too low a score":     {func(l *living) { l.extra = []obj{{"format": 8, "score": -9000}, {"format": 9, "score": 5}} }, 1, "other"},
+		"a language":          {func(l *living) { l.cfg.Languages.Audio = config.Values{"English"} }, 1, "new"},
+		"what a format takes": {func(l *living) { l.extra, l.formats = []obj{{"format": 9, "score": 500}}, []obj{{"id": 9}} }, 2, "other"},
+		"after a month": {func(l *living) {
+			l.extra = []obj{{"format": 9, "score": 500}}
+			l.clock = l.clock.Add(betterAgain)
+		}, 2, "other"},
+		"other files": {func(l *living) {
+			l.extra = []obj{{"format": 9, "score": 500}}
+			l.titles[0]["sizeOnDisk"] = 11
+		}, 2, "other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newCompared(t, true)
+			l.scored(3, 0)
+			l.extra = []obj{{"format": 8, "score": 100}, {"format": 9, "score": 50}}
+			found := func(title string, format, score int) obj {
+				return with(release(title, 50), obj{"qualityWeight": 200, "size": 30, "customFormatScore": score, "customFormats": []obj{{"id": format, "name": title}}})
+			}
+			l.single = map[string][]obj{"movie": {found("new", 8, 100), found("other", 9, 50)}}
+			first := l.looks(t, 1)
+			if len(first.Copies) != 1 || first.Copies[0].Better.Title != "new" {
+				t.Fatalf("got %+v", first)
+			}
+			c.change(l)
+			l.single = map[string][]obj{"movie": {found("new", 8, 100), found("other", 9, 500)}}
+			got := l.looks(t, 1)
+			if len(l.searches) != c.searches || len(got.Copies) != 1 || got.Copies[0].Better.Title != c.title {
+				t.Fatalf("searched %v, got %+v", l.searches, got)
+			}
+			if at := got.Copies[0].At; c.searches == 1 && !at.Equal(first.Copies[0].At) {
+				t.Errorf("counts as a search at %s", at)
+			}
+		})
+	}
+}
+
 func TestGoalIsMet(t *testing.T) {
 	t.Parallel()
 	g := arr.Goal{Weight: 2, Score: 150}

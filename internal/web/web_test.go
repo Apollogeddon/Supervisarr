@@ -38,7 +38,6 @@ type fakeSource struct {
 	kept       *supervisor.Details // what isn't supervisarr's any more
 	details    supervisor.Details
 	calls      []string
-	hook       store.Webhook
 	found      []supervisor.Found
 	forYou     *supervisor.ForYou       // nil when it's off
 	better     *supervisor.BetterCopies // likewise
@@ -219,18 +218,6 @@ func (f *fakeSource) Request(ctx context.Context, kind string, tmdb int) (superv
 		return supervisor.Found{}, f.refuse
 	}
 	return f.LookUp(ctx, kind, tmdb)
-}
-
-func (f *fakeSource) Webhook(context.Context) (store.Webhook, error) { return f.hook, f.err }
-
-func (f *fakeSource) SetWebhook(_ context.Context, w store.Webhook) error {
-	f.hook = w
-	return f.err
-}
-
-func (f *fakeSource) TestWebhook(_ context.Context, address string) error {
-	f.calls = append(f.calls, "test "+address)
-	return f.err
 }
 
 func (f *fakeSource) Decisions(context.Context, int) ([]store.Decision, error) {
