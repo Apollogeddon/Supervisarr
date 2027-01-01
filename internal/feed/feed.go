@@ -224,6 +224,10 @@ const (
 	plenty = 100
 	// mostBy is how many titles by one person any other row has.
 	mostBy = 2
+	// mostAlike is the share of titles of one genre, or that one favourite leads to, after which the others come
+	// first in a row that is for finding something else. There's still a row when there are no others.
+	mostAlike = 0.25
+	tooAlike  = 100
 	// topGenres is how many of the user's genres have a row, each with leastWith liked titles.
 	topGenres = 3
 	// leastAlike is how many titles have to be really like a favourite before others fill up its row.
@@ -293,6 +297,7 @@ type list struct {
 	leaves bool          // whether it leaves some for the other rows when there are few
 	genre  string        // of the favourite that it's about, as the next one is about another
 	person bool          // whether it's of titles by one person
+	spread bool          // whether others come before too many of one genre, or of one favourite
 	holds  int           // the number that titles are kept for it under, or 0
 }
 
@@ -626,7 +631,7 @@ func (r *ranker) series() list {
 }
 
 func (r *ranker) gems() list {
-	return list{score: func(t Title) float64 { return r.score(t) - knownWeight*r.known(t) }, reason: r.why, keys: r.all(func(t Title) bool {
+	return list{spread: true, score: func(t Title) float64 { return r.score(t) - knownWeight*r.known(t) }, reason: r.why, keys: r.all(func(t Title) bool {
 		h := r.habits(t)
 		return t.Score >= h.gem && float64(t.Votes) >= h.minVotes && float64(t.Votes) <= h.gemVotes && (r.liked(t) >= leastWith || r.genre(t) >= usualGem)
 	})}
@@ -824,7 +829,7 @@ func (r *ranker) toCome(films bool) list {
 func (r *ranker) different() list {
 	tops := r.topOnes()
 	tops = tops[:min(len(tops), topGenres)]
-	return list{reason: r.why, score: func(t Title) float64 { return review(t) + r.lead(t) - r.tooFar(t)/reviewWeight }, keys: r.all(func(t Title) bool {
+	return list{spread: true, reason: r.why, score: func(t Title) float64 { return review(t) + r.lead(t) - r.tooFar(t)/reviewWeight }, keys: r.all(func(t Title) bool {
 		// Nearly everything is also a drama, so sharing a lesser genre is fine, but not the favourite.
 		h := r.habits(t)
 		return float64(t.Votes) >= h.minVotes && t.Score >= min(h.gem, gemScore) && !r.tooOld(t) && r.genre(t) >= 0 && r.linked(t) && !slices.Contains(tops, genreOf(t)) && !slices.Contains(r.usual, mainGenre(t)) && (len(r.usual) == 0 || r.share[r.usual[0]] > broad || !slices.Contains(t.Genres, r.usual[0]))
@@ -1176,8 +1181,9 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 		}
 		left = append(left, scored{t, score})
 	}
-	genres := map[string]int{}
+	genres, kinds := map[string]int{}, map[string]int{}
 	leads := map[*Taste]int{}
+	alikes := max(int(mostAlike*float64(n)), leastWith)
 	by := map[string]int{}
 	count := func(t Title) {
 		for _, p := range t.People {
@@ -1196,7 +1202,11 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 	var out []Pick
 	for len(out) < n && len(left) > 0 {
 		value := func(s scored) float64 {
-			return s.score - sameGenre*float64(genres[mainGenre(s.Title)]) - sameLead*float64(leads[r.mainLead(s.Title)])
+			out := s.score - sameGenre*float64(genres[mainGenre(s.Title)]) - sameLead*float64(leads[r.mainLead(s.Title)])
+			if l.spread && (r.only == "" && kinds[genreOf(s.Title)] >= alikes || leads[r.mainLead(s.Title)] >= alikes) {
+				out -= tooAlike
+			}
+			return out
 		}
 		best := 0
 		for i := range left {
@@ -1214,6 +1224,7 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 			leads[from]++
 		}
 		count(t)
+		kinds[genreOf(t)]++
 		left = slices.DeleteFunc(left, func(s scored) bool {
 			return s.Key == t.Key || enoughBy(s.Title) || t.Franchise != "" && s.Franchise == t.Franchise
 		})

@@ -1,6 +1,9 @@
 package feed
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // Somebody who likes two kinds of title doesn't want both in one.
 func TestLikeOneFavouriteRatherThanABitOfEach(t *testing.T) {
@@ -55,5 +58,42 @@ func TestReasonsFitTheirRow(t *testing.T) {
 	r.only = "Comedy"
 	if got := r.why(other); got != "For your taste in comedy" {
 		t.Error(got)
+	}
+}
+
+func TestOneGenreOrFavouriteDoesNotLeadADiscoveryRow(t *testing.T) {
+	var titles []Title
+	a, b := watched("a", "Horror", 1), watched("b", "War", 200)
+	for i := range 24 {
+		x := title(fmt.Sprintf("x%02d", i), "Horror")
+		x.Score, x.Votes = 8.5, 9000
+		to := &a
+		if i >= 12 {
+			x.Genres, x.Score, to = []string{[]string{"War", "Western", "Crime"}[i%3]}, 7.9, &b
+		}
+		to.Leads = append(to.Leads, Lead{Key: x.Key, Strength: 1})
+		titles = append(titles, x)
+	}
+	count := func(l list, r *ranker, n, first int) (horror, of int) {
+		picks := r.pick(l, map[Key]bool{}, n)
+		for _, p := range picks[:min(len(picks), first)] {
+			if p.Genres[0] == "Horror" {
+				horror++
+			}
+		}
+		return horror, len(picks)
+	}
+	r := newRanker(input([]Taste{a, b}, titles...))
+	l := list{keys: r.all(Title.film), score: r.score, reason: r.why}
+	if horror, _ := count(l, r, 16, 8); horror < 5 {
+		t.Errorf("without a limit there are only %d, so this shows nothing", horror)
+	}
+	l.spread = true
+	if horror, of := count(l, r, 16, 8); horror != 4 || of != 16 {
+		t.Errorf("%d of the first 8 are horror, and the row has %d", horror, of)
+	}
+	l.keys = l.keys[:12] // with nothing else there is still a row
+	if _, of := count(l, r, 16, 8); of != 12 {
+		t.Errorf("only %d are left", of)
 	}
 }
