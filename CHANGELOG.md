@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0](https://github.com/Apollogeddon/supervisarr/compare/v0.42.0...v0.43.0) (2027-01-01)
+
+
+### Features
+
+* learn from more of what you like, and choose from more titles ([#143](https://github.com/Apollogeddon/supervisarr/issues/143)) ([e70300a](https://github.com/Apollogeddon/supervisarr/commit/e70300a2c44f1f83dab5f2e97e08ca729dce736b))
+
 ## [0.42.0](https://github.com/Apollogeddon/supervisarr/compare/v0.41.1...v0.42.0) (2027-01-01)
 
 
