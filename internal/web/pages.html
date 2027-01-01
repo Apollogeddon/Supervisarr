@@ -93,8 +93,9 @@
 <p class="quiet">{{.Reason}}</p>
 <form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
 {{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add" aria-label="{{.Add}}: {{.Name}}"{{with asks (or (and .ToCome "wait") "add") .Name (eq .Add "Stream")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{.Add}}</button>{{end}}
-{{if not .ToCome}}<button class="btn-icon" name="answer" value="seen" aria-label="Watched: {{.Name}}" title="Watched"{{with asks "seen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}</button>{{end}}
-<button class="btn-icon" name="answer" value="no" aria-label="Skip it: {{.Name}}" title="Skip it"{{with asks "no" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}</button>
+{{if or .ToCome .Finished}}{{else if eq .Kind "movie"}}<button class="btn-icon" formaction="/seen" name="part" value="all" aria-label="Watched: {{.Name}}" title="Watched"{{with asks "seen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}</button>
+{{else}}<a class="btn-icon" href="{{.Path}}" data-sees="/for-you/watched/{{.Kind}}/{{.ID}}{{with $.Genre}}?genre={{.}}{{end}}" aria-label="Watched: {{.Name}}" title="Watched">{{icon "eye"}}</a>{{end}}
+<button class="btn-icon" name="answer" value="no" aria-label="Skip it: {{.Name}}" title="Skip it"{{with asks (or (and .Again "drop") "no") .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}</button>
 </form>
 </li>
 {{end}}</ul>
@@ -102,8 +103,12 @@
 </section>
 {{else}}<div class="empty">{{icon "sparkles"}}<p>{{.Empty}}</p></div>
 {{end}}
+<dialog class="modal" id="watched" aria-labelledby="watched-title"><div class="modal-body">
+<header><h2 id="watched-title">Watched</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<div class="sees"></div>
+</div></dialog>
 <div class="foot">
-<p>Suggestions come from what you watched, rated and put on your watchlist, and the titles Plex lists as similar.</p>
+<p>Suggestions come from what you watched, marked, rated and put on your watchlist, and the titles Plex lists as similar.</p>
 {{with .Checked}}<p>{{.}}</p>{{end}}
 </div>
 {{template "bottom" "For You"}}{{end}}
@@ -390,6 +395,22 @@
 
 {{define "info"}}{{with .Line}}<p class="quiet">{{.}}</p>{{end}}{{end}}
 
+{{define "see-part"}}<div class="sees">{{with asks "seen" .Name false}}<p>{{.Tells}}</p>{{end}}
+<form method="post" action="/seen">{{template "see-what" .}}
+<ul class="scope"><li><label><input type="radio" name="part" value="all" checked><span>All of it<small>{{.Count}}</small></span></label></li>
+<li><label for="watched-season"><input type="radio" id="watched-season" name="part" value="season"><span>One season</span></label><select name="season" aria-label="Season">{{range .Seasons}}<option value="{{.}}">Season {{printf "%02d" .}}</option>{{end}}</select></li>
+<li><label for="watched-along"><input type="radio" id="watched-along" name="part" value="along"><span>Up to an episode</span></label><select name="episode" aria-label="Episode">{{range .Episodes}}<option value="{{.At}}">{{.Name}}</option>{{end}}</select></li></ul>
+<div class="end"><button class="btn btn-primary">Watched</button></div></form></div>{{end}}
+{{define "see-what"}}<input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with .Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with .Search}}<input type="hidden" name="filter" value="{{.}}">{{end}}{{end}}
+
+{{define "see"}}{{with .Sees}}{{if $.Unsees}}<form method="post" action="/seen">{{template "see-what" .}}<button class="btn btn-secondary" name="part" value="none"{{with asks "unseen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}Unwatch</button></form>
+{{else if .Episodes}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="watched">{{icon "eye"}}Watched</button>
+<dialog class="modal" id="watched" aria-labelledby="watched-title"><div class="modal-body">{{with asks "seen" .Name false}}
+<header><h2 id="watched-title">{{.Asks}}</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>{{end}}
+{{template "see-part" .}}
+</div></dialog>
+{{else}}<form method="post" action="/seen">{{template "see-what" .}}<button class="btn btn-secondary" name="part" value="all"{{with asks "seen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}Watched</button></form>{{end}}{{end}}{{end}}
+
 {{define "preview"}}{{template "head" .Name}}{{template "frame" .Tab}}
 <p class="back"><a href="{{.Back}}">{{icon "arrow-left"}}{{.BackTo}}</a></p>
 {{template "notices" .}}
@@ -402,11 +423,11 @@
 {{with .Pill}}<p class="status {{.Tone}}">{{.Text}}</p>{{end}}
 {{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
 {{with .Reason}}<p class="quiet">{{.}}</p>{{end}}
-{{with .Pick}}<form method="post" action="/for-you" class="title-actions"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
+{{with .Pick}}<div class="title-actions"><form method="post" action="/for-you"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
 {{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add"{{with asks (or (and .ToCome "wait") "add") .Name (eq .Add "Stream")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{.Add}}</button>{{end}}
-{{if not .ToCome}}<button class="btn btn-secondary" name="answer" value="seen"{{with asks "seen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}Watched</button>{{end}}
-<button class="btn btn-secondary" name="answer" value="no"{{with asks "no" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}Skip it</button></form>{{end}}
-{{with .Offer}}{{if not (or .Asked .NotLive)}}<div class="title-actions">{{template "take" (offered . $.Filter.Query $.Add $.Streams 0)}}</div>{{end}}{{end}}
+</form>{{template "see" $}}
+<form method="post" action="/for-you"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}<button class="btn btn-secondary" name="answer" value="no"{{with asks (or (and .Again "drop") "no") .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}Skip it</button></form></div>
+{{else}}{{if or .Offer .Sees}}<div class="title-actions">{{with .Offer}}{{if not (or .Asked .NotLive)}}{{template "take" (offered . $.Filter.Query $.Add $.Streams 0)}}{{end}}{{end}}{{template "see" .}}</div>{{end}}{{end}}
 </div>
 </section>
 {{if .Seasons}}<section>

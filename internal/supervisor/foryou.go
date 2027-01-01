@@ -26,7 +26,7 @@ const (
 	feedRetry   = time.Hour
 	feedTimeout = 30 * time.Minute
 	// feedVersion goes up when a feed has something new, so that an older one is made again at once.
-	feedVersion = 1
+	feedVersion = 2
 	// readAgain is when what was read about a title is out of date.
 	readAgain = 30 * 24 * time.Hour
 	// learnFrom is how far back watch history says something about taste.
@@ -114,17 +114,17 @@ func (s *Supervisor) ForYou(ctx context.Context, genre string) (ForYou, error) {
 		return out, err
 	}
 	out.NotLive = map[feed.Key]bool{}
-	out.Rows = unmarked(saved.Rows, marked)
+	out.Rows = unmarked(saved.Rows, marked, at)
 	for _, g := range saved.Genres {
 		if strings.EqualFold(g.Name, genre) {
-			out.Rows, out.Genre = unmarked(g.Rows, marked), g.Name
+			out.Rows, out.Genre = unmarked(g.Rows, marked, at), g.Name
 		}
 		out.Genres = append(out.Genres, g.Name)
 	}
 	for _, row := range out.Rows {
 		for _, p := range row.Picks {
-			if !out.Limits.On || row.Ready {
-				break
+			if !out.Limits.On || p.Ready {
+				continue
 			}
 			tmdb, tvdb, err := s.knownIDs(ctx, p.ID)
 			if err != nil {
@@ -139,12 +139,18 @@ func (s *Supervisor) ForYou(ctx context.Context, genre string) (ForYou, error) {
 }
 
 // unmarked returns the rows as they are shown, without what was marked and what that leaves empty.
-func unmarked(rows []feed.Row, marked map[feed.Key]store.Mark) []feed.Row {
+func unmarked(rows []feed.Row, marked map[feed.Key]store.Marked, made time.Time) []feed.Row {
 	var out []feed.Row
 	for _, row := range rows {
 		row.Picks = slices.DeleteFunc(row.Picks, func(p feed.Pick) bool {
-			mark, ok := marked[p.Key]
-			return ok && (!row.Ready || turnedDown(mark))
+			m, ok := marked[p.Key]
+			switch {
+			case !ok:
+				return false
+			case p.Again: // what was marked before is why it's there
+				return m.Mark == store.NotInterested || m.Mark != store.Had && !m.At.Before(made.Truncate(time.Second))
+			}
+			return !p.Ready || turnedDown(m.Mark)
 		})
 		row.Picks = row.Picks[:min(len(row.Picks), feedShown)]
 		if len(row.Picks) > 0 {
@@ -194,34 +200,34 @@ func (s *Supervisor) savedFeed(ctx context.Context) (savedFeed, time.Time, error
 	return saved, at, err
 }
 
-func (s *Supervisor) marked(ctx context.Context) (map[feed.Key]store.Mark, error) {
+func (s *Supervisor) marked(ctx context.Context) (map[feed.Key]store.Marked, error) {
 	marks, err := s.store.Marks(ctx)
-	out := map[feed.Key]store.Mark{}
+	out := map[feed.Key]store.Marked{}
 	for _, m := range marks {
-		out[feed.Key{Kind: m.Kind, ID: m.ID}] = m.Mark
+		out[feed.Key{Kind: m.Kind, ID: m.ID}] = m
 	}
 	return out, err
 }
 
-// suggested returns a title of the latest feed. Only those can be acted on.
-func (s *Supervisor) suggested(ctx context.Context, kind, id string) (feed.Title, error) {
+// suggested returns a title of the latest feed and the row it's in. Only those can be added or skipped.
+func (s *Supervisor) suggested(ctx context.Context, kind, id string) (feed.Pick, string, error) {
 	saved, _, err := s.savedFeed(ctx)
 	if err != nil {
-		return feed.Title{}, err
+		return feed.Pick{}, "", err
 	}
 	for _, row := range saved.all() {
 		for _, p := range row.Picks {
 			if p.Key == (feed.Key{Kind: kind, ID: id}) {
-				return p.Title, nil
+				return p, row.Heading, nil
 			}
 		}
 	}
-	return feed.Title{}, ErrUnknownTitle
+	return feed.Pick{}, "", ErrUnknownTitle
 }
 
 // AddSuggested puts a suggested title on the Plex watchlist, for the next pass to add.
 func (s *Supervisor) AddSuggested(ctx context.Context, kind, id string) error {
-	t, err := s.suggested(ctx, kind, id)
+	t, row, err := s.suggested(ctx, kind, id)
 	if err != nil {
 		return err
 	}
@@ -240,17 +246,24 @@ func (s *Supervisor) AddSuggested(ctx context.Context, kind, id string) error {
 	if s.cfg.DryRun {
 		return ErrDryRun // it stays in the feed, as it isn't on the watchlist
 	}
-	return s.mark(ctx, t, store.Added)
+	if row == feed.WatchAgain && kind == kindShow {
+		if _, tvdb, err := s.plexIDs(ctx, t.ID); err != nil {
+			return err
+		} else if err := s.store.SetSearched(ctx, restartKey(tvdb), s.now()); err != nil {
+			return err
+		}
+	}
+	return s.mark(ctx, t.Title, store.Added)
 }
 
 // Dismiss hides a suggested title for good. One that is NotInterested also counts against titles
-// like it in the next feed.
+// like it in the next feed. What was watched goes to SeeTitle.
 func (s *Supervisor) Dismiss(ctx context.Context, kind, id string, why store.Mark) error {
-	t, err := s.suggested(ctx, kind, id)
+	t, _, err := s.suggested(ctx, kind, id)
 	if err != nil {
 		return err
 	}
-	return s.mark(ctx, t, why)
+	return s.mark(ctx, t.Title, why)
 }
 
 func (s *Supervisor) mark(ctx context.Context, t feed.Title, why store.Mark) error {
@@ -259,7 +272,7 @@ func (s *Supervisor) mark(ctx context.Context, t feed.Title, why store.Mark) err
 
 // SuggestedPoster returns the poster of a suggested title.
 func (s *Supervisor) SuggestedPoster(ctx context.Context, kind, id string) ([]byte, error) {
-	t, err := s.suggested(ctx, kind, id)
+	t, _, err := s.suggested(ctx, kind, id)
 	if err != nil {
 		return nil, err
 	}
@@ -335,6 +348,9 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	if err := l.learn(ctx); err != nil {
 		return out, err
 	}
+	if err := l.fromAccount(ctx); err != nil {
+		return out, err
+	}
 	if err := s.store.Remember(ctx, l.had()); err != nil {
 		return out, err
 	}
@@ -350,8 +366,14 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 			in.Shown[feed.Key{Kind: kind, ID: id}] = at
 		}
 	}
+	if err := l.again(ctx, &in); err != nil {
+		return out, err
+	}
 	made, err := l.build(ctx, &in)
 	if err != nil {
+		return out, err
+	}
+	if made, err = l.withoutSeen(ctx, &in, made); err != nil {
 		return out, err
 	}
 	out.Version, out.Rows, out.Genres = feedVersion, made.Rows, made.Genres
@@ -453,12 +475,14 @@ type viewing struct {
 	name     string
 	year     int
 	at       time.Time
-	episodes map[string]bool // of a show, from the history
-	viewed   int             // episodes, from the library
-	views    int             // of a film
-	all      bool            // every episode was watched
+	episodes map[spot]bool // of a show, from the history
+	done     map[spot]bool // and from the account, or marked as watched here
+	viewed   int           // episodes, from the library
+	views    int           // of a film
+	all      bool          // every episode was watched
 	watched  bool
 	played   bool // and not only ticked as watched
+	marked   bool // as watched, here
 	rating   float64
 }
 
@@ -474,10 +498,15 @@ func (v viewing) like(kind string, now time.Time, taste config.ForYou) float64 {
 		return 0.3
 	case v.rating > 0:
 		return -1
-	case !v.played && now.Sub(v.at) < learnFrom:
-		return min(watched, likeMarked) // the history would have it
+	case v.ticked(now):
+		return min(watched, likeMarked)
 	}
 	return watched
+}
+
+// ticked reports whether a title was only ticked as watched, as the history would have it otherwise.
+func (v viewing) ticked(now time.Time) bool {
+	return !v.played && (v.marked || now.Sub(v.at) < learnFrom)
 }
 
 func (v viewing) depth(kind string, now time.Time, taste config.ForYou) float64 {
@@ -489,7 +518,7 @@ func (v viewing) depth(kind string, now time.Time, taste config.ForYou) float64 
 	}
 	episodes := len(v.episodes)
 	if !v.played {
-		episodes = v.viewed
+		episodes = v.count()
 	}
 	liked := float64(episodes) / float64(taste.LikedAfter)
 	switch {
@@ -554,7 +583,7 @@ func (l *learner) learn(ctx context.Context) error {
 func (l *learner) view(kind, id, name string, year int) *viewing {
 	key := feed.Key{Kind: kind, ID: id}
 	if l.seen[key] == nil {
-		l.seen[key] = &viewing{name: name, year: year, episodes: map[string]bool{}}
+		l.seen[key] = &viewing{name: name, year: year, episodes: map[spot]bool{}, done: map[spot]bool{}}
 	}
 	return l.seen[key]
 }
@@ -626,7 +655,7 @@ func (l *learner) fromServer(ctx context.Context) error {
 		}
 		v := l.view(kind, id, w.Title, w.Year)
 		v.watched, v.played = true, true
-		v.episodes[fmt.Sprintf("%dx%d", w.Season, w.Number)] = true
+		v.episodes[spot{w.Season, w.Number}] = true
 		if w.At.After(v.at) {
 			v.at = w.At
 		}
@@ -680,7 +709,7 @@ func (l *learner) tastes() []feed.Taste {
 	now := l.now()
 	var liked, listed, disliked []feed.Taste
 	for key, v := range l.seen {
-		t := feed.Taste{Title: feed.Title{Key: key, Name: v.name}, At: v.at, Like: v.like(key.Kind, now, l.cfg.ForYou)}
+		t := feed.Taste{Title: feed.Title{Key: key, Name: v.name}, At: v.at, Like: v.like(key.Kind, now, l.cfg.ForYou), Ticked: v.ticked(now) && v.rating == 0}
 		switch _, wanted := l.wanted[key]; {
 		case v.rating > 0:
 			t.How = feed.Rated
@@ -700,7 +729,9 @@ func (l *learner) tastes() []feed.Taste {
 		}
 	}
 	for _, m := range l.marks {
-		if m.Mark == store.NotInterested {
+		// Not wanting to see it again says nothing about what it's like.
+		v := l.seen[feed.Key{Kind: m.Kind, ID: m.ID}]
+		if m.Mark == store.NotInterested && (v == nil || !v.watched) {
 			disliked = append(disliked, feed.Taste{Title: feed.Title{Key: feed.Key{Kind: m.Kind, ID: m.ID}, Name: m.Title}, How: feed.TurnedDown, Like: -1, At: m.At})
 		}
 	}

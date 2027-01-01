@@ -155,7 +155,7 @@ func TestDropsTheRowsOfAnOlderVersion(t *testing.T) {
 	delete(want, "pick_rows")
 	delete(want, "events")
 	delete(want, "webhook")
-	want["better"], want["results"], want["follows"], want["removals"], want["keepoffs"], want["gaps"], want["savings"], want["known"], want["leftstreams"], want["lefttorrents"], want["watched"], want["finds"] = 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	want["better"], want["results"], want["follows"], want["removals"], want["keepoffs"], want["gaps"], want["savings"], want["known"], want["leftstreams"], want["lefttorrents"], want["watched"], want["finds"], want["feed_seen"] = 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}

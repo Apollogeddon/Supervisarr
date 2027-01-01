@@ -33,9 +33,9 @@ type Preview struct {
 type Suggestion struct {
 	feed.Pick
 	Preview
-	Ready           bool       // it can be played already
 	NotLive         bool       // watchlist.only leaves it out
 	Mark            store.Mark // how it was answered, or ""
+	Finished        bool       // it's there to watch again
 	Streams, DryRun bool
 	Limits          Limits
 }
@@ -50,7 +50,7 @@ func (s *Supervisor) Suggestion(ctx context.Context, kind, id string) (Suggestio
 	key := feed.Key{Kind: kind, ID: id}
 	for _, row := range saved.all() {
 		if i := slices.IndexFunc(row.Picks, func(p feed.Pick) bool { return p.Key == key }); i >= 0 {
-			out.Pick, out.Ready = row.Picks[i], row.Ready
+			out.Pick, out.Finished = row.Picks[i], row.Heading == feed.WatchAgain
 			break
 		}
 	}
@@ -61,7 +61,7 @@ func (s *Supervisor) Suggestion(ctx context.Context, kind, id string) (Suggestio
 	if err != nil {
 		return out, err
 	}
-	out.Mark = marked[key]
+	out.Mark = marked[key].Mark
 	if out.Limits.On && !out.Ready {
 		tmdb, tvdb, err := s.knownIDs(ctx, id)
 		if err != nil {
@@ -78,6 +78,7 @@ type Result struct {
 	Offer
 	Preview
 	Ours            bool // it's one of supervisarr's by now, by its ID
+	Seen            bool // it was marked as watched here
 	Streams, DryRun bool
 	Limits          Limits
 }
@@ -101,19 +102,24 @@ func (s *Supervisor) Result(ctx context.Context, kind string, tmdb int) (Result,
 		return out, nil
 	}
 	out.Preview = PreviewOf(f.Details)
-	if kind != kindShow {
-		return out, nil
-	}
 	// Sonarr only has the episodes of a show once it's added. The page does without them.
 	id, err := s.onPlex(ctx, f)
 	if err == nil {
+		out.On = id
+		var marks map[feed.Key]store.Marked
+		if marks, err = s.marked(ctx); err != nil {
+			return out, err
+		}
+		out.Seen = marks[feed.Key{Kind: kind, ID: id}].Mark == store.Seen
+	}
+	if err == nil && kind == kindShow {
 		var p Preview
 		p, err = s.preview(ctx, feed.Key{Kind: kind, ID: id})
 		out.Seasons, out.On = p.Seasons, p.On
 		out.Overview, out.Score = cmp.Or(out.Overview, p.Overview), cmp.Or(p.Score, out.Score)
 	}
 	if err != nil && !errors.Is(err, ErrNotOnPlex) {
-		s.log.Warn("could not read the episodes of a show from Plex", "title", f.Title, "err", err)
+		s.log.Warn("could not find a title in Plex", "title", f.Title, "err", err)
 	}
 	return out, nil
 }

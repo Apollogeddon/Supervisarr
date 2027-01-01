@@ -232,6 +232,16 @@ func (f *fakeSource) Dismiss(_ context.Context, kind, id string, why store.Mark)
 	return f.refuse
 }
 
+func (f *fakeSource) SeeTitle(_ context.Context, kind, id string, part supervisor.Part) error {
+	f.calls = append(f.calls, fmt.Sprintf("see %s %s %d %d", kind, id, part.Season, part.Episode))
+	return f.refuse
+}
+
+func (f *fakeSource) UnseeTitle(_ context.Context, kind, id string) error {
+	f.calls = append(f.calls, "unsee "+kind+" "+id)
+	return f.refuse
+}
+
 func (f *fakeSource) SuggestedPoster(_ context.Context, kind, id string) ([]byte, error) {
 	f.calls = append(f.calls, "poster "+kind+" "+id)
 	return f.poster, f.err
@@ -623,7 +633,7 @@ func TestOnlyLiveTitlesHaveButtons(t *testing.T) {
 				`id="swap"`, `action="/start"`, `action="/again"`, `action="/all"`, `action="/keep"`, "data-opens=\"start-from\"", " data-starts",
 			}, "Season 1"},
 			"search":  {"/new?find=sleet", &fakeSource{offers: found}, []string{`value="stream"`, `value="keep"`}, "Sleet"},
-			"for you": {"/for-you", &fakeSource{forYou: picks}, []string{`value="add"`, "puts it on your Plex watchlist"}, `value="seen"`},
+			"for you": {"/for-you", &fakeSource{forYou: picks}, []string{`value="add"`, "puts it on your Plex watchlist"}, `title="Watched"`},
 		} {
 			_, body, _ := send(t, page.from, get(page.path))
 			if !strings.Contains(body, page.stays) {

@@ -237,6 +237,8 @@ func offerNotice(done, on string, f filter) (string, *undo) {
 		return "Radarr or Sonarr has that one already.", nil
 	case "dry":
 		return "This is a dry run, so nothing was changed.", nil
+	case "seen", "seen-dry", "unseen":
+		return answered(done), nil
 	}
 	return "", nil
 }

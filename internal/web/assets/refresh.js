@@ -404,20 +404,38 @@ function say(text) {
   hide = setTimeout(() => { toast.textContent = ""; }, 6000);
 }
 
+let seeing;
+main.addEventListener("click", async (event) => {
+  const eye = event.target.closest("[data-sees]");
+  if (!eye || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  seeing = eye;
+  const dialog = document.getElementById("watched"), part = () => dialog.querySelector(".sees");
+  dialog.querySelector("h2").textContent = `Watched ${eye.closest("li").querySelector("h3").textContent}?`;
+  part().textContent = "Loading…";
+  dialog.showModal();
+  const next = await fragment(eye.dataset.sees);
+  if (seeing !== eye) return;
+  if (next.matches(".sees")) part().replaceWith(next);
+  else part().replaceChildren(next);
+});
 main.addEventListener("submit", async (event) => {
   const form = event.target, button = event.submitter;
-  if (!form.matches(".answers")) return;
+  // How much of a show was watched is asked in a dialog, which is for the card that it was opened from.
+  const asked = form.matches(".sees form") && seeing?.isConnected;
+  if (!form.matches(".answers") && !asked) return;
   event.preventDefault();
   if (form.ariaBusy) return;
   form.ariaBusy = "true";
-  const card = form.closest("li"), shelf = card.parentElement;
+  const card = (asked ? seeing : form).closest("li"), shelf = card.parentElement;
   const heading = shelf.closest("section").querySelector("h2").textContent, place = [...shelf.children].indexOf(card);
   try {
-    const res = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form, button)) });
+    const res = await fetch(button.getAttribute("formaction") ?? form.getAttribute("action"), { method: "POST", body: new URLSearchParams(new FormData(form, button)) });
     const text = await res.text();
     const page = new DOMParser().parseFromString(text, "text/html"), next = page.getElementById("main");
     if (!res.ok) return say([...page.querySelectorAll("#failed :is(h1, p)")].map((el) => el.textContent.replace(/\.?$/, ".")).join(" ") || text);
     if (!next) return location.reload(); // logged out
+    if (asked) form.closest("dialog").close();
     const notice = next.querySelector(".alert-ok");
     say(notice.textContent);
     notice.remove();
