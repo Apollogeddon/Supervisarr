@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.41.0](https://github.com/Apollogeddon/supervisarr/compare/v0.40.1...v0.41.0) (2027-01-01)
+
+
+### Features
+
+* add a Setup page that also sets up Radarr, Sonarr and Prowlarr ([#138](https://github.com/Apollogeddon/supervisarr/issues/138)) ([80a697d](https://github.com/Apollogeddon/supervisarr/commit/80a697da2e687a80d5c951a61100aa5a0a355a90))
+* ask the apps and indexers for less, and retire the Home Assistant events ([#136](https://github.com/Apollogeddon/supervisarr/issues/136)) ([af3e3a2](https://github.com/Apollogeddon/supervisarr/commit/af3e3a21e5d28984868460aea5ff2815d91c4548))
+
 ## [0.40.1](https://github.com/Apollogeddon/supervisarr/compare/v0.40.0...v0.40.1) (2026-12-31)
 
 
