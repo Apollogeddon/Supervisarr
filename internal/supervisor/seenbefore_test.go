@@ -129,6 +129,8 @@ func TestADryRunKeepsTitlesFromPlex(t *testing.T) {
 	if err := h.SeeTitle(t.Context(), kindFilm, "f1", Part{}); !errors.Is(err, ErrDryRun) {
 		t.Errorf("got %v", err)
 	}
+	// Nor is Plex told once the dry run is over.
+	h.cfg.DryRun = false
 	if err := h.tellSeen(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}

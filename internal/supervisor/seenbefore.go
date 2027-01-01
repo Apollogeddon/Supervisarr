@@ -73,11 +73,11 @@ func (s *Supervisor) SeeTitle(ctx context.Context, kind, id string, part Part) e
 		what += ": " + part.named()
 	}
 	t := newTitle(feed.Key{Kind: kind, ID: id}, a)
+	if s.cfg.DryRun { // nothing is kept, or Plex would be told once the dry run is over
+		return errors.Join(s.act(ctx, "mark watched", kind, t.Name, what, nil), ErrDryRun)
+	}
 	if err := s.store.SetSeen(ctx, store.Marked{Kind: kind, ID: id, Title: t.Name, Year: t.Year, At: s.now()}, parts); err != nil {
 		return err
-	}
-	if s.cfg.DryRun {
-		return errors.Join(s.act(ctx, "mark watched", kind, t.Name, what, nil), ErrDryRun)
 	}
 	return s.act(ctx, "mark watched", kind, t.Name, what, nil)
 }

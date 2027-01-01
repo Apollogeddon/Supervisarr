@@ -978,7 +978,7 @@ func TestPlexCallsTooMuchAlike(t *testing.T) {
 		return x
 	}
 	now := title("", "").Year
-	titles = append(titles, of("broad", now, "Comedy", "Drama"), of("rare", now, "Comedy", "Heist"), of("old", now-50, "Comedy", "Heist"), with(of("cast", now, "Comedy"), Person{Name: "Ann"}))
+	titles = append(titles, of("broad", now, "Comedy", "Drama"), of("rare", now, "Comedy", "Heist"), of("old", now-50, "Comedy", "Heist"), with(of("cast", now, "Comedy"), Person{Name: "Ann"}), with(of("maker", now, "Comedy"), Person{Name: "Ben", Maker: true}))
 	tastes := make([]Taste, 0, fewYears+1)
 	for _, id := range names(fewYears, "w") {
 		w := watched(id, "Comedy", 1)
@@ -987,10 +987,10 @@ func TestPlexCallsTooMuchAlike(t *testing.T) {
 		tastes = append(tastes, w)
 	}
 	x := watched("x", "Comedy", 1)
-	x.Title = with(show(x.Title), Person{Name: "Ann"})
+	x.Title = with(show(x.Title), Person{Name: "Ann"}, Person{Name: "Ben", Maker: true})
 	x.Genres, x.Year = []string{"Comedy", "Drama", "Heist"}, now
 	r := newRanker(input(append(tastes, x), titles...))
-	for id, want := range map[string]bool{"broad": false, "rare": true, "old": false, "cast": true} {
+	for id, want := range map[string]bool{"broad": false, "rare": true, "old": false, "cast": false, "maker": true} {
 		i := slices.IndexFunc(titles, func(t Title) bool { return t.ID == id })
 		if got := r.like(titles[i], &x); got != want {
 			t.Errorf("%s: got %t", id, got)
@@ -1048,5 +1048,18 @@ func TestCartoonsAreOnlyLikeCartoons(t *testing.T) {
 	r := newRanker(input([]Taste{x}, acted, drawn))
 	if !r.like(acted, &x) || r.like(drawn, &x) {
 		t.Error("mixes them")
+	}
+}
+
+func TestBeingDrawnIsNotAlike(t *testing.T) {
+	t.Parallel()
+	x := watched("x", "Drama", 1)
+	x.Genres = append(x.Genres, "Anime", "Animation")
+	other, same := title("a", "Action"), title("b", "Drama")
+	other.Genres, same.Genres = append(other.Genres, "Anime", "Animation"), append(same.Genres, "Mystery", "Anime")
+	x.Genres = append(x.Genres, "Mystery")
+	r := newRanker(input([]Taste{x}, other, same))
+	if r.like(other, &x) || !r.like(same, &x) {
+		t.Error("goes by how it's made")
 	}
 }

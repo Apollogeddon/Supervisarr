@@ -229,6 +229,7 @@ const (
 	alike = 0.5
 	// A hidden gem is rated this well by no more than this many people.
 	gemScore = 7.5
+	gemShow  = 7.8 // TMDB rates shows higher
 	gemVotes = 50000
 	// usualGem is how much the user likes its genres, unless several liked titles lead to it.
 	usualGem = 0.5
@@ -588,7 +589,11 @@ func (r *ranker) series() list {
 
 func (r *ranker) gems() list {
 	return list{score: func(t Title) float64 { return r.score(t) - knownWeight*known(t) }, reason: r.why, keys: r.all(func(t Title) bool {
-		return t.Score >= gemScore && t.Votes >= minVotes && t.Votes <= gemVotes && (r.liked(t) >= leastWith || r.genre(t) >= usualGem)
+		least := gemShow
+		if t.film() {
+			least = gemScore
+		}
+		return t.Score >= least && t.Votes >= minVotes && t.Votes <= gemVotes && (r.liked(t) >= leastWith || r.genre(t) >= usualGem)
 	})}
 }
 
@@ -670,28 +675,32 @@ var formats = []string{"Talk", "Game Show", "Reality", "News", "Variety", "Sketc
 // it than a genre that most have, or than being on the same list. Plex also lists what is from long before.
 func (r *ranker) like(t Title, to *Taste) bool {
 	genres := both(t.Genres, to.Genres)
+	if drawn(t) { // which says how it's made, and not what it's about
+		genres = slices.DeleteFunc(genres, func(g string) bool { return slices.Contains(drawing, g) })
+	}
 	same := len(genres) > 1
 	if len(r.Titles) >= plenty { // or there are too few to tell how many have a genre
 		same = slices.ContainsFunc(genres, func(g string) bool { return r.share[g] < broad })
 	}
-	drawn := func(t Title) bool {
-		return slices.Contains(t.Genres, "Animation") || slices.Contains(t.Genres, "Anime")
-	}
-	return sameFormat(t, to) && drawn(t) == drawn(to.Title) && r.tooFar(t) < longAgo && (same || r.liked(t) > 1 || slices.ContainsFunc(t.People, to.with))
+	return sameFormat(t, to) && drawn(t) == drawn(to.Title) && r.tooFar(t) < longAgo && (same || r.liked(t) > 1 && len(genres) > 0 || slices.ContainsFunc(t.People, to.madeBy))
 }
+
+var drawing = []string{"Animation", "Anime"}
+
+func drawn(t Title) bool { return len(both(t.Genres, drawing)) > 0 }
 
 func sameFormat(t Title, to *Taste) bool {
 	of := both(t.Genres, formats)
 	return len(of) == 0 || len(both(of, to.Genres)) > 0
 }
 
-// closeTo reports whether a title is well rated and has somebody and a genre in common with one that was liked,
+// closeTo reports whether a title is well rated and shares its genres and somebody who made or led it with one that was liked,
 // though Plex doesn't say that it's similar. It lists only about ten for each. A genre alone says too little.
 func (r *ranker) closeTo(t Title, to *Taste) bool {
 	if t.Kind != to.Kind || !sameFormat(t, to) || rating(t) <= average(t) {
 		return false
 	}
-	return r.tooFar(t) < longAgo && r.shared(t, to) > 0 && slices.ContainsFunc(t.People, to.with)
+	return drawn(t) == drawn(to.Title) && r.tooFar(t) < longAgo && r.shared(t, to) >= alike && slices.ContainsFunc(t.People, func(p Person) bool { return !p.Minor && to.led(p) })
 }
 
 // shared is how much of their genres two titles share, up to 1. Rarer ones count for more.
@@ -715,6 +724,11 @@ func (r *ranker) shared(t Title, to *Taste) float64 {
 // with reports whether a person had a part in a title.
 func (t Title) with(p Person) bool {
 	return slices.ContainsFunc(t.People, func(o Person) bool { return o.Name == p.Name })
+}
+
+// madeBy reports whether a person made both a title and the one that they are listed for.
+func (t Title) madeBy(p Person) bool {
+	return p.Maker && slices.ContainsFunc(t.People, func(o Person) bool { return o.Name == p.Name && o.Maker })
 }
 
 // led reports whether a person made a title or had a leading role in it.
