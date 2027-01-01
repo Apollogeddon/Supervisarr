@@ -25,6 +25,8 @@ The rows are:
 - **A bit different**, for well-rated titles outside your three favourite genres. This row and the one before have only the best few
 - **Films to come** and **Shows to come**, for what isn't out yet and suits you, up to a year ahead
 
+A row gets longer when more titles suit you nearly as well as its first ones, up to 40. With more than 20, **See all** at the top of it lists them under one another.
+
 A row with too little to show is left out, and a title is in one row at most. Only **More from …** has more than two titles by one person. **Pick up again** and **Watch it again** have titles you know, whether they are still in your library or not.
 
 Pick a genre at the top to see only that one. There are ten: action, anime, comedy, crime, drama, fantasy, horror, romance, sci-fi and thriller. Each has its own picks: supervisarr also looks through what Plex lists for that genre, what is popular, new or coming soon in it, and ranks that by what you like.

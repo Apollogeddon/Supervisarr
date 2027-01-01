@@ -27,7 +27,7 @@ const (
 	feedRetry   = time.Hour
 	feedTimeout = 30 * time.Minute
 	// feedVersion goes up when a feed has something new, so that an older one is made again at once.
-	feedVersion = 4
+	feedVersion = 5
 	// readAgain is when what was read about a title is out of date.
 	readAgain = 30 * 24 * time.Hour
 	// learnFrom is how far back watch history says something about taste.
@@ -81,10 +81,12 @@ const (
 	newlyOut = 90 * 24 * time.Hour
 )
 
-// Titles beyond those shown take the place of the ones that a button hides, until the next feed.
 const (
-	feedShown = 12
-	feedKept  = 18
+	// feedFirst is how many titles a row has before it grows, and feedLongest how many it can grow to.
+	feedFirst   = 18
+	feedLongest = 40
+	// feedSeen is how many of a row count as seen. Few look at the ones after that.
+	feedSeen = 12
 )
 
 // ForYou is the feed of suggestions.
@@ -166,7 +168,6 @@ func unmarked(rows []feed.Row, marked map[feed.Key]store.Marked, made time.Time)
 			}
 			return !p.Ready || turnedDown(m.Mark)
 		})
-		row.Picks = row.Picks[:min(len(row.Picks), feedShown)]
 		if len(row.Picks) > 0 {
 			out = append(out, row)
 		}
@@ -399,7 +400,7 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	for _, row := range out.Rows {
 		for i, p := range row.Picks {
 			key := p.Kind + " " + p.ID
-			if _, ok := out.Shown[key]; !ok && i < feedShown && !p.Released.After(s.now()) {
+			if _, ok := out.Shown[key]; !ok && i < feedSeen && !p.Released.After(s.now()) {
 				out.Shown[key] = s.now()
 			}
 		}
@@ -1150,7 +1151,8 @@ func (l *learner) build(ctx context.Context, in *feed.Input) (savedFeed, error) 
 }
 
 func rowsOf(in feed.Input) savedFeed {
-	return savedFeed{Rows: feed.Build(in, feedKept), Genres: feed.Genres(in, feedKept)}
+	in.Longest = feedLongest
+	return savedFeed{Rows: feed.Build(in, feedFirst), Genres: feed.Genres(in, feedFirst)}
 }
 
 // sameSeries adds the films of the series that t is in, from those that Plex lists as similar.

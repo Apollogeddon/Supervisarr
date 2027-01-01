@@ -77,6 +77,7 @@
 {{end}}{{end}}
 
 {{define "foryou"}}{{template "top" "For You"}}
+{{with .Back}}<p class="back"><a href="{{.}}">{{icon "arrow-left"}}Back</a></p>{{end}}
 <h1>For You</h1>
 {{template "notices" .}}
 {{with .Genres}}<nav class="chips" aria-label="Genre">
@@ -84,17 +85,17 @@
 {{end}}</nav>
 {{end}}{{if .Rows}}<ul class="legend">{{if .Addable}}<li>{{.Adds}}: puts it on your Plex watchlist</li>{{end}}<li>{{icon "eye"}}Watched</li><li>{{icon "thumbs-down"}}Skip it</li></ul>{{end}}
 {{range $i, $row := .Rows}}<section id="row-{{$i}}">
-<header class="section-top"><h2>{{.Heading}}</h2><a class="skip-row" href="#after-row-{{$i}}">Skip this row</a></header>
-<ul class="shelf">
+<header class="section-top"><h2>{{.Heading}}{{if $.Row}} <span class="count">{{.Titles}}</span>{{end}}</h2>{{if not $.Row}}<a class="skip-row" href="#after-row-{{$i}}">Skip this row</a>{{end}}{{with .All}}<a href="{{.}}">See all {{$row.Titles}}<span class="sr-only">: {{$row.Heading}}</span></a>{{end}}</header>
+<ul class="shelf{{if $.Row}} whole{{end}}">
 {{range .Picks}}<li>
 <div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/for-you/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
 <h3 class="poster-name"><a href="{{.Path}}">{{.Name}}</a></h3>
 <p class="quiet">{{.About}}</p>
 <p class="quiet">{{.Reason}}</p>
-<form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
+<form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with $.Row}}<input type="hidden" name="row" value="{{.}}">{{end}}
 {{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add" aria-label="{{.Add}}: {{.Name}}"{{with asks (or (and .ToCome "wait") "add") .Name (eq .Add "Stream")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{.Add}}</button>{{end}}
 {{if or .ToCome .Finished}}{{else if eq .Kind "movie"}}<button class="btn-icon" formaction="/seen" name="part" value="all" aria-label="Watched: {{.Name}}" title="Watched"{{with asks "seen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}</button>
-{{else}}<a class="btn-icon" href="{{.Path}}" data-sees="/for-you/watched/{{.Kind}}/{{.ID}}{{with $.Genre}}?genre={{.}}{{end}}" aria-label="Watched: {{.Name}}" title="Watched">{{icon "eye"}}</a>{{end}}
+{{else}}<a class="btn-icon" href="{{.Path}}" data-sees="{{.Seen}}" aria-label="Watched: {{.Name}}" title="Watched">{{icon "eye"}}</a>{{end}}
 <button class="btn-icon" name="answer" value="no" aria-label="Skip it: {{.Name}}" title="Skip it"{{with asks (or (and .Again "drop") "no") .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}</button>
 </form>
 </li>
@@ -403,7 +404,7 @@
 <li><label for="watched-season"><input type="radio" id="watched-season" name="part" value="season"><span>One season</span></label><select name="season" aria-label="Season">{{range .Seasons}}<option value="{{.}}">Season {{printf "%02d" .}}</option>{{end}}</select></li>
 <li><label for="watched-along"><input type="radio" id="watched-along" name="part" value="along"><span>Up to an episode</span></label><select name="episode" aria-label="Episode">{{range .Episodes}}<option value="{{.At}}">{{.Name}}</option>{{end}}</select></li></ul>
 <div class="end"><button class="btn btn-primary">Watched</button></div></form></div>{{end}}
-{{define "see-what"}}<input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with .Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with .Search}}<input type="hidden" name="filter" value="{{.}}">{{end}}{{end}}
+{{define "see-what"}}<input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with .Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with .Row}}<input type="hidden" name="row" value="{{.}}">{{end}}{{with .Search}}<input type="hidden" name="filter" value="{{.}}">{{end}}{{end}}
 
 {{define "see"}}{{with .Sees}}{{if $.Unsees}}<form method="post" action="/seen">{{template "see-what" .}}<button class="btn btn-secondary" name="part" value="none"{{with asks "unseen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}Unwatch</button></form>
 {{else if .Episodes}}<button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-opens="watched">{{icon "eye"}}Watched</button>
@@ -425,10 +426,10 @@
 {{with .Pill}}<p class="status {{.Tone}}">{{.Text}}</p>{{end}}
 {{with .Info.Overview}}<p class="overview">{{.}}</p>{{end}}
 {{with .Reason}}<p class="quiet">{{.}}</p>{{end}}
-{{with .Pick}}<div class="title-actions"><form method="post" action="/for-you"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}
+{{with .Pick}}<div class="title-actions"><form method="post" action="/for-you"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with $.Row}}<input type="hidden" name="row" value="{{.}}">{{end}}
 {{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add"{{with asks (or (and .ToCome "wait") "add") .Name (eq .Add "Stream")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{.Add}}</button>{{end}}
 </form>{{template "see" $}}
-<form method="post" action="/for-you"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}<button class="btn btn-secondary" name="answer" value="no"{{with asks (or (and .Again "drop") "no") .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}Skip it</button></form></div>
+<form method="post" action="/for-you"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with $.Row}}<input type="hidden" name="row" value="{{.}}">{{end}}<button class="btn btn-secondary" name="answer" value="no"{{with asks (or (and .Again "drop") "no") .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}Skip it</button></form></div>
 {{else}}{{if or .Offer .Sees}}<div class="title-actions">{{with .Offer}}{{if not (or .Asked .NotLive)}}{{template "take" (offered . $.Filter.Query $.Add $.Streams 0)}}{{end}}{{end}}{{template "see" .}}</div>{{end}}{{end}}
 </div>
 </section>

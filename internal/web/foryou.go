@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +19,8 @@ type forYou struct {
 	notices
 	Rows   []shelf
 	Genres []genreChip // none when there is nothing to filter by
-	Genre  string      // as in the address, or ""
+	onForYou
+	Back string // from all of a row
 	// Addable is whether any of them has that button.
 	Addable bool
 	Adds    string // what the buttons that put one on the watchlist say
@@ -30,9 +32,51 @@ type genreChip struct {
 	On         bool
 }
 
+// rowTitles is how many titles a row has on the page. A longer one has a page with all of it.
+const rowTitles = 20
+
 type shelf struct {
 	Heading string
 	Picks   []pick
+	Titles  int    // that it has in all
+	All     string // the page with every one, when they aren't all here
+}
+
+// onForYou is where somebody is: one genre, all of a row, or neither. The genre is as in the address.
+type onForYou struct{ Genre, Row string }
+
+func readOnForYou(get func(string) string) onForYou {
+	return onForYou{strings.ToLower(get("genre")), get("row")}
+}
+
+func (o onForYou) query() url.Values {
+	q := url.Values{}
+	if o.Genre != "" {
+		q.Set("genre", o.Genre)
+	}
+	if o.Row != "" {
+		q.Set("row", o.Row)
+	}
+	return q
+}
+
+// path is its address, after an answer when done isn't "".
+func (o onForYou) path(done string) string {
+	q := o.query()
+	if done != "" {
+		q.Set("done", done)
+	}
+	return withQuery("/for-you", q)
+}
+
+// Of is the address of a title, or of what belongs to it, which leads back to where it was picked from.
+func (o onForYou) Of(path string) string { return withQuery(path, o.query()) }
+
+func withQuery(path string, q url.Values) string {
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
 }
 
 type pick struct {
@@ -43,10 +87,12 @@ type pick struct {
 	ToCome          bool // it isn't out yet
 	Add             string
 	Path            string // of its own page
+	Seen            string // what asks how much of a show was watched
 }
 
 func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
-	f, err := h.source.ForYou(r.Context(), r.URL.Query().Get("genre"))
+	at := readOnForYou(r.URL.Query().Get)
+	f, err := h.source.ForYou(r.Context(), at.Genre)
 	if err != nil {
 		h.unreadable(w, r, "For You", err)
 		return
@@ -60,22 +106,34 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 		v.Checked = "Updated " + ago(h.now().Sub(f.At)) + ", and once a day."
 		v.Empty = "Nothing to suggest right now. Watch, rate or add a few titles in Plex, and there will be more to go on tomorrow."
 	}
-	if f.Genre != "" {
-		v.Genre = strings.ToLower(f.Genre)
+	at.Genre = strings.ToLower(f.Genre)
+	if !slices.ContainsFunc(f.Rows, func(row feed.Row) bool { return row.Heading == at.Row }) {
+		at.Row = "" // the latest suggestions don't have it
+	}
+	v.onForYou = at
+	if at.Genre != "" {
 		v.Empty = "Nothing more to suggest in " + v.Genre + " right now. It looks for more once a day."
 	}
 	if len(f.Genres) > 0 {
-		v.Genres = []genreChip{{"All", forYouPath("", ""), f.Genre == ""}}
+		v.Genres = []genreChip{{"All", "/for-you", f.Genre == ""}}
 	}
 	for _, g := range f.Genres {
-		v.Genres = append(v.Genres, genreChip{g, forYouPath(g, ""), g == f.Genre})
+		v.Genres = append(v.Genres, genreChip{g, onForYou{Genre: strings.ToLower(g)}.path(""), g == f.Genre})
 	}
 	if f.Err != nil {
 		v.Warnings = append(v.Warnings, warning{"The latest try at new suggestions didn't finish. It's tried again within an hour.", f.Err.Error(), f.Err})
 	}
 	later := addWord(false) // there is nothing to stream yet
-	for _, row := range f.Rows {
-		s := shelf{Heading: row.Heading}
+	for i, row := range f.Rows {
+		s := shelf{Heading: row.Heading, Titles: len(row.Picks)}
+		switch {
+		case at.Row == row.Heading:
+			v.Back = onForYou{Genre: at.Genre}.path("") + "#row-" + strconv.Itoa(i)
+		case at.Row != "":
+			continue
+		case s.Titles > rowTitles:
+			row.Picks, s.All = row.Picks[:rowTitles], onForYou{at.Genre, row.Heading}.path("")
+		}
 		for _, p := range row.Picks {
 			about, add, toCome := "Film", addWord(f.Streams), p.Released.After(h.now())
 			if p.Kind != "movie" {
@@ -89,7 +147,7 @@ func (h *handler) forYou(w http.ResponseWriter, r *http.Request) {
 			} else if p.Year > 0 {
 				about += " from " + strconv.Itoa(p.Year)
 			}
-			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Finished: row.Heading == feed.WatchAgain, ToCome: toCome, Add: add, Path: suggestionPath(p.Kind, p.ID, f.Genre)})
+			s.Picks = append(s.Picks, pick{Pick: p, Initials: initials(p.Name), About: about, NotLive: f.NotLive[p.Key], Finished: row.Heading == feed.WatchAgain, ToCome: toCome, Add: add, Path: at.Of(suggestionPath(p.Kind, p.ID)), Seen: at.Of("/for-you/watched/" + url.PathEscape(p.Kind) + "/" + url.PathEscape(p.ID))})
 			v.Addable = v.Addable || !p.Ready && !f.NotLive[p.Key]
 		}
 		v.Rows = append(v.Rows, s)
@@ -105,28 +163,8 @@ func outOn(at time.Time) string {
 	return "Out " + at.Format("2 January 2006")
 }
 
-// forYouPath is the address of the page with only one genre, after an answer. Either can be "".
-func forYouPath(genre, done string) string {
-	q := url.Values{}
-	if genre != "" {
-		q.Set("genre", strings.ToLower(genre))
-	}
-	if done != "" {
-		q.Set("done", done)
-	}
-	if len(q) == 0 {
-		return "/for-you"
-	}
-	return "/for-you?" + q.Encode()
-}
-
-// suggestionPath is the page of a suggestion, which leads back to the genre it was picked from.
-func suggestionPath(kind, id, genre string) string {
-	path := "/for-you/" + url.PathEscape(kind) + "/" + url.PathEscape(id)
-	if genre != "" {
-		path += "?" + url.Values{"genre": {strings.ToLower(genre)}}.Encode()
-	}
-	return path
+func suggestionPath(kind, id string) string {
+	return "/for-you/" + url.PathEscape(kind) + "/" + url.PathEscape(id)
 }
 
 // answered says what the button that was just pressed did.
@@ -151,14 +189,14 @@ func answered(done string) string {
 // answer does what a button on a suggestion says.
 func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
-	done, genre := r.PostFormValue("answer"), r.PostFormValue("genre")
+	done, at := r.PostFormValue("answer"), readOnForYou(r.PostFormValue)
 	do := map[string]func(context.Context, string, string) error{
 		"add": h.source.AddSuggested,
 		"no": func(ctx context.Context, kind, id string) error {
 			return h.source.Dismiss(ctx, kind, id, store.NotInterested)
 		},
 	}[done]
-	refuse := func(status int, why failure) { h.fail(w, status, why.at("For You", forYouPath(genre, ""), "For You")) }
+	refuse := func(status int, why failure) { h.fail(w, status, why.at("For You", at.path(""), "For You")) }
 	if do == nil {
 		refuse(http.StatusBadRequest, failure{What: "supervisarr didn't understand that button", Instead: oldPage})
 		return
@@ -180,7 +218,7 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 	case done == "add":
 		h.wake()
 	}
-	http.Redirect(w, r, forYouPath(genre, done), http.StatusSeeOther)
+	http.Redirect(w, r, at.path(done), http.StatusSeeOther)
 }
 
 func (h *handler) suggestedPoster(w http.ResponseWriter, r *http.Request) {

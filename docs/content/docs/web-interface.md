@@ -42,7 +42,7 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 On every poster is a bookmark, which is filled when the title is on your Plex watchlist. Press it to [add it or take it off](#watchlist). A triangle at the top right is a warning: hold the pointer over it for what is wrong, such as a language that is missing. The title's page has the same warnings in words, and **Has a warning** in **Filter** lists them all.
 
-The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
+The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. Picking another one closes a list that you opened with **See all**. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
 
 Search looks through everything. **Filter** picks by genre, by state, and by where it is, and what is on can be taken off under the search box. A show with some episodes ready and more on the way counts as both. The posters can be in order of name, genre, score, when they were added or size, which is only known for what you keep. The score is TMDB's, or IMDb's when it has none. A show that isn't in Plex yet has the one from Sonarr. Who a title is suitable for goes by the country of your Plex library.
 
