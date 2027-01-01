@@ -33,7 +33,6 @@ const (
 	// learnFrom is how far back watch history says something about taste.
 	learnFrom = 2 * 365 * 24 * time.Hour
 	// Reading about a title takes a request, so only the ones that count the most are read about.
-	maxLiked    = 60
 	maxMeasured = 90
 	maxListed   = 30
 	maxKept     = 150
@@ -48,11 +47,9 @@ const (
 	creditPause  = 250 * time.Millisecond
 	maxLibrary   = 150
 	// likedMost is what a show counts for at the most, as more hours say ever less. It starts from those of a film.
-	likedMost    = 2.2
 	filmHours    = 2
 	usualEpisode = 45 * time.Minute // when Plex doesn't say
 	// justStarted is how much a title counts for that was left right after the start, next to one that was finished.
-	justStarted = 0.4
 	// A show was dropped if it was left for for_you.dropped_after_days after so few episodes, and wasn't liked by then.
 	episodesTried = 3
 	// likeListed is for a title on the watchlist, which is under what any that was watched in learnFrom counts for.
@@ -67,7 +64,6 @@ const (
 	// seriesRounds is how often films of the series that are suggested are looked for.
 	seriesRounds = 3
 	// Candidates are read about too: the likeliest, and those on Plex's own shelves.
-	maxLikely  = 300
 	maxShelves = 12
 	perShelf   = 15
 	// perGenre is how many are read of each shelf of a genre.
@@ -818,6 +814,15 @@ func (l *learner) tastes() []feed.Taste {
 		return tastes[:min(len(tastes), most)]
 	}
 	// The watchlist has its own share, so that a long one doesn't leave out what was watched.
+	if eachKind {
+		of := map[string][]feed.Taste{}
+		for _, t := range liked {
+			of[t.Kind] = append(of[t.Kind], t)
+		}
+		films, shows := len(of[kindFilm]), len(of[kindShow])
+		half := maxLiked / 2
+		liked = slices.Concat(strongest(of[kindFilm], half+max(half-shows, 0)), strongest(of[kindShow], half+max(half-films, 0)))
+	}
 	liked = strongest(liked, maxLiked)
 	library := slices.Concat(strongest(kept[kindFilm], maxKept/2), strongest(kept[kindShow], maxKept/2))
 	watched := 0.0
@@ -1326,3 +1331,12 @@ func genreNames(name string) []string {
 	}
 	return []string{name}
 }
+
+// What the hide-and-find test tries.
+var (
+	maxLiked    = 60
+	maxLikely   = 300
+	likedMost   = 2.2
+	justStarted = 0.4
+	eachKind    = false // whether films and shows have half of maxLiked each
+)

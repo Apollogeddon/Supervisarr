@@ -131,18 +131,11 @@ type Genre struct {
 
 // How much each part of a score counts. Each part is up to 1, and some go under 0.
 const (
-	leadWeight  = 4
-	genreWeight = 1
-	// nearWeight is for the genres of the few favourites that a title is closest to. All of them at once would
+	// Try.Near is for the genres of the few favourites that a title is closest to. All of them at once would
 	// make somebody who likes two kinds of title want both in one.
-	nearWeight    = 2
-	nearest       = 5
-	peopleWeight  = 1.5
-	reviewWeight  = 3
 	popularWeight = 1
 	knownWeight   = 1
-	// halfLeads is how much has to lead to a title for it to count half.
-	halfLeads = 2
+	// Try.Half is how much has to lead to a title for it to count half.
 	// waitWeight is taken off for each year that a title isn't out for.
 	waitWeight = 2
 	// yearsWeight is for each decade that a film is too far from the years that the user watches,
@@ -153,10 +146,8 @@ const (
 	eraWeight = 2
 	// eraWidth is how many years apart two shows are and still from about the same time.
 	eraWidth = 4
-	// sameGenre is taken off for each title in the row with the same main genre.
-	sameGenre = 0.3
-	// sameLead is taken off for each one that the same title led to, or a single show fills the row.
-	sameLead = 0.5
+	// Try.SameGenre is taken off for each title in the row with the same main genre.
+	// Try.SameLead is taken off for each one that the same title led to, or a single show fills the row.
 	// ignored is taken off a title that was suggested for a while without an answer.
 	ignored = 2
 )
@@ -224,10 +215,9 @@ const (
 	plenty = 100
 	// mostBy is how many titles by one person any other row has.
 	mostBy = 2
-	// mostAlike is the share of titles of one genre, or that one favourite leads to, after which the others come
+	// Try.MostAlike is the share of titles of one genre, or that one favourite leads to, after which the others come
 	// first in a row that is for finding something else. There's still a row when there are no others.
-	mostAlike = 0.25
-	tooAlike  = 100
+	tooAlike = 100
 	// topGenres is how many of the user's genres have a row, each with leastWith liked titles.
 	topGenres = 3
 	// leastAlike is how many titles have to be really like a favourite before others fill up its row.
@@ -539,7 +529,7 @@ func (r *ranker) ready() list {
 		switch {
 		case t.Franchise != "" && t.Released.After(first[t.Franchise]):
 		case r.Listed[k]:
-			known[k] = Again{t, "On your watchlist", r.score(t) + leadWeight, true}
+			known[k] = Again{t, "On your watchlist", r.score(t) + Try.Lead, true}
 		default:
 			known[k] = Again{t, r.why(t), r.score(t), true}
 		}
@@ -625,7 +615,7 @@ func (r *ranker) favouriteGenres() []list {
 func (r *ranker) series() list {
 	return list{
 		keys: r.all(func(t Title) bool { return r.started[t.Franchise] != nil }), any: true, series: true, fewest: 1,
-		score:  func(t Title) float64 { return leadWeight*r.started[t.Franchise].Weight(r.Now) + r.score(t) },
+		score:  func(t Title) float64 { return Try.Lead*r.started[t.Franchise].Weight(r.Now) + r.score(t) },
 		reason: func(t Title) string { return "The same series as " + r.started[t.Franchise].Name },
 	}
 }
@@ -703,6 +693,9 @@ func (r *ranker) becauseWatched() []list {
 			}
 		}
 		l.more = append(l.more, more...)
+	}
+	if Try.ByMatch {
+		r.byMatch(out)
 	}
 	return out
 }
@@ -814,7 +807,7 @@ func (r *ranker) toCome(films bool) list {
 			return t.film() == films && r.soon(t) && (of(t) > 0 || r.only != "" || r.genre(t) >= 0 && (r.lead(t) > 0 || known || r.genre(t) >= strong))
 		}),
 		score: func(t Title) float64 {
-			return leadWeight*(of(t)+r.lead(t)) + 2*genreWeight*r.genre(t) + peopleWeight*r.person(t) - waitWeight*float64(t.Released.Sub(r.Now))/float64(soonFor)
+			return Try.Lead*(of(t)+r.lead(t)) + 2*Try.Genre*r.genre(t) + Try.People*r.person(t) - waitWeight*float64(t.Released.Sub(r.Now))/float64(soonFor)
 		},
 		reason: func(t Title) string {
 			if last := r.started[t.Franchise]; last != nil {
@@ -829,7 +822,7 @@ func (r *ranker) toCome(films bool) list {
 func (r *ranker) different() list {
 	tops := r.topOnes()
 	tops = tops[:min(len(tops), topGenres)]
-	return list{spread: true, reason: r.why, score: func(t Title) float64 { return review(t) + r.lead(t) - r.tooFar(t)/reviewWeight }, keys: r.all(func(t Title) bool {
+	return list{spread: true, reason: r.why, score: func(t Title) float64 { return review(t) + r.lead(t) - r.tooFar(t)/Try.Review }, keys: r.all(func(t Title) bool {
 		// Nearly everything is also a drama, so sharing a lesser genre is fine, but not the favourite.
 		h := r.habits(t)
 		return float64(t.Votes) >= h.minVotes && t.Score >= min(h.gem, gemScore) && !r.tooOld(t) && r.genre(t) >= 0 && r.linked(t) && !slices.Contains(tops, genreOf(t)) && !slices.Contains(r.usual, mainGenre(t)) && (len(r.usual) == 0 || r.share[r.usual[0]] > broad || !slices.Contains(t.Genres, r.usual[0]))
@@ -952,7 +945,7 @@ func (r *ranker) score(t Title) float64 {
 	if genre < 0 {
 		genre *= 2 // what was turned down isn't part of near
 	}
-	return leadWeight*r.lead(t) + genreWeight*genre + nearWeight*r.near(t) + peopleWeight*r.person(t) + reviewWeight*review(t) + popularWeight*r.popular[t.Key] + knownWeight*r.known(t) - r.tooFar(t)
+	return Try.Lead*r.lead(t) + Try.Genre*genre + Try.Near*r.near(t) + Try.People*r.person(t) + Try.Review*review(t) + popularWeight*r.popular[t.Key] + knownWeight*r.known(t) - r.tooFar(t)
 }
 
 // enough brings a sum under 1, so that the first few that add to it count the most.
@@ -963,7 +956,7 @@ func (r *ranker) lead(t Title) float64 {
 	for _, l := range r.leads[t.Key] {
 		sum += l.weight
 	}
-	return enough(sum, halfLeads)
+	return enough(sum, Try.Half)
 }
 
 // near is how much a title has the genres of the favourites that it's closest to.
@@ -979,7 +972,7 @@ func (r *ranker) near(t Title) float64 {
 	}
 	slices.SortFunc(best, func(a, b float64) int { return cmp.Compare(b, a) })
 	sum := 0.0
-	for _, v := range best[:min(len(best), nearest)] {
+	for _, v := range best[:min(len(best), Try.Nearest)] {
 		sum += v
 	}
 	r.nears[t.Key] = enough(sum, 1)
@@ -1183,7 +1176,7 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 	}
 	genres, kinds := map[string]int{}, map[string]int{}
 	leads := map[*Taste]int{}
-	alikes := max(int(mostAlike*float64(n)), leastWith)
+	alikes := max(int(Try.MostAlike*float64(n)), leastWith)
 	by := map[string]int{}
 	count := func(t Title) {
 		for _, p := range t.People {
@@ -1202,7 +1195,7 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 	var out []Pick
 	for len(out) < n && len(left) > 0 {
 		value := func(s scored) float64 {
-			out := s.score - sameGenre*float64(genres[mainGenre(s.Title)]) - sameLead*float64(leads[r.mainLead(s.Title)])
+			out := s.score - Try.SameGenre*float64(genres[mainGenre(s.Title)]) - Try.SameLead*float64(leads[r.mainLead(s.Title)])
 			if l.spread && (r.only == "" && kinds[genreOf(s.Title)] >= alikes || leads[r.mainLead(s.Title)] >= alikes) {
 				out -= tooAlike
 			}
