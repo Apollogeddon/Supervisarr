@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.45.0](https://github.com/Apollogeddon/supervisarr/compare/v0.44.0...v0.45.0) (2027-01-01)
+
+
+### Features
+
+* **web:** longer rows in For You, with a page for all of one ([#147](https://github.com/Apollogeddon/supervisarr/issues/147)) ([ad61e25](https://github.com/Apollogeddon/supervisarr/commit/ad61e2517cce0314e2194ed5507a515cfed0c9ee))
+
+
+### Bug Fixes
+
+* **arr:** renew a password or key that changed ([#149](https://github.com/Apollogeddon/supervisarr/issues/149)) ([382cc9b](https://github.com/Apollogeddon/supervisarr/commit/382cc9b64c09cc0a80f0a5f0f24eea03f2c01837))
+
 ## [0.44.0](https://github.com/Apollogeddon/supervisarr/compare/v0.43.0...v0.44.0) (2027-01-01)
 
 
