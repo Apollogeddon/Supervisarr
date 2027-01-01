@@ -33,8 +33,8 @@ type previewPage struct {
 	Sees   *sees // what marks it as watched, or nil when that can't be done
 	Unsees bool  // it was marked so
 
-	Pick    *pick
-	Genre   string // of the page that the suggestion was on, as in the address
+	Pick *pick
+	onForYou
 	Offer   *offer
 	Filter  filter
 	Add     string
@@ -143,8 +143,8 @@ func aboutTitle(kind string, year, seasons, runtime int) string {
 func (h *handler) suggestion(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
 	defer cancel()
-	kind, id, genre := r.PathValue("kind"), r.PathValue("id"), r.URL.Query().Get("genre")
-	back := forYouPath(genre, "")
+	kind, id, at := r.PathValue("kind"), r.PathValue("id"), readOnForYou(r.URL.Query().Get)
+	back := at.path("")
 	d, err := h.source.Suggestion(ctx, kind, id)
 	switch {
 	case errors.Is(err, supervisor.ErrUnknownTitle):
@@ -156,7 +156,7 @@ func (h *handler) suggestion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := newPreview(d.Preview, h.now())
-	p.Tab, p.Name, p.Initials, p.Genre = "For You", d.Name, initials(d.Name), strings.ToLower(genre)
+	p.Tab, p.Name, p.Initials, p.onForYou = "For You", d.Name, initials(d.Name), at
 	p.Back, p.BackTo = back, "For You"
 	p.Poster = "/for-you/poster/" + url.PathEscape(kind) + "/" + url.PathEscape(id)
 	p.Reason, p.DryRun, p.Trial = d.Reason, d.DryRun, trial(d.Limits)
@@ -176,7 +176,7 @@ func (h *handler) suggestion(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Unsees || p.Pick != nil && !one.ToCome && !one.Finished {
 		p.Sees = newSees(kind, id, d.Name, p.Seasons)
-		p.Sees.Genre = p.Genre
+		p.Sees.onForYou = at
 	}
 	h.render(w, http.StatusOK, "preview", p)
 }
@@ -226,7 +226,8 @@ func (h *handler) result(w http.ResponseWriter, r *http.Request) {
 // sees is what marks a title that no app has as watched.
 type sees struct {
 	Kind, ID, Name string
-	Genre, Search  string // the page that it was on
+	onForYou       // the page that it was on, or what was looked for
+	Search         string
 	Count          string // of the episodes that are out
 	Seasons        []int
 	Episodes       []seenEpisode
@@ -264,15 +265,15 @@ func (h *handler) seePart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := newSees(kind, id, d.Name, newPreview(d.Preview, h.now()).Seasons)
-	out.Genre = strings.ToLower(r.URL.Query().Get("genre"))
+	out.onForYou = readOnForYou(r.URL.Query().Get)
 	h.render(w, http.StatusOK, "see-part", out)
 }
 
 // see marks a title that no app has as watched, or not.
 func (h *handler) see(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<13) // the filter holds what was typed
-	kind, id, genre := r.PostFormValue("kind"), r.PostFormValue("id"), r.PostFormValue("genre")
-	tab, back, name := "For You", forYouPath(genre, ""), "For You"
+	kind, id, at := r.PostFormValue("kind"), r.PostFormValue("id"), readOnForYou(r.PostFormValue)
+	tab, back, name := "For You", at.path(""), "For You"
 	search := r.PostForm.Has("filter")
 	if search {
 		f := readFilter(r.PostFormValue("filter"))
@@ -315,7 +316,7 @@ func (h *handler) see(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/titles?"+query.Encode(), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, forYouPath(genre, done), http.StatusSeeOther)
+	http.Redirect(w, r, at.path(done), http.StatusSeeOther)
 }
 
 // partIn is how much of a show the form says was watched.

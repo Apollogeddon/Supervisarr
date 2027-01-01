@@ -130,6 +130,9 @@ func TestTitlesLibraries(t *testing.T) {
 	}
 	_, body, _ := send(t, f, get("/titles?find=light&library=Streamed+shows&page=2"))
 	wants(t, "the links", body, `href="/titles?find=light"`, `href="/titles?find=light&amp;library=Streamed&#43;films"`)
+	// Another library starts from its shelves, and not from the list that was open.
+	_, body, _ = send(t, f, get("/titles?view=library&sort=score&library=Shows"))
+	wants(t, "the links from a list", body, `href="/titles"`, `href="/titles?library=Films"`, `href="/titles?library=Shows" aria-current="true"`)
 	f.status.Libraries = nil
 	if got := names(""); got != "" {
 		t.Errorf("without libraries: %s", got)

@@ -1215,3 +1215,56 @@ func TestSomebodyNewStartsFromWhatMostWatch(t *testing.T) {
 		t.Errorf("asks for %.1f, %.1f and %.1f", one.least, few.least, lots.least)
 	}
 }
+
+// A row grows with what suits nearly as well, and no row takes all of it.
+func TestRowsGrow(t *testing.T) {
+	in := input([]Taste{watched("w1", "Crime", 1), watched("w2", "Crime", 2)})
+	add := func(genre string, n int, score float64) {
+		for i := range n {
+			x := title(fmt.Sprintf("%s %02d", genre, i), genre)
+			x.Score, x.Votes = score, 50000
+			in.Titles[x.Key] = x
+		}
+	}
+	add("Crime", 40, 8.5)
+	add("Western", 5, 6.9)
+	lengths := func() map[string]int {
+		out, had := map[string]int{}, map[Key]bool{}
+		for _, row := range Build(in, 5) {
+			out[row.Heading] = len(row.Picks)
+			for _, p := range row.Picks {
+				if had[p.Key] {
+					t.Errorf("%s is there twice", p.ID)
+				}
+				had[p.Key] = true
+			}
+		}
+		return out
+	}
+	if got := lengths(); got[top] != 5 {
+		t.Errorf("%d titles before it can grow", got[top])
+	}
+	before := Build(in, 5)
+	in.Longest = 12
+	if got := lengths(); got[top] != 12 || got["Crime for you"] != 12 {
+		t.Errorf("rows didn't grow: %v", got)
+	}
+	for i, row := range Build(in, 5) { // what was there stays first
+		for j, p := range before[i].Picks {
+			if row.Picks[j].Key != p.Key {
+				t.Errorf("%s has %s in the place of %s", row.Heading, row.Picks[j].ID, p.ID)
+			}
+		}
+	}
+	in.Longest = 100
+	for _, row := range Build(in, 5) {
+		if row.Heading != top {
+			continue
+		}
+		for _, p := range row.Picks {
+			if p.Score < 7 {
+				t.Errorf("%s grew with %s, which suits less", row.Heading, p.ID)
+			}
+		}
+	}
+}

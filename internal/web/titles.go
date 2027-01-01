@@ -255,6 +255,9 @@ func (p titlesPage) libraries(names []string, all []listed) []choice {
 	}
 	to := p.Filter
 	to.Page = 0
+	if !to.narrows() {
+		to = to.at("") // another library starts from its shelves
+	}
 	out := []choice{{Name: "All", Path: to.in("").Path(), On: p.Filter.Library == "", Titles: total}}
 	for _, name := range names {
 		if on := name == p.Filter.Library; on || count[name] > 0 {

@@ -3,9 +3,11 @@
 const main = document.getElementById("main");
 const busy = () => document.hidden || document.querySelector("dialog[open], .selecting") || main.contains(document.activeElement) && !document.activeElement.matches("summary") || !getSelection().isCollapsed;
 
+// What a list on the page is called, without how many it has.
+const name = (list) => list.closest("section").querySelector("h2").firstChild.textContent.trim();
+
 // Shows a page's new content, with each shelf still scrolled to where it was.
 function show(next) {
-  const name = (shelf) => shelf.closest("section").querySelector("h2").firstChild.textContent;
   const at = new Map([...main.querySelectorAll(".shelf")].map((shelf) => [name(shelf), shelf.scrollLeft]));
   // What was found online stays, as looking again takes a while and asks Radarr and Sonarr to.
   const found = main.querySelector("#new[data-from]"), again = next.querySelector("#new");
@@ -428,7 +430,7 @@ main.addEventListener("submit", async (event) => {
   if (form.ariaBusy) return;
   form.ariaBusy = "true";
   const card = (asked ? seeing : form).closest("li"), shelf = card.parentElement;
-  const heading = shelf.closest("section").querySelector("h2").textContent, place = [...shelf.children].indexOf(card);
+  const heading = name(shelf), place = [...shelf.children].indexOf(card);
   try {
     const res = await fetch(button.getAttribute("formaction") ?? form.getAttribute("action"), { method: "POST", body: new URLSearchParams(new FormData(form, button)) });
     const text = await res.text();
@@ -441,7 +443,7 @@ main.addEventListener("submit", async (event) => {
     notice.remove();
     show(next);
     // The keyboard stays where it was, on the title that moved up.
-    const same = [...main.querySelectorAll("section")].find((s) => s.querySelector("h2").textContent === heading);
+    const same = [...main.querySelectorAll("section")].find((s) => s.querySelector("h2") && name(s) === heading);
     const cards = same?.querySelectorAll(":is(.shelf, .grid) > li") ?? [];
     const buttons = [...cards[Math.min(place, cards.length - 1)]?.querySelectorAll("button") ?? []];
     (buttons.find((b) => b.value === button.value) ?? buttons[0])?.focus({ preventScroll: true }); // some can't be added

@@ -578,6 +578,9 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 [id^="row-"] { container-type: inline-size; }
 @container (560px <= width <= 611px) or (755px <= width <= 805px) or (948px <= width <= 1000px) { .shelf { grid-auto-columns: 164px; } }
 
+/* all of a row, under one another */
+.shelf.whole { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 1.75rem 1.1rem; overflow: visible; }
+
 /* past the buttons of a whole row at once, for the keyboard */
 .skip-row:not(:focus) { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .skip-row { padding-inline: 0.5rem; }
@@ -589,6 +592,8 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .btn-icon:hover { background: var(--surface); color: var(--text); }
 .btn-icon .icon { width: 1.25rem; height: 1.25rem; }
 .answers[aria-busy] { opacity: 0.6; }
+/* two beside each other on the narrowest phones */
+@media (max-width: 380px) { .shelf.whole .answers { gap: 0; } .shelf.whole .answers .btn { padding-inline: 0.25rem; } .shelf.whole .btn-icon { width: 40px; min-width: 40px; } }
 .toast {
   position: fixed; inset: auto 1rem 1.5rem; z-index: 30; width: fit-content; max-width: 30rem; margin: 0 auto;
   padding: 0.7rem 1rem; border-radius: var(--radius-sm); background: var(--text); color: var(--surface); box-shadow: var(--shadow-lg);
@@ -955,6 +960,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   .chips a { min-height: 40px; padding: 0 0.7rem; }
   .shelf, .shelf.wraps { grid-auto-flow: column; grid-auto-columns: 148px; grid-template-columns: none; gap: 0.9rem; margin-inline: -1rem; padding-inline: 1rem; overflow-x: auto; scroll-padding: 1rem; }
   .shelf:not(.wraps, .six) { grid-auto-columns: 172px; }
+  .shelf.whole { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 0.9rem; margin-inline: 0; padding-inline: 0; }
   .shelf.six { grid-auto-flow: column; grid-auto-columns: 132px; grid-template-columns: none; overflow-x: auto; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 1rem 0.75rem; }
   .sort { position: relative; }

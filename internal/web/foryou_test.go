@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -69,6 +70,33 @@ func TestForYouButtons(t *testing.T) {
 	if _, body, _ := send(t, &fakeSource{forYou: &supervisor.ForYou{}}, get("/for-you")); strings.Contains(body, `class="legend"`) {
 		t.Error("explains icons that aren't there")
 	}
+}
+
+// A long row has a page of its own, and everything on that leads back to it.
+func TestAllOfARow(t *testing.T) {
+	f := suggestions()
+	for i := range rowTitles {
+		f.Rows[0].Picks = append(f.Rows[0].Picks, feed.Pick{Title: feed.Title{Key: feed.Key{Kind: "movie", ID: fmt.Sprint("m", i)}, Name: fmt.Sprint("Film ", i)}})
+	}
+	f.Rows = append([]feed.Row{{Heading: "Shows for you", Picks: f.Rows[0].Picks[1:2]}}, f.Rows...)
+	page := func(query string) string {
+		_, body, _ := send(t, &fakeSource{forYou: f}, get("/for-you"+query))
+		return body
+	}
+	body := page("")
+	wants(t, "the page", body, `href="/for-you?row=Films&#43;for&#43;you">See all 22<`, "Film 17<")
+	if strings.Contains(body, "Film 18<") || strings.Count(body, "See all") != 1 || strings.Contains(body, `class="back"`) {
+		t.Error("a row is too long, or a short one has a page too")
+	}
+	body = page("?row=Films+for+you")
+	wants(t, "all of it", body, `Films for you <span class="count">22</span>`, "Film 18<", "Film 19<", `<p class="back"><a href="/for-you#row-1">`, `name="row" value="Films for you"`,
+		`href="/for-you/movie/abc?row=Films&#43;for&#43;you"`, `data-sees="/for-you/watched/series/def?row=Films&#43;for&#43;you"`)
+	if strings.Contains(body, "Shows for you") || strings.Contains(body, "See all") {
+		t.Error("has the other rows too")
+	}
+	wants(t, "a row that's gone", page("?row=Gone"), "Shows for you", "Films for you")
+	f.Genre, f.Genres = "Crime", []string{"Comedy", "Crime"}
+	wants(t, "of a genre", page("?genre=crime&row=Films+for+you"), `<a href="/for-you?genre=crime#row-1">`, `name="genre" value="crime"`, `href="/for-you?genre=comedy"`, `href="/for-you/movie/abc?genre=crime&amp;row=Films&#43;for&#43;you"`)
 }
 
 func TestForYouIsHiddenWhenOff(t *testing.T) {
