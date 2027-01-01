@@ -8,20 +8,18 @@ import (
 func TestRowsByMatch(t *testing.T) {
 	a, b := watched("a", "Drama", 1), watched("b", "Comedy", 60)
 	var titles []Title
-	for i := range 120 {
-		x := title(fmt.Sprintf("x%d", i), "Drama")
-		x.Score, x.Genres = 7, []string{"Drama", "Mystery"}
-		if i >= 60 {
-			x = title(fmt.Sprintf("x%d", i), "Comedy")
+	for i := range 120 { // a few like each, and many like neither, as a genre that most have says nothing
+		x := title(fmt.Sprintf("x%d", i), "Romance")
+		x.Votes = 500000
+		switch {
+		case i < 5:
+			x.Score, x.Genres = 7, []string{"Drama", "Mystery"}
+			a.Leads = append(a.Leads, Lead{Key: x.Key, Strength: 1})
+		case i < 10:
 			x.Score, x.Genres = 9, []string{"Comedy", "Crime"}
+			b.Leads = append(b.Leads, Lead{Key: x.Key, Strength: 1})
 		}
 		titles = append(titles, x)
-		if to := &a; i < 5 || i >= 60 && i < 65 {
-			if i >= 60 {
-				to = &b
-			}
-			to.Leads = append(to.Leads, Lead{Key: x.Key, Strength: 1})
-		}
 	}
 	a.Genres, b.Genres = []string{"Drama", "Mystery"}, []string{"Comedy", "Crime"}
 	in := input([]Taste{a, b}, titles...)
