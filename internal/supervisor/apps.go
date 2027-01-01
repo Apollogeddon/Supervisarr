@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -14,8 +16,12 @@ import (
 	"github.com/Apollogeddon/supervisarr/internal/plex"
 )
 
-// ErrNoProwlarr means that there is no Prowlarr to ask.
-var ErrNoProwlarr = errors.New("prowlarr isn't set up")
+var (
+	// ErrNoProwlarr means that there is no Prowlarr to ask.
+	ErrNoProwlarr = errors.New("prowlarr isn't set up")
+	// ErrNotManaged means that supervisarr isn't to change Prowlarr, or not yet.
+	ErrNotManaged = errors.New("prowlarr.manage isn't on")
+)
 
 // setUp is a part of an app that is compared with the configuration, and set right.
 type setUp struct {
@@ -194,6 +200,9 @@ func (s *Supervisor) setUpApps(ctx context.Context) {
 		if err != nil {
 			s.log.Error("could not compare how an app is set up", "app", one.app, "err", err)
 		}
+		if isAway(err) {
+			s.rulesNext[key] = s.now() // the next pass looks again, as it may only be starting
+		}
 		if len(found) == 0 {
 			s.keepFaults(one, err)
 			continue
@@ -206,12 +215,24 @@ func (s *Supervisor) setUpApps(ctx context.Context) {
 		s.keepFaults(one, errors.Join(err, failed))
 		if failed != nil {
 			s.rulesNext[key] = s.now().Add(retryAfter)
+			if isAway(failed) {
+				s.rulesNext[key] = s.now().Add(retryFailed)
+			}
 		}
 		if one.app == "Prowlarr" && !s.dry(on) {
 			// It adds the indexers to the others in its own time, and only then can they be told what those are for.
 			s.synced = s.now()
 		}
 	}
+}
+
+// isAway reports whether an app couldn't be reached, or had a fault of its own, rather than turned something down.
+func isAway(err error) bool {
+	if _, ok := errors.AsType[*url.Error](err); ok {
+		return true
+	}
+	status, ok := errors.AsType[*arr.StatusError](err)
+	return ok && status.Code >= http.StatusInternalServerError
 }
 
 // keepFaults keeps why the indexers in the configuration aren't all in Prowlarr, for the page.
@@ -325,8 +346,11 @@ func (s *Supervisor) RemoveIndexer(ctx context.Context, name string) error {
 		return ErrNoProwlarr
 	}
 	ctx = serverWide(ctx)
-	if s.dry(ctx) {
+	switch {
+	case s.dry(ctx):
 		return ErrDryRun
+	case s.cfg.Prowlarr.Manage != config.ManageOn:
+		return ErrNotManaged
 	}
 	return s.act(ctx, "remove an indexer", "", name, "you asked for it", func() error {
 		if err := s.prowlarr.Remove(ctx, name); err != nil {

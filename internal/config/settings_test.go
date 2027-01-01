@@ -160,3 +160,25 @@ func TestStartsWithoutWhatNoLongerFits(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepsWhatStillFits(t *testing.T) {
+	again, dir := kept(t, "")
+	const saved = "interval: 1s\nwatchlist: {mode: stream}\nreleases: {min_seeders: 7}\ngone: 1\n"
+	path := filepath.Join(dir, savedName)
+	if err := os.WriteFile(path, []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := again()
+	if err != nil || c.Unsaved == nil || c.Watchlist.Mode != Stream || c.Releases.MinSeeders != 7 || c.Interval != 5*time.Minute {
+		t.Fatalf("got %s, %d, %s, %v, %v", c.Watchlist.Mode, c.Releases.MinSeeders, c.Interval, c.Unsaved, err)
+	}
+	if c, err = c.Change(map[string]string{"stream.ahead": "4"}); err != nil || c.Unsaved != nil {
+		t.Fatal(err, c.Unsaved)
+	}
+	if old, err := os.ReadFile(path + ".old"); err != nil || string(old) != saved {
+		t.Errorf("kept %q, %v", old, err)
+	}
+	if c, err = again(); err != nil || c.Unsaved != nil || c.Watchlist.Mode != Stream || c.Releases.MinSeeders != 7 || c.Stream.Ahead != 4 {
+		t.Errorf("read back %s, %d, %d, %v, %v", c.Watchlist.Mode, c.Releases.MinSeeders, c.Stream.Ahead, c.Unsaved, err)
+	}
+}

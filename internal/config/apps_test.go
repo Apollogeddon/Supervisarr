@@ -63,7 +63,9 @@ func TestSavesAppsAndIndexers(t *testing.T) {
 	if c, err = c.Change(map[string]string{"apps.block_programs": ""}); err != nil {
 		t.Fatal(err)
 	}
-	if c, err = c.ChangeIndexers([]Indexer{{Name: "Example One", For: ForAnime, Settings: map[string]any{"sort": 1}}}); err != nil {
+	if c, err = c.ChangeIndexers(func(had []Indexer) []Indexer {
+		return append(had, Indexer{Name: "Example One", For: ForAnime, Settings: map[string]any{"sort": 1}})
+	}); err != nil {
 		t.Fatal(err)
 	}
 	again, err := Load(filepath.Join(c.DataDir, "c.yaml"))
@@ -74,14 +76,25 @@ func TestSavesAppsAndIndexers(t *testing.T) {
 	if a.MaxSizeGB == nil || *a.MaxSizeGB != 50 || a.FilmDelayDays == nil || *a.FilmDelayDays != 0 || a.BurnedInSubtitles == nil || *a.BurnedInSubtitles || a.Names.SpecialsFolder != "Specials" {
 		t.Errorf("the limits are %+v", a)
 	}
-	if a.Names.Film != "{Movie Title}" || a.NewReleases == nil || *a.NewReleases != 0 || a.BlockPrograms != nil || a.Region != "NZ" || p.Manage != ManageOn || len(p.Indexers) != 1 || p.Indexers[0].For != ForAnime {
+	if a.Names.Film != "{Movie Title}" || a.NewReleases == nil || *a.NewReleases != 0 || a.BlockPrograms != nil || a.Region != "NZ" || p.Manage != ManagePreview || len(p.Indexers) != 1 || p.Indexers[0].For != ForAnime {
 		t.Errorf("read back %+v, %+v", a, p)
 	}
 	fixed, err := loaded(t, "prowlarr: {url: http://p, api_key: k, indexers: []}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fixed.ChangeIndexers(nil); !errors.Is(err, ErrFixed) {
+	if _, err := fixed.ChangeIndexers(func([]Indexer) []Indexer { return nil }); !errors.Is(err, ErrFixed) {
 		t.Errorf("changing the config file's gives %v", err)
+	}
+}
+
+func TestTimesCanBeZero(t *testing.T) {
+	t.Parallel()
+	c, err := loaded(t, "apps: {new_releases: 0}\nreleases: {stalled_after: 0, search_gap: 45s}\n")
+	if err != nil || c.Apps.NewReleases == nil || *c.Apps.NewReleases != 0 || c.Releases.StalledAfter != 0 || c.Releases.SearchGap != 45*time.Second {
+		t.Errorf("got %v, %s, %s, %v", c.Apps.NewReleases, c.Releases.StalledAfter, c.Releases.SearchGap, err)
+	}
+	if _, err := loaded(t, "apps: {new_releases: 7}\n"); err == nil {
+		t.Error("takes a time without a unit")
 	}
 }

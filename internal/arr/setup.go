@@ -1,6 +1,7 @@
 package arr
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,7 +60,15 @@ const (
 
 const torrentClientName = "Torrent client"
 
-var errNoMatch = errors.New("none of them is at the address in the configuration, so it's not known which one to use")
+var (
+	errNoMatch = errors.New("none of them is at the address in the configuration, so it's not known which one to use")
+	errTheirs  = errors.New("the app has that tag already, for something else: rename it there")
+)
+
+// elsewhere is why one that the user added isn't used: its address isn't the one in the configuration.
+func elsewhere(what, app string, count int) error {
+	return fmt.Errorf("%s: %s has %d: %w", what, app, count, errNoMatch)
+}
 
 // SetupDifferences returns what isn't as the setup has it.
 func (c *Client) SetupDifferences(ctx context.Context, want Setup) ([]Difference, error) {
@@ -170,6 +179,11 @@ func same(has, want any) bool {
 	if want == "" && has == nil || want == false && has == nil {
 		return true
 	}
+	if a, ok := numeric(has); ok {
+		if b, ok := numeric(want); ok {
+			return a == b // as text, a million is 1e+06
+		}
+	}
 	return text(has) == text(want) || reflect.DeepEqual(has, want)
 }
 
@@ -242,8 +256,8 @@ func (r *ruler) compareFolders(ctx context.Context, want Setup) (out []change, e
 
 // --- The client and Plex ---
 
-// linked compares a server that the app has the details of: the one at the address, or the only one of its kind. set
-// is what it must have besides the address, and made what a new one starts with.
+// linked compares a server that the app has the details of: the one at the address, or else the one that supervisarr
+// added. set is what it must have besides the address, and made what a new one starts with.
 func (r *ruler) linked(ctx context.Context, path, implementation, name, address string, set, secret, top, made object) ([]change, error) {
 	at, err := serverParts(address)
 	if err != nil {
@@ -260,11 +274,13 @@ func (r *ruler) linked(ctx context.Context, path, implementation, name, address 
 		base, _ := fieldOf(o, "urlBase")
 		return strings.EqualFold(text(host), text(at["host"])) && same(port, at["port"]) && strings.Trim(text(base), "/") == strings.Trim(text(at["urlBase"]), "/")
 	})
+	moved := here < 0
+	if moved {
+		here = slices.IndexFunc(all, func(o object) bool { return o["name"] == name })
+	}
 	switch {
-	case here < 0 && len(all) == 1:
-		here = 0
-	case here < 0 && len(all) > 1:
-		return nil, fmt.Errorf("%s: the app has %d: %w", name, len(all), errNoMatch)
+	case here < 0 && len(all) > 0:
+		return nil, elsewhere(name, "the app", len(all))
 	case here < 0:
 		blank, err := r.schema(ctx, path, implementation)
 		if err != nil {
@@ -295,6 +311,9 @@ func (r *ruler) linked(ctx context.Context, path, implementation, name, address 
 	}
 	if len(found) == 0 {
 		return nil, nil
+	}
+	if moved {
+		maps.Copy(values, secret) // the one that it has is for the server before
 	}
 	body := with(has, values)
 	for key, value := range top {
@@ -527,6 +546,9 @@ var namingParts = map[string]string{
 
 // An app searches an indexer that has a tag only for the titles with it, and its own rules put those on titles.
 
+// ourRules is what the names of supervisarr's own start with.
+const ourRules = "Search: "
+
 const genreTest, originalTest = "GenreSpecification", "OriginalLanguageSpecification"
 
 type autoTag struct {
@@ -556,7 +578,7 @@ func (r *ruler) autoTags(ctx context.Context) ([]autoTag, error) {
 		return nil, err
 	}
 	if !films {
-		return []autoTag{{"Search: anime", Anime, true, []any{genre("Anime", false)}}, {"Search: general", NotAnime, true, []any{genre("Anime", true)}}}, nil
+		return []autoTag{{ourRules + "anime", Anime, true, []any{genre("Anime", false)}}, {ourRules + "general", NotAnime, true, []any{genre("Anime", true)}}}, nil
 	}
 	// Films have no anime genre, so it's animation that was made in Japanese.
 	japanese, err := r.language(ctx, "Japanese")
@@ -564,10 +586,10 @@ func (r *ruler) autoTags(ctx context.Context) ([]autoTag, error) {
 		return nil, err
 	}
 	return []autoTag{
-		{"Search: anime", Anime, true, []any{genre("Animation", false), test("Japanese", originalTest, false, japanese)}},
+		{ourRules + "anime", Anime, true, []any{genre("Animation", false), test("Japanese", originalTest, false, japanese)}},
 		// Two, as all the tests of one must hold. Neither takes the tag off, or it would take away the other's.
-		{"Search: general, not animation", NotAnime, false, []any{genre("Animation", true)}},
-		{"Search: general, not Japanese", NotAnime, false, []any{test("Japanese", originalTest, true, japanese)}},
+		{ourRules + "general, not animation", NotAnime, false, []any{genre("Animation", true)}},
+		{ourRules + "general, not Japanese", NotAnime, false, []any{test("Japanese", originalTest, true, japanese)}},
 	}, nil
 }
 
@@ -578,6 +600,35 @@ func (c *Client) label(ctx context.Context, name string) (int, error) {
 		return id, err
 	}
 	return c.CreateTag(ctx, name)
+}
+
+// isOurs reports whether supervisarr's rules put the tags on titles, or could. A tag of the same name that the user has
+// for something else is left alone.
+func (r *ruler) isOurs(ctx context.Context, rules []object) (bool, error) {
+	for _, one := range rules {
+		if strings.HasPrefix(text(one["name"]), ourRules) {
+			return true, nil
+		}
+	}
+	for _, of := range []SearchedFor{Anime, NotAnime} {
+		id, err := r.Tag(ctx, string(of))
+		if err != nil {
+			return false, err
+		}
+		if id == 0 {
+			continue
+		}
+		var used object
+		if err := r.get(ctx, "tag/detail/"+strconv.Itoa(id), nil, &used); err != nil {
+			return false, err
+		}
+		for _, by := range used {
+			if list, ok := by.([]any); ok && len(list) > 0 {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }
 
 func (r *ruler) compareTagging(ctx context.Context, want Setup) (out []change, err error) {
@@ -591,6 +642,9 @@ func (r *ruler) compareTagging(ctx context.Context, want Setup) (out []change, e
 	var all []object
 	if err := r.get(ctx, "autotagging", nil, &all); err != nil {
 		return nil, err
+	}
+	if ours, err := r.isOurs(ctx, all); err != nil || !ours {
+		return nil, cmp.Or(err, error(&PartError{"Search tags", errTheirs}))
 	}
 	for _, t := range tags {
 		has := named(all, t.name)
@@ -704,6 +758,18 @@ func (r *ruler) compareIndexers(ctx context.Context, want Setup) (out []change, 
 			return nil, err
 		}
 	}
+	searched := want.SearchedFor
+	if len(searched) > 0 {
+		var rules []object
+		if err := r.get(ctx, "autotagging", nil, &rules); err != nil {
+			return nil, err
+		}
+		if ours, err := r.isOurs(ctx, rules); err != nil {
+			return nil, err
+		} else if !ours {
+			searched = nil
+		}
+	}
 	made := slices.DeleteFunc([]int{tags[Anime], tags[NotAnime]}, func(id int) bool { return id == 0 })
 	var isReady *bool
 	for _, has := range all {
@@ -726,7 +792,7 @@ func (r *ruler) compareIndexers(ctx context.Context, want Setup) (out []change, 
 			body = with(has, blocks)
 		}
 		// Without the tag there are no titles with it either.
-		if of, ok := want.SearchedFor[name]; ok && (of == AllKinds || tags[of] != 0) {
+		if of, ok := searchedBy(searched, name); ok && (of == AllKinds || tags[of] != 0) {
 			others := slices.DeleteFunc(ids(has["tags"]), func(id int) bool { return slices.Contains(made, id) })
 			now := others
 			if of != AllKinds {
@@ -753,6 +819,15 @@ func (r *ruler) compareIndexers(ctx context.Context, want Setup) (out []change, 
 		}
 	}
 	return out, nil
+}
+
+func searchedBy(all map[string]SearchedFor, name string) (SearchedFor, bool) {
+	for one, of := range all {
+		if strings.EqualFold(one, name) {
+			return of, true
+		}
+	}
+	return AllKinds, false
 }
 
 func kinds(has []int, tags map[SearchedFor]int) string {

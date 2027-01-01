@@ -188,6 +188,8 @@ func streamsKept(t *testing.T, streams string) {
 			t.Errorf("%s is down as %s by %q", f.Path, f.Quality.Quality.Name, f.Group)
 		}
 	}
+	// Radarr may have the name of the release, which a label then keeps, or not. This is for when it doesn't.
+	films[0].Name = ""
 	label := films[0].Label("/x/Test Movie (2020) (1080p BluRay x265 Ghost) [ALPHA].mkv")
 	label.Group, label.Edition = "ALPHA", "Extended"
 	if err := at.radarr.Relabel(t.Context(), map[int]arr.Label{films[0].ID: label}); err != nil {

@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/goccy/go-yaml"
 )
@@ -122,6 +125,13 @@ func (c Config) adopt(saved map[string]any) (Config, error) {
 	if err != nil {
 		return c, err
 	}
+	if c.Unsaved != nil {
+		// Some of it was left out, which this would lose for good.
+		old := filepath.Join(next.DataDir, savedName)
+		if err := os.Rename(old, old+".old"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return c, fmt.Errorf("keep the settings from before: %w", err)
+		}
+	}
 	return next, save(next.DataDir, saved)
 }
 
@@ -197,6 +207,50 @@ func readSaved(dir string) (map[string]any, error) {
 	return out, yaml.Unmarshal(text, &out)
 }
 
+// salvage returns the configuration with as much of what was saved as goes with the config file.
+func salvage(file []byte, c Config, saved map[string]any) Config {
+	left := map[string]bool{}
+	for key := range changeable {
+		if _, ok := lookUp(saved, key); ok {
+			left[key] = true
+		}
+	}
+	kept := map[string]any{}
+	// More than once, as a setting may need another.
+	for more := true; more; {
+		more = false
+		for _, key := range slices.Sorted(maps.Keys(left)) {
+			value, _ := lookUp(saved, key)
+			next := copyOf(kept)
+			put(next, key, value)
+			if both, err := build(file, next); err == nil && both.validate() == nil {
+				c, kept, more = both, next, true
+				delete(left, key)
+			}
+		}
+	}
+	return c
+}
+
+func lookUp(in map[string]any, key string) (any, bool) {
+	group, rest, nested := strings.Cut(key, ".")
+	value, ok := in[group]
+	if !nested {
+		return value, ok
+	}
+	inner, _ := value.(map[string]any)
+	return lookUp(inner, rest)
+}
+
+// strict refuses settings that there aren't. A time of nothing can be a plain 0.
+func strict() []yaml.DecodeOption {
+	return []yaml.DecodeOption{yaml.Strict(), yaml.CustomUnmarshaler(func(d *time.Duration, text []byte) (err error) {
+		value := strings.Trim(strings.TrimSpace(string(text)), `"'`)
+		*d, err = time.ParseDuration(value)
+		return err
+	})}
+}
+
 // build reads the config file over what was set on the page, and both over the defaults.
 func build(file []byte, saved map[string]any) (Config, error) {
 	var page []byte
@@ -209,11 +263,11 @@ func build(file []byte, saved map[string]any) (Config, error) {
 	}
 	onto := func(c *Config) error {
 		if len(page) > 0 {
-			if err := yaml.UnmarshalWithOptions(page, c, yaml.Strict()); err != nil {
+			if err := yaml.UnmarshalWithOptions(page, c, strict()...); err != nil {
 				return fmt.Errorf("%s: %w", savedName, err)
 			}
 		}
-		return yaml.UnmarshalWithOptions(file, c, yaml.Strict())
+		return yaml.UnmarshalWithOptions(file, c, strict()...)
 	}
 	c := Default()
 	if err := onto(&c); err != nil {

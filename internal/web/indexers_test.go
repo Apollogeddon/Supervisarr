@@ -59,7 +59,7 @@ func TestChangesIndexers(t *testing.T) {
 		t.Fatalf("saving gives %d", code)
 	}
 	got := f.settings.Prowlarr
-	if len(got.Indexers) != 1 || got.Manage != config.ManageOn || got.Indexers[0].Address != "https://b.example" || got.Indexers[0].For != config.ForAnime || got.Indexers[0].Searches != config.SeasonPacks {
+	if len(got.Indexers) != 1 || got.Manage != config.ManagePreview || got.Indexers[0].Address != "https://b.example" || got.Indexers[0].For != config.ForAnime || got.Indexers[0].Searches != config.SeasonPacks {
 		t.Errorf("saved %+v", got)
 	}
 	post(f, url.Values{"do": {"off"}, "name": {"Example One"}})
@@ -75,6 +75,22 @@ func TestChangesIndexers(t *testing.T) {
 	f.refuse = supervisor.ErrDryRun
 	if _, body := post(f, url.Values{"do": {"remove"}, "name": {"Example One"}}); !strings.Contains(body, "This is a dry run") || f.settings.Prowlarr.Indexers != nil {
 		t.Error("a dry run removes")
+	}
+	f = withIndexers(t, aProwlarr)
+	f.refuse = supervisor.ErrNotManaged
+	if _, body := post(f, url.Values{"do": {"remove"}, "name": {"Example One"}}); !strings.Contains(body, "set up from here yet") || f.settings.Prowlarr.Indexers != nil {
+		t.Error("removes before Prowlarr is set up")
+	}
+	// Another page saves one while this one is being tried out.
+	f = withIndexers(t, aProwlarr)
+	f.fails = func(config.Indexer) error {
+		return f.ChangeIndexers(func(had []config.Indexer) []config.Indexer {
+			return append(had, config.Indexer{Name: "Example Two"})
+		})
+	}
+	post(f, url.Values{"do": {"add"}, "site": {"five"}})
+	if got := f.settings.Prowlarr.Indexers; len(got) != 2 {
+		t.Errorf("saving two at once leaves %+v", got)
 	}
 	f = withIndexers(t, "prowlarr: {url: http://p, api_key: k, indexers: []}\n")
 	if code, _ := post(f, url.Values{"do": {"save"}, "name": {"Example One"}}); code != http.StatusUnprocessableEntity {
@@ -148,6 +164,18 @@ func TestExampleNames(t *testing.T) {
 	} {
 		if got := exampleName(format); got != want {
 			t.Errorf("exampleName(%q) = %q, not %q", format, got, want)
+		}
+	}
+}
+
+func TestSaysWhenProwlarrGetsIt(t *testing.T) {
+	t.Parallel()
+	for yaml, want := range map[string]string{
+		"dry_run: false\n" + aProwlarr: "once you set it up", "dry_run: true\n" + aProwlarr: "This is a dry run",
+		"dry_run: false\nprowlarr: {url: http://p, api_key: k, manage: on}\n": "in a moment",
+	} {
+		if _, body, _ := send(t, withIndexers(t, yaml), get("/setup/indexers?done=saved")); !strings.Contains(body, want) {
+			t.Errorf("%s: no %q", yaml, want)
 		}
 	}
 }

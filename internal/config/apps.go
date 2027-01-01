@@ -150,16 +150,16 @@ func (c Config) checkApps(check func(ok bool, format string, args ...any)) {
 	}
 }
 
-// ChangeIndexers returns the configuration with other indexers, and saves them in the data folder. With them it turns
-// Prowlarr's set-up on, unless the config file says whether it is.
-func (c Config) ChangeIndexers(list []Indexer) (Config, error) {
+// ChangeIndexers returns the configuration with other indexers, and saves them in the data folder. change gets those that
+// there are. What they change in Prowlarr is shown first, unless supervisarr sets that up already.
+func (c Config) ChangeIndexers(change func([]Indexer) []Indexer) (Config, error) {
 	if c.Fixed("prowlarr.indexers") {
 		return c, fmt.Errorf("prowlarr.indexers: %w", ErrFixed)
 	}
 	saved := copyOf(c.from.saved)
-	put(saved, "prowlarr.indexers", list)
-	if !c.Fixed("prowlarr.manage") {
-		put(saved, "prowlarr.manage", string(ManageOn))
+	put(saved, "prowlarr.indexers", change(slices.Clone(c.Prowlarr.Indexers)))
+	if !c.Fixed("prowlarr.manage") && c.Prowlarr.Manage != ManageOn {
+		put(saved, "prowlarr.manage", string(ManagePreview))
 	}
 	return c.adopt(saved)
 }

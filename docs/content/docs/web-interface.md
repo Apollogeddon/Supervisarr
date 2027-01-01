@@ -169,7 +169,7 @@ What a title has comes from Radarr and Sonarr, which read it in the video file. 
 **Setup** shows every setting, and changes those that your [config file](../configuration/) doesn't set. **Save it** has supervisarr start again with them at once, and you stay logged in.
 
 - **The config file wins.** What it sets has a lock here. Take a setting out of the file to change it on the page.
-- **What you change here is saved** as `settings.yaml` in the data folder, in the form of the config file.
+- **What you change here is saved** as `settings.yaml` in the data folder, in the form of the config file. If some of it no longer goes with the config file, the rest still counts, and the page says so.
 - **To keep every setting in the file,** set `web.setup: view`. The page then only shows them, and anything saved here before isn't used.
 - **Some settings are only in the file:** addresses, keys, folders, libraries, quality profiles and quality rules. Keys and passwords are never shown.
 - **Radarr and Sonarr can be [set up for you](../configuration/#setting-up-radarr-and-sonarr).** **Preview** lists what would change, and **Set up** does it.

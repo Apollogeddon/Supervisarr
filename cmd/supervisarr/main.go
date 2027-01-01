@@ -92,10 +92,10 @@ func (s *settings) ChangeSettings(changes map[string]string) error {
 }
 
 // ChangeIndexers saves which indexers there are, and has supervisarr start again with them.
-func (s *settings) ChangeIndexers(list []config.Indexer) error {
+func (s *settings) ChangeIndexers(change func([]config.Indexer) []config.Indexer) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next, err := s.now.ChangeIndexers(list)
+	next, err := s.now.ChangeIndexers(change)
 	return s.take(next, err)
 }
 
@@ -143,7 +143,7 @@ func run(ctx context.Context, path, plexURL string, once bool, log *slog.Logger)
 	}
 	defer func() { err = errors.Join(err, st.Close()) }()
 	if cfg.Unsaved != nil {
-		log.Warn("what was set on the Setup page isn't used, as it doesn't go with the config file", "err", cfg.Unsaved)
+		log.Warn("some of what was set on the Setup page isn't used", "err", cfg.Unsaved)
 	}
 	if once {
 		return supervisor.New(cfg, plex.New(plexURL, cfg.Plex.Token), st, log).Pass(ctx)
@@ -208,7 +208,7 @@ func (a *app) serve(ctx context.Context, ready func()) (again bool, err error) {
 	a.show(mux)
 	ready()
 
-	// All of it stops before the next one starts, so that no two act at once.
+	// All of it stops before the next one starts, so that no two act at once. Only a search that a page asked for goes on.
 	run, stop := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	defer background.Wait()

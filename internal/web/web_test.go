@@ -175,8 +175,8 @@ func (f *fakeSource) SetIndexers(context.Context) ([]supervisor.SetIndexer, erro
 	return f.indexers, f.unread
 }
 
-func (f *fakeSource) ChangeIndexers(list []config.Indexer) error {
-	next, err := f.settings.ChangeIndexers(list)
+func (f *fakeSource) ChangeIndexers(change func([]config.Indexer) []config.Indexer) error {
+	next, err := f.settings.ChangeIndexers(change)
 	if err == nil {
 		f.settings = next
 	}

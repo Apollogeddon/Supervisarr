@@ -100,16 +100,19 @@ func (p *Prowlarr) compareApps(ctx context.Context, r *ruler, want ProwlarrSetup
 	if err := p.get(ctx, "applications", nil, &all); err != nil {
 		return nil, err
 	}
+	var errs []error
 	for _, app := range want.Apps {
 		kin := slices.DeleteFunc(slices.Clone(all), func(o object) bool { return o["implementation"] != app.Kind })
 		here := slices.IndexFunc(kin, func(o object) bool { at, _ := fieldOf(o, "baseUrl"); return sameAddress(at, app.URL) })
-		if here < 0 && len(kin) == 1 {
-			here = 0
+		moved := here < 0
+		if moved {
+			here = slices.IndexFunc(kin, func(o object) bool { return o["name"] == app.Kind })
 		}
 		values := object{"baseUrl": app.URL, "prowlarrUrl": want.Address}
 		if here < 0 {
-			if len(kin) > 1 {
-				return nil, fmt.Errorf("%s: Prowlarr has %d: %w", app.Kind, len(kin), errNoMatch)
+			if len(kin) > 0 {
+				errs = append(errs, elsewhere(app.Kind, "Prowlarr", len(kin)))
+				continue
 			}
 			blank, err := r.schema(ctx, "applications", app.Kind)
 			if err != nil {
@@ -132,15 +135,18 @@ func (p *Prowlarr) compareApps(ctx context.Context, r *ruler, want ProwlarrSetup
 			found = append(found, Difference{app.Kind, "gets the indexers", text(has["syncLevel"]), "fullSync"})
 		}
 		if len(found) > 0 {
+			if moved {
+				values["apiKey"] = app.Key // the one that it has is for the app before
+			}
 			body := with(has, values)
 			body["syncLevel"] = "fullSync"
 			out = append(out, change{found, r.putAnyway("applications", body)})
 		}
 	}
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
-// solver returns what Prowlarr has at the address, or its only one.
+// solver returns what Prowlarr has at the address, or else the one that supervisarr added.
 func (p *Prowlarr) solver(ctx context.Context, address string) (object, error) {
 	var all []object
 	if err := p.get(ctx, "indexerproxy", nil, &all); err != nil {
@@ -148,16 +154,16 @@ func (p *Prowlarr) solver(ctx context.Context, address string) (object, error) {
 	}
 	all = slices.DeleteFunc(all, func(o object) bool { return o["implementation"] != solverKind })
 	here := slices.IndexFunc(all, func(o object) bool { at, _ := fieldOf(o, "host"); return sameAddress(at, address) })
-	switch {
-	case here >= 0:
+	if here >= 0 {
 		return all[here], nil
-	case len(all) == 1:
-		return all[0], nil
-	case len(all) > 1:
-		return nil, fmt.Errorf("solver: Prowlarr has %d: %w", len(all), errNoMatch)
 	}
-	return nil, nil
+	if ours := named(all, solverName); ours != nil || len(all) == 0 {
+		return ours, nil
+	}
+	return nil, elsewhere("solver", "Prowlarr", len(all))
 }
+
+const solverName = "Solver"
 
 const solverTag = "solver"
 
@@ -171,8 +177,10 @@ func (p *Prowlarr) compareSolver(ctx context.Context, r *ruler, want ProwlarrSet
 	}
 	values := object{"host": want.Solver}
 	var found []Difference
-	if at, _ := fieldOf(has, "host"); !sameAddress(at, want.Solver) || len(ids(has["tags"])) == 0 {
+	if at, _ := fieldOf(has, "host"); !sameAddress(at, want.Solver) {
 		found = append(found, Difference{"Solver", "address", text(at), want.Solver})
+	} else if len(ids(has["tags"])) == 0 {
+		found = append(found, Difference{"Solver", "has a tag for its indexers", "no", "yes"})
 	}
 	if want.SolverTimeout != nil {
 		seconds := int(want.SolverTimeout.Seconds())
@@ -202,7 +210,7 @@ func (p *Prowlarr) compareSolver(ctx context.Context, r *ruler, want ProwlarrSet
 			return err
 		}
 		body := with(blank, values)
-		body["name"], body["tags"] = "Solver", []int{tag}
+		body["name"], body["tags"] = solverName, []int{tag}
 		return r.post("indexerproxy", body)(ctx)
 	}}}, nil
 }
@@ -218,6 +226,9 @@ type searchTimes struct {
 	Interactive bool   `json:"enableInteractiveSearch"`
 }
 
+// fits reports whether those are the searches of season packs, or else all of them.
+func (p searchTimes) fits(packs bool) bool { return packs && p.packs() || !packs && p.always() }
+
 func (p searchTimes) packs() bool  { return p.Interactive && !p.Automatic && !p.RSS }
 func (p searchTimes) always() bool { return p.Interactive && p.Automatic && p.RSS }
 
@@ -225,23 +236,25 @@ func (p *Prowlarr) profiles(ctx context.Context) (out []searchTimes, err error) 
 	return out, p.get(ctx, "appprofile", nil, &out)
 }
 
-func pickProfile(all []searchTimes, packs bool) int {
-	for _, one := range all {
-		if packs && one.packs() || !packs && one.always() {
-			return one.ID
-		}
-	}
-	return 0
-}
-
-// profileFor returns the ID of a profile, which it makes when there is none.
-func (p *Prowlarr) profileFor(ctx context.Context, packs bool) (int, error) {
+// profileFor returns the ID of a profile: the one in use when it fits, and else another, which it makes when there is
+// none.
+func (p *Prowlarr) profileFor(ctx context.Context, used int, packs bool) (int, error) {
 	all, err := p.profiles(ctx)
 	if err != nil {
 		return 0, err
 	}
-	if id := pickProfile(all, packs); id != 0 {
-		return id, nil
+	first := 0
+	for _, one := range all {
+		switch {
+		case !one.fits(packs):
+		case one.ID == used:
+			return used, nil
+		case first == 0:
+			first = one.ID
+		}
+	}
+	if first != 0 {
+		return first, nil
 	}
 	name := "All searches"
 	if packs {
@@ -344,7 +357,7 @@ func unlike(has object, want IndexerSetup, profiles []searchTimes, solves []int,
 		differ("priority", has["priority"], want.priority())
 	}
 	i := slices.IndexFunc(profiles, func(p searchTimes) bool { return p.ID == int(number(has["appProfileId"])) })
-	if i < 0 || want.Packs && !profiles[i].packs() || !want.Packs && !profiles[i].always() {
+	if i < 0 || !profiles[i].fits(want.Packs) {
 		names := map[bool]string{true: "season packs", false: "all"}
 		was := "other"
 		if i >= 0 && (profiles[i].packs() || profiles[i].always()) {
@@ -365,20 +378,19 @@ func unlike(has object, want IndexerSetup, profiles []searchTimes, solves []int,
 		if !ok {
 			return nil, fmt.Errorf("%s: it has no setting called %q", want.Name, key)
 		}
-		if key == "baseUrl" && sameAddress(was, values[key]) || same(was, values[key]) {
-			continue
+		switch {
+		case key == "baseUrl" && sameAddress(was, values[key]), same(was, values[key]), was == masked: // one that is hidden can't be compared
+		case key == "baseUrl":
+			differ("address", was, values[key])
+		default:
+			differ(key, "another value", "the one you set") // it may be a password
 		}
-		differ(plainField(key), was, values[key])
 	}
 	return out, nil
 }
 
-func plainField(key string) string {
-	if key == "baseUrl" {
-		return "address"
-	}
-	return key
-}
+// masked is what Prowlarr gives in place of a password or a key that it has.
+const masked = "********"
 
 // dress returns an indexer as it's to be, and makes the tags and the profile that it needs.
 func (p *Prowlarr) dress(ctx context.Context, has object, solver string, want IndexerSetup) (object, error) {
@@ -389,7 +401,7 @@ func (p *Prowlarr) dress(ctx context.Context, has object, solver string, want In
 		}
 	}
 	body := with(has, values)
-	profile, err := p.profileFor(ctx, want.Packs)
+	profile, err := p.profileFor(ctx, int(number(has["appProfileId"])), want.Packs)
 	if err != nil {
 		return nil, err
 	}
@@ -467,8 +479,6 @@ func (r Refusal) Error() string { return string(r) }
 type Site struct {
 	Definition string   `json:"definitionName"`
 	Name       string   `json:"name"`
-	About      string   `json:"description"`
-	Language   string   `json:"language"`
 	Privacy    string   `json:"privacy"` // public, semiPrivate or private
 	Protocol   string   `json:"protocol"`
 	Addresses  []string `json:"indexerUrls"`
@@ -594,8 +604,15 @@ func (p *Prowlarr) Try(ctx context.Context, want IndexerSetup, solver string) er
 		if err != nil {
 			return err
 		}
+		profiles, err := p.profiles(ctx)
+		if err != nil {
+			return err
+		}
 		body = blank
-		body["name"], body["appProfileId"] = want.Name, 1
+		body["name"] = want.Name
+		if len(profiles) > 0 {
+			body["appProfileId"] = profiles[0].ID // any will do for a test, but it must be one that is there
+		}
 	}
 	body = with(body, want.values())
 	body["enable"] = true
