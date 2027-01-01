@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -54,6 +55,8 @@ const (
 	episodesTried = 3
 	// likeListed is for a title on the watchlist.
 	likeListed = 0.15
+	// fewWatched is what somebody who watched next to nothing counts as having watched, next to their library.
+	fewWatched = 5
 	// forgotten is when a title that was suggested in vain can come back.
 	forgotten = feed.IgnoredAfter + 60*24*time.Hour
 	// seriesRounds is how often films of the series that are suggested are looked for.
@@ -348,7 +351,7 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	if err != nil {
 		return out, err
 	}
-	l := &learner{Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}}
+	l := &learner{Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}, kept: map[feed.Key]bool{}}
 	if err := l.learn(ctx); err != nil {
 		return out, err
 	}
@@ -379,6 +382,11 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	}
 	if made, err = l.withoutSeen(ctx, &in, made); err != nil {
 		return out, err
+	}
+	if to := os.Getenv("SUPERVISARR_RECORD"); to != "" {
+		if err := l.record(ctx, in, to); err != nil {
+			return out, err
+		}
 	}
 	out.Version, out.Rows, out.Genres = feedVersion, made.Rows, made.Genres
 	for _, row := range out.all() {
@@ -568,7 +576,19 @@ type learner struct {
 	wanted map[feed.Key]int  // the place of each title on the watchlist
 	held   map[feed.Key]bool // what is in a library and can be played
 	owned  map[owned]bool
+	kept   map[feed.Key]bool // what is in a library for good
+	weigh  *weights          // what to try, or nil
 }
+
+// weights is how much what the user hasn't watched counts for.
+type weights struct {
+	listed, kept, streamed float64
+	most                   int                                   // how many of the library
+	share                  float64                               // what they come to at the most, next to what was watched
+	viewed                 func(feed.Taste, *viewing) feed.Taste // another way to weigh what was watched, or nil
+}
+
+var weighNow = weights{listed: likeListed}
 
 func (l *learner) learn(ctx context.Context) error {
 	if l.cfg.Plex.URL != "" {
@@ -650,6 +670,9 @@ func (l *learner) fromServer(ctx context.Context) error {
 			byKey[h.RatingKey] = id
 			if h.Playable() {
 				l.held[feed.Key{Kind: kind, ID: id}] = true
+				if !slices.ContainsFunc(l.cfg.Libraries.Temporary, func(x config.Library) bool { return x.Name == lib.Title }) {
+					l.kept[feed.Key{Kind: kind, ID: id}] = true
+				}
 			}
 			v := l.view(kind, id, h.Title, h.Year)
 			v.views = max(v.views, h.Views)
@@ -762,17 +785,33 @@ func (l *learner) measure(ctx context.Context) error {
 // tastes returns the titles that say the most about what the user likes, and doesn't.
 func (l *learner) tastes() []feed.Taste {
 	now := l.now()
-	var liked, listed, disliked []feed.Taste
+	var liked, listed, disliked, library []feed.Taste
+	weigh := weighNow
+	if l.weigh != nil {
+		weigh = *l.weigh
+	}
 	for key, v := range l.seen {
 		t := feed.Taste{Title: feed.Title{Key: key, Name: v.name}, At: v.at, Like: v.like(key.Kind, now, l.cfg.ForYou)}
+		if weigh.viewed != nil {
+			t = weigh.viewed(t, v)
+		}
 		switch _, wanted := l.wanted[key]; {
 		case v.rating > 0:
 			t.How = feed.Rated
 		case v.watched || v.part > 0:
 			t.How = feed.Watched
 		case wanted:
-			t.How, t.Like, t.At = feed.Listed, likeListed, now
+			t.How, t.Like, t.At = feed.Listed, weigh.listed, now
 			listed = append(listed, t)
+			continue
+		case l.held[key]:
+			t.How, t.Like, t.At = feed.Owned, weigh.streamed, now
+			if l.kept[key] {
+				t.Like = weigh.kept
+			}
+			if t.Like > 0 {
+				library = append(library, t)
+			}
 			continue
 		default:
 			continue
@@ -797,7 +836,20 @@ func (l *learner) tastes() []feed.Taste {
 		return tastes[:min(len(tastes), most)]
 	}
 	// The watchlist has its own share, so that a long one doesn't leave out what was watched.
-	return slices.Concat(strongest(liked, maxLiked), strongest(listed, maxListed), strongest(disliked, maxDisliked))
+	liked, library = strongest(liked, maxLiked), strongest(library, weigh.most)
+	sum := func(tastes []feed.Taste, least float64) (out float64) {
+		for _, t := range tastes {
+			out += t.Weight(now)
+		}
+		return max(out, least)
+	}
+	// Hundreds that were never watched would otherwise say more than what was.
+	if all, most := sum(library, 0), weigh.share*sum(liked, fewWatched); all > most {
+		for i := range library {
+			library[i].Like *= most / all
+		}
+	}
+	return slices.Concat(liked, strongest(listed, maxListed), library, strongest(disliked, maxDisliked))
 }
 
 // hidden returns what isn't to be suggested, as the user knows it.
@@ -869,7 +921,7 @@ func (l *learner) fromCredits(ctx context.Context, tastes []feed.Taste) {
 	kinds := map[string][]feed.Key{}
 	at := map[feed.Key]int{}
 	for i, t := range tastes { // the strongest come first
-		if t.How != feed.Listed && t.Like > 0 {
+		if t.How != feed.Listed && t.How != feed.Owned && t.Like > 0 {
 			kinds[t.Kind] = append(kinds[t.Kind], t.Key)
 			at[t.Key] = i
 		}
@@ -920,7 +972,7 @@ func (l *learner) likely(in feed.Input, hidden map[feed.Key]bool) []feed.Key {
 				continue
 			}
 			keys = append(keys, x.Key)
-			if t.How != feed.Listed && t.Like > 0 {
+			if t.How != feed.Listed && t.How != feed.Owned && t.Like > 0 {
 				liked[x.Key]++
 			}
 		}
@@ -1019,7 +1071,7 @@ func (l *learner) build(ctx context.Context, in *feed.Input) (savedFeed, error) 
 	done := map[string]bool{}
 	var from []feed.Title
 	for _, t := range in.Tastes {
-		if t.How != feed.Listed && t.Like > 0 {
+		if t.How != feed.Listed && t.How != feed.Owned && t.Like > 0 {
 			from = append(from, t.Title)
 		}
 	}

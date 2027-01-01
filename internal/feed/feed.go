@@ -47,6 +47,7 @@ const (
 	Watched    How = "watched"
 	Rated      How = "rated"
 	Listed     How = "listed" // on the watchlist
+	Owned      How = "owned"  // in a library, and not watched
 	TurnedDown How = "turned down"
 )
 
@@ -72,7 +73,7 @@ const halfLife = 365 * 24 * time.Hour
 // Weight is how much a taste counts now.
 func (t Taste) Weight(now time.Time) float64 {
 	age := max(now.Sub(t.At), 0)
-	return t.Like * max(math.Pow(0.5, float64(age)/float64(halfLife)), 0.1)
+	return t.Like * max(math.Pow(0.5, float64(age)/(float64(halfLife)*Try.HalfLife)), Try.Floor)
 }
 
 // played reports whether it was watched and liked, and not only wanted.
@@ -688,6 +689,9 @@ func (r *ranker) becauseWatched() []list {
 		}
 		l.more = append(l.more, more...)
 	}
+	if Try.ByMatch {
+		r.byMatch(out)
+	}
 	return out
 }
 
@@ -932,7 +936,7 @@ func (r *ranker) favourites() []*Taste {
 }
 
 func (r *ranker) score(t Title) float64 {
-	return leadWeight*r.lead(t) + genreWeight*r.genre(t) + peopleWeight*r.person(t) + reviewWeight*review(t) + popularWeight*r.popular[t.Key] + knownWeight*r.known(t) - r.tooFar(t)
+	return Try.Lead*leadWeight*r.lead(t) + Try.Genre*genreWeight*r.genre(t) + Try.People*peopleWeight*r.person(t) + Try.Review*reviewWeight*review(t) + popularWeight*r.popular[t.Key] + Try.Known*knownWeight*r.known(t) - Try.Years*r.tooFar(t)
 }
 
 // enough brings a sum under 1, so that the first few that add to it count the most.
@@ -943,7 +947,7 @@ func (r *ranker) lead(t Title) float64 {
 	for _, l := range r.leads[t.Key] {
 		sum += l.weight
 	}
-	return enough(sum, 1)
+	return enough(sum, Try.Half)
 }
 
 // genre is from -1 to 1. A genre that few titles have says more than one that most do.
