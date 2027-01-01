@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/Apollogeddon/supervisarr/internal/config"
 	"github.com/Apollogeddon/supervisarr/internal/feed"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
@@ -78,5 +79,44 @@ func TestWhatListsAFavouriteLeadsBackToIt(t *testing.T) {
 	// What the favourite lists itself stays as it is.
 	if got := fmt.Sprint(tastes[0].Leads); got != fmt.Sprint([]feed.Lead{bb, {Key: feed.Key{Kind: kindShow, ID: "cc"}, Strength: backStrength}}) {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestFilmsAndShowsBothTeach(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeArr{}, nil, nil, nil)
+	for _, x := range []struct{ films, shows, wantFilms, wantShows int }{
+		{200, 200, maxLiked / 2, maxLiked / 2},
+		{200, 10, maxLiked - 10, 10},
+		{0, 200, 0, maxLiked},
+		{5, 7, 5, 7},
+	} {
+		l := &learner{Supervisor: h.Supervisor, seen: map[feed.Key]*viewing{}}
+		for i := range x.films {
+			l.seen[feed.Key{Kind: kindFilm, ID: fmt.Sprintf("f%d", i)}] = &viewing{watched: true, at: testNow}
+		}
+		for i := range x.shows { // which took many more hours
+			l.seen[feed.Key{Kind: kindShow, ID: fmt.Sprintf("s%d", i)}] = &viewing{watched: true, all: true, viewed: 90, out: 90, at: testNow}
+		}
+		got := map[string]int{}
+		for _, taste := range l.tastes() {
+			got[taste.Kind]++
+		}
+		if got[kindFilm] != x.wantFilms || got[kindShow] != x.wantShows {
+			t.Errorf("of %d films and %d shows it learns from %v", x.films, x.shows, got)
+		}
+	}
+}
+
+func TestNoDateDoesNotMeanDropped(t *testing.T) {
+	t.Parallel()
+	taste := config.Default().ForYou
+	v := viewing{watched: true, viewed: 2, out: 20}
+	if got := v.like(kindShow, testNow, taste); got <= 0 {
+		t.Errorf("a started show that Plex has no date for counts for %v", got)
+	}
+	v.at = testNow.AddDate(-1, 0, 0)
+	if got := v.like(kindShow, testNow, taste); got != 0 {
+		t.Errorf("one that was left a year ago counts for %v", got)
 	}
 }

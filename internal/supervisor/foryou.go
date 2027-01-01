@@ -27,13 +27,15 @@ const (
 	feedRetry   = time.Hour
 	feedTimeout = 30 * time.Minute
 	// feedVersion goes up when a feed has something new, so that an older one is made again at once.
-	feedVersion = 3
+	feedVersion = 4
 	// readAgain is when what was read about a title is out of date.
 	readAgain = 30 * 24 * time.Hour
 	// learnFrom is how far back watch history says something about taste.
 	learnFrom = 2 * 365 * 24 * time.Hour
 	// Reading about a title takes a request, so only the ones that count the most are read about.
-	maxLiked    = 60
+	// Films and shows have half of maxLiked each, and what one leaves the other can have, as hours of shows would
+	// otherwise leave no room for films.
+	maxLiked    = 120
 	maxMeasured = 90
 	maxListed   = 30
 	maxKept     = 150
@@ -67,7 +69,7 @@ const (
 	// seriesRounds is how often films of the series that are suggested are looked for.
 	seriesRounds = 3
 	// Candidates are read about too: the likeliest, and those on Plex's own shelves.
-	maxLikely  = 300
+	maxLikely  = 600
 	maxShelves = 12
 	perShelf   = 15
 	// perGenre is how many are read of each shelf of a genre.
@@ -526,7 +528,8 @@ func (v viewing) like(kind string, now time.Time, taste config.ForYou) float64 {
 // depth goes by how much of a title was watched and how long that took, and not by whether it was played here or
 // ticked as watched, which is for what was seen elsewhere.
 func (v viewing) depth(kind string, now time.Time, taste config.ForYou) float64 {
-	left := taste.DroppedAfterDays > 0 && now.Sub(v.at) > time.Duration(taste.DroppedAfterDays)*24*time.Hour
+	// Plex doesn't always say when something was watched, and then nobody knows whether it was left.
+	left := taste.DroppedAfterDays > 0 && !v.at.IsZero() && now.Sub(v.at) > time.Duration(taste.DroppedAfterDays)*24*time.Hour
 	if kind == kindFilm {
 		switch {
 		case v.views > 1:
@@ -670,8 +673,8 @@ func (l *learner) fromServer(ctx context.Context) error {
 			v.part = max(v.part, h.Part())
 			v.all = v.all || h.Episodes > 0 && h.Viewed >= h.Episodes
 			v.rating = max(v.rating, h.Rating)
-			if at := time.Unix(max(h.LastViewed, h.LastRated), 0); at.After(v.at) {
-				v.at = at
+			if last := max(h.LastViewed, h.LastRated); last > 0 && time.Unix(last, 0).After(v.at) {
+				v.at = time.Unix(last, 0)
 			}
 		}
 	}
@@ -818,7 +821,13 @@ func (l *learner) tastes() []feed.Taste {
 		return tastes[:min(len(tastes), most)]
 	}
 	// The watchlist has its own share, so that a long one doesn't leave out what was watched.
-	liked = strongest(liked, maxLiked)
+	of := map[string][]feed.Taste{}
+	for _, t := range liked {
+		of[t.Kind] = append(of[t.Kind], t)
+	}
+	films, shows := of[kindFilm], of[kindShow]
+	half := maxLiked / 2
+	liked = strongest(slices.Concat(strongest(films, maxLiked-min(len(shows), half)), strongest(shows, maxLiked-min(len(films), half))), maxLiked)
 	library := slices.Concat(strongest(kept[kindFilm], maxKept/2), strongest(kept[kindShow], maxKept/2))
 	watched := 0.0
 	for _, t := range liked {
