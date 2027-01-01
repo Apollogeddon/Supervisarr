@@ -54,6 +54,9 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("done") == "saved" {
 		p.Notice = "Saved. supervisarr is starting again with the new settings."
 	}
+	if h.source.Settings().Unsaved != nil {
+		p.Problem = "Some of what was saved here isn't used, as it doesn't go with the config file. The log says what."
+	}
 	h.render(w, http.StatusOK, "setup", p)
 }
 
@@ -172,7 +175,7 @@ func (h *handler) newSetup(ctx context.Context) setupPage {
 			used = append(used, a.name)
 		}
 	}
-	p.SetUp = h.setUpNote(c, strings.Join(used, " and "), "/setup", "apps.manage", c.Apps.Manage, func() supervisor.SetUpState { return h.source.SetUpState(ctx) })
+	p.SetUp = h.setUpNote(c, strings.Join(used, " and "), "apps.manage", c.Apps.Manage, func() supervisor.SetUpState { return h.source.SetUpState(ctx) })
 	return p
 }
 

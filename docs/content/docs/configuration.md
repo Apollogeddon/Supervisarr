@@ -129,7 +129,7 @@ With `apps`, supervisarr sets up the parts of Radarr and Sonarr that it relies o
 1. Start with `manage: preview`. The [Setup](../web-interface/#setup) page then lists what would change, and nothing does.
 2. Set `manage: on`. What's changed in the apps later is put back within the hour.
 
-It adds the folders of your [libraries](#plex-and-libraries), your [torrent client](#torrent-client) and Plex to both. One that's there already is kept, with its name. Nothing is ever taken away, and files that you have keep their names.
+It adds the folders of your [libraries](#plex-and-libraries), your [torrent client](#torrent-client) and Plex to both. One that's there already is kept, with its name. A torrent client or Plex server that you added for something else is left alone: if there's only one at another address, supervisarr says so rather than adding a second. Nothing is ever taken away, and files that you have keep their names.
 
 | Setting under `apps` | What it does |
 | --- | --- |
@@ -149,7 +149,7 @@ Downloads are filed under `radarr` and `sonarr` in a torrent client that's added
 
 ## Indexers
 
-With `prowlarr`, supervisarr links [Prowlarr](https://prowlarr.com) to Radarr and Sonarr and looks after its indexers. You can add them on the [Indexers](../web-interface/#indexers) page or list them here.
+With `prowlarr`, supervisarr links [Prowlarr](https://prowlarr.com) to Radarr and Sonarr and looks after its indexers. You can add them on the [Indexers](../web-interface/#indexers) page or list them here. What you add on the page is a preview until you press **Set up**.
 
 ```yaml
 prowlarr:
@@ -175,7 +175,7 @@ prowlarr:
 | `name` | What it's called in Prowlarr |
 | `definition` | Which site it is: the name of its definition in Prowlarr. It defaults to `name` |
 | `address` | Which of the site's addresses to use |
-| `for` | `everything`, `anime` or `not_anime`. Radarr and Sonarr then tag each title as one or the other |
+| `for` | `everything`, `anime` or `not_anime`. Radarr and Sonarr then tag each title as one or the other, with `anime` and `general`. If you use those tags for something else, rename yours first |
 | `searches` | `all`, or `packs` for one that's only searched when supervisarr looks for a season or you swap or pick |
 | `solver` | `true` for a site that checks for robots |
 | `priority` | From 1, the first, to 50. The usual is 25 |

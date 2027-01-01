@@ -152,8 +152,23 @@ func text(v any) string {
 }
 
 func number(v any) float64 {
-	n, _ := v.(float64)
+	n, _ := numeric(v)
 	return n
+}
+
+// numeric reads a number from the app, or from the configuration.
+func numeric(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	}
+	return 0, false
 }
 
 func objects(v any) []object {

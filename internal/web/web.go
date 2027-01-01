@@ -141,7 +141,7 @@ type Source interface {
 	SetUpState(ctx context.Context) supervisor.SetUpState
 	ProwlarrState(ctx context.Context) supervisor.SetUpState
 	SetIndexers(ctx context.Context) ([]supervisor.SetIndexer, error)
-	ChangeIndexers(list []config.Indexer) error
+	ChangeIndexers(change func([]config.Indexer) []config.Indexer) error
 	Sites(ctx context.Context) ([]arr.Site, error)
 	TryIndexer(ctx context.Context, i config.Indexer) error
 	RemoveIndexer(ctx context.Context, name string) error

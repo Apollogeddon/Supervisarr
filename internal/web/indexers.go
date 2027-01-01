@@ -41,7 +41,6 @@ type indexerRow struct {
 type indexerForm struct {
 	N                int
 	Name, Site, Says string
-	Address          string
 	Addresses        []answer
 	For, Searches    []answer
 	Off, There, Bad  bool
@@ -49,7 +48,7 @@ type indexerForm struct {
 
 // setUpNote says that an app isn't being set up, and what would change.
 type setUpNote struct {
-	Text, Path, Key string
+	Text, Key       string
 	Next            string // what the button sets, or "" for no button
 	Yes, Ask, Tells string
 	Apps            []appState
@@ -61,13 +60,24 @@ func (h *handler) indexers(w http.ResponseWriter, r *http.Request) {
 	p := h.newIndexers(r.Context())
 	switch r.URL.Query().Get("done") {
 	case "saved":
-		p.Notice = "Saved. Prowlarr has it in a moment."
+		p.Notice = "Saved. " + when(h.source.Settings())
 	case "added":
-		p.Notice = "Added. Prowlarr has it in a moment."
+		p.Notice = "Added. " + when(h.source.Settings())
 	case "removed":
 		p.Notice = "Removed from Prowlarr."
 	}
 	h.render(w, http.StatusOK, "indexers", p)
+}
+
+// when says when Prowlarr gets what was saved.
+func when(c config.Config) string {
+	switch {
+	case c.DryRun:
+		return "This is a dry run, so Prowlarr stays as it is."
+	case c.Prowlarr.Manage != config.ManageOn:
+		return "Prowlarr gets it once you set it up."
+	}
+	return "Prowlarr has it in a moment."
 }
 
 func (h *handler) newIndexers(ctx context.Context) indexersPage {
@@ -97,14 +107,14 @@ func (h *handler) newIndexers(ctx context.Context) indexersPage {
 		p.Cards[at].Rows = append(p.Cards[at].Rows, row)
 	}
 	if err == nil && (c.Prowlarr.Manage == config.ManagePreview || c.Prowlarr.Indexers != nil || c.Prowlarr.Solver != "") {
-		p.SetUp = h.setUpNote(c, "Prowlarr", "/setup/indexers", "prowlarr.manage", c.Prowlarr.Manage, func() supervisor.SetUpState { return h.source.ProwlarrState(ctx) })
+		p.SetUp = h.setUpNote(c, "Prowlarr", "prowlarr.manage", c.Prowlarr.Manage, func() supervisor.SetUpState { return h.source.ProwlarrState(ctx) })
 	}
 	return p
 }
 
 // setUpNote returns what to say about an app that isn't being set up, or nil when it is.
-func (h *handler) setUpNote(c config.Config, what, path, key string, manage config.Manage, compare func() supervisor.SetUpState) *setUpNote {
-	n := &setUpNote{Path: path, Key: key}
+func (h *handler) setUpNote(c config.Config, what, key string, manage config.Manage, compare func() supervisor.SetUpState) *setUpNote {
+	n := &setUpNote{Key: key}
 	switch {
 	case manage == config.ManageOn && c.DryRun:
 		n.Text = "This is a dry run, so " + what + " " + stays(what) + " as set up now."
@@ -167,7 +177,7 @@ func roughly(d time.Duration) string {
 }
 
 func formOf(n int, one supervisor.SetIndexer) indexerForm {
-	f := indexerForm{N: n, Name: one.Name, Off: one.Off, There: one.There, Address: one.Address, Addresses: addressChoices(one.Address, one.Addresses)}
+	f := indexerForm{N: n, Name: one.Name, Off: one.Off, There: one.There, Addresses: addressChoices(one.Address, one.Addresses)}
 	f.For, f.Searches = forChoices(one.For), searchChoices(one.Searches)
 	switch {
 	case one.Off:
@@ -291,7 +301,7 @@ func (h *handler) changeIndexer(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusUnprocessableEntity, "Nothing was changed. The indexers are set in the config file.")
 		return
 	}
-	one, list, err := h.askedIndexer(r, c)
+	one, err := h.askedIndexer(r)
 	if err != nil {
 		h.log.Warn("could not find an indexer", "indexer", name, "err", err)
 		refuse(http.StatusUnprocessableEntity, "Nothing was changed. "+sentence(err.Error())+".")
@@ -327,6 +337,9 @@ func (h *handler) changeIndexer(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, supervisor.ErrDryRun) {
 				problem = one.Name + " wasn't removed. This is a dry run."
 			}
+			if errors.Is(err, supervisor.ErrNotManaged) {
+				problem = one.Name + " wasn't removed. Prowlarr isn't set up from here yet."
+			}
 			refuse(http.StatusBadGateway, problem)
 			return
 		}
@@ -335,19 +348,24 @@ func (h *handler) changeIndexer(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusBadRequest, "supervisarr didn't understand that button.")
 		return
 	}
-	at := slices.IndexFunc(list, func(i config.Indexer) bool { return strings.EqualFold(i.Name, one.Name) })
-	switch {
-	case done == "removed" && at < 0:
+	is := func(i config.Indexer) bool { return strings.EqualFold(i.Name, one.Name) }
+	if done == "removed" && !slices.ContainsFunc(c.Prowlarr.Indexers, is) {
 		http.Redirect(w, r, "/setup/indexers?done=removed", http.StatusSeeOther)
 		return
-	case done == "removed":
-		list = slices.Delete(list, at, at+1)
-	case at < 0:
-		list = append(list, one)
-	default:
-		list[at] = one
 	}
-	if err := h.source.ChangeIndexers(list); err != nil {
+	// Only the one changes, as another page may have saved others since.
+	err = h.source.ChangeIndexers(func(list []config.Indexer) []config.Indexer {
+		at := slices.IndexFunc(list, is)
+		switch {
+		case done == "removed":
+			return slices.DeleteFunc(list, is)
+		case at < 0:
+			return append(list, one)
+		}
+		list[at] = one
+		return list
+	})
+	if err != nil {
 		h.log.Warn("could not save the indexers", "err", err)
 		refuse(http.StatusUnprocessableEntity, "Nothing was saved. "+sentence(strings.ReplaceAll(err.Error(), "\n", ". "))+".")
 		return
@@ -360,23 +378,22 @@ type tried struct {
 	Text string
 }
 
-// askedIndexer returns the indexer that a form is about, as it's filled in, and those in the configuration.
-func (h *handler) askedIndexer(r *http.Request, c config.Config) (one config.Indexer, list []config.Indexer, err error) {
-	list = slices.Clone(c.Prowlarr.Indexers)
+// askedIndexer returns the indexer that a form is about, as it's filled in.
+func (h *handler) askedIndexer(r *http.Request) (one config.Indexer, err error) {
 	name, definition := r.PostFormValue("name"), r.PostFormValue("site")
 	if definition != "" {
 		s, err := h.site(r.Context(), definition)
 		switch {
 		case err != nil:
-			return one, list, err
+			return one, err
 		case s.Privacy != "public":
-			return one, list, errors.New("It needs an account, which is added in Prowlarr itself") //nolint:staticcheck // it's shown
+			return one, errors.New("It needs an account, which is added in Prowlarr itself") //nolint:staticcheck // it's shown
 		}
 		one = config.Indexer{Name: s.Name, Definition: s.Definition}
 	}
 	all, err := h.source.SetIndexers(r.Context())
 	if err != nil {
-		return one, list, errors.New(strings.TrimSuffix(noProwlarr, "."))
+		return one, errors.New(strings.TrimSuffix(noProwlarr, "."))
 	}
 	named := func(name string) int {
 		return slices.IndexFunc(all, func(i supervisor.SetIndexer) bool { return strings.EqualFold(i.Name, name) })
@@ -384,7 +401,7 @@ func (h *handler) askedIndexer(r *http.Request, c config.Config) (one config.Ind
 	if definition == "" {
 		at := named(name)
 		if at < 0 {
-			return one, list, fmt.Errorf("there is no %q any more", name)
+			return one, fmt.Errorf("there is no %q any more", name)
 		}
 		one = all[at].Indexer
 	}
@@ -406,7 +423,7 @@ func (h *handler) askedIndexer(r *http.Request, c config.Config) (one config.Ind
 			one.Name = fmt.Sprintf("%s %d", base, n)
 		}
 	}
-	return one, list, nil
+	return one, nil
 }
 
 // tryIndexer tries an indexer out, with the solver when the site checks for robots. It returns whether that was needed.

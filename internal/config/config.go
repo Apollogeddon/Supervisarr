@@ -54,7 +54,7 @@ type Config struct {
 	Apps          Apps          `yaml:"apps"`
 	Prowlarr      Prowlarr      `yaml:"prowlarr"`
 
-	// Unsaved is why what was set on the page isn't used, if it isn't.
+	// Unsaved is why some of what was set on the page isn't used, if it isn't.
 	Unsaved error `yaml:"-"`
 	from    origin
 }
@@ -263,7 +263,10 @@ func read(path string, page bool) (Config, error) {
 			return both, nil
 		}
 	}
-	// The page can set them again, which it couldn't if supervisarr didn't start.
+	// The page can set the rest again, which it couldn't if supervisarr didn't start.
+	if err != nil {
+		c = salvage(file, c, saved)
+	}
 	c.Unsaved = err
 	return c, nil
 }
