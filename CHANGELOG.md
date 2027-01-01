@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.1](https://github.com/Apollogeddon/supervisarr/compare/v0.41.0...v0.41.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* keep to the preview, and to what isn't supervisarr's, when setting up the apps ([#139](https://github.com/Apollogeddon/supervisarr/issues/139)) ([f820807](https://github.com/Apollogeddon/supervisarr/commit/f8208078897f4e5962b7f693a1db47ff2b8ffac3))
+
 ## [0.41.0](https://github.com/Apollogeddon/supervisarr/compare/v0.40.1...v0.41.0) (2027-01-01)
 
 
