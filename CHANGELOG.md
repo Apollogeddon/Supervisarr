@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/Apollogeddon/supervisarr/compare/v0.43.0...v0.44.0) (2027-01-01)
+
+
+### Features
+
+* **web:** put every page on tiles, and list Prowlarr among the services ([#145](https://github.com/Apollogeddon/supervisarr/issues/145)) ([c3825cf](https://github.com/Apollogeddon/supervisarr/commit/c3825cf020f7345ea815a61e3373763ed7872c92))
+
 ## [0.43.0](https://github.com/Apollogeddon/supervisarr/compare/v0.42.0...v0.43.0) (2027-01-01)
 
 
