@@ -109,6 +109,8 @@ type Held struct {
 	Viewed        int     `json:"viewedLeafCount"` // episodes
 	LastViewed    int64   `json:"lastViewedAt"`
 	LastRated     int64   `json:"lastRatedAt"`
+	Stopped       int64   `json:"viewOffset"` // where a film was left, in milliseconds
+	Length        int64   `json:"duration"`   // in milliseconds
 	Media         []struct {
 		ID int `json:"id"`
 	} `json:"Media"` // the files of a film
@@ -116,6 +118,14 @@ type Held struct {
 	GUIDs   []struct {
 		ID string `json:"id"`
 	} `json:"Guid"`
+}
+
+// Part is how far into a film the user stopped, up to 1, or 0 when it's finished or wasn't started.
+func (h Held) Part() float64 {
+	if h.Views > 0 || h.Stopped <= 0 || h.Length <= 0 {
+		return 0
+	}
+	return min(float64(h.Stopped)/float64(h.Length), 1)
 }
 
 // Playable reports whether there is a file to play. A server can list a title that has none.

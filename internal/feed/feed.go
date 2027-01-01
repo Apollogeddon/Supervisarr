@@ -64,21 +64,13 @@ type Taste struct {
 	Like  float64 // under 0 for one that was disliked
 	At    time.Time
 	Leads []Lead
-	// Ticked is for one that was only ticked as watched, which says little about when.
-	Ticked bool
 }
 
 // halfLife is how long it takes for a taste to count half as much.
 const halfLife = 365 * 24 * time.Hour
 
-// tickedAge is for what was only ticked as watched, as the day of that says nothing.
-const tickedAge = 0.5
-
 // Weight is how much a taste counts now.
 func (t Taste) Weight(now time.Time) float64 {
-	if t.Ticked {
-		return t.Like * tickedAge
-	}
 	age := max(now.Sub(t.At), 0)
 	return t.Like * max(math.Pow(0.5, float64(age)/float64(halfLife)), 0.1)
 }
@@ -863,7 +855,7 @@ func newRanker(in Input) *ranker {
 		if t.played() && t.Year > 0 {
 			if t.film() {
 				r.years = append(r.years, t.Year)
-			} else if !t.Ticked {
+			} else {
 				r.shows++
 				for y := t.Year - 5*eraWidth; y <= t.Year+5*eraWidth; y++ {
 					apart := float64(y-t.Year) / eraWidth

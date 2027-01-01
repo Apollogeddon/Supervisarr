@@ -452,16 +452,15 @@ func TestLike(t *testing.T) {
 		"rated badly":                      {kindShow, viewing{rating: 2, all: true}, -1},
 		"a film":                           {kindFilm, viewing{played: true, at: old}, 1},
 		"a film, twice":                    {kindFilm, viewing{played: true, at: old, views: 2}, 1.3},
-		"a film, ticked as watched":        {kindFilm, viewing{at: recent}, 0.3},
-		"a film, marked here":              {kindFilm, viewing{at: testNow.AddDate(-3, 0, 0), marked: true}, 0.3},
+		"a film, ticked as watched":        {kindFilm, viewing{at: recent}, 1},
 		"a film, before the history":       {kindFilm, viewing{at: testNow.AddDate(-3, 0, 0)}, 1},
-		"a show, just started":             {kindShow, viewing{played: true, at: recent, episodes: episodes(3)}, 0.5},
+		"a show, just started":             {kindShow, viewing{played: true, at: recent, episodes: episodes(3)}, 0.521},
 		"a show, dropped":                  {kindShow, viewing{played: true, at: old, episodes: episodes(3)}, 0},
-		"a short show, all of it":          {kindShow, viewing{played: true, at: old, episodes: episodes(3), all: true}, 1},
-		"a show, for a season":             {kindShow, viewing{played: true, at: old, episodes: episodes(12)}, 1.25},
+		"a short show, all of it":          {kindShow, viewing{played: true, at: old, episodes: episodes(3), all: true}, 1.042},
+		"a show, for a season":             {kindShow, viewing{played: true, at: old, episodes: episodes(12)}, 1.542},
 		"a show, for years":                {kindShow, viewing{played: true, at: old, episodes: episodes(500)}, 2.2},
-		"a show, all ticked":               {kindShow, viewing{at: recent, viewed: 100, all: true}, 0.3},
-		"a show, played and mostly ticked": {kindShow, viewing{played: true, at: recent, viewed: 100, episodes: episodes(6)}, 1},
+		"a show, all ticked":               {kindShow, viewing{at: recent, viewed: 100, all: true}, 2.2},
+		"a show, played and mostly ticked": {kindShow, viewing{played: true, at: recent, viewed: 100, episodes: episodes(6)}, 2.2},
 	} {
 		if got := tc.like(tc.kind, testNow, config.Default().ForYou); math.Abs(got-tc.want) > 0.001 {
 			t.Errorf("%s: got %v, want %v", name, got, tc.want)
@@ -883,11 +882,11 @@ func TestWhenAShowIsLikedOrDroppedCanBeSet(t *testing.T) {
 		taste config.ForYou
 		want  float64
 	}{
-		"liked sooner":                 {left(1, 3), config.ForYou{LikedAfter: 3, DroppedAfterDays: 60}, 1},
-		"liked later":                  {left(1, 3), config.ForYou{LikedAfter: 12, DroppedAfterDays: 60}, 0.25},
+		"liked sooner":                 {left(1, 3), config.ForYou{LikedAfter: 3, DroppedAfterDays: 60}, 1.042},
+		"liked later":                  {left(1, 3), config.ForYou{LikedAfter: 12, DroppedAfterDays: 60}, 0.261},
 		"dropped sooner":               {left(20, 3), config.ForYou{LikedAfter: 6, DroppedAfterDays: 14}, 0},
-		"never dropped":                {left(400, 3), config.ForYou{LikedAfter: 6}, 0.5},
-		"liked by then, so it stays":   {left(400, 3), config.ForYou{LikedAfter: 3, DroppedAfterDays: 60}, 1},
+		"never dropped":                {left(400, 3), config.ForYou{LikedAfter: 6}, 0.521},
+		"liked by then, so it stays":   {left(400, 3), config.ForYou{LikedAfter: 3, DroppedAfterDays: 60}, 1.042},
 		"liked after one, and left it": {left(400, 1), config.ForYou{LikedAfter: 1, DroppedAfterDays: 60}, 1},
 	} {
 		if got := tc.like(kindShow, testNow, tc.taste); math.Abs(got-tc.want) > 0.001 {
@@ -945,5 +944,79 @@ func TestReadsAgainWhatHasNoAge(t *testing.T) {
 	}
 	if times("f2") != old+1 || times("f3") != others {
 		t.Errorf("read the old one %d times and the other %d times", times("f2")-old, times("f3")-others)
+	}
+}
+
+func TestHowFarAndHowLongCount(t *testing.T) {
+	t.Parallel()
+	recent, old := testNow.AddDate(0, 0, -10), testNow.AddDate(0, 0, -90)
+	show := func(at time.Time, n, out int, each time.Duration) viewing {
+		return viewing{watched: true, at: at, viewed: n, out: out, each: each}
+	}
+	film := func(at time.Time, part float64) viewing { return viewing{at: at, part: part} }
+	like := func(kind string, v viewing) float64 { return v.like(kind, testNow, config.Default().ForYou) }
+	// Each says more than the one before.
+	for name, tc := range map[string]struct {
+		kind  string
+		views []viewing
+	}{
+		"further into a show that was left": {kindShow, []viewing{show(old, 3, 60, time.Hour), show(old, 8, 60, time.Hour), show(old, 30, 60, time.Hour), show(old, 50, 60, time.Hour), show(old, 60, 60, time.Hour)}},
+		"longer episodes":                   {kindShow, []viewing{show(old, 12, 12, 24*time.Minute), show(old, 12, 12, time.Hour)}},
+		"more of them":                      {kindShow, []viewing{show(old, 8, 8, time.Hour), show(old, 24, 24, time.Hour)}},
+		"still watching it":                 {kindShow, []viewing{show(old, 20, 60, time.Hour), show(recent, 20, 60, time.Hour)}},
+		"further into a film":               {kindFilm, []viewing{film(old, 0.1), film(old, 0.5), film(recent, 0.5), film(recent, 0.9), {watched: true, at: old}, {watched: true, at: old, views: 2}}},
+	} {
+		for i := range tc.views[1:] {
+			if a, b := like(tc.kind, tc.views[i]), like(tc.kind, tc.views[i+1]); a >= b {
+				t.Errorf("%s: %v is %v, and %v after that", name, i, a, b)
+			}
+		}
+	}
+	for name, v := range map[string]viewing{"played": {played: true}, "ticked": {}} {
+		v.watched, v.at, v.out, v.each, v.episodes = true, old, 10, time.Hour, map[spot]bool{}
+		for i := range 10 {
+			v.episodes[spot{1, i}] = true
+		}
+		if got := like(kindShow, v); math.Abs(got-1.58) > 0.01 {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	// Half of a short show is as good as the first six of a long one.
+	if got := like(kindShow, show(old, 3, 6, time.Hour)); got < 0.7 {
+		t.Errorf("half of a short show is %v", got)
+	}
+	if got := like(kindShow, show(old, 2, 6, time.Hour)); got != 0 {
+		t.Errorf("one that was left early is %v", got)
+	}
+	// All that the library has isn't all there is, and what came out since a show was finished is only a little.
+	if all, some := like(kindShow, show(old, 10, 10, time.Hour)), (viewing{watched: true, at: old, viewed: 10, all: true, out: 40, each: time.Hour}); like(kindShow, some) >= all {
+		t.Error("all of one season counts as the whole show")
+	}
+}
+
+func TestLearnsHowMuchThereIsOfAShow(t *testing.T) {
+	t.Parallel()
+	f, h := some(t, nil)
+	f.episodes = map[string][]obj{"s1": someEpisodes("s1", 20)}
+	l := &learner{Supervisor: h.Supervisor, seen: map[feed.Key]*viewing{
+		{Kind: kindShow, ID: "s1"}: {name: "Left", watched: true, viewed: 8, at: testNow.AddDate(0, 0, -90)},
+		{Kind: kindShow, ID: "s2"}: {name: "Not seen"},
+		{Kind: kindFilm, ID: "f1"}: {name: "Halfway", part: 0.5, at: testNow.AddDate(0, 0, -1)},
+	}, wanted: map[feed.Key]int{}}
+	if err := l.measure(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if v := l.seen[feed.Key{Kind: kindShow, ID: "s1"}]; v.out != 20 || v.each != 50*time.Minute {
+		t.Errorf("%d episodes of %v", v.out, v.each)
+	}
+	if v := l.seen[feed.Key{Kind: kindShow, ID: "s2"}]; v.out != 0 {
+		t.Error("asked about a show that wasn't watched")
+	}
+	got := map[string]float64{}
+	for _, taste := range l.tastes() {
+		got[taste.Name] = taste.Like
+	}
+	if len(got) != 2 || got["Left"] <= got["Halfway"] || got["Halfway"] <= 0 {
+		t.Errorf("got %v", got)
 	}
 }

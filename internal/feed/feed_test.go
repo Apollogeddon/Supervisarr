@@ -532,11 +532,8 @@ func TestShowsAreFromTheYearsThatTheUserWatches(t *testing.T) {
 	for _, year := range []int{2016, 2017, 2018, 2018, 2019, 2020} {
 		tastes = append(tastes, Taste{Title: from(year), How: Watched, Like: 1, At: now})
 	}
-	// Nobody can tell when these were watched, or whether.
-	for range 20 {
-		tastes = append(tastes,
-			Taste{Title: from(1995), How: Watched, Like: 0.3, At: now, Ticked: true},
-			Taste{Title: from(1995), How: Listed, Like: 0.3, At: now})
+	for range 20 { // which weren't watched
+		tastes = append(tastes, Taste{Title: from(1995), How: Listed, Like: 0.3, At: now})
 	}
 	r := newRanker(input(tastes))
 	last := -1.0
