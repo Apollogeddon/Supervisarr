@@ -25,9 +25,9 @@ func TestSaysThatATitleMightNotPlay(t *testing.T) {
 		t.Errorf("%d cards warn, want 2", n)
 	}
 	_, body, _ = send(t, f, get("/title/series/4"))
-	wants(t, "the show", body, "Might not play</li>", `<li class="blank" title="Episode 2, Might not play"`, `data-blank="No picture or sound found in the file."`, `<i class="blank"></i>Might not play`)
-	if strings.Count(body, "data-blank=") != 1 || strings.Count(body, "data-starts") != 2 {
-		t.Error("more than the one episode warns, or it can be started from")
+	wants(t, "the show", body, "Might not play</li>", `<li class="blank" title="Episode 2, No picture or sound found in the file"`, `data-blank="No picture or sound found in the file."`, `<i class="blank"></i>Has a warning`, `<li class="blank ticked" title="Episode 3, No picture found in the file, watched"`)
+	if strings.Count(body, "data-blank=") != 2 || strings.Count(body, "data-starts") != 1 {
+		t.Error("other than two episodes warn, or one can be started from")
 	}
 	f.details = supervisor.Details{TitleStatus: film, Size: 3.1e9}
 	_, body, _ = send(t, f, get("/title/movie/5"))

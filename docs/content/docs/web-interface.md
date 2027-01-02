@@ -31,16 +31,16 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 {{< screenshot name="titles" alt="Titles, with what needs you or is ready to watch first" >}}
 
-**Titles** opens on what is going on. A title is on the first of these shelves that fits, and an empty one isn't there:
+**Titles** opens on what is going on. **Needs you** has every title with a warning. Besides that, a title is on the first of the other shelves that fits, and an empty one isn't there:
 
-- **Needs you** has downloads that Radarr or Sonarr can't tell what is in, each with **Fix it**.
+- **Needs you** says what is wrong with each title, the most urgent first: a download that Radarr or Sonarr can't tell what is in, then **Might not play**, then what is missing, then a language that isn't there. **Fix it** opens the download or the title.
 - **Up next** is what to watch: streams that are ready, and shows you keep and watched some of in the last month.
 - **On its way** is being downloaded or searched for.
 - **Finished** has films you've watched, and shows where you've watched the latest episode that is out, streams and downloads. They stay until you delete them. A show comes back to **Up next** or **On its way** with its next episode.
 
 **Library** has every title as a poster, those on the shelves above too. A mark at the top right says what is unusual, such as an eye once you have watched it all. A warning takes its place.
 
-On every poster is a bookmark, which is filled when the title is on your Plex watchlist. Press it to [add it or take it off](#watchlist). A triangle at the top right is a warning: hold the pointer over it for what is wrong, such as a language that is missing, or **Might not play** when Radarr or Sonarr still finds no picture or sound in a file a day after it came. Neither notices a video that is cut short. The title's page has the same warnings in words, and **Has a warning** in **Filter** lists them all.
+On every poster is a bookmark, which is filled when the title is on your Plex watchlist. Press it to [add it or take it off](#watchlist). A triangle at the top right is a warning: hold the pointer over it for what is wrong, such as a language that is missing, or **Might not play** when Radarr or Sonarr still finds no picture or sound in a file a day after it came. Neither notices a video that is cut short. A stream that you've watched no longer warns that it might not play. The title's page has the same warnings in words. An episode with something wrong is orange there, and pressing it says what. When every episode lacks a language, only the words say so.
 
 The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. Picking another one closes a list that you opened with **See all**. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
 

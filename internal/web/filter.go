@@ -43,7 +43,7 @@ func readFilter(query string) filter {
 	if f.In != inStreaming && f.In != inDownloads {
 		f.In = ""
 	}
-	if !slices.ContainsFunc(sorts, func(s sorting) bool { return s.sort == f.Sort }) {
+	if !slices.ContainsFunc(sorts, func(s sorting) bool { return s.sort == f.Sort }) && (f.Sort != byName || f.View != onNeeds) {
 		f.Sort = ""
 	}
 	known := false
@@ -117,6 +117,7 @@ const (
 	byScore = "score"
 	byAdded = "added"
 	bySize  = "size"
+	byName  = "name" // where that isn't the usual order
 )
 
 type sorting struct{ sort, name string }

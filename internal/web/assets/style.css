@@ -704,7 +704,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .finder .on { min-width: 1.35rem; padding: 0 0.35rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.8125rem; line-height: 1.35rem; text-align: center; }
 .content > .active { margin: 0.75rem 0 0; padding: 0; list-style: none; }
 .shelf.six { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); overflow: visible; }
-.shelf .status { font-size: 0.875rem; }
+.shelf .status, .grid .status { font-size: 0.875rem; }
 .shelf .fix-it { position: relative; margin-top: auto; padding-top: 0.5rem; }
 .rest { display: flex; align-items: center; gap: 0.6rem; min-height: 56px; padding: 0 1.1rem; color: var(--text); }
 .rest:hover { background: var(--surface-2); text-decoration: none; }
@@ -887,8 +887,9 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 :is(.season li, .key i):is(.deleted, .past) { border-color: var(--text-3); background-color: var(--gone); color: var(--text); }
 :is(.season li, .key i).deleted { background-image: linear-gradient(to top left, transparent calc(50% - 0.8px), var(--text-3) 0 calc(50% + 0.8px), transparent 0); }
 :is(.season li, .key i).seen { position: relative; border-color: var(--text-3); background: var(--gone); color: var(--text); }
-:is(.season li, .key i).seen::after { content: ""; position: absolute; top: 4px; right: 3px; width: 8px; height: 4px; border: solid var(--text); border-width: 0 0 2px 2px; transform: rotate(-45deg); pointer-events: none; }
-.season li.seen :is(button, span:first-child) { padding: 7px 8px 0 0; }
+:is(.season li:is(.seen, .ticked), .key i.seen)::after { content: ""; position: absolute; top: 4px; right: 3px; width: 8px; height: 4px; border: solid var(--text); border-width: 0 0 2px 2px; transform: rotate(-45deg); pointer-events: none; }
+.season li:is(.seen, .ticked) :is(button, span:first-child) { padding: 7px 8px 0 0; }
+.season li.ticked::after { border-color: var(--surface); }
 .key i.seen::after { top: 3px; right: 2px; width: 7px; height: 3px; }
 :is(.season li, .key i).unaired { border-color: var(--text-3); border-style: dashed; background: none; color: var(--text-3); }
 .none { color: var(--text-2); }

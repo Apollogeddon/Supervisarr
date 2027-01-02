@@ -8,7 +8,8 @@ import (
 )
 
 // Radarr and Sonarr look into every video that they have. One that they find nothing in most likely doesn't play, which
-// the user is told. Nothing is done about it, and it's over once the file is replaced, removed or watched.
+// the user is told. Nothing is done about it, and it's over once the file is replaced or removed. For a stream, which is
+// not to be seen again, watching it is enough.
 
 // Blank is what is missing from a file, or "".
 type Blank string
@@ -34,7 +35,7 @@ type looked struct {
 	waits   bool           // its app found nothing in some, and may yet
 	read    int            // files that it found something in
 	unread  int            // those that it found nothing in, though it had the time
-	missing map[Blank]bool // from files that weren't watched
+	missing map[Blank]bool // but not from streams that were watched
 	managed bool
 }
 
@@ -79,7 +80,7 @@ func (s *Supervisor) blankNow(kind string, id int) Blank {
 	return out
 }
 
-// addBlanks says which files of a title may not play, except for what was watched.
+// addBlanks says which files of a title may not play, except for streams that were watched.
 func (s *Supervisor) addBlanks(d *Details, files []arr.HeldFile, managed bool) {
 	d.Blank = ""
 	in, blank := shelfOf{d.Kind, managed}, map[int]Blank{}
@@ -87,14 +88,14 @@ func (s *Supervisor) addBlanks(d *Details, files []arr.HeldFile, managed bool) {
 		blank[f.ID] = s.trusted(s.blankIn(f), in)
 	}
 	if d.Kind == kindFilm {
-		if len(files) > 0 && !d.Seen {
+		if len(files) > 0 && (!managed || !d.Seen) {
 			d.Blank = blank[files[0].ID]
 		}
 		return
 	}
 	for i := range d.Seasons {
 		for j := range d.Seasons[i].Episodes {
-			if e := &d.Seasons[i].Episodes[j]; e.File != 0 && !e.Seen {
+			if e := &d.Seasons[i].Episodes[j]; e.File != 0 && (!managed || !e.Seen) {
 				e.Blank = blank[e.File]
 				d.Blank = worse(d.Blank, e.Blank)
 			}
@@ -199,7 +200,9 @@ func (s *Supervisor) findBlanks(ctx context.Context, now *looked, d Details, fil
 			}
 		}
 	}
-	s.addSeen(s.forTitle(ctx, d.Kind, d.About), &d)
+	if now.managed {
+		s.addSeen(s.forTitle(ctx, d.Kind, d.About), &d)
+	}
 	if d.Kind == kindFilm && !d.Seen {
 		now.missing[blank[files[0].ID]] = true
 	}

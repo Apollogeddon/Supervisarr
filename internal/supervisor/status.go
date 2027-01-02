@@ -12,6 +12,7 @@ import (
 
 	"github.com/Apollogeddon/supervisarr/internal/arr"
 	"github.com/Apollogeddon/supervisarr/internal/config"
+	"github.com/Apollogeddon/supervisarr/internal/lang"
 	"github.com/Apollogeddon/supervisarr/internal/store"
 )
 
@@ -65,8 +66,9 @@ type Episode struct {
 	Seen   bool // watched, or marked as watched
 	File   int  // the ID of its file, or 0. Only Details and Kept know it, and what follows.
 	Size   int64
-	From   string // the torrent that the file is from, while the client has that
-	Blank  Blank  // what is missing from the file
+	From   string          // the torrent that the file is from, while the client has that
+	Blank  Blank           // what is missing from the file
+	Lacks  []lang.Language // that it lacks and other episodes have
 }
 
 // TitleStatus is a managed title.
@@ -245,6 +247,7 @@ type Details struct {
 	Size    int64            // of the files of a title that is kept
 	Idle    bool             // its app doesn't look for it
 	Waiting []Waiting        // its downloads that are on their way, or can't be imported
+	Without int              // how many episodes Sonarr is to have of it and hasn't, as the list counts them
 	Missing int              // how much of a title that is kept getting it again would look for
 	Follow  *store.Follow    // nil when it isn't followed for being on the watchlist
 	Off     *Off             // how turning Keep off goes, or nil

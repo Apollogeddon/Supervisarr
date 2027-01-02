@@ -74,7 +74,7 @@ func TestTitlesShelves(t *testing.T) {
 	now := time.Now()
 	f := aLibrary(now)
 	f.status.Titles[1].Arrived = now.Add(-time.Hour) // it was watched long before that
-	const shelves = "Needs you: some.file|Tidewater / Up next: Harbour Lights|The Lightship|Half Way / On its way: Night Porter / Finished: Seen It|All Seen / 13 in all at /titles?view=library"
+	const shelves = "Needs you: some.file|Tidewater|Given Up / Up next: Harbour Lights|The Lightship|Half Way / On its way: Night Porter / Finished: Seen It|All Seen / 13 in all at /titles?view=library"
 	for query, want := range map[string]string{
 		"":         shelves,
 		"find=%zz": shelves, "view=nonsense&sort=x": shelves,
@@ -147,7 +147,7 @@ func TestTitlesPage(t *testing.T) {
 		return body
 	}
 	body := page("")
-	has(t, body, true, `<h2>Needs you <span class="count">2</span></h2>`, `href="/fix/series/AB"`, `href="/fix/movie/C%2FD"`, ">Needs fixing</p>", ">S01 E01</p>", ">Watched</p>",
+	has(t, body, true, `<h2>Needs you <span class="count">3</span></h2>`, `href="/fix/series/AB"`, `href="/fix/movie/C%2FD"`, ">Needs fixing</p>", ">S01 E01</p>", ">Watched</p>",
 		`title="Streamed"`, `title="On disk"`, `class="card rest" href="/titles?view=library"`, `data-opens="filter"`, `<option value="Mystery">`, `src="/poster/series/1"`)
 	has(t, body, false, `/title/movie/0`, `/poster/movie/0`, "Filters that are on", "Films or shows", `class="menu sort"`, "A &lt;i&gt;Winter")
 
