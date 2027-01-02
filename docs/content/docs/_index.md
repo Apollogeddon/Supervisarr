@@ -56,7 +56,7 @@ the name of the network they are on, or `http://radarr:7878` won't be found.
 It starts with `dry_run` on: it logs what it would do, and changes nothing.
 {{< /callout >}}
 
-Open `http://localhost:8787` and read **Logs**. Once you're happy with it, open **Setup** and set **Acts on** to
+Open `http://localhost:8787` and read **Activity**. Once you're happy with it, open **Setup** and set **Acts on** to
 **Every title**. If the config file sets `dry_run`, change it to `false` there and restart supervisarr.
 
 To try it on a few titles first, list them in `watchlist.only`. It acts on those, and only logs what it would do for

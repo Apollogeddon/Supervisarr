@@ -1,5 +1,73 @@
 # Changelog
 
+## [0.48.0](https://github.com/Apollogeddon/supervisarr/compare/v0.47.1...v0.48.0) (2027-01-02)
+
+
+### Features
+
+* **web:** say when a download waits in the torrent client ([#160](https://github.com/Apollogeddon/supervisarr/issues/160)) ([e15bac6](https://github.com/Apollogeddon/supervisarr/commit/e15bac644691d22f93f28e5a209993793920e562))
+
+## [0.47.1](https://github.com/Apollogeddon/supervisarr/compare/v0.47.0...v0.47.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* read episode numbers followed by a version, such as S01E05v2 ([#158](https://github.com/Apollogeddon/supervisarr/issues/158)) ([7eddc07](https://github.com/Apollogeddon/supervisarr/commit/7eddc0767327f277a3d29388d8fd5b41bfd6d4fd))
+
+## [0.47.0](https://github.com/Apollogeddon/supervisarr/compare/v0.46.0...v0.47.0) (2027-01-02)
+
+
+### Features
+
+* **web:** put every title with a warning under Needs you ([#156](https://github.com/Apollogeddon/supervisarr/issues/156)) ([ca57b0e](https://github.com/Apollogeddon/supervisarr/commit/ca57b0e72f68f7a51aa221ee324e3c0beeea7e42))
+
+## [0.46.0](https://github.com/Apollogeddon/supervisarr/compare/v0.45.2...v0.46.0) (2027-01-02)
+
+
+### Features
+
+* say when a film or an episode might not play ([#154](https://github.com/Apollogeddon/supervisarr/issues/154)) ([257753b](https://github.com/Apollogeddon/supervisarr/commit/257753b4eaec3d50f9746374fe8eecf5d2010305))
+
+## [0.45.2](https://github.com/Apollogeddon/supervisarr/compare/v0.45.1...v0.45.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **arr:** put an indexer's address right while its site is down ([#152](https://github.com/Apollogeddon/supervisarr/issues/152)) ([52c815b](https://github.com/Apollogeddon/supervisarr/commit/52c815ba3848e9cd5979db77bf230882328d9544))
+
+## [0.45.1](https://github.com/Apollogeddon/supervisarr/compare/v0.45.0...v0.45.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **arr:** keep each indexer on its own site ([#150](https://github.com/Apollogeddon/supervisarr/issues/150)) ([b20a8a8](https://github.com/Apollogeddon/supervisarr/commit/b20a8a8abc7ee28f2464bc158cb7d225877e8d28))
+
+## [0.45.0](https://github.com/Apollogeddon/supervisarr/compare/v0.44.0...v0.45.0) (2027-01-01)
+
+
+### Features
+
+* **web:** longer rows in For You, with a page for all of one ([#147](https://github.com/Apollogeddon/supervisarr/issues/147)) ([ad61e25](https://github.com/Apollogeddon/supervisarr/commit/ad61e2517cce0314e2194ed5507a515cfed0c9ee))
+
+
+### Bug Fixes
+
+* **arr:** renew a password or key that changed ([#149](https://github.com/Apollogeddon/supervisarr/issues/149)) ([382cc9b](https://github.com/Apollogeddon/supervisarr/commit/382cc9b64c09cc0a80f0a5f0f24eea03f2c01837))
+
+## [0.44.0](https://github.com/Apollogeddon/supervisarr/compare/v0.43.0...v0.44.0) (2027-01-01)
+
+
+### Features
+
+* **web:** put every page on tiles, and list Prowlarr among the services ([#145](https://github.com/Apollogeddon/supervisarr/issues/145)) ([c3825cf](https://github.com/Apollogeddon/supervisarr/commit/c3825cf020f7345ea815a61e3373763ed7872c92))
+
+## [0.43.0](https://github.com/Apollogeddon/supervisarr/compare/v0.42.0...v0.43.0) (2027-01-01)
+
+
+### Features
+
+* learn from more of what you like, and choose from more titles ([#143](https://github.com/Apollogeddon/supervisarr/issues/143)) ([e70300a](https://github.com/Apollogeddon/supervisarr/commit/e70300a2c44f1f83dab5f2e97e08ca729dce736b))
+
 ## [0.42.0](https://github.com/Apollogeddon/supervisarr/compare/v0.41.1...v0.42.0) (2027-01-01)
 
 

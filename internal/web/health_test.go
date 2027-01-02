@@ -177,7 +177,7 @@ func TestOverviewHealth(t *testing.T) {
 			t.Errorf("the page has %q", not)
 		}
 	}
-	if !strings.Contains(body, `<a href="/fix/movie/AB">`) || strings.Count(body, `class="card troubles"`) != 1 {
+	if !strings.Contains(body, `<a href="/fix/movie/AB">`) || strings.Count(body, `class="lines troubles"`) != 1 {
 		t.Error("no link to fix it, or not one card")
 	}
 

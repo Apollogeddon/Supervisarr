@@ -28,8 +28,8 @@ var (
 	subtitles = []string{".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sup"}
 	// sampleName is a clip of a few seconds, which has the name of the real thing.
 	sampleName = regexp.MustCompile(`(?i)(^|[^a-z])sample([^a-z]|$)`)
-	// numbers is where a file name says which episodes it has.
-	numbers = regexp.MustCompile(`(?i)\bs\d{1,3}[ ._-]*e\d{1,4}(?:[ ._-]*e\d{1,4})*\b|\b\d{1,2}x\d{1,3}\b`)
+	// numbers is where a file name says which episodes it has, without the "v2" of a corrected one.
+	numbers = regexp.MustCompile(`(?i)\b(s\d{1,3}[ ._-]*e\d{1,4}(?:[ ._-]*e\d{1,4})*|\d{1,2}x\d{1,3})(?:v\d)?\b`)
 )
 
 // torrentFile is a video or its subtitles in a torrent, and what the app makes of its name.
@@ -91,8 +91,8 @@ func (s *Supervisor) episodeFiles(ctx context.Context, series int, title string,
 		}
 		// Files in a pack often leave out the show, or call it something else than Sonarr does.
 		short := name
-		if n := numbers.FindString(name); n != "" {
-			short = n
+		if n := numbers.FindStringSubmatch(name); n != nil {
+			short = n[1]
 		}
 		again, err := s.sonarr.Parse(ctx, title+" "+short)
 		if err != nil {

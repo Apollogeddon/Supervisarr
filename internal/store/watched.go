@@ -29,6 +29,11 @@ func (s *Store) Ticks(ctx context.Context, key string) (map[int]Tick, error) {
 	return all[key], err
 }
 
+// EveryTick returns the ticks of every title, by episode.
+func (s *Store) EveryTick(ctx context.Context) (map[string]map[int]Tick, error) {
+	return s.ticks(ctx, `SELECT key, episode, seen, told, at FROM watched`)
+}
+
 // Untold returns the ticks that Plex is still to hear of, by title and episode.
 func (s *Store) Untold(ctx context.Context) (map[string]map[int]Tick, error) {
 	return s.ticks(ctx, `SELECT key, episode, seen, told, at FROM watched WHERE NOT told`)

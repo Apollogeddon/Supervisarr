@@ -27,7 +27,7 @@ import (
 
 const (
 	loadTimeout = 45 * time.Second
-	// linkTimeout is how long Logs waits to know which titles have a page. It does without.
+	// linkTimeout is how long Activity waits to know which titles have a page. It does without.
 	linkTimeout = 3 * time.Second
 )
 
@@ -131,6 +131,10 @@ type Source interface {
 	QualityRules(ctx context.Context) supervisor.QualityRules
 	ForYouOn() bool
 	ForYou(ctx context.Context, genre string) (supervisor.ForYou, error)
+	History(ctx context.Context) ([]supervisor.Viewed, error)
+	HistoryPoster(ctx context.Context, kind, id string) ([]byte, error)
+	HistoryEpisodes(ctx context.Context, id string) (supervisor.Viewed, []supervisor.Part, error)
+	Unwatch(ctx context.Context, kind, id string, part supervisor.Part) error
 	AddSuggested(ctx context.Context, kind, id string) error
 	Dismiss(ctx context.Context, kind, id string, why store.Mark) error
 	SeeTitle(ctx context.Context, kind, id string, part supervisor.Part) error
@@ -208,6 +212,10 @@ func New(source Source, guard *Guard, log *slog.Logger, wake func()) http.Handle
 	mux.HandleFunc("POST /all", h.guard.protect(h.act(oneOf(source.GetAll), "all")))
 	if source.ForYouOn() {
 		mux.HandleFunc("GET /for-you", h.guard.protect(h.forYou))
+		mux.HandleFunc("GET /for-you/history", h.guard.protect(h.history))
+		mux.HandleFunc("POST /for-you/history", h.guard.protect(h.unwatch))
+		mux.HandleFunc("GET /for-you/history/parts/{id}", h.guard.protect(h.historyPart))
+		mux.HandleFunc("GET /for-you/history/poster/{kind}/{id}", h.guard.protect(h.historyPoster))
 		mux.HandleFunc("GET /for-you/{kind}/{id}", h.guard.protect(h.suggestion))
 		mux.HandleFunc("GET /for-you/watched/{kind}/{id}", h.guard.protect(h.seePart))
 		mux.HandleFunc("GET /for-you/poster/{kind}/{id}", h.guard.protect(h.suggestedPoster))
@@ -530,14 +538,14 @@ func newNotices(st supervisor.Status, done string, now time.Time) notices {
 
 // trial says for how many titles supervisarr is live, or nothing when that's all of them.
 func trial(l supervisor.Limits) *warning {
-	const rest = "For the rest it changes nothing, and Logs shows what it would do. That's set by `watchlist.only` in the configuration file."
+	const rest = "For the rest it changes nothing, and Activity shows what it would do. That's set by `watchlist.only` in the configuration file."
 	switch {
 	case !l.On:
 		return nil
 	case !l.Known:
 		return &warning{Text: "Only some titles are live.", Detail: rest}
 	case l.Titles == 0:
-		return &warning{Text: "No title is live.", Detail: "Nothing on your watchlist is in the configuration file's `watchlist.only`, so supervisarr changes nothing and Logs shows what it would do."}
+		return &warning{Text: "No title is live.", Detail: "Nothing on your watchlist is in the configuration file's `watchlist.only`, so supervisarr changes nothing and Activity shows what it would do."}
 	case l.Titles == 1:
 		return &warning{Text: "Only 1 title is live.", Detail: rest}
 	}

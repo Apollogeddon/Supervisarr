@@ -139,12 +139,17 @@ func toWatch(t supervisor.TitleStatus) string {
 	return sentence(ready.String()) + " is ready"
 }
 
+// waitingAt says that the download client has a download wait, and how far it is.
+func waitingAt(percent int) string { return "waiting at " + strconv.Itoa(percent) + "%" }
+
 // progress says how far a download is. rest is for when it isn't known.
 func progress(d arr.Download, rest string) string {
 	done, known := percent(d)
 	switch {
 	case known && done == 100:
 		return "nearly there"
+	case known && d.Queued():
+		return waitingAt(done)
 	case d.TimeLeft > 0 && time.Duration(d.TimeLeft) < time.Minute:
 		return "less than a minute"
 	case d.TimeLeft > 0:

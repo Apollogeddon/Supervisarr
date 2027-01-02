@@ -28,6 +28,7 @@ func TestConnections(t *testing.T) {
 	}{
 		{supervisor.Connection{Name: "Radarr", Version: "v7.1.2.11103-x"}, indicator{markOK, "Radarr", "7.1.2"}, ""},
 		{supervisor.Connection{Name: "Plex", At: hour}, indicator{markOK, "Plex", ""}, ""},
+		{supervisor.Connection{Name: "Prowlarr", Err: refused}, indicator{markWarn, "Prowlarr", "Not answering"}, "Prowlarr isn't answering. Radarr and Sonarr can't search the indexers they have from it until it answers. Problem: connection refused."},
 		{supervisor.Connection{Name: "Plex"}, indicator{markUnknown, "Plex", "Not checked"}, ""},
 		{supervisor.Connection{Name: "Radarr", Err: fmt.Errorf("x: %w", supervisor.ErrWrongKey)}, indicator{markWarn, "Radarr", "Wrong key"}, "Radarr turned down its API key. New films can't start, and your films are missing from this page, until the key in the settings is right."},
 		{supervisor.Connection{Name: "Sonarr", Err: refused, At: hour}, indicator{markWarn, "Sonarr", "Not answering"}, "Sonarr isn't answering. New episodes can't start, and your shows are missing from this page, until it answers. Problem: connection refused. It last worked 2 hours ago."},

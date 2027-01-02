@@ -328,13 +328,15 @@ func (s *Supervisor) clearTorrent(ctx context.Context, l store.LeftTorrent) (don
 
 // addFiles notes the size of each episode's file, and which torrents the client has that they're from.
 func (s *Supervisor) addFiles(ctx context.Context, d *Details, theirs bool) error {
-	if d.Kind != kindShow {
-		return nil
-	}
-	files, err := s.sonarr.Files(ctx, d.ID)
+	files, err := s.filesOf(ctx, d.Kind, d.ID)
 	if err != nil {
 		return err
 	}
+	s.addBlanks(d, files, !theirs)
+	if d.Kind != kindShow {
+		return nil
+	}
+	s.addLacks(d, files)
 	size := map[int]int64{}
 	for _, f := range files {
 		if size[f.ID] = f.Size; f.Season == 0 {

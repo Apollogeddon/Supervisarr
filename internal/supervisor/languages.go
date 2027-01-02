@@ -28,33 +28,60 @@ type Lacking struct {
 
 // speaks returns the languages of a title's files, for as far as its app knows them.
 func (s *Supervisor) speaks(ctx context.Context, kind string, id int, d arr.Details) []Speaks {
-	out, err := s.readSpeaks(ctx, kind, id, d)
+	wanted := s.cfg.Languages.Of(d.Language.Name)
+	if !wanted.Any() {
+		return nil
+	}
+	files, err := s.filesOf(ctx, kind, id)
 	if err != nil { // the rest of the page doesn't depend on it
 		s.log.Warn("could not read the languages of a title", "title", d.Title, "err", err)
 		return nil
 	}
+	out := speaksIn(wanted, kind, files, d)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	known := s.spoken[titleKey{kind, id}]
+	known := s.looked[titleKey{kind, id}]
 	known.speaks = out
-	s.spoken[titleKey{kind, id}] = known
+	s.looked[titleKey{kind, id}] = known
 	return out
 }
 
-func (s *Supervisor) readSpeaks(ctx context.Context, kind string, id int, d arr.Details) ([]Speaks, error) {
-	wanted := s.cfg.Languages.Of(d.Language.Name)
+// addLacks says which episodes lack a language. When every one does, that is said of the show alone.
+func (s *Supervisor) addLacks(d *Details, files []arr.HeldFile) {
+	wanted := s.cfg.Languages.Of(d.About.Language.Name)
 	if !wanted.Any() {
-		return nil, nil
+		return
 	}
-	var files []arr.HeldFile
-	var err error
-	if kind == kindFilm {
-		files, err = s.radarr.Files(ctx, id)
-	} else {
-		files, err = s.sonarr.Files(ctx, id)
+	lacks := map[int][]lang.Language{}
+	for _, f := range files {
+		lacks[f.ID] = wanted.Lacks(f.Speaks(d.About.Language.Name))
 	}
-	if err != nil {
-		return nil, err
+	there, without := 0, map[lang.Language]int{}
+	for _, one := range d.Seasons {
+		for _, e := range one.Episodes {
+			if e.File != 0 {
+				there++
+			}
+			for _, l := range lacks[e.File] {
+				without[l]++
+			}
+		}
+	}
+	for i := range d.Seasons {
+		for j := range d.Seasons[i].Episodes {
+			e := &d.Seasons[i].Episodes[j]
+			for _, l := range lacks[e.File] {
+				if without[l] < there {
+					e.Lacks = append(e.Lacks, l)
+				}
+			}
+		}
+	}
+}
+
+func speaksIn(wanted lang.Wanted, kind string, files []arr.HeldFile, d arr.Details) []Speaks {
+	if !wanted.Any() {
+		return nil
 	}
 	seasons := map[int][]lang.Tracks{}
 	for _, f := range files {
@@ -67,55 +94,14 @@ func (s *Supervisor) readSpeaks(ctx context.Context, kind string, id int, d arr.
 		out = append(out, speaksOf(wanted, n, tracks))
 	}
 	slices.SortFunc(out, func(a, b Speaks) int { return cmp.Compare(a.Season, b.Season) })
-	return out, nil
-}
-
-// spoken is what the languages of a title were when its files took this much.
-type spoken struct {
-	files  int
-	size   int64
-	speaks []Speaks
+	return out
 }
 
 // lackingNow returns the languages of a title that were read earlier, for the lists, which have too many to read them for.
 func (s *Supervisor) lackingNow(kind string, id int) []Speaks {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.spoken[titleKey{kind, id}].speaks
-}
-
-// readLanguages reads the languages of the titles whose files have changed.
-func (s *Supervisor) readLanguages(ctx context.Context, lib *library) {
-	read := func(kind string, id, files int, size int64, d arr.Details) {
-		key := titleKey{kind, id}
-		s.mu.Lock()
-		known := s.spoken[key]
-		if files == 0 {
-			delete(s.spoken, key)
-		}
-		s.mu.Unlock()
-		if files == 0 || known.files == files && known.size == size || ctx.Err() != nil {
-			return
-		}
-		found, err := s.readSpeaks(ctx, kind, id, d)
-		if err != nil { // the next pass tries again
-			s.log.Warn("could not read the languages of a title", "title", d.Title, "err", err)
-			return
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.spoken[key] = spoken{files, size, found}
-	}
-	for _, m := range lib.movies {
-		files := 0
-		if m.HasFile {
-			files = 1
-		}
-		read(kindFilm, m.ID, files, m.Size, m.Details)
-	}
-	for _, sh := range lib.series {
-		read(kindShow, sh.ID, sh.Statistics.Files, sh.Statistics.Size, sh.Details)
-	}
+	return s.looked[titleKey{kind, id}].speaks
 }
 
 func speaksOf(wanted lang.Wanted, season int, files []lang.Tracks) Speaks {

@@ -82,6 +82,7 @@ func (s *Supervisor) SeeTitle(ctx context.Context, kind, id string, part Part) e
 	if s.cfg.DryRun { // nothing is kept, or Plex would be told once the dry run is over
 		return errors.Join(s.act(ctx, "mark watched", kind, t.Name, what, nil), ErrDryRun)
 	}
+	defer s.forgetHistory()
 	if err := s.store.SetSeen(ctx, store.Marked{Kind: kind, ID: id, Title: t.Name, Year: t.Year, At: s.now()}, parts); err != nil {
 		return err
 	}
@@ -98,6 +99,7 @@ func (s *Supervisor) UnseeTitle(ctx context.Context, kind, id string) error {
 	if !ok || m.Mark != store.Seen {
 		return ErrUnknownTitle
 	}
+	defer s.forgetHistory()
 	if err := s.store.Unsee(ctx, kind, id); err != nil {
 		return err
 	}
@@ -233,6 +235,19 @@ type onAccount struct {
 	Episodes [][2]int // the season and number of each, of a show
 }
 
+// leaveOut leaves out what was taken back since this was read.
+func (o *onAccount) leaveOut(taken store.Unplayed) {
+	at := time.Unix(o.Last, 0)
+	if len(taken) == 0 || o.Last == 0 {
+		return
+	}
+	had := len(o.Episodes)
+	o.Episodes = slices.DeleteFunc(o.Episodes, func(e [2]int) bool { return !taken.Counts(e, at) })
+	if !taken.Counts(store.Spot{}, at) || had > 0 && len(o.Episodes) == 0 {
+		*o = onAccount{}
+	}
+}
+
 func accountKey(id string) string { return "account " + id }
 
 func (l *learner) onAccount(ctx context.Context, kind, id string, long time.Duration) (onAccount, error) {
@@ -279,10 +294,19 @@ func (l *learner) fromAccount(ctx context.Context) error {
 			long = feedRetry
 		}
 		var on onAccount
-		if down == nil {
+		if l.quick {
+			if _, err := l.store.ReadCached(ctx, accountKey(m.ID), &on); err != nil {
+				return err
+			}
+		} else if down == nil {
 			on, down = l.onAccount(ctx, m.Kind, m.ID, long)
 		}
-		if m.Mark == store.Seen && down == nil {
+		taken, err := l.taken(ctx, key)
+		if err != nil {
+			return err
+		}
+		on.leaveOut(taken)
+		if m.Mark == store.Seen && down == nil && !l.quick {
 			if parts, err = l.stillSeen(ctx, m, parts, on); err != nil {
 				return err
 			}

@@ -127,6 +127,7 @@ type season struct {
 type episode struct {
 	Number int
 	State  supervisor.State
+	Ticked bool // a watched one that is shown as something else
 	About  string
 	Open   *opened     // what pressing it shows, or nil
 	Pick   *selectable // for what is done with several at once, or nil
@@ -139,6 +140,7 @@ type opened struct {
 	Starts      bool   // whether it can be started from
 	Swaps       bool   // whether there is a copy to swap
 	Picks       bool   // whether a copy can be picked, as there is none
+	Blank       string // why it might not play, or ""
 	Marks       string // watch or unwatch, or "" when it can be marked as neither
 }
 
@@ -147,10 +149,25 @@ type episodeState struct {
 	Name  string
 }
 
-// seen is how an episode is shown that was watched, unless something is going on with it.
-const seen supervisor.State = "seen"
+// seen is how an episode is shown that was watched, unless something is going on with it, and empty how one is
+// whose file has nothing to watch.
+const (
+	seen  supervisor.State = "seen"
+	empty supervisor.State = "blank"
+)
+
+// mightNot is what there is to say about a title or an episode with such a file, and blanks why.
+const mightNot = "Might not play"
+
+var blanks = map[supervisor.Blank]string{
+	supervisor.NoVideo:   "No picture or sound found in the file",
+	supervisor.NoPicture: "No picture found in the file",
+}
 
 func shownAs(e supervisor.Episode) supervisor.State {
+	if (e.Blank != "" || len(e.Lacks) > 0) && e.State == supervisor.Ready {
+		return empty
+	}
 	if e.Seen && slices.Contains([]supervisor.State{supervisor.Ready, supervisor.Past, supervisor.Deleted, supervisor.Skipped, supervisor.Later}, e.State) {
 		return seen
 	}
@@ -161,6 +178,7 @@ func shownAs(e supervisor.Episode) supervisor.State {
 var episodeStates = []episodeState{
 	{seen, "Watched"},
 	{supervisor.Ready, "Ready"},
+	{empty, "Has a warning"},
 	{supervisor.Stuck, "Needs fixing"},
 	{supervisor.Coming, "On its way"},
 	{supervisor.Looking, "Still looking"},
@@ -313,7 +331,7 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 			square.Open = newOpened(strconv.Itoa(e.ID), s.Number, e, now)
 			if canStart && e.State != supervisor.Unaired {
 				p.Starts = append(p.Starts, this)
-				square.Open.Starts = true
+				square.Open.Starts = e.Blank == "" // that would get the next ones
 				square.Open.Swaps = p.CanSwap && (e.State == supervisor.Ready || e.State == supervisor.Coming)
 			}
 			if !d.NotLive && e.State != supervisor.Unaired {
@@ -356,6 +374,12 @@ func newTitlePage(d supervisor.Details, done string, now time.Time) titlePage {
 	}
 	p.about(d, now)
 	p.speaks(d)
+	if says := notAll(d); says != "" {
+		p.Badges = append(p.Badges, badge{"triangle-alert", says, "warn"})
+	}
+	if d.Blank != "" {
+		p.Badges = append(p.Badges, badge{"triangle-alert", mightNot, "warn"})
+	}
 	p.Events = newEvents(d.History, now)
 	if d.Off != nil {
 		p.OffWhy = d.Off.Why
@@ -466,15 +490,51 @@ func newEpisode(e supervisor.Episode, states []episodeState, now time.Time) epis
 	if e.Title != "" {
 		parts[0] += ": " + e.Title
 	}
-	parts = append(parts, states[i].Name)
-	if e.Seen && e.State == supervisor.Ready {
-		parts = append(parts, "still here")
+	if shownAs(e) == empty {
+		parts = append(parts, wrong(e))
+	} else {
+		parts = append(parts, states[i].Name)
 	}
-	return episode{Number: e.Number, State: shownAs(e), About: strings.Join(parts, ", ") + airs(e, now)}
+	if e.Seen && e.State == supervisor.Ready {
+		if shownAs(e) == empty {
+			parts = append(parts, "watched")
+		} else {
+			parts = append(parts, "still here")
+		}
+	}
+	return episode{Number: e.Number, State: shownAs(e), Ticked: e.Seen && shownAs(e) == empty, About: strings.Join(parts, ", ") + airs(e, now)}
+}
+
+// notAll is the warning that a title which is kept isn't all there, as its card has it.
+func notAll(d supervisor.Details) string {
+	switch ready := d.Has(supervisor.Ready); {
+	case !d.Kept, d.Keeping, d.Has(supervisor.Coming), d.Has(supervisor.Stuck):
+	case ready && d.Without > 0:
+		return without(d.Without)
+	case !ready && d.Idle && (d.Without > 0 || d.Has(supervisor.Looking)):
+		return notLooking
+	}
+	return ""
+}
+
+// wrong is what there is to warn about an episode.
+func wrong(e supervisor.Episode) string {
+	if e.Blank != "" {
+		return blanks[e.Blank]
+	}
+	names := make([]string, len(e.Lacks))
+	for i, l := range e.Lacks {
+		names[i] = languageName(l)
+	}
+	return "No " + strings.Join(names, " or ")
 }
 
 func newOpened(at string, season int, e supervisor.Episode, now time.Time) *opened {
-	return &opened{At: at, Name: or(e.Title, fmt.Sprintf("Episode %d", e.Number)), About: fmt.Sprintf("S%02d E%02d%s", season, e.Number, airs(e, now))}
+	why := ""
+	if shownAs(e) == empty {
+		why = wrong(e) + "."
+	}
+	return &opened{At: at, Blank: why, Name: or(e.Title, fmt.Sprintf("Episode %d", e.Number)), About: fmt.Sprintf("S%02d E%02d%s", season, e.Number, airs(e, now))}
 }
 
 // airs is when an episode came out or will, to go on a sentence with.
@@ -502,7 +562,11 @@ func (p *titlePage) about(d supervisor.Details, now time.Time) {
 			p.Found.How += ", took " + short(d.Took)
 		}
 	}
-	p.Copy = strings.TrimPrefix(strings.TrimSuffix(sentence(qualityName(quality))+", "+sizeOf(d.Size), ", "), ", ")
+	what := sentence(qualityName(quality))
+	if d.Kind == "movie" {
+		what = or(blanks[d.Blank], what)
+	}
+	p.Copy = strings.TrimPrefix(strings.TrimSuffix(what+", "+sizeOf(d.Size), ", "), ", ")
 	switch {
 	case d.CanSearch() && !d.Kept && (d.Reason != "" || d.NoIndexer):
 		p.Note = problem(d.TitleStatus)

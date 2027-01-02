@@ -41,13 +41,13 @@ func (s *Supervisor) heard(c *contact, err error) {
 	}
 }
 
-// connections asks Radarr and Sonarr. Plex is as the last pass found it, so that opening
+// connections asks the torrent client, Radarr, Sonarr and Prowlarr. Plex is as the last pass found it, so that opening
 // a page doesn't call it.
 func (s *Supervisor) connections(ctx context.Context) []Connection {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	s.mu.Lock()
-	out := make([]Connection, 0, 4) // room for every app, so that adding one moves none
+	out := make([]Connection, 0, 5) // room for every app, so that adding one moves none
 	out = append(out, Connection{Name: "Plex", At: s.plexHeard.at, Err: s.plexHeard.err})
 	s.mu.Unlock()
 
@@ -84,6 +84,9 @@ func (s *Supervisor) connections(ctx context.Context) []Connection {
 	}
 	if s.sonarr != nil {
 		ask("Sonarr", s.sonarr.Version)
+	}
+	if s.prowlarr != nil {
+		ask("Prowlarr", s.prowlarr.Version)
 	}
 	wg.Wait()
 	return out

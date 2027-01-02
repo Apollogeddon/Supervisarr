@@ -25,7 +25,9 @@ The rows are:
 - **A bit different**, for well-rated titles outside your three favourite genres. This row and the one before have only the best few
 - **Films to come** and **Shows to come**, for what isn't out yet and suits you, up to a year ahead
 
-A row with too little to show is left out, and a title is in one row at most. Only **More from …** has more than two titles by one person. **Pick up again** and **Watch it again** have titles you know, whether they are still in your library or not.
+A row gets longer when more titles suit you nearly as well as its first ones, up to 40. With more than 20, **See all** at the top of it lists them under one another.
+
+**See all** at the end of a row opens all of it. A row with too little to show is left out, and a title is in one row at most. Only **More from …** has more than two titles by one person. **Pick up again** and **Watch it again** have titles you know, whether they are still in your library or not.
 
 Pick a genre at the top to see only that one. There are ten: action, anime, comedy, crime, drama, fantasy, horror, romance, sci-fi and thriller. Each has its own picks: supervisarr also looks through what Plex lists for that genre, what is popular, new or coming soon in it, and ranks that by what you like.
 
@@ -35,7 +37,7 @@ Pick a title to read about it first: what it's about, its genres, TMDB's rating,
 
 ## Answering
 
-Each title says why it's there, and has up to three buttons. **Watched** is the eye, and **Skip it** the thumb.
+Each title says why it's there, and has up to three buttons on its poster. **Stream** is the bookmark, **Watched** the eye and **Skip it** the cross.
 
 - **Stream** puts it on your Plex watchlist, and supervisarr fetches it like any other. A title that is ready to watch doesn't have this button. If you download rather than stream, the button says **Add it**.
 - **Watched** marks it as watched in Plex and hides it. For a show, say whether you saw all of it, one season, or everything up to an episode. Nothing is added to your library. The title counts towards your next suggestions, and a show you saw part of can turn up under **Pick up again**. A title that isn't out yet doesn't have this button, and nor do those under **Watch it again**.
@@ -46,6 +48,14 @@ A title that isn't out yet says when it is. **Add it** puts it on your watchlist
 What a search for something new finds has **Watched** on its page too, so you can add what you saw elsewhere. **Unwatch** is there afterwards, and takes back only what supervisarr marked. Unticking a title in Plex works as well. If Plex doesn't answer, it's told in the next check. Plex may show what you mark to the friends you share your watch history with, on the day you mark it.
 
 A show you stream from **Watch it again** starts from its first episode.
+
+## Watch history
+
+{{< screenshot name="history" alt="Watch history, with what was watched last first" >}}
+
+**Watch history**, at the top right of **For You**, has everything you played or marked as watched, even if its files are gone. Sort it by when you last watched, name, genre or score, or search it.
+
+The eye on a poster is **Unwatch**, which takes the title back here and in Plex. For a show, pick all of it, one season, or everything from an episode on. No files are deleted, and your suggestions no longer count what you took back. Plex keeps its own record of plays, so most titles that are no longer in your library can't be taken back.
 
 ## How they are picked
 

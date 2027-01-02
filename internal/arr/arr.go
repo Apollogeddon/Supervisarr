@@ -61,8 +61,8 @@ func (e *StatusError) Error() string {
 
 // send makes a request, and returns a successful reply for the caller to close.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, in any) (*http.Response, error) {
-	// Trying an indexer out changes nothing.
-	if method != http.MethodGet && path != tryIndexer && c.Allow != nil {
+	// Trying something out changes nothing.
+	if method != http.MethodGet && !strings.HasSuffix(path, "/test") && c.Allow != nil {
 		if err := c.Allow(ctx); err != nil {
 			return nil, fmt.Errorf("%s %s: %w", method, path, err)
 		}
@@ -480,6 +480,9 @@ func (d Download) Trying() bool {
 	}
 	return false
 }
+
+// Queued reports whether the download client has it wait, for its turn or for something that comes first.
+func (d Download) Queued() bool { return d.Status == "queued" && d.Size > 0 }
 
 // Queue holds what is downloading or waiting to be imported, by movie or episode ID.
 type Queue map[int]Download

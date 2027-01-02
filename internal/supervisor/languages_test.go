@@ -55,6 +55,39 @@ func TestSaysWhichLanguagesASeasonHas(t *testing.T) {
 	}
 }
 
+func TestSaysWhichEpisodesLackALanguage(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		codes []string
+		want  string
+	}{
+		"two of them":  {[]string{"jpn/eng", "jpn", "jpn/eng", "jpn"}, "[] [{English false}] [] [{English false}]"},
+		"a season":     {[]string{"jpn/eng", "jpn/eng", "jpn", "jpn"}, "[] [] [{English false}] [{English false}]"},
+		"all of them":  {[]string{"jpn", "jpn", "jpn", "jpn"}, "[] [] [] []"},
+		"nobody knows": {[]string{"jpn", "jpn", "jpn", ""}, "[{English false}] [{English false}] [{English false}] []"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newCompared(t, false)
+			l.holds(nil, nil, nil, nil)
+			l.spoken(c.codes...)
+			d, err := l.Kept(t.Context(), kindShow, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, s := range d.Seasons {
+				for _, e := range s.Episodes {
+					got = append(got, fmt.Sprint(e.Lacks))
+				}
+			}
+			if strings.Join(got, " ") != c.want {
+				t.Errorf("says %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
 func TestPrefersWantedLanguages(t *testing.T) {
 	t.Parallel()
 	named := func(name string, weight, score int, languages ...string) obj {

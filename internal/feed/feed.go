@@ -99,6 +99,8 @@ type Input struct {
 	Listed  map[Key]bool
 	// PickUp is the shows that the user stopped partway, and Rewatch what they finished long ago.
 	PickUp, Rewatch map[Key]Again
+	// Longest is how many titles a row can grow to, when there are more that suit nearly as well.
+	Longest int
 }
 
 // Again is a title that the user knows already.
@@ -228,6 +230,8 @@ const (
 	// first in a row that is for finding something else. There's still a row when there are no others.
 	mostAlike = 0.25
 	tooAlike  = 100
+	// nearly is how much of the usual score of a row's first titles another one needs to make the row longer.
+	nearly = 0.8
 	// topGenres is how many of the user's genres have a row, each with leastWith liked titles.
 	topGenres = 3
 	// leastAlike is how many titles have to be really like a favourite before others fill up its row.
@@ -291,6 +295,7 @@ type list struct {
 	any    bool          // whether it may have titles that are rated low, or from another time
 	known  map[Key]Again // what it's from, if not the candidates
 	again  bool          // whether the user has seen some of it
+	least  float64       // what a title has to score
 	ranks  *ranker       // that picks for it, if it's not the one for the other rows
 	series bool          // whether it's of series that the user has started
 	soon   bool          // whether it's of titles that aren't out yet, of such a series or not
@@ -341,7 +346,7 @@ func one(f func(*ranker) list) func(*ranker) []list {
 	return func(r *ranker) []list { return []list{f(r)} }
 }
 
-// Build makes the rows, of at most n titles each. A title is in one row at most. Rows with too
+// Build makes the rows, of at most n titles each before they grow. A title is in one row at most. Rows with too
 // little to show are left out.
 func Build(in Input, n int) []Row { return newRanker(in).build(n, "") }
 
@@ -423,6 +428,7 @@ func (r *ranker) build(n int, genre string) []Row {
 		slices.SortStableFunc(lists[i], func(a, b list) int { return cmp.Compare(min(b.holds, 1), min(a.holds, 1)) })
 	}
 	rows := make([][]Row, len(groups))
+	var grow []growing
 	slices.SortStableFunc(order, func(a, b int) int {
 		turn := func(i int) int {
 			if groups[i].last {
@@ -443,7 +449,7 @@ func (r *ranker) build(n int, genre string) []Row {
 				return ok && at != l.holds
 			}
 			l.keys, l.more = slices.DeleteFunc(l.keys, others), slices.DeleteFunc(l.more, others)
-			most := n
+			whole, most := *l, n
 			if l.leaves {
 				most = min(n, max(len(l.keys)/3, fewestTop))
 			}
@@ -466,11 +472,57 @@ func (r *ranker) build(n int, genre string) []Row {
 				used[p.Key] = true
 			}
 			rows[i] = append(rows[i], Row{strings.ReplaceAll(g.heading, "%s", l.about), picks})
+			if !l.spread { // which is short on purpose
+				grow = append(grow, growing{i, len(rows[i]) - 1, whole})
+			}
 			made++
 			return true
 		})
 	}
+	r.grow(rows, grow, used)
 	return slices.Concat(rows...)
+}
+
+// growing is a row that can get longer, by its group and place in that, with what it's made from.
+type growing struct {
+	group, row int
+	list
+}
+
+// grow adds what suits a row nearly as well as what it has. The rows take turns, or the first would have it all.
+func (r *ranker) grow(rows [][]Row, grow []growing, used map[Key]bool) {
+	more := make([][]Pick, len(grow))
+	for i, g := range grow {
+		more[i] = r.others(g.list, rows[g.group][g.row].Picks, used)
+	}
+	for left := true; left; {
+		left = false
+		for i, g := range grow {
+			row := &rows[g.group][g.row]
+			for len(more[i]) > 0 && used[more[i][0].Key] {
+				more[i] = more[i][1:]
+			}
+			if len(more[i]) == 0 || len(row.Picks) >= r.Longest {
+				continue
+			}
+			row.Picks, used[more[i][0].Key], more[i], left = append(row.Picks, more[i][0]), true, more[i][1:], true
+		}
+	}
+}
+
+// others returns what a row can get longer with, the best first.
+func (r *ranker) others(l list, picks []Pick, used map[Key]bool) []Pick {
+	if len(picks) >= r.Longest {
+		return nil
+	}
+	var scores []float64
+	for _, p := range picks {
+		scores = append(scores, l.score(p.Title))
+	}
+	slices.Sort(scores)
+	l.least = nearly * scores[len(scores)/2]
+	l.more = l.keys
+	return r.without(l, picks, used, len(l.keys))
 }
 
 // byTurn tries each list for a row. One about a favourite of a genre that has a row already comes after those of
@@ -493,13 +545,18 @@ func byTurn(lists []list, try func(*list) bool) {
 
 // fill adds up to n to the picks of a list.
 func (r *ranker) fill(l list, picks []Pick, used map[Key]bool, n int) []Pick {
+	return append(picks, r.without(l, picks, used, n)...)
+}
+
+// without picks up to n of what else a list has, next to what was picked.
+func (r *ranker) without(l list, picks []Pick, used map[Key]bool, n int) []Pick {
 	l.keys = slices.DeleteFunc(slices.Clone(l.more), func(k Key) bool {
 		return slices.ContainsFunc(picks, func(p Pick) bool {
 			return p.Key == k || p.Franchise != "" && p.Franchise == r.Titles[k].Franchise
 		})
 	})
 	l.had = picks
-	return append(picks, r.pick(l, used, n)...)
+	return cmp.Or(l.ranks, r).pick(l, used, n)
 }
 
 // all returns the candidates that fit, in a fixed order.
@@ -1187,7 +1244,9 @@ func (r *ranker) pick(l list, used map[Key]bool, n int) []Pick {
 		if at, ok := r.Shown[k]; ok && r.Now.Sub(at) > IgnoredAfter {
 			score -= ignored
 		}
-		left = append(left, scored{t, score})
+		if score >= l.least || l.least <= 0 {
+			left = append(left, scored{t, score})
+		}
 	}
 	genres, kinds := map[string]int{}, map[string]int{}
 	leads := map[*Taste]int{}

@@ -3,6 +3,7 @@ package arr
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -225,6 +226,58 @@ func (r *ruler) putAnyway(path string, o object) func(context.Context) error {
 	}
 }
 
+// hidden is what the apps give in place of a password.
+const hidden = "********"
+
+// turnedDown reports whether the password that an app has for another is no longer good, and the one in secret is.
+// The apps don't say what they have, so they try both. One that can't be reached turns down neither.
+func (r *ruler) turnedDown(ctx context.Context, path string, has, secret object) bool {
+	for key, value := range secret {
+		was, ok := fieldOf(has, key)
+		if !ok || text(value) == "" {
+			return false
+		}
+		if text(was) != hidden {
+			return text(was) != text(value)
+		}
+	}
+	return r.try(ctx, path, has) == refused && r.try(ctx, path, with(has, secret)) == worked
+}
+
+type tried int
+
+const (
+	unknown tried = iota // it couldn't be reached
+	worked
+	refused
+)
+
+// try has the app try another out.
+func (r *ruler) try(ctx context.Context, path string, o object) tried {
+	// Without a category, as an app adds one that the client lacks.
+	o = with(o, object{"tvCategory": "", "tvImportedCategory": "", "movieCategory": "", "movieImportedCategory": ""})
+	err := r.do(ctx, 15*time.Second, http.MethodPost, path+"/test", nil, o, nil)
+	if err == nil {
+		return worked
+	}
+	reply, ok := errors.AsType[*StatusError](err)
+	if !ok || reply.Code != http.StatusBadRequest {
+		return unknown
+	}
+	var faults []struct {
+		IsWarning bool `json:"isWarning"`
+	}
+	if json.Unmarshal([]byte(reply.Body), &faults) != nil {
+		return unknown
+	}
+	for _, f := range faults {
+		if !f.IsWarning {
+			return refused
+		}
+	}
+	return worked // such as that a category is recommended
+}
+
 // isFilms reports whether the app is Radarr, by its settings of names.
 func (r *ruler) isFilms(ctx context.Context) (bool, error) {
 	if r.naming == nil {
@@ -309,11 +362,17 @@ func (r *ruler) linked(ctx context.Context, path, implementation, name, address 
 			found = append(found, Difference{name, plainly(key), yes(was), yes(top[key])})
 		}
 	}
+	renew := !moved && r.turnedDown(ctx, path, with(has, values), secret)
+	if renew {
+		for key := range secret {
+			found = append(found, Difference{name, plainly(key), "", "the new one"})
+		}
+	}
 	if len(found) == 0 {
 		return nil, nil
 	}
-	if moved {
-		maps.Copy(values, secret) // the one that it has is for the server before
+	if moved || renew {
+		maps.Copy(values, secret) // the one that it has is for the server before, or no longer good
 	}
 	body := with(has, values)
 	for key, value := range top {
@@ -327,7 +386,7 @@ func (r *ruler) linked(ctx context.Context, path, implementation, name, address 
 var plainNames = map[string]string{
 	"useSsl": "https", "urlBase": "path", "tvCategory": "category", "movieCategory": "category", "enable": "turned on",
 	"removeCompletedDownloads": "cleared once imported", "onDownload": "told of new files", "onUpgrade": "told of better files", "onRename": "told of new names",
-	"updateLibrary": "looks for new files",
+	"updateLibrary": "looks for new files", "authToken": "token", "apiKey": "key",
 }
 
 func plainly(key string) string {

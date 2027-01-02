@@ -21,9 +21,9 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 - **A finished download couldn't be added.** Press **Fix it** next to it. It's only there once supervisarr and the app had time to deal with it themselves: half an hour, or over six hours for streams and for packs that were imported in part. One that a swap is still busy with is never listed.
 - **Radarr or Sonarr reports an error,** or, if you stream, that the client removes finished downloads.
 
-**Services** and **Indexers** come below what is ready to watch, with a mark for Plex, your torrent client, Radarr and Sonarr, and for each indexer. Prowlarr has its own place, under **Indexers** in **Setup**. **Torrent** is your torrent client. A tick means that it works. Indexers go by name, so one that both Radarr and Sonarr have is there once: **Off** when it's off everywhere, and **Off in Radarr** when it still works in Sonarr. Those that are off come first. That is no reason for a line under **Needs a look** while others work.
+**Services** and **Indexers** come below what is ready to watch, with a mark for each app you've set up and for each indexer. **Torrent** is your torrent client, and Prowlarr is there if you've set it up. A tick means that it works. Indexers go by name, so one that both Radarr and Sonarr have is there once: **Off** when it's off everywhere, and **Off in Radarr** when it still works in Sonarr. Those that are off come first. That is no reason for a line under **Needs a look** while others work.
 
-**Services** has the version of each app but Plex, and marks one that supervisarr isn't tested with. **Storage and downloads** has the disks, folders, finished downloads and messages from Radarr and Sonarr. Messages about updates, RSS and automatic search are left out. **Logs** has when each problem started and ended, what the messages say, and why something couldn't be checked.
+**Services** has the version of each app but Plex, and marks one that supervisarr isn't tested with. **Storage and downloads** has the disks, folders, finished downloads and messages from Radarr and Sonarr. Messages about updates, RSS and automatic search are left out. **Activity** has when each problem started and ended, what the messages say, and why something couldn't be checked.
 
 supervisarr looks at both apps as often as it checks your watchlist, and again after a minute when one doesn't answer. It only reads what they know already, and never searches or tests an indexer. None of this affects `/healthz` or the API.
 
@@ -31,18 +31,18 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 {{< screenshot name="titles" alt="Titles, with what needs you or is ready to watch first" >}}
 
-**Titles** opens on what is going on. A title is on the first of these shelves that fits, and an empty one isn't there:
+**Titles** opens on what is going on. **Needs you** has every title with a warning. Besides that, a title is on the first of the other shelves that fits, and an empty one isn't there:
 
-- **Needs you** has downloads that Radarr or Sonarr can't tell what is in, each with **Fix it**.
+- **Needs you** says what is wrong with each title, the most urgent first: a download that Radarr or Sonarr can't tell what is in, then **Might not play**, then what is missing, then a language that isn't there. **Fix it** opens the download or the title.
 - **Up next** is what to watch: streams that are ready, and shows you keep and watched some of in the last month.
 - **On its way** is being downloaded or searched for.
 - **Finished** has films you've watched, and shows where you've watched the latest episode that is out, streams and downloads. They stay until you delete them. A show comes back to **Up next** or **On its way** with its next episode.
 
 **Library** has every title as a poster, those on the shelves above too. A mark at the top right says what is unusual, such as an eye once you have watched it all. A warning takes its place.
 
-On every poster is a bookmark, which is filled when the title is on your Plex watchlist. Press it to [add it or take it off](#watchlist). A triangle at the top right is a warning: hold the pointer over it for what is wrong, such as a language that is missing. The title's page has the same warnings in words, and **Has a warning** in **Filter** lists them all.
+On every poster is a bookmark, which is filled when the title is on your Plex watchlist. Press it to [add it or take it off](#watchlist). A triangle at the top right is a warning: hold the pointer over it for what is wrong, such as a language that is missing, or **Might not play** when Radarr or Sonarr still finds no picture or sound in a file a day after it came. Neither notices a video that is cut short. A stream that you've watched no longer warns that it might not play. The title's page has the same warnings in words. An episode with something wrong is orange there, and pressing it says what. When every episode lacks a language, only the words say so.
 
-The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
+The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. Picking another one closes a list that you opened with **See all**. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
 
 Search looks through everything. **Filter** picks by genre, by state, and by where it is, and what is on can be taken off under the search box. A show with some episodes ready and more on the way counts as both. The posters can be in order of name, genre, score, when they were added or size, which is only known for what you keep. The score is TMDB's, or IMDb's when it has none. A show that isn't in Plex yet has the one from Sonarr. Who a title is suitable for goes by the country of your Plex library.
 
@@ -83,7 +83,7 @@ If Radarr or Sonarr is busy or doesn't answer, the page says **Being removed** a
 
 ## Downloads
 
-The page of a title you download has every episode too, and lists what is on its way. **Stop it** ends a download and removes it from your torrent client.
+The page of a title you download has every episode too, and lists what is on its way. **Waiting at 40%** means that the download stands still while something plays, if your client puts streams first. It goes on by itself. **Stop it** ends a download and removes it from your torrent client.
 
 {{< screenshot name="fix" alt="Matching the files of a download to episodes" >}}
 
@@ -140,6 +140,8 @@ With [`torrent.save_folder`](../configuration/#torrent-client) set, keeping a ti
 
 ## Better copies
 
+{{< screenshot name="better-copies" alt="Better copies, with your copy beside the new one" >}}
+
 With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. Below them is how many more points your rules give it, for the average episode, and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy. When your scores or languages change, what the last searches found is compared again. Other changes to your quality rules take new searches.
 
 - **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
@@ -165,6 +167,8 @@ It only suggests. Nothing is downloaded, swapped or turned down because of a lan
 What a title has comes from Radarr and Sonarr, which read it in the video file. They don't open every stream, and then nothing is said unless the name of the release tells. They don't list subtitles that are in a file of their own. What another copy has comes from its name, which can leave things out, so check **May lose** before you swap.
 
 ## Setup
+
+{{< screenshot name="setup" alt="Setup, with a lock on what the config file sets" >}}
 
 **Setup** shows the settings you're most likely to change, and changes those that your [config file](../configuration/) doesn't set. **Save it** has supervisarr start again with them at once, and you stay logged in.
 
@@ -193,11 +197,11 @@ Searching in **Titles** also finds films and shows you don't have, through Radar
 
 **Keep it** on the page of a title from your watchlist shows the same figures.
 
-## Logs
+## Activity
 
-{{< screenshot name="logs" alt="The log, with what was decided and why" >}}
+{{< screenshot name="logs" alt="Activity, with what was decided and why" >}}
 
-**Logs** lists what supervisarr did and anything that went wrong, day by day, and follows along while it's open. New entries wait while you're reading further down. Search it, or pick one kind:
+**Activity** lists what supervisarr did and anything that went wrong, day by day, and follows along while it's open. New entries wait while you're reading further down. Search it, or pick one kind:
 
 - **Decisions** are what it did with your titles, or would do in a dry run, and why, with the name of the release. What it only would do is marked **Preview**. A title links to its page, while Radarr or Sonarr has it. They stay for 90 days.
 - **Errors**, **Warnings** and **Info** are the rest of the log. Something that goes on happening is one entry a day, with how often. The latest 1,000 are kept, in at most 2 MB beside the database, so they are still there after a restart.

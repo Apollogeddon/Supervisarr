@@ -111,7 +111,7 @@ func TestAWarningTakesThePlaceOfWatched(t *testing.T) {
 	}
 	f.status.Titles[0].Lacks = nil
 	_, body, _ = send(t, f, get("/titles?in=streaming"))
-	wants(t, "without a warning", body, `<span class="corner stage ok" title="Watched"`)
+	wants(t, "without a warning", body, `<span class="corner stage ok on" title="Watched"`)
 }
 
 // One that was let go isn't to be watched next, and nothing of it can be looked for.

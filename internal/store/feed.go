@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -114,6 +115,15 @@ func (s *Store) Cached(ctx context.Context, key string, since time.Time) ([]byte
 		return nil, nil
 	}
 	return body, err
+}
+
+// ReadCached reads what Cache kept under key into out, however old it is, and reports whether there was any.
+func (s *Store) ReadCached(ctx context.Context, key string, out any) (bool, error) {
+	body, err := s.Cached(ctx, key, time.Time{})
+	if err != nil || len(body) == 0 {
+		return false, err
+	}
+	return true, json.Unmarshal(body, out)
 }
 
 // EachCached goes through what was cached under the keys that start with prefix, in their order.

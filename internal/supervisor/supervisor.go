@@ -98,8 +98,13 @@ type Supervisor struct {
 	sites      []arr.Site
 	sitesUntil time.Time
 
+	historyLock sync.Mutex // held while the watch history is read
+
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
+	// history is what was watched, as of historyAt.
+	history   []Viewed
+	historyAt time.Time
 	// health is from the latest look, which is made apart from the passes.
 	health Health
 	// The latest contact with Plex, which only a pass talks to.
@@ -116,8 +121,9 @@ type Supervisor struct {
 	rooted []shelf
 	// onList is what the watchlist has, as far as is known.
 	onList listings
-	// spoken holds what the files of each title lack of the wanted languages.
-	spoken map[titleKey]spoken
+	// looked holds what the files of each title are like, and opens whether an app looks into those of a shelf.
+	looked map[titleKey]looked
+	opens  map[shelfOf]bool
 	// done is which shows that are kept the user has finished.
 	done map[int]done
 	// onServer is what Plex had at the latest look.
@@ -141,7 +147,7 @@ type Supervisor struct {
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, checked: map[titleKey]labelled{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}, leaves: map[string]leaves{}, viewed: map[string]viewed{}, spoken: map[titleKey]spoken{}, done: map[int]done{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, checked: map[titleKey]labelled{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}, leaves: map[string]leaves{}, viewed: map[string]viewed{}, looked: map[titleKey]looked{}, opens: map[shelfOf]bool{}, done: map[int]done{}}
 	if _, country, ok := strings.Cut(cfg.Plex.Language, "-"); ok && len(country) == 2 {
 		s.catalogue.Country = strings.ToUpper(country)
 	}
@@ -178,14 +184,14 @@ func (s *Supervisor) Pass(ctx context.Context) error {
 }
 
 func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
+	// First, as the libraries need their folders in the apps, and whether or not plex.tv answers.
+	s.setUpApps(serverWide(ctx))
 	readAt := s.now()
 	items, err := s.plex.Watchlist(ctx)
 	s.heard(&s.plexHeard, err)
 	if err != nil {
 		return false, fmt.Errorf("read the watchlist: %w", err)
 	}
-	// First, as the libraries need their folders in the apps.
-	s.setUpApps(serverWide(ctx))
 	if err := s.findLibraries(serverWide(ctx)); err != nil {
 		return false, fmt.Errorf("find the Plex libraries: %w", err)
 	}
@@ -238,7 +244,7 @@ func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	if err := s.lookForBetter(arr.Recent(ctx)); err != nil { // by the titles that this pass began with
 		s.log.Error("could not look for better copies", "err", err)
 	}
-	s.readLanguages(ctx, lib)
+	s.lookInto(ctx, lib)
 	s.readDone(ctx, lib)
 	return full, s.store.Prune(ctx, s.now().Add(-keepDecisions), s.now().Add(-keepMetrics))
 }

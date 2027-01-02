@@ -184,12 +184,14 @@ prowlarr:
 
 Sites that need an account are added in Prowlarr itself, so that your login stays there.
 
+supervisarr also checks that each indexer in Radarr and Sonarr searches its own site, as Prowlarr can mix up their addresses when several change at once.
+
 ## Quality rules
 
 Radarr and Sonarr choose releases by their quality profiles, custom formats and scores. With `quality`, you write those once and supervisarr sets them in both. It's off by default.
 
 1. Start with `manage: preview`. The [Quality rules](../web-interface/#quality-rules) page then shows what would change, and nothing does.
-2. Set `manage: on` once that looks right. supervisarr checks every hour, and puts back what was changed in the apps.
+2. Set `manage: on` once that looks right. supervisarr checks every hour, and puts back what was changed in the apps. When a password or key in the configuration changes, the apps get the new one.
 
 What you leave out stays as it is in the apps. So do custom formats and profiles that you don't list, and nothing is ever deleted there. If another tool sets the same things, stop it from doing so first, or the two will undo each other.
 

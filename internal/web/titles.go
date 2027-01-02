@@ -28,7 +28,8 @@ const needsFix = supervisor.Stuck
 // hasWarning is the filter for titles with a warning on their card.
 const hasWarning supervisor.State = "warning"
 
-// The shelves of the page, in order. A title is on the first one that fits, and the last has every title.
+// The shelves of the page, in order. The first has every title with a warning, which is on the first
+// other one that fits too. The last has every title.
 const (
 	onNeeds    = "needs"
 	onNext     = "next"
@@ -47,6 +48,39 @@ const (
 	// gridTitles is how many the grid has, and gets more of at a time.
 	gridTitles = 60
 )
+
+// notLooking is the warning for a title that isn't there, and that its app won't get.
+const notLooking = "Not looking for it"
+
+func without(episodes int) string { return "Without " + several(episodes, "episode") }
+
+// needing is a title with a warning as it is on the first shelf, where its line says what is wrong.
+func (l listed) needing() listed {
+	if l.Fix != "" {
+		return l
+	}
+	if l.Says, l.Tone = l.Warns[0], "tone-warn"; l.Blank != "" {
+		l.Says = mightNot
+	}
+	l.Fix = "/title/" + l.Kind + "/" + strconv.Itoa(l.ID)
+	return l
+}
+
+// byUrgency is the order of that shelf.
+func byUrgency(a, b listed) int {
+	rank := func(l listed) int {
+		switch {
+		case l.Shelf == onNeeds:
+			return 0
+		case l.Blank != "":
+			return 1
+		case l.Mark != nil && l.Mark.Tone == "warn":
+			return 2
+		}
+		return 3
+	}
+	return cmp.Compare(rank(a), rank(b))
+}
 
 type pill struct{ Text, Tone string }
 
@@ -96,6 +130,7 @@ type titlesShelf struct {
 type cell struct {
 	listed
 	Heading string
+	Told    bool   // what it says goes under its name
 	Rated   string // its score, when they go by that
 }
 
@@ -203,9 +238,15 @@ func newTitlesPage(st supervisor.Status, kept []supervisor.KeptTitle, seen map[i
 	for _, l := range all {
 		if f.library(l) && f.shows(l) {
 			on = append(on, l)
-			byShelf[l.Shelf] = append(byShelf[l.Shelf], l)
+			if l.Shelf != onNeeds {
+				byShelf[l.Shelf] = append(byShelf[l.Shelf], l)
+			}
+			if len(l.Warns) > 0 {
+				byShelf[onNeeds] = append(byShelf[onNeeds], l.needing())
+			}
 		}
 	}
+	slices.SortStableFunc(byShelf[onNeeds], byUrgency)
 	byShelf[onRest] = on
 	name := "Results"
 	if !f.narrows() {
@@ -255,6 +296,9 @@ func (p titlesPage) libraries(names []string, all []listed) []choice {
 	}
 	to := p.Filter
 	to.Page = 0
+	if !to.narrows() {
+		to = to.at("") // another library starts from its shelves
+	}
 	out := []choice{{Name: "All", Path: to.in("").Path(), On: p.Filter.Library == "", Titles: total}}
 	for _, name := range names {
 		if on := name == p.Filter.Library; on || count[name] > 0 {
@@ -330,19 +374,26 @@ func (p *titlesPage) choices(all []listed, st supervisor.Status) {
 func (p *titlesPage) grid(name string, on []listed) {
 	f := p.Filter
 	p.Heading, p.Count = name, len(on)
-	for _, s := range sorts {
+	by, needs := sorts, f.View == onNeeds
+	if needs {
+		by = append([]sorting{{"", "Urgency"}, {byName, "Name"}}, sorts[1:]...)
+	}
+	for _, s := range by {
 		to := f
 		to.Sort, to.Page = s.sort, 0
 		p.Sorts = append(p.Sorts, choice{Name: s.name, Path: to.Path(), On: s.sort == f.Sort})
 	}
 	slices.SortStableFunc(on, order(f.Sort))
+	if needs && f.Sort == "" {
+		slices.SortStableFunc(on, byUrgency)
+	}
 	if n := max(f.Page, 1) * gridTitles; n < len(on) {
 		to := f
 		to.Page = max(f.Page, 1) + 1
 		on, p.More = on[:n], to.Path()
 	}
 	for i, l := range on {
-		c := cell{listed: l}
+		c := cell{listed: l, Told: needs}
 		if f.Sort == byGenre && (i == 0 || on[i-1].Genre() != l.Genre()) {
 			c.Heading = or(l.Genre(), "No genre")
 		}
@@ -389,7 +440,7 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]
 		if l.Fix != "" {
 			l.placed = marked(onNeeds, "wrench", needsFixing, "tone-warn")
 		}
-		l.Warns = warnings(l.Lacks, l.placed)
+		l.Warns = warnings(l.Lacks, l.Blank, l.placed)
 		l.has = func(s supervisor.State) bool {
 			switch s {
 			case needsFix:
@@ -413,7 +464,7 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]
 		add(l, t.Has)
 	}
 	for _, t := range kept {
-		status := supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added, Library: t.Library, State: t.State, Listing: t.Listing, Lacks: t.Lacks}
+		status := supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added, Library: t.Library, State: t.State, Listing: t.Listing, Lacks: t.Lacks, Blank: t.Blank}
 		if t.Files > 0 {
 			status.State = supervisor.Ready // some of it is here
 		}
@@ -507,17 +558,21 @@ func placeOfKept(t supervisor.KeptTitle, now time.Time) placed {
 	case t.State == supervisor.Looking && !t.Idle:
 		return marked(onWay, "search", "Finding a copy", "tone-data")
 	case t.State == supervisor.Looking:
-		return marked(onRest, "search", "Not looking for it", "tone-warn")
+		return marked(onRest, "search", notLooking, "tone-warn")
 	case t.State == supervisor.Ready && t.Finished:
 		p := marked(onFinished, "eye", "Watched", "tone-ok")
 		if t.Missing > 0 {
-			p.Mark = &badge{"triangle-alert", "Without " + several(t.Missing, "episode"), "warn"}
+			p.Mark = &badge{"triangle-alert", without(t.Missing), "warn"}
 		}
 		return p
 	case t.State == supervisor.Ready && now.Sub(t.Watching) < lately:
-		return placed{onNext, "Part-way through", "tone-ok", nil}
+		p := placed{onNext, "Part-way through", "tone-ok", nil}
+		if t.Missing > 0 {
+			p.Mark = &badge{"triangle-alert", without(t.Missing), "warn"}
+		}
+		return p
 	case t.State == supervisor.Ready && t.Missing > 0:
-		return marked(onRest, "triangle-alert", "Without "+several(t.Missing, "episode"), "tone-warn")
+		return marked(onRest, "triangle-alert", without(t.Missing), "tone-warn")
 	case t.State == supervisor.Unaired:
 		var u *supervisor.Upcoming
 		if t.Next != nil {
