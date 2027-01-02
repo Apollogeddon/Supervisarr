@@ -51,7 +51,7 @@ func (s *Supervisor) inApps() (out []setUp) {
 			compare: func(ctx context.Context) ([]arr.Difference, error) {
 				return a.client.SetupDifferences(ctx, s.setupOf(ctx, a))
 			},
-			change: func(ctx context.Context) error { return a.client.SetUp(ctx, s.setupOf(ctx, a)) },
+			change: func(ctx context.Context) error { return s.setUpApp(ctx, a) },
 		})
 	}
 	return out
@@ -83,6 +83,37 @@ func (s *Supervisor) inProwlarr() (out []setUp) {
 		})
 	}
 	return out
+}
+
+func (s *Supervisor) setUpApp(ctx context.Context, a oneArr) error {
+	want, trusted := s.setupOf(ctx, a), false
+	if c := want.Client; c != nil && c.Works != nil {
+		works := c.Works
+		c.Works = func(ctx context.Context) bool {
+			trusted = works(ctx)
+			return trusted
+		}
+	}
+	err := a.client.SetUp(ctx, want)
+	if err == nil && trusted {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.gave[a.name] = true
+	}
+	return err
+}
+
+// loginWorks reports whether an app should be given the torrent client's login though it got in with neither, as
+// supervisarr gets in with it. That is once for each app, as it may be turned down for something else.
+func (s *Supervisor) loginWorks(ctx context.Context, app string) bool {
+	s.mu.Lock()
+	gave := s.gave[app]
+	s.mu.Unlock()
+	if gave || s.torrents == nil {
+		return false
+	}
+	_, err := s.torrents.Version(ctx)
+	return err == nil
 }
 
 type oneArr struct {
@@ -118,6 +149,7 @@ func (s *Supervisor) setupOf(ctx context.Context, a oneArr) arr.Setup {
 	}
 	if c.Torrent.URL != "" {
 		out.Client = &arr.TorrentClient{URL: c.Torrent.URL, Username: c.Torrent.Username, Password: c.Torrent.Password, Category: category}
+		out.Client.Works = func(ctx context.Context) bool { return s.loginWorks(ctx, a.name) }
 	}
 	return out
 }

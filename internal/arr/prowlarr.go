@@ -288,7 +288,13 @@ func (p *Prowlarr) compareApps(ctx context.Context, r *ruler, want ProwlarrSetup
 			found = append(found, Difference{app.Kind, "gets the indexers", text(has["syncLevel"]), "fullSync"})
 		}
 		key := object{"apiKey": app.Key}
-		renew := !moved && r.turnedDown(ctx, "applications", with(has, values), key)
+		var renew bool
+		if !moved {
+			var err error
+			if renew, err = r.turnedDown(ctx, "applications", with(has, values), key, nil); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		if renew {
 			found = append(found, Difference{app.Kind, plainly("apiKey"), "", "the new one"})
 		}
