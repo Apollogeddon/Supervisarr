@@ -516,6 +516,7 @@ type SwapRow struct {
 	Known bool // whether Percent is
 	// Percent is how far that is.
 	Percent int
+	Queued  bool // the download client has it wait
 	Had     bool // whether there is an old copy
 }
 
@@ -542,6 +543,7 @@ func (s *Supervisor) swapState(ctx context.Context, kind string, id int) (*SwapS
 			}
 			if p.Size > 0 {
 				row.Known, row.Percent = true, min(int(100*(1-p.Left/p.Size)), 100)
+				row.Queued = p.Queued
 			}
 			out.Rows = append(out.Rows, row)
 		}

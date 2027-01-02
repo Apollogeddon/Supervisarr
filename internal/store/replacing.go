@@ -71,6 +71,7 @@ type Part struct {
 	Trouble time.Time // since when something is in the way of importing what has arrived
 	Size    float64
 	Left    float64
+	Queued  bool // the download client has it wait
 	Moving  []Moving
 	Ended   bool
 	Why     string // why it went wrong

@@ -34,6 +34,8 @@ func TestWhereAShowIsUpTo(t *testing.T) {
 	half := arr.Download{Size: 100, Left: 38}
 	timed := half
 	timed.TimeLeft = arr.Span(5 * time.Minute)
+	held := half
+	held.Status = "queued"
 	friday := &supervisor.Upcoming{At: now.AddDate(0, 0, 4), Season: 3, Episode: 1}
 	for name, tt := range map[string]struct {
 		t           supervisor.TitleStatus
@@ -58,6 +60,10 @@ func TestWhereAShowIsUpTo(t *testing.T) {
 		"next is on its way": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Coming, Watched: seen(1, 1), Seasons: letters("pcc"), Download: half},
 			"way 62%", "Watchlist done, On its way now (62%), Ready todo, [Up to S01\u00a0E02 now]",
+		},
+		"next waits in the client": {
+			supervisor.TitleStatus{CanStart: true, State: supervisor.Coming, Watched: seen(1, 1), Seasons: letters("pcc"), Download: held},
+			"way Waiting at 62%", "Watchlist done, On its way now (waiting at 62%), Ready todo, [Up to S01\u00a0E02 now]",
 		},
 		"next is missing, a later one is ready": {
 			supervisor.TitleStatus{CanStart: true, State: supervisor.Looking, Reason: "no usable release among 0 found", Watched: seen(1, 1), Seasons: letters("plr")},

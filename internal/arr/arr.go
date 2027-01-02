@@ -481,6 +481,9 @@ func (d Download) Trying() bool {
 	return false
 }
 
+// Queued reports whether the download client has it wait, for its turn or for something that comes first.
+func (d Download) Queued() bool { return d.Status == "queued" && d.Size > 0 }
+
 // Queue holds what is downloading or waiting to be imported, by movie or episode ID.
 type Queue map[int]Download
 

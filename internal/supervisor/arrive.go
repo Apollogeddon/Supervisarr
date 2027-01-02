@@ -30,7 +30,7 @@ func (m *mover) arrive(ctx context.Context, p *store.Part) error {
 		p.Path = q.Path
 	}
 	if queued {
-		p.Size, p.Left = q.Size, q.Left
+		p.Size, p.Left, p.Queued = q.Size, q.Left, q.Queued()
 	}
 	files, there, err := m.filesOf(ctx, p)
 	if err != nil {

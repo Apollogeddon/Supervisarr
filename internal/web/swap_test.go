@@ -236,6 +236,9 @@ func TestShowsASwap(t *testing.T) {
 	if strings.Contains(body, `data-opens="swap"`) {
 		t.Error("offers a second swap")
 	}
+	held := row(0, 0, "", true, 12)
+	held.Queued = true
+	wants(t, "waiting film", film(supervisor.SwapState{Rows: []supervisor.SwapRow{held}}), "1080p Blu-ray waiting at 12%", `value="12"`)
 	failed := row(0, 0, store.Kept, false, 0)
 	failed.Why = "it had the wrong files"
 	wants(t, "failed film", film(supervisor.SwapState{Over: true, Rows: []supervisor.SwapRow{failed}}),
@@ -264,6 +267,11 @@ func TestShowsASwap(t *testing.T) {
 		`<li><span>Seasons 1 and 2</span><span class="status tone-ok">Swapped</span></li>`, `<li><span>Season 3</span><span class="status tone-data">On its way, 62%</span></li>`,
 		`<li><span>Season 4, episode 2</span><span class="status tone-warn">Didn&#39;t work, you still have yours</span></li>`, "Stop it",
 	)
+	for i := range s.Rows {
+		s.Rows[i].Queued = true
+	}
+	_, show, _ = send(t, f, get("/title/series/4"))
+	wants(t, "waiting show", show, `<li><span>Season 3</span><span class="status tone-wait">Waiting at 62%</span></li>`, `<span class="status tone-ok">Swapped</span>`)
 	f.details.Swap = nil
 	_, plain, _ := send(t, f, get("/title/series/4"))
 	wants(t, "no swap", plain, `id="swap" aria-labelledby="swap-title" data-from="/swap/series/4"`, `data-episode="101" data-name="Episode 1" data-about="S01 E01" data-starts data-swaps`, "Swap it")
