@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.2](https://github.com/Apollogeddon/supervisarr/compare/v0.45.1...v0.45.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **arr:** put an indexer's address right while its site is down ([#152](https://github.com/Apollogeddon/supervisarr/issues/152)) ([52c815b](https://github.com/Apollogeddon/supervisarr/commit/52c815ba3848e9cd5979db77bf230882328d9544))
+
 ## [0.45.1](https://github.com/Apollogeddon/supervisarr/compare/v0.45.0...v0.45.1) (2027-01-01)
 
 
