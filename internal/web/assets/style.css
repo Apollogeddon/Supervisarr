@@ -878,6 +878,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
 .key li { display: inline-flex; align-items: center; gap: 0.45rem; }
 .key i { width: 14px; height: 14px; border: 1px solid; border-radius: 3px; }
 :is(.season li, .key i).ready { border-color: transparent; background: color-mix(in srgb, var(--data) 82%, #000); color: var(--surface); }
+:is(.season li, .key i).blank { border-color: transparent; background: var(--warn); color: var(--surface); }
 :is(.season li, .key i).coming { border-color: var(--data); background: var(--data-soft); color: var(--text); }
 :is(.season li, .key i).looking { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
 :is(.season li, .key i).stuck { border-color: var(--warn); border-width: 2px; background: none; color: var(--warn); }
@@ -1020,6 +1021,7 @@ details p, details li { color: var(--text-2); font-size: 0.9375rem; overflow-wra
   :is(.season li, .key i).ready, .chips a[aria-current] { forced-color-adjust: none; border-color: Highlight; background: Highlight !important; color: HighlightText; }
   .season li.ready button { forced-color-adjust: none; }
   :is(.season li, .key i).coming { border-bottom-width: 6px; }
+  :is(.season li, .key i).blank { border-width: 3px; border-style: double; }
   :is(.season li, .key i).looking { border-width: 3px; border-style: dotted; }
   :is(.season li, .key i).past { border-color: GrayText; border-top-width: 5px; }
   :is(.season li, .key i).deleted { forced-color-adjust: none; border-color: CanvasText; background: linear-gradient(to top left, transparent calc(50% - 1px), CanvasText 0 calc(50% + 1px), transparent 0) !important; color: CanvasText; }

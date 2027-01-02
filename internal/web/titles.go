@@ -392,7 +392,7 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]
 		if l.Fix != "" {
 			l.placed = marked(onNeeds, "wrench", needsFixing, "tone-warn")
 		}
-		l.Warns = warnings(l.Lacks, l.placed)
+		l.Warns = warnings(l.Lacks, l.Blank, l.placed)
 		l.has = func(s supervisor.State) bool {
 			switch s {
 			case needsFix:
@@ -416,7 +416,7 @@ func everyTitle(st supervisor.Status, kept []supervisor.KeptTitle, seen map[int]
 		add(l, t.Has)
 	}
 	for _, t := range kept {
-		status := supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added, Library: t.Library, State: t.State, Listing: t.Listing, Lacks: t.Lacks}
+		status := supervisor.TitleStatus{Kind: t.Kind, ID: t.ID, Title: t.Title, Added: t.Added, Library: t.Library, State: t.State, Listing: t.Listing, Lacks: t.Lacks, Blank: t.Blank}
 		if t.Files > 0 {
 			status.State = supervisor.Ready // some of it is here
 		}

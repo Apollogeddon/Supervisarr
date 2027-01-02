@@ -40,7 +40,7 @@ supervisarr looks at both apps as often as it checks your watchlist, and again a
 
 **Library** has every title as a poster, those on the shelves above too. A mark at the top right says what is unusual, such as an eye once you have watched it all. A warning takes its place.
 
-On every poster is a bookmark, which is filled when the title is on your Plex watchlist. Press it to [add it or take it off](#watchlist). A triangle at the top right is a warning: hold the pointer over it for what is wrong, such as a language that is missing. The title's page has the same warnings in words, and **Has a warning** in **Filter** lists them all.
+On every poster is a bookmark, which is filled when the title is on your Plex watchlist. Press it to [add it or take it off](#watchlist). A triangle at the top right is a warning: hold the pointer over it for what is wrong, such as a language that is missing, or **Might not play** when Radarr or Sonarr still finds no picture or sound in a file a day after it came. Neither notices a video that is cut short. The title's page has the same warnings in words, and **Has a warning** in **Filter** lists them all.
 
 The row at the top has each of your libraries by its name in `libraries.temporary` and `libraries.permanent`, once there is something in it. Picking another one closes a list that you opened with **See all**. A title goes by the folder it's in, and one in none of them is only under **All**. The mark at the left of a poster says whether it's streamed or on disk. If you download rather than stream, it says **From the watchlist** or **Kept**.
 

@@ -11,6 +11,7 @@ const (
 	mediaManagement = "config/mediamanagement"
 	hardLinks       = "copyUsingHardlinks"
 	sweepsFolders   = "deleteEmptyFolders"
+	readsVideos     = "enableMediaInfo"
 )
 
 var errNoHardLinks = errors.New("the app accepted hard links but didn't turn them on")
@@ -30,6 +31,12 @@ func (c *Client) UseHardLinks(ctx context.Context) error {
 		return errors.Join(err, errNoHardLinks)
 	}
 	return nil
+}
+
+// ReadsVideos reports whether the app reads what is in each video.
+func (c *Client) ReadsVideos(ctx context.Context) (bool, error) {
+	_, on, err := c.handling(ctx, readsVideos)
+	return on, err
 }
 
 // SweepsFolders reports whether the app deletes a folder along with the last file in it.

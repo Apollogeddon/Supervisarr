@@ -2,6 +2,8 @@ package arr
 
 import (
 	"encoding/json"
+	"path"
+	"slices"
 	"strings"
 
 	"github.com/Apollogeddon/supervisarr/internal/lang"
@@ -14,7 +16,20 @@ type Media struct {
 	Audio     string `json:"audioLanguages"`
 	Subtitles string `json:"subtitles"`
 	Tracks    int    `json:"audioStreamCount"`
+	Video     string `json:"videoCodec"`
+	Size      string `json:"resolution"` // such as 1920x1080, or 0x0 without a picture
 }
+
+// unopened are files that the apps don't look into: the image of a disc, or a link.
+var unopened = []string{".img", ".iso", ".vob", ".strm"}
+
+// Unread reports whether the app found nothing in the file, though it looks into ones like it.
+func (f HeldFile) Unread() bool {
+	return f.Media == Media{} && !slices.Contains(unopened, strings.ToLower(path.Ext(f.Path)))
+}
+
+// Pictureless reports whether the app read the file, and found no picture.
+func (f HeldFile) Pictureless() bool { return f.Media.Video == "" && f.Media.Size == "0x0" }
 
 func languageNames(raw json.RawMessage) (out []string) {
 	var all []struct {

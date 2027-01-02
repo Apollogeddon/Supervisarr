@@ -66,6 +66,7 @@ type Episode struct {
 	File   int  // the ID of its file, or 0. Only Details and Kept know it, and what follows.
 	Size   int64
 	From   string // the torrent that the file is from, while the client has that
+	Blank  Blank  // what is missing from the file
 }
 
 // TitleStatus is a managed title.
@@ -106,6 +107,7 @@ type TitleStatus struct {
 	Listing   Listing
 	LetGo     bool     // it left the watchlist, and nothing more is fetched for it
 	Lacks     []Speaks // the languages by season, as far as they were read
+	Blank     Blank    // what is missing from a file that wasn't watched
 }
 
 // Upcoming is the next movie release or episode. Season and Episode are 0 for a movie.
@@ -331,6 +333,7 @@ func (s *Supervisor) Details(ctx context.Context, kind string, id int) (Details,
 	if err := together(len(parts), func(i int) error { return parts[i]() }); err != nil {
 		return out, err
 	}
+	out.Blank = ""
 	if t.OnDisk > 0 { // not with the others, which read the episodes that it changes
 		if err := s.addFiles(ctx, &out, false); err != nil {
 			return out, err
@@ -379,7 +382,7 @@ func (s *Supervisor) addRecords(ctx context.Context, st *Status) error {
 		t.NoIndexer = t.CanSearch() && !health.Searchable(map[string]string{kindFilm: "Radarr", kindShow: "Sonarr"}[t.Kind])
 		ctx := s.forTitle(ctx, t.Kind, t.About)
 		t.NotLive = s.leftOut(ctx)
-		t.Listing, t.Lacks = s.listing(ctx, t.Kind, t.About), s.lackingNow(t.Kind, t.ID)
+		t.Listing, t.Lacks, t.Blank = s.listing(ctx, t.Kind, t.About), s.lackingNow(t.Kind, t.ID), s.blankNow(t.Kind, t.ID)
 		_, t.Keeping = keeps[s.key(ctx, t.Kind, t.ID)]
 		key := store.TitleKey{Kind: t.Kind, ID: t.ID}
 		if g, ok := grabs[key]; ok {

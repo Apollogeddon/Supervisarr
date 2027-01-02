@@ -95,6 +95,22 @@ func TestReadsLanguagesInRealApps(t *testing.T) {
 		}
 	}
 
+	// Only of the one that is no video did Sonarr find nothing, and it's an old one.
+	if err := s.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Details(t.Context(), "series", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, season := range d.Seasons {
+		for _, e := range season.Episodes {
+			if want := map[bool]supervisor.Blank{true: supervisor.NoVideo}[season.Number == 1 && e.Number == 1]; e.Blank != want {
+				t.Errorf("S%02dE%02d: %q is missing, want %q", season.Number, e.Number, e.Blank, want)
+			}
+		}
+	}
+
 	o := offered(t, s, "movie", 1, "", 0)
 	effects := map[string]map[string]lang.Effect{}
 	var order []string
