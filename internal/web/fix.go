@@ -370,9 +370,9 @@ func newAsk(what, title string, streams bool) ask {
 	case "stop-pick":
 		return ask{"Stop getting " + title + "?", "The download is dropped, and the search goes on."}
 	case "hide-pick":
-		return ask{"Hide this for " + title + "?", "Logs still has it."}
+		return ask{"Hide this for " + title + "?", "Activity still has it."}
 	case "hide":
-		return ask{"Hide the swap of " + title + "?", "Logs still has it."}
+		return ask{"Hide the swap of " + title + "?", "Activity still has it."}
 	case "add":
 		if streams {
 			return ask{"Stream " + title + "?", "Adds it to your Plex watchlist and gets it ready. Nothing is stored for good."}
@@ -384,6 +384,8 @@ func newAsk(what, title string, streams bool) ask {
 		return ask{"Watched " + title + "?", "Marks it in Plex, and counts towards your suggestions. Nothing is added to your library."}
 	case "unseen":
 		return ask{"Unwatch " + title + "?", "Takes the mark back in Plex. It can be suggested again."}
+	case "unplayed":
+		return ask{"Unwatch " + title + "?", "Plex is told too. No files are deleted."}
 	case "drop":
 		return ask{"Skip " + title + "?", "Stops suggesting it. This can't be undone."}
 	case "no":

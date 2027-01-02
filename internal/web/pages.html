@@ -10,7 +10,7 @@
 <link rel="manifest" href="{{asset "manifest.json"}}">
 <link rel="stylesheet" href="{{asset "style.css"}}">
 {{if ne . "Log in"}}<script src="{{asset "refresh.js"}}" defer></script>
-{{end}}{{if eq . "Logs"}}<script src="{{asset "logs.js"}}" defer></script>
+{{end}}{{if eq . "Activity"}}<script src="{{asset "logs.js"}}" defer></script>
 {{end}}</head>{{end}}
 
 {{define "brand"}}<span class="brand-mark">{{icon "clipboard-check"}}</span> supervisarr{{end}}
@@ -19,7 +19,7 @@
 <li><a class="nav-link" href="/titles"{{if eq . "Titles"}} aria-current="page"{{end}}>{{icon "tv"}}<span>Titles</span></a></li>
 {{if forYou}}<li><a class="nav-link" href="/for-you"{{if eq . "For You"}} aria-current="page"{{end}}>{{icon "sparkles"}}<span>For You</span></a></li>
 {{end}}<li><a class="nav-link" href="/setup"{{if eq . "Setup"}} aria-current="page"{{end}}>{{icon "sliders"}}<span>Setup</span></a></li>
-<li><a class="nav-link" href="/logs"{{if eq . "Logs"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Logs</span></a></li>{{end}}
+<li><a class="nav-link" href="/logs"{{if eq . "Activity"}} aria-current="page"{{end}}>{{icon "scroll-text"}}<span>Activity</span></a></li>{{end}}
 
 {{define "logout"}}<form method="post" action="/logout"><button class="nav-button">{{icon "log-out"}}<span>Log out</span></button></form>{{end}}
 
@@ -66,7 +66,7 @@
 {{define "poster"}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>{{end}}
 
 {{/* A title's poster, with the button for the watchlist on it. */}}
-{{define "card"}}<div class="poster-box">{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span>{{with .Key}}<img src="/plex/poster/{{.}}" alt="" loading="lazy">{{end}}</div>{{else}}{{template "poster" .}}{{with .List}}<form method="post" action="/watchlist/{{if .On}}off{{else}}on{{end}}" class="answers"><input type="hidden" name="from" value="titles"><input type="hidden" name="filter" value="{{.Filter}}"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}"><button class="mark" aria-pressed="{{.On}}" aria-label="Watchlist: {{$.Title}}" title="{{if .On}}On{{else}}Not on{{end}} your watchlist" data-asks="{{.Asks}}" data-tells="{{.Tells}}" data-yes="{{.Yes}}">{{icon "bookmark"}}</button></form>{{end}}{{end}}</div>{{if .Warning}}<span class="corner warn" title="{{.Warning}}">{{icon "triangle-alert"}}<span class="sr-only">{{.Warning}}</span></span>{{else}}{{with .Mark}}<span class="corner stage {{.Tone}}" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{end}}{{end}}
+{{define "card"}}<div class="poster-box">{{if .NoPage}}<div class="poster"><span aria-hidden="true">{{.Initials}}</span>{{with .Key}}<img src="/plex/poster/{{.}}" alt="" loading="lazy">{{end}}</div>{{else}}{{template "poster" .}}{{with .List}}<form method="post" action="/watchlist/{{if .On}}off{{else}}on{{end}}" class="answers"><input type="hidden" name="from" value="{{or .From "titles"}}"><input type="hidden" name="filter" value="{{.Filter}}"><input type="hidden" name="kind" value="{{$.Kind}}"><input type="hidden" name="id" value="{{$.ID}}"><button class="mark" aria-pressed="{{.On}}" aria-label="Watchlist: {{$.Title}}" title="{{if .On}}On{{else}}Not on{{end}} your watchlist" data-asks="{{.Asks}}" data-tells="{{.Tells}}" data-yes="{{.Yes}}">{{icon "bookmark"}}</button></form>{{end}}{{end}}</div>{{if .Warning}}<span class="corner warn" title="{{.Warning}}">{{icon "triangle-alert"}}<span class="sr-only">{{.Warning}}</span></span>{{else}}{{with .Mark}}<span class="corner stage {{.Tone}}{{if eq .Icon "eye"}} on{{end}}" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{end}}{{end}}
 
 {{define "events"}}{{range .}}<section class="day">
 <h2>{{.Day}}</h2>
@@ -78,26 +78,26 @@
 
 {{define "foryou"}}{{template "top" "For You"}}
 {{with .Back}}<p class="back"><a href="{{.}}">{{icon "arrow-left"}}Back</a></p>{{end}}
-<h1>For You</h1>
+<header class="section-top titles-top"><h1>For You</h1><nav class="links" aria-label="Your viewing"><a href="/for-you/history">Watch history</a></nav></header>
 {{template "notices" .}}
-{{with .Genres}}<nav class="chips" aria-label="Genre">
+{{with .Genres}}<nav class="chips genres" aria-label="Genre">
 {{range .}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
 {{end}}</nav>
-{{end}}{{if .Rows}}<ul class="legend">{{if .Addable}}<li>{{.Adds}}: puts it on your Plex watchlist</li>{{end}}<li>{{icon "eye"}}Watched</li><li>{{icon "thumbs-down"}}Skip it</li></ul>{{end}}
+{{end}}{{if .Rows}}<ul class="legend">{{if .Addable}}<li>{{icon "bookmark"}}{{.Adds}}: puts it on your Plex watchlist</li>{{end}}<li>{{icon "eye"}}Watched</li><li>{{icon "x"}}Skip it</li></ul>{{end}}
 {{range $i, $row := .Rows}}<section id="row-{{$i}}">
 <header class="section-top"><h2>{{.Heading}}{{if $.Row}} <span class="count">{{.Titles}}</span>{{end}}</h2>{{if not $.Row}}<a class="skip-row" href="#after-row-{{$i}}">Skip this row</a>{{end}}{{with .All}}<a href="{{.}}">See all {{$row.Titles}}<span class="sr-only">: {{$row.Heading}}</span></a>{{end}}</header>
 <ul class="shelf{{if $.Row}} whole{{end}}">
 {{range .Picks}}<li>
-<div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/for-you/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
+<div class="poster-box"><div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/for-you/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
+<form method="post" action="/for-you" class="answers corners"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with $.Row}}<input type="hidden" name="row" value="{{.}}">{{end}}
+<button class="mark" name="answer" value="no" aria-label="Skip it: {{.Name}}" title="Skip it"{{with asks (or (and .Again "drop") "no") .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "x"}}</button>
+{{if or .ToCome .Finished}}{{else if eq .Kind "movie"}}<button class="mark eye" formaction="/seen" name="part" value="all" aria-label="Watched: {{.Name}}" title="Watched"{{with asks "seen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}</button>
+{{else}}<a class="mark eye" href="{{.Path}}" data-sees="{{.Seen}}" aria-label="Watched: {{.Name}}" title="Watched">{{icon "eye"}}</a>{{end}}
+{{if not (or .NotLive .Ready)}}<button class="mark" name="answer" value="add" aria-label="{{.Add}}: {{.Name}}" title="{{.Add}}"{{with asks (or (and .ToCome "wait") "add") .Name (eq .Add "Stream")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "bookmark"}}</button>{{end}}
+</form></div>
 <h3 class="poster-name"><a href="{{.Path}}">{{.Name}}</a></h3>
 <p class="quiet">{{.About}}</p>
 <p class="quiet">{{.Reason}}</p>
-<form method="post" action="/for-you" class="answers"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with $.Row}}<input type="hidden" name="row" value="{{.}}">{{end}}
-{{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add" aria-label="{{.Add}}: {{.Name}}"{{with asks (or (and .ToCome "wait") "add") .Name (eq .Add "Stream")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{.Add}}</button>{{end}}
-{{if or .ToCome .Finished}}{{else if eq .Kind "movie"}}<button class="btn-icon" formaction="/seen" name="part" value="all" aria-label="Watched: {{.Name}}" title="Watched"{{with asks "seen" .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "eye"}}</button>
-{{else}}<a class="btn-icon" href="{{.Path}}" data-sees="{{.Seen}}" aria-label="Watched: {{.Name}}" title="Watched">{{icon "eye"}}</a>{{end}}
-<button class="btn-icon" name="answer" value="no" aria-label="Skip it: {{.Name}}" title="Skip it"{{with asks (or (and .Again "drop") "no") .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}</button>
-</form>
 </li>
 {{end}}</ul>
 <span id="after-row-{{$i}}"></span>
@@ -113,6 +113,41 @@
 {{with .Checked}}<p>{{.}}</p>{{end}}
 </div>
 {{template "bottom" "For You"}}{{end}}
+
+{{define "history"}}{{template "top" "For You"}}
+<p class="back"><a href="/for-you">{{icon "arrow-left"}}For You</a></p>
+<h1>Watch history</h1>
+{{with .Notice}}<div class="alert alert-ok" role="status">{{icon "circle-check"}}<span>{{.}}</span></div>{{end}}
+<div class="finder"><form class="find-box" method="get" action="/for-you/history" role="search">{{icon "search"}}<label class="sr-only" for="find">Find a title</label><input class="input" type="search" id="find" name="find" value="{{.View.Find}}" placeholder="Find a title" enterkeyhint="search">{{with .View.Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}{{with .View.Sort}}<input type="hidden" name="sort" value="{{.}}">{{end}}</form></div>
+<nav class="switch libraries" aria-label="Films or shows">
+{{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}} <span>{{.Titles}}</span></a>
+{{end}}</nav>
+{{if .Grid}}<section>
+<header class="section-top"><h2>Watched <span class="count">{{.Count}}</span></h2>
+<details class="menu sort" data-key="sort"><summary class="btn btn-secondary">{{range .Sorts}}{{if .On}}<span class="sr-only">Sorted by </span>{{.Name}}{{end}}{{end}}</summary>
+<div>{{range .Sorts}}<a class="btn" href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
+{{end}}</div></details></header>
+<ul class="grid seen">
+{{range .Grid}}{{with .Group}}<li class="group"><h3>{{.}}</h3></li>{{end}}<li><div class="poster-box"><div class="poster"><span aria-hidden="true">{{.Initials}}</span><img src="/for-you/history/poster/{{.Kind}}/{{.ID}}" alt="" loading="lazy"></div>
+{{if .CanUndo}}<form method="post" action="/for-you/history" class="answers corners">{{if eq .Kind "movie"}}{{template "unwatch-what" .}}<button class="mark eye" name="part" value="all" aria-pressed="true" aria-label="Unwatch: {{.Title}}" title="Unwatch"{{with asks "unplayed" .Title false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}} data-yes="Unwatch">{{icon "eye"}}</button>{{else}}<a class="mark eye" role="button" aria-pressed="true" href="{{.Asks}}" data-sees="{{.Asks}}" data-word="Unwatch" aria-label="Unwatch: {{.Title}}" title="Unwatch">{{icon "eye"}}</a>{{end}}</form>{{else}}<span class="corner stage ok on" title="Watched">{{icon "eye"}}<span class="sr-only">Watched</span></span>{{end}}</div>
+<p class="poster-name">{{if .Path}}<a href="{{.Path}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</p>
+<p class="quiet">{{.When}}</p>{{with .Part}}<p class="quiet">{{.}}</p>{{end}}{{if .Gone}}<p class="quiet">Not in library</p>{{end}}{{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}{{with .Rated}}<span class="rated"><span class="sr-only">Score </span>{{.}}</span>{{end}}</li>
+{{end}}</ul>
+{{with .More}}<p class="see-all"><a class="btn btn-secondary" data-more href="{{.}}">Show more</a></p>{{end}}
+</section>{{else}}<div class="empty">{{icon "eye"}}<p>{{.None}}</p></div>{{end}}
+<dialog class="modal" id="watched" aria-labelledby="watched-title"><div class="modal-body">
+<header><h2 id="watched-title">Unwatch</h2><button type="button" class="modal-close" aria-label="Close">{{icon "x"}}</button></header>
+<div class="sees"></div>
+</div></dialog>
+<details class="card tile more" data-key="how"><summary>{{icon "info"}}How this works</summary><p>This is what you played in Plex, and what you marked as watched here or there. For You learns from it, and newer titles count for more.</p><p>The eye on a poster takes it back, in Plex too. It deletes no files.</p></details>
+{{template "bottom" "For You"}}{{end}}
+{{define "unwatch-what"}}<input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="view" value="{{.View}}">{{end}}
+{{define "unwatch-part"}}<div class="sees">{{with asks "unplayed" .Name false}}<p>{{.Tells}}</p>{{end}}
+<form method="post" action="/for-you/history">{{template "unwatch-what" .}}
+{{if .Episodes}}<ul class="scope"><li><label><input type="radio" name="part" value="all" checked><span>All of it<small>{{.Count}}</small></span></label></li>
+<li><label for="watched-season"><input type="radio" id="watched-season" name="part" value="season"><span>One season</span></label><select name="season" aria-label="Season">{{range .Seasons}}<option value="{{.}}">Season {{printf "%02d" .}}</option>{{end}}</select></li>
+<li><label for="watched-along"><input type="radio" id="watched-along" name="part" value="along"><span>From an episode</span></label><select name="episode" aria-label="Episode">{{range .Episodes}}<option value="{{.At}}">{{.Name}}</option>{{end}}</select></li></ul>{{else}}<input type="hidden" name="part" value="all">{{end}}
+<div class="end"><button class="btn btn-primary">Unwatch</button></div></form></div>{{end}}
 
 {{define "state"}}<li class="state {{.Mark}}">{{icon .Mark}}<span>{{.Name}}{{if eq .Mark "circle-check"}}<span class="sr-only">: OK</span>{{end}}{{with .Says}}<small>{{.}}</small>{{end}}</span></li>
 {{end}}
@@ -131,8 +166,9 @@
 <header class="section-top"><h2>{{if .Ready}}Ready to watch{{else}}Nothing is ready yet{{end}}</h2><a href="/titles#find">{{icon "search"}}Find something</a></header>
 {{if .Ready}}<ul class="shelf wraps">
 {{range .Ready}}<li>
-{{template "poster" .}}
+{{template "card" .}}
 <h3 class="poster-name"><a href="/title/{{.Kind}}/{{.ID}}">{{.Title}}</a></h3>
+{{with .Home}}<span class="corner home" title="{{.Name}}">{{icon .Icon}}<span class="sr-only">{{.Name}}</span></span>{{end}}
 <p class="quiet">{{.Watch}}</p>
 </li>
 {{end}}</ul>
@@ -430,7 +466,7 @@
 {{with .Pick}}<div class="title-actions"><form method="post" action="/for-you"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with $.Row}}<input type="hidden" name="row" value="{{.}}">{{end}}
 {{if not (or .NotLive .Ready)}}<button class="btn btn-primary" name="answer" value="add"{{with asks (or (and .ToCome "wait") "add") .Name (eq .Add "Stream")}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{.Add}}</button>{{end}}
 </form>{{template "see" $}}
-<form method="post" action="/for-you"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with $.Row}}<input type="hidden" name="row" value="{{.}}">{{end}}<button class="btn btn-secondary" name="answer" value="no"{{with asks (or (and .Again "drop") "no") .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "thumbs-down"}}Skip it</button></form></div>
+<form method="post" action="/for-you"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">{{with $.Genre}}<input type="hidden" name="genre" value="{{.}}">{{end}}{{with $.Row}}<input type="hidden" name="row" value="{{.}}">{{end}}<button class="btn btn-secondary" name="answer" value="no"{{with asks (or (and .Again "drop") "no") .Name false}} data-asks="{{.Asks}}" data-tells="{{.Tells}}"{{end}}>{{icon "x"}}Skip it</button></form></div>
 {{else}}{{if or .Offer .Sees}}<div class="title-actions">{{with .Offer}}{{if not (or .Asked .NotLive)}}{{template "take" (offered . $.Filter.Query $.Add $.Streams 0)}}{{end}}{{end}}{{template "see" .}}</div>{{end}}{{end}}
 </div>
 </section>
@@ -683,9 +719,9 @@
 <div class="card empty" id="failed">{{icon "triangle-alert"}}<h1>{{.What}}</h1><p>{{template "words" .Instead}}</p><a class="btn btn-secondary" href="{{.Path}}">{{.Link}}</a></div>
 {{template "bottom" .Tab}}{{end}}
 
-{{define "logs"}}{{template "top" "Logs"}}
-<header class="section-top log-top"><h1 tabindex="-1">Logs</h1><button type="button" class="btn btn-quiet" id="pause" hidden>Pause updates</button></header>
-<form class="find-box" method="get" action="/logs" role="search">{{icon "search"}}<label class="sr-only" for="find">Search the log</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Search the log" autocomplete="off" spellcheck="false" enterkeyhint="search">
+{{define "logs"}}{{template "top" "Activity"}}
+<header class="section-top log-top"><h1 tabindex="-1">Activity</h1><button type="button" class="btn btn-quiet" id="pause" hidden>Pause updates</button></header>
+<form class="find-box" method="get" action="/logs" role="search">{{icon "search"}}<label class="sr-only" for="find">Search activity</label><input class="input" type="search" id="find" name="find" value="{{.Filter.Find}}" placeholder="Search activity" autocomplete="off" spellcheck="false" enterkeyhint="search">
 {{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}<span class="sr-only" id="found" role="status"></span></form>
 <nav class="chips" aria-label="Show">
 {{range .Kinds}}<a href="{{.Path}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>
@@ -711,7 +747,7 @@
 <div class="foot">{{if .More}}<p>These are the newest {{.Count}}. Search to find older ones.</p>{{end}}
 <p>Decisions stay for 90 days, and the rest for as long as there is room.</p>
 <noscript><p>Reload the page for newer entries.</p></noscript></div>
-{{template "bottom" "Logs"}}{{end}}
+{{template "bottom" "Activity"}}{{end}}
 
 {{define "login"}}{{template "head" "Log in"}}
 <body>

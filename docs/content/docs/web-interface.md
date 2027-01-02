@@ -23,7 +23,7 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
 **Services** and **Indexers** come below what is ready to watch, with a mark for each app you've set up and for each indexer. **Torrent** is your torrent client, and Prowlarr is there if you've set it up. A tick means that it works. Indexers go by name, so one that both Radarr and Sonarr have is there once: **Off** when it's off everywhere, and **Off in Radarr** when it still works in Sonarr. Those that are off come first. That is no reason for a line under **Needs a look** while others work.
 
-**Services** has the version of each app, and marks one that supervisarr isn't tested with. **Storage and downloads** has the disks, folders, finished downloads and messages from Radarr and Sonarr. Messages about updates, RSS and automatic search are left out. **Logs** has when each problem started and ended, what the messages say, and why something couldn't be checked.
+**Services** has the version of each app, and marks one that supervisarr isn't tested with. **Storage and downloads** has the disks, folders, finished downloads and messages from Radarr and Sonarr. Messages about updates, RSS and automatic search are left out. **Activity** has when each problem started and ended, what the messages say, and why something couldn't be checked.
 
 supervisarr looks at both apps as often as it checks your watchlist, and again after a minute when one doesn't answer. It only reads what they know already, and never searches or tests an indexer. None of this affects `/healthz` or the API.
 
@@ -193,11 +193,11 @@ Searching in **Titles** also finds films and shows you don't have, through Radar
 
 **Keep it** on the page of a title from your watchlist shows the same figures.
 
-## Logs
+## Activity
 
-{{< screenshot name="logs" alt="The log, with what was decided and why" >}}
+{{< screenshot name="logs" alt="Activity, with what was decided and why" >}}
 
-**Logs** lists what supervisarr did and anything that went wrong, day by day, and follows along while it's open. New entries wait while you're reading further down. Search it, or pick one kind:
+**Activity** lists what supervisarr did and anything that went wrong, day by day, and follows along while it's open. New entries wait while you're reading further down. Search it, or pick one kind:
 
 - **Decisions** are what it did with your titles, or would do in a dry run, and why, with the name of the release. What it only would do is marked **Preview**. A title links to its page, while Radarr or Sonarr has it. They stay for 90 days.
 - **Errors**, **Warnings** and **Info** are the rest of the log. Something that goes on happening is one entry a day, with how often. The latest 1,000 are kept, in at most 2 MB beside the database, so they are still there after a restart.

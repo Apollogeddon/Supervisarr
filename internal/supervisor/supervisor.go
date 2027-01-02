@@ -98,8 +98,13 @@ type Supervisor struct {
 	sites      []arr.Site
 	sitesUntil time.Time
 
+	historyLock sync.Mutex // held while the watch history is read
+
 	mu   sync.Mutex // guards told and the rest, which the web page uses during a pass
 	last LastPass
+	// history is what was watched, as of historyAt.
+	history   []Viewed
+	historyAt time.Time
 	// health is from the latest look, which is made apart from the passes.
 	health Health
 	// The latest contact with Plex, which only a pass talks to.

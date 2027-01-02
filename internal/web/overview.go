@@ -47,8 +47,8 @@ type overview struct {
 
 // poster is a title that can be watched.
 type poster struct {
-	supervisor.TitleStatus
-	Initials, Watch string
+	listed
+	Watch string
 }
 
 // need is a title that can't be found.
@@ -71,7 +71,7 @@ type soon struct {
 
 func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 	h.withStatus(w, r, "overview", func(st supervisor.Status, top notices) any {
-		o := newOverview(st, top, h.now())
+		o := newOverview(st, h.source.SeenFilms(r.Context()), top, h.now())
 		o.redact(h.source.Redact)
 		return o
 	})
@@ -97,7 +97,7 @@ func (o *overview) redact(hide func(string) string) {
 	}
 }
 
-func newOverview(st supervisor.Status, top notices, now time.Time) overview {
+func newOverview(st supervisor.Status, seen map[int]time.Time, top notices, now time.Time) overview {
 	o := overview{notices: top, Any: len(st.Titles) > 0}
 	var ready, next, stuck []supervisor.TitleStatus
 	for _, t := range st.Titles {
@@ -122,7 +122,7 @@ func newOverview(st supervisor.Status, top notices, now time.Time) overview {
 		o.More, ready = len(ready), ready[:shownReady]
 	}
 	for _, t := range ready {
-		o.Ready = append(o.Ready, newPoster(t))
+		o.Ready = append(o.Ready, newPoster(t, st, seen[t.About.TMDB], now))
 	}
 	if len(stuck) > shownStuck {
 		o.Stuck, stuck = len(stuck)-shownStuck, stuck[:shownStuck]
@@ -152,8 +152,13 @@ func rank(t supervisor.TitleStatus) int {
 	return 0
 }
 
-func newPoster(t supervisor.TitleStatus) poster {
-	p := poster{TitleStatus: t, Initials: initials(t.Title), Watch: "Film"}
+func newPoster(t supervisor.TitleStatus, st supervisor.Status, seen, now time.Time) poster {
+	p := poster{listed{TitleStatus: t, placed: placeOf(t, seen, now), Initials: initials(t.Title)}, "Film"}
+	p.Home, _ = homes(st.Streams)
+	if p.List = newBookmark(t, false, st.Follow, ""); p.List != nil {
+		p.List.From = "overview"
+	}
+	p.Warns = warnings(t.Lacks, t.Blank, p.placed)
 	switch {
 	case len(t.Seasons) > 0:
 		p.Watch = or(toWatch(t), "Nothing new yet")

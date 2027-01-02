@@ -96,6 +96,21 @@ func (s *Store) Unsee(ctx context.Context, kind, id string) error {
 	})
 }
 
+// TakeBack notes parts of a title that Plex is to hear weren't watched after all, whoever marked them. The mark
+// goes with the last of what was marked here.
+func (s *Store) TakeBack(ctx context.Context, kind, id string, parts []SeenPart) error {
+	return s.together(ctx, func(tx *sql.Tx) error {
+		for _, p := range parts {
+			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO feed_seen VALUES (?, ?, ?, ?, ?, ?)`, kind, id, p.Season, p.Episode, p.Plex, SeenUndone); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM feed_marks WHERE kind = ?1 AND id = ?2 AND mark = 'seen'
+			AND NOT EXISTS (SELECT 1 FROM feed_seen WHERE kind = ?1 AND id = ?2 AND state <> ?3)`, kind, id, SeenUndone)
+		return err
+	})
+}
+
 // DropSeen forgets parts that Plex no longer has as watched, and the mark with the last of them.
 func (s *Store) DropSeen(ctx context.Context, kind, id string, parts []SeenPart) error {
 	return s.together(ctx, func(tx *sql.Tx) error {
