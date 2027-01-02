@@ -72,8 +72,18 @@ func TestPicksACopyThatTheRulesTurnDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "grabs", l.grabs, []string{"odd"})
-	if st, err := l.swapState(t.Context(), kindShow, 1); err != nil || st == nil || !st.Fresh || len(st.Rows) != 4 || st.Rows[0].Percent != 50 {
+	if st, err := l.swapState(t.Context(), kindShow, 1); err != nil || st == nil || !st.Fresh || len(st.Rows) != 4 || st.Rows[0].Percent != 50 || st.Rows[0].Queued {
 		t.Errorf("state %+v, %v", st, err)
+	}
+	// the client has it wait for something else
+	for _, q := range l.queue {
+		q["status"] = "queued"
+	}
+	if err := l.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := l.swapState(t.Context(), kindShow, 1); err != nil || !st.Rows[0].Queued || st.Rows[0].Percent != 50 {
+		t.Errorf("waiting: %+v, %v", st, err)
 	}
 	l.arrives("odd")
 	l.goOn(2 * time.Minute)

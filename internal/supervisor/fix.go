@@ -55,6 +55,7 @@ type Waiting struct {
 	Failed           string   // why that didn't work
 	Known            bool     // whether Percent is
 	Percent          int
+	Queued           bool          // the download client has it wait
 	Episodes         []arr.Episode // that it was grabbed for
 }
 
@@ -187,6 +188,7 @@ func (s *Supervisor) waiting(kind string, q arr.Queued, episodes map[int]arr.Epi
 	}
 	if q.Size > 0 {
 		w.Known, w.Percent = true, min(max(int(100*(1-q.Left/q.Size)), 0), 100)
+		w.Queued = q.Queued()
 	}
 	for _, id := range q.Episodes {
 		if e, ok := episodes[id]; ok {

@@ -38,6 +38,8 @@ func newWaiting(w supervisor.Waiting, notLive bool) waiting {
 		out.Text, out.Tone, out.Fix = needsFixing, "tone-warn", fixPath(w.Kind, w.Hash)
 	case w.Known && w.Percent == 100:
 		out.Text = "Nearly there"
+	case w.Known && w.Queued:
+		out.Text, out.Tone = sentence(waitingAt(w.Percent)), "tone-wait"
 	case w.Known:
 		out.Text = "On its way, " + strconv.Itoa(w.Percent) + "%"
 	default:

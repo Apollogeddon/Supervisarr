@@ -649,7 +649,11 @@ func filmSwap(r arr.Release, row supervisor.SwapRow, fresh bool) (text, tone str
 	case store.Lost:
 		return "Neither copy could be put in place. Looking again.", "tone-warn"
 	}
-	text = or(qualityName(r.Called()), "Another copy") + " on its way"
+	text = or(qualityName(r.Called()), "Another copy")
+	if row.Known && row.Queued && row.Percent < 100 {
+		return text + " " + waitingAt(row.Percent), "tone-wait"
+	}
+	text += " on its way"
 	if row.Known {
 		text += ", " + strconv.Itoa(row.Percent) + "%"
 	}
@@ -681,6 +685,8 @@ func rowSwap(r supervisor.SwapRow, fresh bool) (text, tone string) {
 	switch {
 	case r.Known && r.Percent == 100:
 		return "Nearly there", "tone-data"
+	case r.Known && r.Queued:
+		return sentence(waitingAt(r.Percent)), "tone-wait"
 	case r.Known:
 		return "On its way, " + strconv.Itoa(r.Percent) + "%", "tone-data"
 	case r.Going:

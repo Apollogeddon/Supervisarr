@@ -139,12 +139,13 @@ func TestKeptPage(t *testing.T) {
 	}, Waiting: []supervisor.Waiting{
 		{Kind: "series", Hash: "AB", Name: "some.pack", Refused: true, Episodes: []arr.Episode{{ID: 21, Season: 2, Number: 1}}},
 		{Kind: "series", Hash: "CD", Name: "other.pack", Known: true, Percent: 40, Episodes: []arr.Episode{{ID: 22, Season: 2, Number: 2}}},
+		{Kind: "series", Hash: "GH", Name: "fourth.pack", Known: true, Percent: 12, Queued: true},
 		{Kind: "series", Hash: "EF", Name: "third.pack", Refused: true, Working: true},
 	}}
 	f := &fakeSource{kept: &d, err: supervisor.ErrUnknownTitle}
 	_, body, _ := send(t, f, get("/title/series/4"))
 	has(t, body, true, "<small>2 of 6</small>", "<b>Needs fixing</b>", `<li class="stuck"`, `<li class="skipped"`, "Not being fetched",
-		`href="/fix/series/AB"`, "Season 2, episode 2", "On its way, 40%", "Stop downloading Harbour Lights?", `name="hash" value="CD"`, "Adding the files as you matched them", "41 GB",
+		`href="/fix/series/AB"`, "Season 2, episode 2", "On its way, 40%", "Waiting at 12%", "Stop downloading Harbour Lights?", `name="hash" value="CD"`, "Adding the files as you matched them", "41 GB",
 		`id="swap"`, `>Swap it</button>`, `data-opens="swap" data-from="/fix/series/CD/copies"`, "data-select>", `data-opens="episode" data-episode="0"`, ` data-swaps `)
 	has(t, body, false, `action="/search"`, `action="/again"`, `/fix/series/AB/copies`, `/fix/series/EF/copies`, `data-opens="start-from"`, `action="/start"`, `name="hash" value="AB"`, `name="hash" value="EF"`)
 }
