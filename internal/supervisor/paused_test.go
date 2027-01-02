@@ -50,10 +50,20 @@ func TestOffersAgainWhatAnIndexerThatWasOffHas(t *testing.T) {
 	l := newLiving(t, true, true, map[int]string{0: "old"})
 	l.off = "Two"
 	l.single = map[string][]obj{"movie": {release("other", 50)}}
-	offered(t, l.Supervisor, kindFilm, "", 0)
+	if o := offered(t, l.Supervisor, kindFilm, "", 0); o.Paused == nil || o.Paused.Back || !o.Paused.Until.IsZero() || !slices.Equal(o.Paused.Names, []string{"Two"}) {
+		t.Errorf("whilst it's off: %+v", o.Paused)
+	}
 	l.off = ""
+	l.clock = l.clock.Add(pausedFor / 2)
+	s := l.Supervisor
+	s.pausedLock.Lock()
+	clear(s.paused)
+	s.pausedLock.Unlock()
 	l.single = map[string][]obj{"movie": {release("other", 50), release("better", 90)}}
-	l.clock = l.clock.Add(failedFor + time.Second)
+	if o := offered(t, l.Supervisor, kindFilm, "", 0); o.Paused == nil || o.Paused.Back || !o.Paused.Until.Equal(l.clock.Add(pausedFor)) {
+		t.Errorf("right after the search: %+v", o.Paused)
+	}
+	l.clock = l.clock.Add(pausedFor)
 	if o := offered(t, l.Supervisor, kindFilm, "", 0); len(o.Choices)+len(o.TurnedDown) != 2 {
 		t.Errorf("offers %v and %v", ids(o.Choices), ids(o.TurnedDown))
 	}
@@ -142,6 +152,15 @@ func TestKnowsWhatProwlarrHasPaused(t *testing.T) {
 	got, err := h.readPaused(t.Context(), kindFilm)
 	if err != nil || !slices.Equal(got, []string{"Two"}) {
 		t.Fatalf("got %v, %v", got, err)
+	}
+	if p := h.PausedStill(t.Context(), kindFilm, []string{"Two"}); p.Back || !p.Until.Equal(until) {
+		t.Errorf("one that Prowlarr has the time of: %+v", p)
+	}
+	if p := h.PausedStill(t.Context(), kindFilm, []string{"One"}); !p.Back || !slices.Equal(p.Names, []string{"One"}) {
+		t.Errorf("one that is back: %+v", p)
+	}
+	if p := h.PausedStill(t.Context(), kindFilm, []string{"One", "Two"}); p.Back || !slices.Equal(p.Names, []string{"Two"}) {
+		t.Errorf("one of two is back: %+v", p)
 	}
 	h.pass(t)
 	for _, c := range []struct {

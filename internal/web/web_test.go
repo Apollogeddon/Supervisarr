@@ -23,7 +23,13 @@ import (
 
 const password = "correct horse battery"
 
+func (f *fakeSource) PausedStill(_ context.Context, kind string, without []string) supervisor.Paused {
+	f.asked = kind + " " + strings.Join(without, ",")
+	return f.still
+}
+
 type fakeSource struct {
+	still      supervisor.Paused
 	viewed     []supervisor.Viewed
 	parts      []supervisor.Part
 	settings   config.Config

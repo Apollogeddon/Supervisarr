@@ -340,6 +340,8 @@ async function offer(dialog, query) {
     part(".offer").replaceWith(next);
     if (next.dataset.title) part("#swap-title").textContent = next.dataset.title;
     say(next.querySelector(".says")?.textContent ?? `${next.querySelectorAll("[name=choice]").length} copies found.`);
+    const notice = next.querySelector("[data-paused]");
+    if (notice) watch(dialog, notice, query, stale, say);
     if ("looking" in next.dataset) setTimeout(() => dialog.open && !stale() && offer(dialog, query), 2000);
   } catch {
     if (stale()) return;
@@ -352,9 +354,32 @@ async function offer(dialog, query) {
   }
 }
 
+// Asks each minute whether the indexers that a search went without are back, which searches nothing.
+function watch(dialog, notice, query, stale, say) {
+  const again = notice.querySelector("[data-again]");
+  if (again) return again.addEventListener("click", () => offer(dialog, query));
+  setTimeout(async () => {
+    if (!dialog.open || stale() || !notice.isConnected) return;
+    let next;
+    try {
+      const res = await fetch(notice.dataset.paused);
+      if (res.redirected) return location.reload(); // logged out
+      next = new DOMParser().parseFromString(await res.text(), "text/html").querySelector("[data-paused]");
+    } catch {
+      // supervisarr is restarting; the next try finds it.
+    }
+    if (stale() || !notice.isConnected) return;
+    if (next) {
+      notice.replaceWith(next);
+      if (next.matches(".back")) say(next.querySelector("b").textContent);
+    }
+    watch(dialog, next ?? notice, query, stale, say);
+  }, 60_000);
+}
+
 main.addEventListener("click", (event) => {
   const link = event.target.closest("#swap .link");
-  if (!link) return;
+  if (!link || "again" in link.dataset) return;
   if (!("scopes" in link.dataset)) { // another copy for one part
     const pick = link.nextElementSibling;
     [link.hidden, pick.hidden] = [true, false];

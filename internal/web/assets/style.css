@@ -775,6 +775,12 @@ li:not(:has(.home)) > .rated { left: 6px; }
 #swap form[hidden] { display: none; }
 #swap .intro { display: grid; gap: 0.75rem; padding: 0 1.25rem 1rem; }
 #swap .does { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.75rem 0.9rem; border-radius: var(--radius-sm); background: var(--data-soft); }
+#swap .notice { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 0.9rem; border-radius: var(--radius-sm); background: var(--warn-soft); }
+#swap .notice > .icon { flex: none; color: var(--warn); }
+#swap .notice p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#swap .notice small { display: block; margin-top: 0.15rem; }
+#swap .notice.back { background: var(--ok-soft); }
+#swap .notice.back > .icon { color: var(--ok); }
 #swap .does :is(p, b) { color: var(--text); }
 #swap .does small { display: block; margin-top: 0.15rem; }
 #swap small { color: var(--text-2); font-size: 0.875rem; }

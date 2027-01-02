@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -35,6 +36,7 @@ type offerPage struct {
 	Have       string // what there is of a film
 	Does, Says string // what the first choice replaces, and what becomes of that
 	Warning    string
+	Paused     *pausedNotice
 	Copies     []copyChoice
 	NoneGood   bool // the rules turn down all of them
 	NoneBetter bool // what the user has is as good
@@ -145,11 +147,61 @@ func (h *handler) drawOffer(w http.ResponseWriter, kind, fix string, o superviso
 		h.render(w, http.StatusOK, "swap", offerPage{Problem: appOf(kind) + " didn't answer. Close this and try again in a moment."})
 	default:
 		p := newOfferPage(o)
+		if o.Paused != nil && !o.Searching && p.Problem == "" {
+			p.Paused = h.newPaused(kind, *o.Paused)
+		}
 		if fix != "" {
 			p.forFix(fix)
 		}
 		h.render(w, http.StatusOK, "swap", p)
 	}
+}
+
+// pausedNotice says that a search went without some indexers.
+type pausedNotice struct {
+	Back       bool
+	Name, Says string
+	From       string // where to ask how it is now
+}
+
+func (h *handler) newPaused(kind string, p supervisor.Paused) *pausedNotice {
+	out := pausedNotice{Back: p.Back, From: "/paused/" + url.PathEscape(kind) + "?" + url.Values{"without": p.Without}.Encode()}
+	name, is, it, its := plural(len(p.Names), "indexer"), "are", "They", "their"
+	if len(p.Names) == 1 {
+		name, is, it, its = h.source.Redact(p.Names[0]), "is", "It", "its"
+	}
+	if p.Back {
+		out.Name, out.Says = name+" "+is+" back", "Refresh to see "+its+" copies."
+		return &out
+	}
+	out.Name, out.Says = name+" "+is+" paused", it+" may have better copies. Try again "+h.after(p.Until)+"."
+	return &out
+}
+
+// after says when to try something again, to the next whole minute.
+func (h *handler) after(at time.Time) string {
+	if at.IsZero() {
+		return "later"
+	}
+	now := h.now()
+	at = at.In(now.Location()).Add(time.Minute - time.Nanosecond).Truncate(time.Minute)
+	text := "after " + at.Format("3:04 pm")
+	if at.YearDay() != now.YearDay() {
+		text += " " + at.Format("on Monday")
+	}
+	return text
+}
+
+// paused draws how it is now with the indexers that a search went without, for a dialog that is still open.
+func (h *handler) paused(w http.ResponseWriter, r *http.Request) {
+	kind, without := r.PathValue("kind"), r.URL.Query()["without"]
+	if len(without) == 0 || kind != "movie" && kind != "series" {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), loadTimeout)
+	defer cancel()
+	h.render(w, http.StatusOK, "paused", h.newPaused(kind, h.source.PausedStill(ctx, kind, without)))
 }
 
 func newOfferPage(o supervisor.Offered) offerPage {

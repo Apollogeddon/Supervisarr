@@ -90,6 +90,7 @@ type Source interface {
 	EpisodeInfo(ctx context.Context, series, episode int) (supervisor.EpisodeInfo, error)
 	PlexEpisodeInfo(ctx context.Context, id string, season, number int) (supervisor.EpisodeInfo, error)
 	OfferSwap(ctx context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error)
+	PausedStill(ctx context.Context, kind string, without []string) supervisor.Paused
 	Swap(ctx context.Context, kind string, id int, pick supervisor.Picked) error
 	OfferPick(ctx context.Context, kind string, id int, scope supervisor.Scope, episode int) (supervisor.Offered, error)
 	Pick(ctx context.Context, kind string, id int, pick supervisor.Picked) error
@@ -194,6 +195,7 @@ func New(source Source, guard *Guard, log *slog.Logger, wake func()) http.Handle
 	mux.HandleFunc("POST /swap/stop", h.guard.protect(h.act(whole(source.StopSwap), "stop")))
 	mux.HandleFunc("GET /episode/plex/{id}/{season}/{episode}", h.guard.protect(h.plexEpisode))
 	mux.HandleFunc("GET /episode/{id}/{episode}", h.guard.protect(h.episode))
+	mux.HandleFunc("GET /paused/{kind}", h.guard.protect(h.paused))
 	mux.HandleFunc("GET /swap/{kind}/{id}", h.guard.protect(h.offerSwap))
 	mux.HandleFunc("GET /fix/{kind}/{hash}", h.guard.protect(h.fix))
 	mux.HandleFunc("GET /fix/{kind}/{hash}/copies", h.guard.protect(h.offerFix))

@@ -50,7 +50,7 @@ type haul struct {
 
 // missed reports whether a new search would ask indexers that this one went without.
 func (s *Supervisor) missed(ctx context.Context, h haul) bool {
-	return len(h.without) > 0 && s.now().Sub(h.at) > failedFor && s.back(ctx, h.kind, h.without)
+	return len(h.without) > 0 && s.now().Sub(h.at) >= pausedFor && s.back(ctx, h.kind, h.without)
 }
 
 func (h haul) old(now time.Time) bool {
@@ -211,6 +211,7 @@ type Offered struct {
 	Done, Of   int           // searches
 	Left       time.Duration // about how long the rest take
 	Err        error         // of a search
+	Paused     *Paused       // what the searches went without, or nil
 	Choices    []Choice      // best first
 	TurnedDown []Choice
 	Beats      bool            // whether the first choice is better than what the user has
@@ -295,9 +296,17 @@ func (s *Supervisor) OfferSwap(ctx context.Context, kind string, id int, scope S
 func (s *Supervisor) offer(ctx context.Context, p *picker, out *Offered) error {
 	pieces := p.pieces()
 	s.look(ctx, p.kind, p.id, pieces)
-	all, left, err := s.hauled(p.kind, p.id, pieces)
+	all, left, without, err := s.hauled(p.kind, p.id, pieces)
 	out.Of, out.Done, out.Searching, out.Err = len(pieces), len(pieces)-left, left > 0, err
 	out.Left = time.Duration(left) * (s.cfg.Releases.SearchGap + searchTakes)
+	if left == 0 && len(without) > 0 {
+		paused := s.PausedStill(ctx, p.kind, without)
+		if paused.Back {
+			// The search is too recent to do again, or it would be under way.
+			paused.Back, paused.Until = false, s.now().Add(pausedFor)
+		}
+		out.Paused = &paused
+	}
 	if err := s.offers(ctx, p, all); err != nil {
 		return err
 	}
@@ -308,12 +317,12 @@ func (s *Supervisor) offer(ctx context.Context, p *picker, out *Offered) error {
 }
 
 // hauled returns what the searches found so far, and how many are still to end.
-func (s *Supervisor) hauled(kind string, id int, pieces []piece) (all []found, left int, err error) {
+func (s *Supervisor) hauled(kind string, id int, pieces []piece) (all []found, left int, without []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := s.hunts[titleKey{kind, id}]
 	if h == nil {
-		return nil, len(pieces), nil
+		return nil, len(pieces), nil, nil
 	}
 	for _, p := range pieces {
 		got, ok := h.got[p]
@@ -322,13 +331,14 @@ func (s *Supervisor) hauled(kind string, id int, pieces []piece) (all []found, l
 			continue
 		}
 		err = errors.Join(err, got.err)
+		without = union(without, got.without)
 		for _, r := range got.releases {
 			// The apps may still hold these against it.
 			r.Rejections = slices.Clone(r.Rejections)
 			all = append(all, found{r, p.season, p.episode})
 		}
 	}
-	return all, left, err
+	return all, left, without, err
 }
 
 // Picked is what the user chose to swap to. All of it is checked against what was found.
@@ -359,7 +369,7 @@ func (s *Supervisor) Swap(ctx context.Context, kind string, id int, pick Picked)
 
 // chosen returns what the user picked, out of what was found.
 func (s *Supervisor) chosen(ctx context.Context, p *picker, pick Picked) (Choice, error) {
-	all, left, _ := s.hauled(p.kind, p.id, p.pieces())
+	all, left, _, _ := s.hauled(p.kind, p.id, p.pieces())
 	if left == len(p.pieces()) {
 		return Choice{}, ErrNotSearched
 	}

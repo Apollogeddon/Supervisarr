@@ -20,6 +20,7 @@ const (
 type pausedSet struct {
 	at    time.Time
 	names []string
+	until map[string]time.Time // of those that Prowlarr says it of
 	err   error
 }
 
@@ -36,38 +37,80 @@ func (s *Supervisor) readPaused(ctx context.Context, kind string) ([]string, err
 		return nil, nil
 	}
 	off, err := app.Off(ctx)
+	var until map[string]time.Time
 	if err == nil && s.prowlarr != nil {
-		off, err = s.addPaused(ctx, app, off)
+		off, until, err = s.addPaused(ctx, app, off)
 	}
 	slices.Sort(off)
 	s.pausedLock.Lock()
 	defer s.pausedLock.Unlock()
-	s.paused[kind] = pausedSet{s.now(), off, err}
+	s.paused[kind] = pausedSet{s.now(), off, until, err}
 	return off, err
 }
 
 // addPaused adds those that Prowlarr answers nothing for, which an app finds out by asking and only says later.
-func (s *Supervisor) addPaused(ctx context.Context, app *arr.Client, off []string) ([]string, error) {
-	until, err := s.prowlarr.Paused(ctx)
+func (s *Supervisor) addPaused(ctx context.Context, app *arr.Client, off []string) (all []string, until map[string]time.Time, err error) {
+	paused, err := s.prowlarr.Paused(ctx)
 	if err != nil {
 		s.log.Debug("could not ask Prowlarr what it has paused", "err", err)
-		return off, nil // the app's own word is still worth having
+		return off, nil, nil // the app's own word is still worth having
 	}
-	if len(until) == 0 {
-		return off, nil
+	if len(paused) == 0 {
+		return off, nil, nil
 	}
 	indexers, err := app.Indexers(ctx)
 	if err != nil {
-		return off, err
+		return off, nil, err
 	}
+	until = map[string]time.Time{}
 	for _, i := range indexers {
-		// Prowlarr adds its own name to those that it puts in an app.
-		at := until[strings.TrimSuffix(i.Name, " (Prowlarr)")]
-		if i.CanSearch() && at.After(s.now()) && !slices.Contains(off, i.Name) {
+		at := paused[ownName(i.Name)]
+		if !i.CanSearch() || !at.After(s.now()) {
+			continue
+		}
+		if until[i.Name] = at; !slices.Contains(off, i.Name) {
 			off = append(off, i.Name)
 		}
 	}
-	return off, nil
+	return off, until, nil
+}
+
+// ownName is what an indexer is called in Prowlarr, which adds its own name to those that it puts in an app.
+func ownName(name string) string { return strings.TrimSuffix(name, " (Prowlarr)") }
+
+// Paused is the indexers that a search went without.
+type Paused struct {
+	Without []string // as the app calls them
+	Names   []string // those that it's about, for the user
+	// Back is whether all of them are in use again. Until is when that is about to be, or zero when nobody knows.
+	Back  bool
+	Until time.Time
+}
+
+// PausedStill returns how it is now with the indexers that a search went without. It searches nothing.
+func (s *Supervisor) PausedStill(ctx context.Context, kind string, without []string) Paused {
+	out := Paused{Without: without}
+	off, err := s.lately(ctx, kind)
+	s.pausedLock.Lock()
+	until := s.paused[kind].until
+	s.pausedLock.Unlock()
+	still := slices.DeleteFunc(slices.Clone(without), func(name string) bool { return err == nil && !slices.Contains(off, name) })
+	about := still
+	if out.Back = len(still) == 0; out.Back {
+		about = without
+	}
+	known := true
+	for _, name := range about {
+		out.Names = append(out.Names, ownName(name))
+		at, ok := until[name]
+		if known = known && ok; at.After(out.Until) {
+			out.Until = at
+		}
+	}
+	if !known {
+		out.Until = time.Time{}
+	}
+	return out
 }
 
 // lately is readPaused for what asks often.
