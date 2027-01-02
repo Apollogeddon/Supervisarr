@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.1](https://github.com/Apollogeddon/supervisarr/compare/v0.49.0...v0.49.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* hold only a few posters at a time, and renew a password that the client keeps out ([#165](https://github.com/Apollogeddon/supervisarr/issues/165)) ([69bcb55](https://github.com/Apollogeddon/supervisarr/commit/69bcb5501a3e1a9c54f1ac935d7fba960e0f83b3))
+
 ## [0.49.0](https://github.com/Apollogeddon/supervisarr/compare/v0.48.0...v0.49.0) (2027-01-02)
 
 
