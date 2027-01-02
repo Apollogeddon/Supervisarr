@@ -255,8 +255,9 @@ func (h *handler) historyPart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) historyPoster(w http.ResponseWriter, r *http.Request) {
-	image, err := h.source.HistoryPoster(r.Context(), r.PathValue("kind"), r.PathValue("id"))
-	h.sendPoster(w, r, image, err)
+	h.sendPoster(w, r, func() ([]byte, error) {
+		return h.source.HistoryPoster(r.Context(), r.PathValue("kind"), r.PathValue("id"))
+	})
 }
 
 // unwatch takes back that a title in the watch history was watched.

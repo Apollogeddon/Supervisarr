@@ -157,8 +157,7 @@ func (h *handler) foundPoster(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	image, err := h.source.FoundPoster(r.Context(), r.PathValue("kind"), id)
-	h.sendPoster(w, r, image, err)
+	h.sendPoster(w, r, func() ([]byte, error) { return h.source.FoundPoster(r.Context(), r.PathValue("kind"), id) })
 }
 
 // pickOffer does what a button on a title that was found says.

@@ -222,6 +222,7 @@ func (h *handler) answer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) suggestedPoster(w http.ResponseWriter, r *http.Request) {
-	image, err := h.source.SuggestedPoster(r.Context(), r.PathValue("kind"), r.PathValue("id"))
-	h.sendPoster(w, r, image, err)
+	h.sendPoster(w, r, func() ([]byte, error) {
+		return h.source.SuggestedPoster(r.Context(), r.PathValue("kind"), r.PathValue("id"))
+	})
 }

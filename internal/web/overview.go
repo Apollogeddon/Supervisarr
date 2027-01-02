@@ -229,11 +229,28 @@ func (h *handler) poster(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	image, err := h.source.Poster(r.Context(), r.PathValue("kind"), id)
-	h.sendPoster(w, r, image, err)
+	h.sendPoster(w, r, func() ([]byte, error) { return h.source.Poster(r.Context(), r.PathValue("kind"), id) })
 }
 
-func (h *handler) sendPoster(w http.ResponseWriter, r *http.Request, image []byte, err error) {
+const (
+	// postersAtOnce is how many posters are held at a time. A page asks for dozens together, and each can be megabytes.
+	postersAtOnce = 4
+	// posterFor is how long a browser may take over one while others wait.
+	posterFor = 30 * time.Second
+)
+
+func (h *handler) sendPoster(w http.ResponseWriter, r *http.Request, read func() ([]byte, error)) {
+	select {
+	case h.posters <- struct{}{}:
+		defer func() { <-h.posters }()
+	case <-r.Context().Done():
+		return
+	}
+	image, err := read()
+	// It can't be set for every kind of connection, and is taken off again as the next page may use this one.
+	c := http.NewResponseController(w)
+	_ = c.SetWriteDeadline(time.Now().Add(posterFor))
+	defer func() { _ = c.SetWriteDeadline(time.Time{}) }()
 	kind := http.DetectContentType(image)
 	if err == nil && !strings.HasPrefix(kind, "image/") {
 		err = errors.New("the poster is not an image")
