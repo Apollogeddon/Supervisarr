@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.47.1](https://github.com/Apollogeddon/supervisarr/compare/v0.47.0...v0.47.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* read episode numbers followed by a version, such as S01E05v2 ([#158](https://github.com/Apollogeddon/supervisarr/issues/158)) ([7eddc07](https://github.com/Apollogeddon/supervisarr/commit/7eddc0767327f277a3d29388d8fd5b41bfd6d4fd))
+
 ## [0.47.0](https://github.com/Apollogeddon/supervisarr/compare/v0.46.0...v0.47.0) (2027-01-02)
 
 
