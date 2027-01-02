@@ -157,10 +157,16 @@ document.addEventListener("keydown", (event) => {
 });
 
 // Says what an episode is about, and what can be done with it.
-async function about(dialog, { episode, about }) {
+async function about(dialog, { episode, about, blank = "" }) {
   const info = () => dialog.querySelector(".episode-info");
   dialog.dataset.episode = episode;
   dialog.querySelector(".about").textContent = about;
+  const warning = dialog.querySelector(".blank");
+  warning.hidden = !blank;
+  warning.querySelector("span").textContent = blank;
+  const swap = dialog.querySelector('[data-opens="swap"][data-for="swaps"]');
+  swap?.classList.toggle("btn-primary", blank !== "");
+  swap?.classList.toggle("btn-secondary", blank === "");
   info().textContent = "Loading…";
   let next;
   try {

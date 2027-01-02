@@ -49,6 +49,7 @@ type fakeArr struct {
 	onSearch func()
 	onDelete func() // of a file or download
 	onGrab   func(guid string)
+	blind    bool            // it doesn't look into videos
 	sweeps   bool            // it deletes the folders that it empties
 	terms    []obj           // its rules for words in names
 	blocked  []obj           // its blocklist
@@ -222,7 +223,7 @@ func (f *fakeArr) serve(t *testing.T) string {
 		return out
 	})
 	reply("config/mediamanagement", func(*http.Request) any {
-		return obj{"id": 1, "copyUsingHardlinks": !f.copies, "deleteEmptyFolders": f.sweeps, "recycleBin": "/bin"}
+		return obj{"id": 1, "copyUsingHardlinks": !f.copies, "deleteEmptyFolders": f.sweeps, "enableMediaInfo": !f.blind, "recycleBin": "/bin"}
 	})
 	mux.HandleFunc("PUT /api/v3/config/mediamanagement/1", func(_ http.ResponseWriter, r *http.Request) {
 		var body obj

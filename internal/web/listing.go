@@ -105,13 +105,16 @@ func numbersIn(all []string) (out []int, err error) {
 }
 
 // warnings are what is wrong with a title, for its card: the same as on its page.
-func warnings(lacks []supervisor.Speaks, p placed) []string {
+func warnings(lacks []supervisor.Speaks, missing supervisor.Blank, p placed) []string {
 	var out []string
 	if p.Mark != nil && p.Mark.Tone == "warn" {
 		out = append(out, p.Mark.Name)
 	}
 	for _, b := range lacking(lacks) {
 		out = append(out, b.Name)
+	}
+	if missing != "" {
+		out = append(out, mightNot)
 	}
 	return out
 }
