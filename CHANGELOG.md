@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.0](https://github.com/Apollogeddon/supervisarr/compare/v0.45.2...v0.46.0) (2027-01-02)
+
+
+### Features
+
+* say when a film or an episode might not play ([#154](https://github.com/Apollogeddon/supervisarr/issues/154)) ([257753b](https://github.com/Apollogeddon/supervisarr/commit/257753b4eaec3d50f9746374fe8eecf5d2010305))
+
 ## [0.45.2](https://github.com/Apollogeddon/supervisarr/compare/v0.45.1...v0.45.2) (2027-01-02)
 
 
