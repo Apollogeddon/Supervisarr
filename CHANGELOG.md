@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.47.0](https://github.com/Apollogeddon/supervisarr/compare/v0.46.0...v0.47.0) (2027-01-02)
+
+
+### Features
+
+* **web:** put every title with a warning under Needs you ([#156](https://github.com/Apollogeddon/supervisarr/issues/156)) ([ca57b0e](https://github.com/Apollogeddon/supervisarr/commit/ca57b0e72f68f7a51aa221ee324e3c0beeea7e42))
+
 ## [0.46.0](https://github.com/Apollogeddon/supervisarr/compare/v0.45.2...v0.46.0) (2027-01-02)
 
 
