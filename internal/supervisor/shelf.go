@@ -146,6 +146,9 @@ func (s *Supervisor) onItsWay(kind string, queued arr.Queue, id int) bool {
 	return ok && !s.dealtWith(kind, d.Hash, s.now())
 }
 
+// missing is how many of the episodes that Sonarr is to have of a show aren't there.
+func missing(sh arr.Series) int { return max(sh.Statistics.Wanted-sh.Statistics.Files, 0) }
+
 func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep) (out []KeptTitle, all []arr.Details, err error) {
 	tag, err := s.sonarr.Tag(ctx, s.cfg.Watchlist.Tag)
 	if err != nil {
@@ -159,7 +162,6 @@ func (s *Supervisor) keptShows(ctx context.Context, keeps map[string]store.Keep)
 		all = append(all, sh.Details)
 	}
 	shows = slices.DeleteFunc(shows, func(sh arr.Series) bool { return managed(sh.Tags, tag) })
-	missing := func(sh arr.Series) int { return max(sh.Statistics.Wanted-sh.Statistics.Files, 0) }
 	watched := map[int]plex.Held{}
 	for _, h := range s.contents(ctx)[kindShow] {
 		if _, id := h.IDs(); id != 0 {

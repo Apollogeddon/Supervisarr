@@ -111,6 +111,7 @@ func (s *Supervisor) Kept(ctx context.Context, kind string, id int) (Details, er
 			return out, cmp.Or(err, ErrUnknownTitle)
 		}
 		files, out.About, out.Size, out.Idle = shows[i].Statistics.Files > 0, shows[i].Details, shows[i].Statistics.Size, !shows[i].Monitored
+		out.Without = missing(shows[i])
 		if episodes, err = s.sonarr.Episodes(ctx, id); err != nil {
 			return out, err
 		}

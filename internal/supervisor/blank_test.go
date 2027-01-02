@@ -73,7 +73,7 @@ func TestTellsOfFilesWithNothingInThem(t *testing.T) {
 		"its app doesn't look":  {[]obj{readWell, nil, readWell, readWell}, func(l *living) { l.blind = true }, "", "[   ]"},
 		"it has only just come": {[]obj{readWell, nil, readWell, readWell}, func(l *living) { l.files[1]["dateAdded"] = l.clock.Add(-time.Hour) }, "", "[   ]"},
 		"the image of a disc":   {[]obj{readWell, nil, readWell, readWell}, func(l *living) { l.files[1]["relativePath"] = "1.ISO" }, "", "[   ]"},
-		"it was watched":        {[]obj{readWell, nil, readWell, readWell}, func(l *living) { l.watches(102) }, "", "[   ]"},
+		"a download, watched":   {[]obj{readWell, nil, readWell, readWell}, func(l *living) { l.watches(102) }, NoVideo, "[ video  ]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -111,7 +111,7 @@ func TestNoticesThatAFileIsFine(t *testing.T) {
 			delete(l.files[1], "mediaInfo")
 			l.files[1]["size"], l.titles[0]["statistics"] = 6, obj{"episodeFileCount": 4, "sizeOnDisk": 21}
 		}, NoVideo},
-		{func() { l.watches(102) }, ""},
+		{func() { l.watches(102) }, NoVideo}, // it's still there to be seen again
 		{func() { l.titles[0]["statistics"] = obj{"episodeFileCount": 0} }, ""},
 	} {
 		step.do()
@@ -147,5 +147,39 @@ func TestTellsOfAFilmWithNothingInIt(t *testing.T) {
 	if err := l.MarkWatched(t.Context(), kindFilm, 1, Stretch{}, true); err != nil {
 		t.Fatal(err)
 	}
-	says("")
+	says(NoPicture)
+}
+
+// A stream isn't to be seen again, and so one that was watched doesn't matter.
+func TestTellsNothingOfAWatchedStream(t *testing.T) {
+	t.Parallel()
+	for _, streams := range []bool{false, true} {
+		l := newCompared(t, false)
+		l.holds(readWell, nil, readWell, readWell)
+		l.watches(102)
+		d, err := l.Kept(t.Context(), kindShow, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := l.filesOf(t.Context(), kindShow, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := looked{managed: streams}
+		if err := l.findBlanks(t.Context(), &now, Details{TitleStatus: TitleStatus{Kind: kindShow, ID: 1, About: d.About}}, files); err != nil {
+			t.Fatal(err)
+		}
+		l.mu.Lock()
+		l.opens[shelfOf{kindShow, streams}] = true
+		l.mu.Unlock()
+		for i := range d.Seasons {
+			for j := range d.Seasons[i].Episodes {
+				d.Seasons[i].Episodes[j].Blank = ""
+			}
+		}
+		l.addBlanks(&d, files, streams)
+		if now.missing[NoVideo] == streams || (d.Blank == "") != streams {
+			t.Errorf("streams %v: the list has %v and the page %q", streams, now.missing, d.Blank)
+		}
+	}
 }

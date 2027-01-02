@@ -46,6 +46,39 @@ func (s *Supervisor) speaks(ctx context.Context, kind string, id int, d arr.Deta
 	return out
 }
 
+// addLacks says which episodes lack a language. When every one does, that is said of the show alone.
+func (s *Supervisor) addLacks(d *Details, files []arr.HeldFile) {
+	wanted := s.cfg.Languages.Of(d.About.Language.Name)
+	if !wanted.Any() {
+		return
+	}
+	lacks := map[int][]lang.Language{}
+	for _, f := range files {
+		lacks[f.ID] = wanted.Lacks(f.Speaks(d.About.Language.Name))
+	}
+	there, without := 0, map[lang.Language]int{}
+	for _, one := range d.Seasons {
+		for _, e := range one.Episodes {
+			if e.File != 0 {
+				there++
+			}
+			for _, l := range lacks[e.File] {
+				without[l]++
+			}
+		}
+	}
+	for i := range d.Seasons {
+		for j := range d.Seasons[i].Episodes {
+			e := &d.Seasons[i].Episodes[j]
+			for _, l := range lacks[e.File] {
+				if without[l] < there {
+					e.Lacks = append(e.Lacks, l)
+				}
+			}
+		}
+	}
+}
+
 func speaksIn(wanted lang.Wanted, kind string, files []arr.HeldFile, d arr.Details) []Speaks {
 	if !wanted.Any() {
 		return nil
