@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0](https://github.com/Apollogeddon/supervisarr/compare/v0.48.0...v0.49.0) (2027-01-02)
+
+
+### Features
+
+* **web:** show the watch history, and make every poster card alike ([#162](https://github.com/Apollogeddon/supervisarr/issues/162)) ([1c099df](https://github.com/Apollogeddon/supervisarr/commit/1c099df5bbe1137ca651d3770e562525ef4f197d))
+
 ## [0.48.0](https://github.com/Apollogeddon/supervisarr/compare/v0.47.1...v0.48.0) (2027-01-02)
 
 
