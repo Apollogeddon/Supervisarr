@@ -6,7 +6,7 @@ weight: 6
 
 supervisarr reads `/config/supervisarr.yaml`, or the file that `-config` names. The secrets can come from the environment, which wins
 over the file. [`supervisarr.example.yaml`](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml)
-has every setting with a comment. Those that the file leaves out can be changed on the [Setup](../web-interface/#setup) page.
+has most settings with a comment, and the rest are below. Most of those that the file leaves out can be changed on the [Setup](../web-interface/#setup) page. What the file sets is locked there.
 
 To check a file without connecting to anything, add `-check`. It needs no secrets, and ends with an error if there is a mistake.
 
@@ -31,14 +31,14 @@ docker run --rm -v ./config:/config:ro ghcr.io/apollogeddon/supervisarr:latest -
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
 | `dry_run` | `true` | Logs what would happen and changes nothing. `SUPERVISARR_DRY_RUN` sets it too |
-| `interval` | `5m` | How often to check the watchlist |
+| `interval` | `5m` | How often to check the watchlist, `1m` or more |
 | `data_dir` | `/data` | Where the database goes |
 | `listen` | `:8787` | The address of the web page, the API and the health check |
 | `web.setup` | `change` | Whether the [Setup](../web-interface/#setup) page can change what this file leaves out. With `view` it only shows the settings, and this file has all of them |
-| `for_you.enabled` | `false` | Turns on [For You](../for-you/). `for_you: true` does too |
+| `for_you.enabled` | `false` | Turns on [For You](../for-you/). `for_you: true` does too. Needs `SUPERVISARR_PASSWORD` |
 | `for_you.liked_after` | `6` | How many episodes you watch of a show once you like it, or half of it if that is fewer |
 | `for_you.dropped_after_days` | `60` | A show that you left for this long after up to three episodes, and under half of it, counts as dropped. Never with `0` |
-| `better_copies` | `false` | Lists the downloads and streams that have a [better copy](../web-interface/#better-copies) |
+| `better_copies` | `false` | Lists the downloads and streams that have a [better copy](../web-interface/#better-copies). Needs `SUPERVISARR_PASSWORD` |
 | `better_copies_gain` | `50` | How many more points a better copy needs to be listed, or twice that when a download would take twice the space |
 | `languages.audio` | | The [languages](../web-interface/#languages) you want to listen to, such as `[original, English]` |
 | `languages.subtitles` | | The languages you want to read, such as `[English]` |
@@ -110,15 +110,15 @@ libraries:
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
 | `watchlist.mode` | `download` | `download` or `stream`. See [How it picks](../how-it-picks/#downloading-or-streaming) |
-| `watchlist.tag` | `supervisarr` | Marks the titles it manages. It never touches one without it |
+| `watchlist.tag` | `supervisarr` | Marks the titles it manages. It leaves others alone, unless you ask for something on their page or turn on `watchlist.follow` |
 | `watchlist.only` | | Acts on these titles alone, and only logs the rest |
 | `watchlist.follow` | `off` | Whether Radarr and Sonarr [go on with your downloads](../how-it-picks/#following-your-downloads) while they're on the watchlist: `off`, `preview`, which only logs what it would do, or `on` |
 | `releases.min_seeders` | `10` | The best release with this many seeders wins, or the most seeded if none has |
-| `releases.stalled_after` | `6h` | Swaps a download after this long without progress. Never with `0` |
-| `releases.search_gap` | `30s` | The least time between two searches |
+| `releases.stalled_after` | `6h` | Swaps a download after this long without progress, `1h` or more. Never with `0` |
+| `releases.search_gap` | `30s` | The least time between two searches, up to `1m` |
 | `releases.retry_after` | `6h` | When to search again for what wasn't found, `1h` or more |
 | `releases.retry_new` | `1h` | The same for an episode of the past two days, `15m` or more |
-| `download.ahead` | `3` | Episodes to have ready, in `download` mode |
+| `download.ahead` | `3` | Episodes to have ready, in `download` mode, `1` or more |
 | `download.min_free_space_gb` | `50` | Stops fetching below this, in `download` mode |
 | `stream.ahead` | `3` | Episodes to have ready, in `stream` mode. `0` gets the whole show |
 
@@ -210,4 +210,4 @@ What you leave out stays as it is in the apps. So do custom formats and profiles
 
 A profile has the qualities in `equal`, which the score decides between, and those in `better`, which each beat the ones before. Those in `leave` are never fetched, and never replaced if you have them.
 
-A format can have `title`, `group` and `languages`, each one value or a list. A release needs one match for each that is there, and none for `not_title`, `not_group` and `not_languages`. Titles and groups are regular expressions. The [example file](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml) has all of it.
+A format can have `title`, `group` and `languages`, each one value or a list. A release needs one match for each that is there, and none for `not_title`, `not_group` and `not_languages`. Titles and groups are regular expressions. The [example file](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml) shows a few.

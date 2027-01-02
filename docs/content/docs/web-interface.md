@@ -23,7 +23,7 @@ Set `SUPERVISARR_PASSWORD` (at least 12 characters) and open port 8787.
 
 **Services** and **Indexers** come below what is ready to watch, with a mark for each app you've set up and for each indexer. **Torrent** is your torrent client, and Prowlarr is there if you've set it up. A tick means that it works. Indexers go by name, so one that both Radarr and Sonarr have is there once: **Off** when it's off everywhere, and **Off in Radarr** when it still works in Sonarr. Those that are off come first. That is no reason for a line under **Needs a look** while others work.
 
-**Services** has the version of each app, and marks one that supervisarr isn't tested with. **Storage and downloads** has the disks, folders, finished downloads and messages from Radarr and Sonarr. Messages about updates, RSS and automatic search are left out. **Activity** has when each problem started and ended, what the messages say, and why something couldn't be checked.
+**Services** has the version of each app but Plex, and marks one that supervisarr isn't tested with. **Storage and downloads** has the disks, folders, finished downloads and messages from Radarr and Sonarr. Messages about updates, RSS and automatic search are left out. **Activity** has when each problem started and ended, what the messages say, and why something couldn't be checked.
 
 supervisarr looks at both apps as often as it checks your watchlist, and again after a minute when one doesn't answer. It only reads what they know already, and never searches or tests an indexer. None of this affects `/healthz` or the API.
 
@@ -60,7 +60,7 @@ Each title has a page of its own. The steps at the top show how far it is: on yo
 
 To do something with several episodes, press **Select** beside **Episodes**. Then press episodes in any season, or tick a season for all of it, and choose **Watched** or **Remove** in the bar at the bottom.
 
-Those are for titles from your watchlist. Every button says what it will do and asks first, except for **Undo**.
+Titles you keep have most of these too. Every button says what it will do and asks first, except for **Undo**.
 
 ## Watchlist
 
@@ -83,7 +83,7 @@ If Radarr or Sonarr is busy or doesn't answer, the page says **Being removed** a
 
 ## Downloads
 
-The page of a title you download has every episode too, and lists what is on its way. **Stop it** ends a download and removes it from your torrent client.
+The page of a title you download has every episode too, and lists what is on its way. **Waiting at 40%** means that the download stands still while something plays, if your client puts streams first. It goes on by itself. **Stop it** ends a download and removes it from your torrent client.
 
 {{< screenshot name="fix" alt="Matching the files of a download to episodes" >}}
 
@@ -140,6 +140,8 @@ With [`torrent.save_folder`](../configuration/#torrent-client) set, keeping a ti
 
 ## Better copies
 
+{{< screenshot name="better-copies" alt="Better copies, with your copy beside the new one" >}}
+
 With `better_copies: true`, **Better copies** in **Titles** lists the seasons and films, downloads and streams, that your indexers have something better for, the biggest improvement first. Your copy is beside the new one, with an arrow up where the quality or the source is better, and the space it takes on top. Below them is how many more points your rules give it, for the average episode, and the name of the release. Nothing is downloaded or replaced until you press **Swap it** and pick a copy. When your scores or languages change, what the last searches found is compared again. Other changes to your quality rules take new searches.
 
 - **It goes by the app's own rules.** What already meets the cutoff of its quality profile isn't searched for.
@@ -166,12 +168,14 @@ What a title has comes from Radarr and Sonarr, which read it in the video file. 
 
 ## Setup
 
-**Setup** shows every setting, and changes those that your [config file](../configuration/) doesn't set. **Save it** has supervisarr start again with them at once, and you stay logged in.
+{{< screenshot name="setup" alt="Setup, with a lock on what the config file sets" >}}
+
+**Setup** shows the settings you're most likely to change, and changes those that your [config file](../configuration/) doesn't set. **Save it** has supervisarr start again with them at once, and you stay logged in.
 
 - **The config file wins.** What it sets has a lock here. Take a setting out of the file to change it on the page.
 - **What you change here is saved** as `settings.yaml` in the data folder, in the form of the config file. If some of it no longer goes with the config file, the rest still counts, and the page says so.
 - **To keep every setting in the file,** set `web.setup: view`. The page then only shows them, and anything saved here before isn't used.
-- **Some settings are only in the file:** addresses, keys, folders, libraries, quality profiles and quality rules. Keys and passwords are never shown.
+- **Some settings are only in the file:** addresses, keys, folders, libraries, quality profiles and quality rules, `watchlist.tag` and `watchlist.only`, `download.min_free_space_gb`, and the single switches under `plex`. Keys and passwords are never shown.
 - **Radarr and Sonarr can be [set up for you](../configuration/#setting-up-radarr-and-sonarr).** **Preview** lists what would change, and **Set up** does it.
 
 ### Indexers

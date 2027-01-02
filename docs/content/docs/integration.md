@@ -8,7 +8,7 @@ weight: 7
 
 supervisarr answers the parts of [Seerr](https://github.com/seerr-team/seerr)'s API that make sense for one watchlist, so tools made for Seerr can use it. Set `SUPERVISARR_API_KEY` to a random key of at least 24 characters (`openssl rand -hex 32` makes one), and give them that key and supervisarr's address.
 
-**The key can change things:** whoever has it can add to your Plex watchlist, and start a search. It can't remove or delete anything.
+**The key can change things:** whoever has it can add to your Plex watchlist, take titles off it, and start a search. It can't delete files.
 
 | Path, after `/api/v1` | What it does |
 | :--- | :--- |

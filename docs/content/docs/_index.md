@@ -18,8 +18,7 @@ it adds the title and picks a release that will actually download.
 
 ## 1. Write the config file
 
-Copy [`supervisarr.example.yaml`](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml)
-to `config/supervisarr.yaml` and set the addresses of Radarr and Sonarr. This is enough to start with:
+Make `config/supervisarr.yaml` with the addresses of Radarr and Sonarr. This is enough to start with:
 
 ```yaml
 radarr:
@@ -27,6 +26,10 @@ radarr:
 sonarr:
   url: http://sonarr:8989
 ```
+
+You can change most of the rest in the browser, on the [Setup](web-interface/#setup) page.
+[`supervisarr.example.yaml`](https://github.com/Apollogeddon/supervisarr/blob/main/supervisarr.example.yaml) explains the settings. Copy only
+those that you want to keep in the file, as Setup can't change what the file sets.
 
 Make a `data` folder that user 65532 can write to, for the database.
 
@@ -53,7 +56,8 @@ the name of the network they are on, or `http://radarr:7878` won't be found.
 It starts with `dry_run` on: it logs what it would do, and changes nothing.
 {{< /callout >}}
 
-Open `http://localhost:8787` and read **Activity**. Once you're happy with it, set `dry_run: false` and restart it.
+Open `http://localhost:8787` and read **Activity**. Once you're happy with it, open **Setup** and set **Acts on** to
+**Every title**. If the config file sets `dry_run`, change it to `false` there and restart supervisarr.
 
 To try it on a few titles first, list them in `watchlist.only`. It acts on those, and only logs what it would do for
 the rest.
