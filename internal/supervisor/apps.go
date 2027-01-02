@@ -78,11 +78,7 @@ func (s *Supervisor) inProwlarr() (out []setUp) {
 				return append(astray, found...), errors.Join(err, other)
 			},
 			change: func(ctx context.Context) error {
-				astray, err := s.prowlarr.Astray(ctx, a.client)
-				if len(astray) > 0 {
-					err = errors.Join(err, s.prowlarr.Sync(ctx))
-				}
-				return errors.Join(err, a.client.SetUp(ctx, kinds))
+				return errors.Join(s.prowlarr.Straighten(ctx, a.client), a.client.SetUp(ctx, kinds))
 			},
 		})
 	}

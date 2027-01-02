@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -50,7 +51,7 @@ search:
 `
 
 // startSites serves the sites, a solver, and a Plex that is only told of files, by those with the token.
-func startSites(t *testing.T, token *atomic.Value) *httptest.Server {
+func startSites(t *testing.T, token *atomic.Value, down *atomic.Bool) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/list", func(w http.ResponseWriter, _ *http.Request) {
@@ -77,6 +78,10 @@ func startSites(t *testing.T, token *atomic.Value) *httptest.Server {
 		_, _ = w.Write([]byte(`{"MediaContainer":{"Setting":[]}}`))
 	})
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() && (r.URL.Path == "/list" || r.URL.Path == "/v1") {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if has := cmp.Or(r.Header.Get("X-Plex-Token"), r.FormValue("X-Plex-Token")); has != token.Load() && strings.HasPrefix(r.URL.Path, "/library/") {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -93,8 +98,9 @@ func TestSetsUpRealApps(t *testing.T) {
 		t.Skip("set SUPERVISARR_INTEGRATION to run")
 	}
 	var token atomic.Value
+	var down atomic.Bool
 	token.Store("token")
-	sites, media := startSites(t, &token), t.TempDir()
+	sites, media := startSites(t, &token, &down), t.TempDir()
 	r := rig{fakes: startFakes(t)}
 	started := make(chan error, 1)
 	var p *app
@@ -238,22 +244,39 @@ func TestSetsUpRealApps(t *testing.T) {
 	// Prowlarr can mix up the addresses that it gives the apps.
 	var theirs []map[string]any
 	r.radarr.call(t, http.MethodGet, "indexer", nil, &theirs)
-	address := func(of map[string]any) map[string]any {
-		for _, field := range of["fields"].([]any) {
-			if f := field.(map[string]any); f["name"] == "baseUrl" {
+	field := func(of map[string]any, name string) map[string]any {
+		for _, one := range of["fields"].([]any) {
+			if f := one.(map[string]any); f["name"] == name {
 				return f
 			}
 		}
 		return nil
 	}
-	address(theirs[0])["value"] = address(theirs[1])["value"]
-	r.radarr.call(t, http.MethodPut, fmt.Sprintf("indexer/%v?forceSave=true", theirs[0]["id"]), theirs[0], nil)
-	if got := strings.Join(differ(s), "\n"); strings.Count(got, "What:searches ") != 1 {
-		t.Errorf("with a wrong address it says %s", got)
+	// Also while a site is down, when the app takes no change from Prowlarr.
+	for _, off := range []bool{false, true} {
+		down.Store(off)
+		r.radarr.call(t, http.MethodGet, "indexer", nil, &theirs)
+		right := map[string]any{}
+		for _, name := range []string{"baseUrl", "categories"} {
+			right[name] = field(theirs[0], name)["value"]
+		}
+		field(theirs[0], "baseUrl")["value"] = field(theirs[1], "baseUrl")["value"]
+		field(theirs[0], "categories")["value"] = []int{2000}
+		r.radarr.call(t, http.MethodPut, fmt.Sprintf("indexer/%v?forceSave=true", theirs[0]["id"]), theirs[0], nil)
+		if got := strings.Join(differ(s), "\n"); strings.Count(got, "What:searches ") != 1 {
+			t.Errorf("with a wrong address it says %s", got)
+		}
+		if left := differ(pass()); len(left) > 0 {
+			t.Errorf("site down %v: differs after putting the address right: %v", off, left)
+		}
+		r.radarr.call(t, http.MethodGet, "indexer", nil, &theirs)
+		for name, want := range right {
+			if got := field(theirs[0], name)["value"]; !reflect.DeepEqual(got, want) {
+				t.Errorf("site down %v: %s is %v, was %v", off, name, got, want)
+			}
+		}
 	}
-	if left := differ(pass()); len(left) > 0 {
-		t.Errorf("differs after giving the addresses again: %v", left)
-	}
+	down.Store(false)
 
 	// The apps hide the passwords that they have for each other, so that one has changed only shows when it's tried.
 	setPassword("another")

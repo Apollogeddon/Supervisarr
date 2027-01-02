@@ -16,13 +16,17 @@ import (
 )
 
 // Prowlarr keeps the indexers, and adds them to Radarr and Sonarr.
-type Prowlarr struct{ Client }
+type Prowlarr struct {
+	Client
+
+	pause time.Duration // before looking again at what was just changed
+}
 
 // NewProwlarr returns a client for a Prowlarr server.
 func NewProwlarr(base, key string) *Prowlarr {
 	c := newClient(base, key)
 	c.version = "v1"
-	return &Prowlarr{c}
+	return &Prowlarr{c, 2 * time.Second}
 }
 
 // FromProwlarr is what the names of its indexers end in, in Radarr and Sonarr.
@@ -110,12 +114,18 @@ func (p *Prowlarr) Sync(ctx context.Context) error {
 	}
 }
 
-// Astray returns the indexers in Radarr or Sonarr that search another site than the one they are named after.
-func (p *Prowlarr) Astray(ctx context.Context, app *Client) (out []Difference, err error) {
+// astray is an indexer in an app that searches another site than the one it's named after, and what it should be.
+type astray struct {
+	Difference
+	right object
+}
+
+func (p *Prowlarr) astray(ctx context.Context, app *Client) (out []astray, err error) {
 	var own, theirs []object
 	if err := errors.Join(p.get(ctx, "indexer", nil, &own), app.get(ctx, "indexer", nil, &theirs)); err != nil {
 		return nil, err
 	}
+	var link object
 	names := map[string]string{}
 	for _, o := range own {
 		names[text(o["id"])] = text(o["name"])
@@ -128,11 +138,97 @@ func (p *Prowlarr) Astray(ctx context.Context, app *Client) (out []Difference, e
 		}
 		at, _ := fieldOf(has, "baseUrl")
 		// Its address ends in the number that the indexer has in Prowlarr.
-		if id := path.Base(text(at)); id != text(one["id"]) {
-			out = append(out, Difference{"Indexer " + name, "searches", cmp.Or(names[id], "another site"), name})
+		front, id := path.Split(strings.TrimRight(text(at), "/"))
+		if id == text(one["id"]) {
+			continue
 		}
+		values := object{"baseUrl": front + text(one["id"]) + "/"}
+		if link == nil {
+			if link, err = p.linkTo(ctx, app); err != nil {
+				return nil, err
+			}
+		}
+		// What it searches there came along from the other site.
+		for theirs, ours := range map[string]string{"categories": "syncCategories", "animeCategories": "animeSyncCategories"} {
+			if chosen, ok := fieldOf(link, ours); ok {
+				values[theirs] = held(one, ids(chosen))
+			}
+		}
+		out = append(out, astray{Difference{"Indexer " + name, "searches", cmp.Or(names[id], "another site"), name}, with(has, values)})
 	}
 	return out, nil
+}
+
+// linkTo returns what Prowlarr has for Radarr or Sonarr.
+func (p *Prowlarr) linkTo(ctx context.Context, app *Client) (object, error) {
+	films, err := (&ruler{Client: app}).isFilms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kind := "Sonarr"
+	if films {
+		kind = "Radarr"
+	}
+	var links []object
+	if err := p.get(ctx, "applications", nil, &links); err != nil {
+		return nil, err
+	}
+	for _, l := range links {
+		if l["implementation"] == kind {
+			return l, nil
+		}
+	}
+	return object{}, nil
+}
+
+// held returns which of the categories an indexer has, in its own order.
+func held(indexer object, chosen []int) []int {
+	out := []int{}
+	can, _ := indexer["capabilities"].(map[string]any)
+	for _, c := range objects(can["categories"]) {
+		for _, one := range append([]object{c}, objects(c["subCategories"])...) {
+			if id := int(number(one["id"])); slices.Contains(chosen, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+// Astray returns the indexers in Radarr or Sonarr that search another site than the one they are named after.
+func (p *Prowlarr) Astray(ctx context.Context, app *Client) (out []Difference, err error) {
+	all, err := p.astray(ctx, app)
+	for _, one := range all {
+		out = append(out, one.Difference)
+	}
+	return out, err
+}
+
+// Straighten has those search their own site again. It tells the app itself, as the app refuses it from Prowlarr while
+// the site doesn't answer. Prowlarr can still be passing on the change that mixed them up, so it looks again.
+func (p *Prowlarr) Straighten(ctx context.Context, app *Client) error {
+	r := &ruler{Client: app}
+	for range 3 {
+		all, err := p.astray(ctx, app)
+		if err != nil || len(all) == 0 {
+			return err
+		}
+		for _, one := range all {
+			if err := r.putAnyway("indexer", one.right)(ctx); err != nil {
+				return &PartError{one.Part, err}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(p.pause):
+		}
+	}
+	left, err := p.Astray(ctx, app)
+	if err == nil && len(left) > 0 {
+		err = &PartError{left[0].Part, errors.New("something keeps giving it the address of another site")}
+	}
+	return err
 }
 
 func (p *Prowlarr) compare(ctx context.Context, want ProwlarrSetup) (out []change, err error) {

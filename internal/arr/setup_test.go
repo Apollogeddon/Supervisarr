@@ -3,6 +3,7 @@ package arr
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -232,17 +233,52 @@ func TestRenewsAPasswordThatChanged(t *testing.T) {
 
 func TestIndexersSearchTheirOwnSite(t *testing.T) {
 	t.Parallel()
-	at, sent := anApp(t, map[string]string{"indexer": `[{"id": 7, "name": "One"}, {"id": 8, "name": "Two"}, {"id": 9, "name": "Three"}]`})
+	at, sent := anApp(t, map[string]string{
+		"indexer": `[{"id": 7, "name": "One"}, {"id": 9, "name": "Three"}, {"id": 8, "name": "Two", "capabilities": {"categories": [
+			{"id": 2000}, {"id": 5000, "subCategories": [{"id": 5040}, {"id": 5045}, {"id": 5070}]}]}}]`,
+		"applications": `[{"implementation": "Radarr"}, {"implementation": "Sonarr", "fields": [
+			{"name": "syncCategories", "value": [5045, 5000, 5030]}, {"name": "animeSyncCategories", "value": [5070]}]}]`,
+	})
 	p := NewProwlarr(at, "k")
-	app, _ := anApp(t, map[string]string{"indexer": `[
-		{"name": "One (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/7/"}]},
-		{"name": "Two (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/7/"}]},
-		{"name": "Three (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/99/"}]},
-		{"name": "Gone (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/3/"}]},
-		{"name": "Two", "fields": [{"name": "baseUrl", "value": "http://elsewhere/"}]}]`})
-	found, err := p.Astray(t.Context(), &NewSonarr(app, "k").Client)
-	if got := fmt.Sprint(found); err != nil || got != "[{Indexer Two searches One Two} {Indexer Three searches another site Three}]" {
-		t.Errorf("got %s, %v", got, err)
+	p.pause = 0
+
+	// How many of the first changes are undone by Prowlarr, which is still passing on the one before.
+	for undone, holds := range map[int]bool{0: true, 1: true, 99: false} {
+		has := `[
+			{"id": 1, "name": "One (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/7/"}]},
+			{"id": 2, "name": "Two (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/%s/"}, {"name": "categories", "value": [%s]}, {"name": "animeCategories", "value": []}]},
+			{"id": 3, "name": "Gone (Prowlarr)", "fields": [{"name": "baseUrl", "value": "http://p:9696/3/"}]},
+			{"id": 4, "name": "Two", "fields": [{"name": "baseUrl", "value": "http://elsewhere/"}]}]`
+		now, last, puts := fmt.Sprintf(has, "7", "5000"), "", 0
+		app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodPut:
+				body, _ := io.ReadAll(r.Body)
+				last = r.URL.Path + "?" + r.URL.RawQuery + " " + string(body)
+				if puts++; puts > undone {
+					now = fmt.Sprintf(has, "8", "5000,5045")
+				}
+				_, _ = fmt.Fprint(w, "{}")
+			case strings.HasSuffix(r.URL.Path, "config/naming"):
+				_, _ = fmt.Fprint(w, `{"renameEpisodes": true}`)
+			default:
+				_, _ = fmt.Fprint(w, now)
+			}
+		}))
+		defer app.Close()
+		client := &NewSonarr(app.URL, "k").Client
+		found, err := p.Astray(t.Context(), client)
+		if got := fmt.Sprint(found); err != nil || got != "[{Indexer Two searches One Two}]" {
+			t.Errorf("got %s, %v", got, err)
+		}
+		if err := p.Straighten(t.Context(), client); (err == nil) != holds {
+			t.Errorf("undone %d times: %v", undone, err)
+		}
+		for _, want := range []string{"indexer/2?forceSave=true", `"http://p:9696/8/"`, `"value":[5000,5045]`, `"value":[5070]`} {
+			if !strings.Contains(last, want) {
+				t.Errorf("sends %s without %s", last, want)
+			}
+		}
 	}
 	if err := p.Sync(t.Context()); err != nil || !strings.Contains(sent(), "ApplicationIndexerSync") {
 		t.Errorf("%v, and sends %s", err, sent())
