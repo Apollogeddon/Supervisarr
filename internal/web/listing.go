@@ -18,6 +18,7 @@ type bookmark struct {
 	On     bool
 	Yes    string // the button of its question
 	Filter string // of the page to come back to
+	From   string // that page, unless it is Titles
 }
 
 // newBookmark returns the button for a title, or nil when it isn't known whether that is on the watchlist.
@@ -42,7 +43,7 @@ func newBookmark(t supervisor.TitleStatus, kept bool, follow config.Follow, filt
 		case follow == config.FollowOn && here:
 			tells = "Gets its missing and new episodes. Your copy stays."
 		}
-		return &bookmark{ask{"Add " + t.Title + " to your watchlist?", tells}, false, "Add it", filter}
+		return &bookmark{ask{"Add " + t.Title + " to your watchlist?", tells}, false, "Add it", filter, ""}
 	}
 	tells := only + " Your files stay."
 	switch {
@@ -57,7 +58,7 @@ func newBookmark(t supervisor.TitleStatus, kept bool, follow config.Follow, filt
 	case follow == config.FollowOn:
 		tells = "New episodes stop. Your files stay."
 	}
-	return &bookmark{ask{"Take " + t.Title + " off your watchlist?", tells}, true, "Take off", filter}
+	return &bookmark{ask{"Take " + t.Title + " off your watchlist?", tells}, true, "Take off", filter, ""}
 }
 
 // errLeft means that an action went well, and that the title isn't there any more.

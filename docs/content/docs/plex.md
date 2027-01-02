@@ -21,7 +21,7 @@ These are never changed unless you set them:
 - `ratings` and `language` choose whose ratings your libraries show, and the language of their details.
 - `hide_channels` hides the free films, shows and live channels that Plex streams itself, everywhere you use this Plex account.
 
-With `dry_run` on, the log and **Logs** say what it would change. The server's settings are checked with your watchlist, and the account's once a day.
+With `dry_run` on, the log and **Activity** say what it would change. The server's settings are checked with your watchlist, and the account's once a day.
 
 Plex has no way for supervisarr to do these, so they are up to you:
 

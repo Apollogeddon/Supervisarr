@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	// latestDecisions is how many decisions Logs reads, and allDecisions how many when it looks for words.
+	// latestDecisions is how many decisions Activity reads, and allDecisions how many when it looks for words.
 	latestDecisions = 300
 	allDecisions    = 5000
-	// shownEntries is how many entries Logs lists.
+	// shownEntries is how many entries Activity lists.
 	shownEntries = 300
 	// longValue is how many characters a detail may have before the rest of it is folded away.
 	longValue = 500
@@ -33,7 +33,7 @@ const (
 // logFilter picks entries from the log. Empty fields leave it whole.
 type logFilter struct{ Show, Find string }
 
-// logKinds is what Logs can show by itself.
+// logKinds is what Activity can show by itself.
 var logKinds = []struct{ show, name, none string }{
 	{"", "All", "Nothing yet. What supervisarr does with your watchlist is listed here, and anything that goes wrong."},
 	{"decisions", "Decisions", "No decisions yet. What supervisarr does with your watchlist is listed here."},

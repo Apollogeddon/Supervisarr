@@ -479,6 +479,9 @@ func (s *Supervisor) MarkWatched(ctx context.Context, kind string, id int, part 
 		if err := s.store.SetTicks(ctx, s.key(ctx, kind, id), map[int]store.Tick{0: now}); err != nil {
 			return err
 		}
+		if err := s.unplay(ctx, kind, films[i].TMDB, watched, []store.Spot{{}}); err != nil {
+			return err
+		}
 		return s.act(ctx, action, kind, films[i].Title, "you asked to", nil)
 	}
 	if kind != kindShow || s.sonarr == nil {
@@ -503,13 +506,18 @@ func (s *Supervisor) MarkWatched(ctx context.Context, kind string, id int, part 
 	}
 	episodes = slices.DeleteFunc(episodes, func(e arr.Episode) bool { return e.Season == 0 || !s.isOut(e) })
 	ticks := map[int]store.Tick{}
+	var spots []store.Spot
 	for _, e := range episodes {
 		if part.covers(e, from, watched) {
 			ticks[e.ID] = now
+			spots = append(spots, store.Spot{e.Season, e.Number})
 		}
 	}
 	if len(ticks) == 0 {
 		return ErrNoSeason
+	}
+	if len(spots) == len(episodes) {
+		spots = []store.Spot{{}} // and the specials
 	}
 	if !watched {
 		if err := s.stepBack(ctx, id, episodes, ticks); err != nil {
@@ -519,8 +527,20 @@ func (s *Supervisor) MarkWatched(ctx context.Context, kind string, id int, part 
 	if err := s.store.SetTicks(ctx, s.key(ctx, kind, id), ticks); err != nil {
 		return err
 	}
+	if err := s.unplay(ctx, kind, shows[i].TVDB, watched, spots); err != nil {
+		return err
+	}
 	s.forShow(ctx, shows[i])
 	return s.act(ctx, action, kind, shows[i].Title, "you asked to: "+part.named(from, watched), nil)
+}
+
+// unplay has what was played of a title in an app not count any more, if it was marked as unwatched.
+func (s *Supervisor) unplay(ctx context.Context, kind string, id int, watched bool, spots []store.Spot) error {
+	s.forgetHistory()
+	if watched || s.dry(ctx) {
+		return nil
+	}
+	return s.store.Unplay(ctx, playedAs(kind, id, ""), spots, s.now())
 }
 
 func unknownIf(unknown bool) error {

@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS decisions (
 	title   TEXT NOT NULL,
 	reason  TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);` + metricsSchema + swapsSchema + retiredSchema + feedSchema + placesSchema + packsSchema + keepsSchema + asksSchema + replacingSchema + betterSchema + followsSchema + removalsSchema + keepOffsSchema + savingsSchema + knownSchema + leftStreamsSchema + leftTorrentsSchema + watchedSchema + findsSchema + seenSchema
+CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);` + metricsSchema + swapsSchema + retiredSchema + feedSchema + placesSchema + packsSchema + keepsSchema + asksSchema + replacingSchema + betterSchema + followsSchema + removalsSchema + keepOffsSchema + savingsSchema + knownSchema + leftStreamsSchema + leftTorrentsSchema + watchedSchema + findsSchema + seenSchema + unplayedSchema
 
 // Store is a SQLite database.
 type Store struct{ db *sql.DB }

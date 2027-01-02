@@ -24,6 +24,8 @@ import (
 const password = "correct horse battery"
 
 type fakeSource struct {
+	viewed     []supervisor.Viewed
+	parts      []supervisor.Part
 	settings   config.Config
 	setUp      supervisor.SetUpState
 	indexers   []supervisor.SetIndexer
@@ -157,6 +159,25 @@ func (f *fakeSource) Pages(context.Context) []supervisor.Page { return f.pages }
 
 func (f *fakeSource) KeptTitles(context.Context) ([]supervisor.KeptTitle, error) {
 	return f.keptOnes, f.keptErr
+}
+
+func (f *fakeSource) History(context.Context) ([]supervisor.Viewed, error) { return f.viewed, f.err }
+
+func (f *fakeSource) HistoryPoster(_ context.Context, kind, id string) ([]byte, error) {
+	f.asked = kind + "/" + id
+	return []byte("\x89PNG\r\n\x1a\n"), f.err
+}
+
+func (f *fakeSource) HistoryEpisodes(context.Context, string) (supervisor.Viewed, []supervisor.Part, error) {
+	if f.err != nil {
+		return supervisor.Viewed{}, nil, f.err
+	}
+	return f.viewed[0], f.parts, nil
+}
+
+func (f *fakeSource) Unwatch(_ context.Context, kind, id string, part supervisor.Part) error {
+	f.asked = fmt.Sprintf("%s/%s %d/%d", kind, id, part.Season, part.Episode)
+	return f.err
 }
 
 func (f *fakeSource) BetterCopiesOn() bool { return f.better != nil }

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ const (
 	feedRetry   = time.Hour
 	feedTimeout = 30 * time.Minute
 	// feedVersion goes up when a feed has something new, so that an older one is made again at once.
-	feedVersion = 5
+	feedVersion = 6
 	// readAgain is when what was read about a title is out of date.
 	readAgain = 30 * 24 * time.Hour
 	// learnFrom is how far back watch history says something about taste.
@@ -359,7 +360,10 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	if err != nil {
 		return out, err
 	}
-	l := &learner{Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{}, kept: map[feed.Key]bool{}}
+	l, err := s.newLearner(ctx, marks)
+	if err != nil {
+		return out, err
+	}
 	if err := l.learn(ctx); err != nil {
 		return out, err
 	}
@@ -369,6 +373,7 @@ func (s *Supervisor) newFeed(ctx context.Context) (savedFeed, error) {
 	if err := s.store.Remember(ctx, l.had()); err != nil {
 		return out, err
 	}
+	l.noteHistory(ctx)
 	in, err := l.input(ctx)
 	if err != nil {
 		return out, err
@@ -581,6 +586,52 @@ type learner struct {
 	held   map[feed.Key]bool // what is in a library and can be played
 	owned  map[owned]bool
 	kept   map[feed.Key]bool // what is in a library for good
+	// ids is what TMDB or TVDB calls each title, and apps what its app does.
+	ids, apps map[feed.Key]int
+	details   map[feed.Key]arr.Details
+	unplayed  map[string]store.Unplayed
+	// quick is for a page that somebody waits for, which reads nothing from plex.tv but has the history from the start.
+	quick bool
+}
+
+func (s *Supervisor) newLearner(ctx context.Context, marks []store.Marked) (*learner, error) {
+	unplayed, err := s.store.Unplayed(ctx)
+	return &learner{
+		Supervisor: s, marks: marks, seen: map[feed.Key]*viewing{}, wanted: map[feed.Key]int{}, held: map[feed.Key]bool{}, owned: map[owned]bool{},
+		kept: map[feed.Key]bool{}, ids: map[feed.Key]int{}, apps: map[feed.Key]int{}, details: map[feed.Key]arr.Details{}, unplayed: unplayed,
+	}, err
+}
+
+// taken is what was taken back of a title.
+func (l *learner) taken(ctx context.Context, key feed.Key) (store.Unplayed, error) {
+	if len(l.unplayed) == 0 {
+		return nil, nil
+	}
+	id, err := l.idOf(ctx, key)
+	return l.unplayed[playedAs(key.Kind, id, key.ID)], err
+}
+
+// idOf returns what TMDB calls a film or TVDB a show, or 0 when that isn't known.
+func (l *learner) idOf(ctx context.Context, key feed.Key) (int, error) {
+	if id, ok := l.ids[key]; ok {
+		return id, nil
+	}
+	id, tvdb, err := l.knownIDs(ctx, key.ID)
+	if key.Kind == kindShow {
+		id = tvdb
+	}
+	if err == nil {
+		l.ids[key] = id
+	}
+	return id, err
+}
+
+// playedAs is what a title is called when what was played of it is taken back.
+func playedAs(kind string, id int, plexID string) string {
+	if id == 0 {
+		return kind + " plex " + plexID
+	}
+	return fmt.Sprintf("%s %d", kind, id)
 }
 
 func (l *learner) learn(ctx context.Context) error {
@@ -662,6 +713,14 @@ func (l *learner) fromServer(ctx context.Context) error {
 				continue
 			}
 			byKey[h.RatingKey] = id
+			l.ids[feed.Key{Kind: kind, ID: id}] = tmdb
+			taken, err := l.taken(ctx, feed.Key{Kind: kind, ID: id})
+			if err != nil {
+				return err
+			}
+			if kind == kindFilm && h.Views > 0 && !taken.Counts(store.Spot{}, time.Unix(h.LastViewed, 0)) {
+				h.Views, h.LastViewed = 0, 0 // Plex is still to hear of it
+			}
 			if h.Playable() {
 				l.held[feed.Key{Kind: kind, ID: id}] = true
 				if !slices.ContainsFunc(l.cfg.Libraries.Temporary, func(x config.Library) bool { return x.Name == lib.Title }) {
@@ -683,7 +742,11 @@ func (l *learner) fromServer(ctx context.Context) error {
 			}
 		}
 	}
-	history, err := retried(ctx, l.Supervisor, func() ([]plex.Watched, error) { return server.History(ctx, l.now().Add(-learnFrom)) })
+	since := l.now().Add(-learnFrom)
+	if l.quick {
+		since = time.Time{}
+	}
+	history, err := retried(ctx, l.Supervisor, func() ([]plex.Watched, error) { return server.History(ctx, since) })
 	if err != nil {
 		return err
 	}
@@ -700,6 +763,16 @@ func (l *learner) fromServer(ctx context.Context) error {
 			}
 		}
 		if id == "" {
+			if !l.quick {
+				continue
+			}
+			id = nameless + plain(w.Title) + " " + strconv.Itoa(w.Year)
+		}
+		taken, err := l.taken(ctx, feed.Key{Kind: kind, ID: id})
+		if err != nil {
+			return err
+		}
+		if !taken.Counts(store.Spot{w.Season, w.Number}, w.At) {
 			continue
 		}
 		v := l.view(kind, id, w.Title, w.Year)
@@ -717,7 +790,7 @@ func (l *learner) fromServer(ctx context.Context) error {
 func (l *learner) date(ctx context.Context, server *plex.Client, shows map[string]*viewing) {
 	for _, key := range slices.Sorted(maps.Keys(shows)) {
 		v := shows[key]
-		if !v.at.IsZero() {
+		if l.quick || !v.at.IsZero() {
 			continue
 		}
 		episodes, err := server.HeldEpisodes(ctx, key)
@@ -748,7 +821,13 @@ func (l *learner) named(ctx context.Context, kind, name string, year int) (strin
 	if name == "" {
 		return "", nil
 	}
-	return cached(ctx, l.Supervisor, fmt.Sprintf("name %s %d %s", kind, year, strings.ToLower(name)), func() (string, error) {
+	key := fmt.Sprintf("name %s %d %s", kind, year, strings.ToLower(name))
+	if l.quick {
+		var id string
+		_, err := l.store.ReadCached(ctx, key, &id)
+		return id, err
+	}
+	return cached(ctx, l.Supervisor, key, func() (string, error) {
 		found, err := l.plex.Find(ctx, plexTypeOf(kind), name)
 		for _, item := range found {
 			if same(item.Title, item.Year) {

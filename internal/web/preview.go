@@ -243,14 +243,18 @@ func newSees(kind, id, name string, seasons []season) *sees {
 			if e.State == supervisor.Unaired {
 				continue
 			}
-			if !slices.Contains(out.Seasons, s.Number) {
-				out.Seasons = append(out.Seasons, s.Number)
-			}
-			out.Episodes = append(out.Episodes, seenEpisode{fmt.Sprintf("%d/%d", s.Number, e.Number), fmt.Sprintf("S%02d E%02d", s.Number, e.Number)})
+			out.add(s.Number, e.Number)
 		}
 	}
 	out.Count = plural(len(out.Episodes), "episode")
 	return out
+}
+
+func (s *sees) add(season, number int) {
+	if !slices.Contains(s.Seasons, season) {
+		s.Seasons = append(s.Seasons, season)
+	}
+	s.Episodes = append(s.Episodes, seenEpisode{fmt.Sprintf("%d/%d", season, number), fmt.Sprintf("S%02d E%02d", season, number)})
 }
 
 // seePart draws what the dialog for a suggested show asks.

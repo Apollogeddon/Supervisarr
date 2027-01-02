@@ -37,7 +37,7 @@ Pick a title to read about it first: what it's about, its genres, TMDB's rating,
 
 ## Answering
 
-Each title says why it's there, and has three buttons. **Watched** is the eye, and **Skip it** the thumb.
+Each title says why it's there, and has three buttons on its poster. **Stream** is the bookmark, **Watched** the eye and **Skip it** the cross.
 
 - **Stream** puts it on your Plex watchlist, and supervisarr fetches it like any other. A title that is ready to watch doesn't have this button. If you download rather than stream, the button says **Add it**.
 - **Watched** marks it as watched in Plex and hides it. For a show, say whether you saw all of it, one season, or everything up to an episode. Nothing is added to your library. The title counts towards your next suggestions, and a show you saw part of can turn up under **Pick up again**.
@@ -48,6 +48,12 @@ A title that isn't out yet says when it is. **Add it** puts it on your watchlist
 What a search for something new finds has **Watched** on its page too, so you can add what you saw elsewhere. **Unwatch** is there afterwards, and takes back only what supervisarr marked. Unticking a title in Plex works as well. If Plex doesn't answer, it's told in the next check. Plex may show what you mark to the friends you share your watch history with, on the day you mark it.
 
 A show you stream from **Watch it again** starts from its first episode.
+
+## Watch history
+
+**Watch history**, at the top right of **For You**, has everything you played or marked as watched, even if its files are gone. Sort it by when you last watched, name, genre or score, or search it.
+
+The eye on a poster is **Unwatch**, which takes the title back here and in Plex. For a show, pick all of it, one season, or everything from an episode on. No files are deleted, and your suggestions no longer count what you took back. Plex keeps its own record of plays, so most titles that are no longer in your library can't be taken back.
 
 ## How they are picked
 

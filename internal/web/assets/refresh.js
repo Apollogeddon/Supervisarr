@@ -24,7 +24,6 @@ function show(next) {
     main.querySelector(`details[data-key="${CSS.escape(reading)}"] > summary`)?.focus({ preventScroll: true });
   }
   for (const shelf of main.querySelectorAll(".shelf")) shelf.scrollLeft = at.get(name(shelf)) ?? 0;
-  toLibrary();
 }
 
 async function refresh() {
@@ -66,13 +65,6 @@ async function findNew() {
   }
 }
 findNew();
-
-// The library that is shown may be further along its row.
-function toLibrary() {
-  const row = main.querySelector(".libraries"), on = row?.querySelector("[aria-current]");
-  if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
-}
-toLibrary();
 
 // Adds more posters under the ones there are. Without this the link opens a longer page.
 main.addEventListener("click", async (event) => {
@@ -419,7 +411,7 @@ main.addEventListener("click", async (event) => {
   event.preventDefault();
   seeing = eye;
   const dialog = document.getElementById("watched"), part = () => dialog.querySelector(".sees");
-  dialog.querySelector("h2").textContent = `Watched ${eye.closest("li").querySelector("h3").textContent}?`;
+  dialog.querySelector("h2").textContent = `${eye.dataset.word ?? "Watched"} ${eye.closest("li").querySelector(".poster-name").textContent}?`;
   part().textContent = "Loading…";
   dialog.showModal();
   const next = await fragment(eye.dataset.sees);
@@ -451,7 +443,7 @@ main.addEventListener("submit", async (event) => {
     // The keyboard stays where it was, on the title that moved up.
     const same = [...main.querySelectorAll("section")].find((s) => s.querySelector("h2") && name(s) === heading);
     const cards = same?.querySelectorAll(":is(.shelf, .grid) > li") ?? [];
-    const buttons = [...cards[Math.min(place, cards.length - 1)]?.querySelectorAll("button") ?? []];
+    const buttons = [...cards[Math.min(place, cards.length - 1)]?.querySelectorAll("button, a.mark") ?? []];
     (buttons.find((b) => b.value === button.value) ?? buttons[0])?.focus({ preventScroll: true }); // some can't be added
   } catch {
     say("supervisarr didn't answer. Try again in a moment.");

@@ -53,7 +53,7 @@ the name of the network they are on, or `http://radarr:7878` won't be found.
 It starts with `dry_run` on: it logs what it would do, and changes nothing.
 {{< /callout >}}
 
-Open `http://localhost:8787` and read **Logs**. Once you're happy with it, set `dry_run: false` and restart it.
+Open `http://localhost:8787` and read **Activity**. Once you're happy with it, set `dry_run: false` and restart it.
 
 To try it on a few titles first, list them in `watchlist.only`. It acts on those, and only logs what it would do for
 the rest.

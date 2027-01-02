@@ -58,7 +58,7 @@ func TestForYouButtons(t *testing.T) {
 		feed := suggestions()
 		feed.Streams = streams
 		_, body, _ := send(t, &fakeSource{forYou: feed}, get("/for-you"))
-		for _, want := range []string{`aria-label="` + word + `: Dusk"`, ">" + word + "</button>", word + ": puts it on your Plex watchlist", `href="#after-row-0"`, `id="after-row-0"`} {
+		for _, want := range []string{`aria-label="` + word + `: Dusk" title="` + word + `"`, word + ": puts it on your Plex watchlist", `href="#after-row-0"`, `id="after-row-0"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q on the page", want)
 			}
