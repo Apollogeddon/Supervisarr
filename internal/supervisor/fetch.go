@@ -152,7 +152,7 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 		return nil
 	}
 	target := store.Target{Kind: kindFilm, ID: m.ID, Title: m.Title}
-	found, err := s.search(ctx, func() ([]arr.Release, error) { return s.searchMovie(ctx, m.ID, m.Profile) })
+	found, without, err := s.search(ctx, kindFilm, func() ([]arr.Release, error) { return s.searchMovie(ctx, m.ID, m.Profile) })
 	if err != nil {
 		s.logSearch(ctx, target, nil, 0, 0, err)
 		return err
@@ -195,6 +195,7 @@ func (s *Supervisor) fetchMovie(ctx context.Context, m arr.Movie) (err error) {
 	if failed > 0 {
 		s.retrySoon(ctx, key, nil)
 	}
+	s.noteWithout(key, kindFilm, without)
 	return s.nothing(ctx, kindFilm, m.Title, len(found), failed)
 }
 
@@ -364,12 +365,13 @@ func (s *Supervisor) plan(episodes []arr.Episode, had map[int]bool, asked map[in
 
 func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, episodes []arr.Episode, want season, deadline time.Time) error {
 	left, failed := map[int]bool{}, map[string]bool{}
+	var without []string
 	for _, e := range episodes {
 		want.wanted[e.ID], left[e.ID] = true, true
 	}
 	if want.whole {
 		target := store.Target{Kind: kindShow, ID: sh.ID, Title: sh.Title, Season: n}
-		releases, err := s.search(ctx, func() ([]arr.Release, error) { return s.searchSeason(ctx, sh.ID, n, sh.Profile) })
+		releases, off, err := s.search(ctx, kindShow, func() ([]arr.Release, error) { return s.searchSeason(ctx, sh.ID, n, sh.Profile) })
 		// Sonarr searches an airing anime season episode by episode, which can run too long;
 		// each episode is then searched for below.
 		if err != nil && (!errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil) {
@@ -377,13 +379,14 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			return err
 		}
 		searched := err
+		without = off
 		if releases, err = s.usable(ctx, sh.ID, want.need, want.withPacks(releases)); err != nil {
 			return err
 		}
 		// A search for each episode is too much for a whole season that was asked for.
 		few := len(episodes) <= s.ahead()
 		if few && (want.needsSpare(releases, left, s.cfg.Releases.MinSeeders) || want.disliked(releases, left, s.cfg.Releases.MinSeeders)) {
-			return s.fetchFew(ctx, target, sh.Profile, episodes, want, left, releases)
+			return s.fetchFew(ctx, target, sh.Profile, episodes, want, left, releases, without)
 		}
 		grabbed := s.grabSeason(ctx, target, want, left, failed, releases)
 		s.logSearch(ctx, target, releases, grabbed, len(failed), searched)
@@ -400,6 +403,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			if err := s.waitForPack(ctx, sh.Title, e, len(failed) > 0); err != nil {
 				return err
 			}
+			s.noteWithout(key, kindShow, without)
 			continue
 		}
 		if !s.now().Before(deadline) {
@@ -409,7 +413,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			return err
 		}
 		target := store.Target{Kind: kindShow, ID: sh.ID, Title: sh.Title, Season: n, Episode: e.Number}
-		releases, err := s.search(ctx, func() ([]arr.Release, error) { return s.searchEpisode(ctx, e.ID, sh.Profile) })
+		releases, off, err := s.search(ctx, kindShow, func() ([]arr.Release, error) { return s.searchEpisode(ctx, e.ID, sh.Profile) })
 		if err != nil {
 			s.logSearch(ctx, target, nil, 0, 0, err)
 			if !errors.Is(err, arr.ErrTooSlow) {
@@ -427,6 +431,7 @@ func (s *Supervisor) fetchSeason(ctx context.Context, sh arr.Series, n int, epis
 			if len(failed) > 0 {
 				s.retrySoon(ctx, key, e.Aired)
 			}
+			s.noteWithout(key, kindShow, union(without, off))
 			if err := s.nothing(ctx, kindShow, episodeName(sh.Title, e), len(releases), len(failed)); err != nil {
 				return err
 			}
@@ -451,13 +456,14 @@ func (s *Supervisor) waitForPack(ctx context.Context, title string, e arr.Episod
 // or to a release that Sonarr scores below zero, which is often all it finds that way. It searches for each episode before
 // choosing, and takes the pack only when one of them has no release with enough seeders.
 // It finishes even when the pass is out of time, as stopping would mean doing the same searches again.
-func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, profile int, episodes []arr.Episode, want season, left map[int]bool, releases []arr.Release) error {
+func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, profile int, episodes []arr.Episode, want season, left map[int]bool, releases []arr.Release, without []string) error {
 	for _, e := range episodes {
-		found, err := s.search(ctx, func() ([]arr.Release, error) { return s.searchEpisode(ctx, e.ID, profile) })
+		found, off, err := s.search(ctx, kindShow, func() ([]arr.Release, error) { return s.searchEpisode(ctx, e.ID, profile) })
 		if err != nil {
 			s.logSearch(ctx, t, nil, 0, 0, err)
 			return errors.Join(err, s.searched(ctx, episodes, !errors.Is(err, arr.ErrTooSlow)))
 		}
+		without = union(without, off)
 		for _, r := range found {
 			i := slices.IndexFunc(releases, func(have arr.Release) bool { return have.GUID == r.GUID })
 			switch {
@@ -480,6 +486,7 @@ func (s *Supervisor) fetchFew(ctx context.Context, t store.Target, profile int, 
 	s.logSearch(ctx, t, releases, grabbed, len(failed), nil)
 	for _, e := range episodes {
 		if left[e.ID] {
+			s.noteWithout(s.key(ctx, "episode", e.ID), kindShow, without)
 			if err := s.nothing(ctx, kindShow, episodeName(t.Title, e), len(releases), len(failed)); err != nil {
 				return err
 			}
@@ -598,25 +605,34 @@ func (s *Supervisor) grab(ctx context.Context, c *arr.Client, t store.Target, r 
 const tooNew = "Posted too recently for your delay profile"
 
 // search runs a search of a pass.
-func (s *Supervisor) search(ctx context.Context, do func() ([]arr.Release, error)) ([]arr.Release, error) {
-	return s.searchWith(ctx, s.delay, do)
+func (s *Supervisor) search(ctx context.Context, kind string, do func() ([]arr.Release, error)) ([]arr.Release, []string, error) {
+	return s.searchWith(ctx, kind, s.delay, do)
 }
 
-// searchWith runs a search once enough time has passed since the one before, whoever asked for that.
-func (s *Supervisor) searchWith(ctx context.Context, delay arr.Delay, do func() ([]arr.Release, error)) ([]arr.Release, error) {
+// searchWith runs a search once enough time has passed since the one before, whoever asked for that. without is the
+// indexers that it went without, so what it didn't find may still be there.
+func (s *Supervisor) searchWith(ctx context.Context, kind string, delay arr.Delay, do func() ([]arr.Release, error)) (releases []arr.Release, without []string, err error) {
 	select {
 	case s.searching <- struct{}{}:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	}
 	defer func() { <-s.searching }()
 	if wait := s.cfg.Releases.SearchGap - s.now().Sub(s.searchedAt); wait > 0 {
 		if err := s.sleep(ctx, wait); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	defer func() { s.searchedAt = s.now() }()
-	releases, err := do()
+	before, pausedErr := s.readPaused(ctx, kind)
+	if releases, err = do(); err != nil {
+		return nil, nil, err
+	}
+	// The search itself can have one paused.
+	after, afterErr := s.readPaused(ctx, kind)
+	if without = union(before, after); pausedErr != nil || afterErr != nil {
+		s.log.Debug("could not see whether an indexer is paused", "err", errors.Join(pausedErr, afterErr))
+	}
 	for i, r := range releases {
 		// The app leaves this to whoever asked for the search.
 		if delay.Holds(r) {
@@ -624,7 +640,7 @@ func (s *Supervisor) searchWith(ctx context.Context, delay arr.Delay, do func() 
 			releases[i].Rejections = append([]string{tooNew}, r.Rejections...)
 		}
 	}
-	return releases, err
+	return releases, without, nil
 }
 
 // sleep waits for d, or until ctx is done.
@@ -660,7 +676,12 @@ func (s *Supervisor) due(ctx context.Context, key string, aired *time.Time) (boo
 	if err != nil {
 		return false, err
 	}
-	return s.now().Sub(last) >= s.wait(aired), nil
+	since := s.now().Sub(last)
+	if p, ok := s.waitsFor(key); ok && since >= retryFailed && s.back(ctx, p.kind, p.without) {
+		s.noteWithout(key, p.kind, nil)
+		return true, nil
+	}
+	return since >= s.wait(aired), nil
 }
 
 // wait is how long to leave between searches.

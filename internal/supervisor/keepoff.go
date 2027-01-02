@@ -334,6 +334,8 @@ type streamHunt struct {
 	at   time.Time // when that was, as the user can do so again
 	done map[piece]bool
 	all  []found
+	// without is the indexers that it went without.
+	without []string
 }
 
 // turner takes one title further from being kept to being a stream.
@@ -522,10 +524,11 @@ func (o *turner) looking(ctx context.Context) error {
 		if h.done[one] {
 			continue
 		}
-		got, err := o.huntFor(theirs, o.k.Kind, o.k.ID, one)
+		got, off, err := o.huntFor(theirs, o.k.Kind, o.k.ID, one)
 		if err != nil {
 			return o.orUndo(ctx, err, whySearch)
 		}
+		h.without = union(h.without, off)
 		for _, r := range got {
 			h.all = append(h.all, found{r, one.season, one.episode})
 		}
@@ -549,6 +552,9 @@ func (o *turner) looking(ctx context.Context) error {
 	delete(o.streams, o.key)
 	if i < 0 {
 		why, closest := p.noStream(len(all), good, turnedDown)
+		if len(h.without) > 0 {
+			why = whySearch // what it went without may have one
+		}
 		o.log.Info("no stream will do", "title", o.k.Title, "found", len(all), "closest", closest.Title, "against", closest.why)
 		return o.undo(ctx, why)
 	}

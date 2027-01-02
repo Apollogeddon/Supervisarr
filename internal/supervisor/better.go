@@ -264,8 +264,8 @@ func (s *Supervisor) lookForBetter(ctx context.Context) error {
 		return err
 	}
 	off := map[string][]string{}
-	for kind, app := range s.apps() {
-		if off[kind], err = app.Off(ctx); err != nil {
+	for kind := range s.apps() {
+		if off[kind], err = s.readPaused(ctx, kind); err != nil {
 			return err
 		}
 	}
@@ -312,8 +312,8 @@ func (s *Supervisor) lookForBetter(ctx context.Context) error {
 		if searched {
 			look.Without = off[b.kind]
 			// The search itself can have an indexer switched off.
-			if now, err := s.apps()[b.kind].Off(ctx); err == nil {
-				look.Without = slices.Compact(slices.Sorted(slices.Values(slices.Concat(look.Without, now))))
+			if now, err := s.readPaused(ctx, b.kind); err == nil {
+				look.Without = union(look.Without, now)
 			}
 		}
 		if err := s.store.SetBetter(ctx, b.key(), look); err != nil {
@@ -384,7 +384,7 @@ func (s *Supervisor) betterThan(ctx context.Context, b betterOf, last store.Bett
 	}
 	if before == nil {
 		searched = true
-		if all, err = s.huntAll(ctx, p); err != nil {
+		if all, _, err = s.huntAll(ctx, p); err != nil {
 			return out, nil, true, err
 		}
 		got = all

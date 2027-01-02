@@ -798,7 +798,7 @@ func (s *Supervisor) sendFor(ctx context.Context, kind string, id int, part Copy
 		return err
 	}
 	// The apps only remember what they found for half an hour.
-	found, err := s.searchWith(ctx, arr.Delay{}, func() ([]arr.Release, error) { return s.searchFor(ctx, kind, id, part.season, part.episode) })
+	found, _, err := s.searchWith(ctx, kind, arr.Delay{}, func() ([]arr.Release, error) { return s.searchFor(ctx, kind, id, part.season, part.episode) })
 	if err != nil {
 		return err
 	}
@@ -839,11 +839,12 @@ func (s *Supervisor) lookForFix(ctx context.Context, key string, r store.Replaci
 	if err != nil {
 		return err
 	}
-	c, ok, err := s.huntNow(ctx, &p)
+	c, ok, without, err := s.huntNow(ctx, &p)
 	if err != nil {
 		return err
 	}
 	if !ok {
+		s.noteWithout(s.key(ctx, "swap/"+r.Kind, r.ID), r.Kind, without)
 		return s.act(ctx, "wait to swap", r.Kind, r.Title, "no other copy that your rules like", nil)
 	}
 	return s.replaceDownload(ctx, p, c, q, of, r.Never)

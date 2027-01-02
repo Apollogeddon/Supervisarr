@@ -87,7 +87,7 @@ func (s *Supervisor) Swaps(ctx context.Context) {
 			return
 		}
 		if err := s.step(ctx, key); err != nil && !errors.Is(err, errSuperseded) && ctx.Err() == nil {
-			s.log.Warn("could not go on with a swap, trying again soon", "title", r.Title, "err", err)
+			s.warnEvery("could not go on with a swap, trying again soon", key, "title", r.Title, "err", err)
 		}
 	}
 }
@@ -485,6 +485,9 @@ func (m *mover) get(ctx context.Context, p *store.Part) error {
 		}
 	}
 	switch {
+	case errors.Is(err, errPaused):
+		p.Grabbed, p.Tried = time.Time{}, m.now() // which isn't a failure of the release
+		return nil
 	case errors.Is(err, errTurnedDown):
 		p.Hash = p.Release.Hash
 		p.Why = "it had the wrong files"
@@ -515,13 +518,26 @@ func (m *mover) send(ctx context.Context, p *store.Part) error {
 	return m.grab(ctx, m.app(), t, r, youChose)
 }
 
+// errPaused means that the indexer that a release is on can't be asked for it now.
+var errPaused = errors.New("its indexer is paused")
+
 // findAgain searches for a release that the app has forgotten.
 func (m *mover) findAgain(ctx context.Context, p *store.Part) error {
-	found, err := m.searchWith(ctx, arr.Delay{}, func() ([]arr.Release, error) { return m.searchFor(ctx, m.swap.Kind, m.swap.ID, p.Season, p.Episode) })
+	// Without a name it could be any of them.
+	paused := func(off []string) bool {
+		return slices.Contains(off, p.Release.Indexer) || p.Release.Indexer == "" && len(off) > 0
+	}
+	if off, err := m.lately(ctx, m.swap.Kind); err == nil && paused(off) {
+		return errPaused
+	}
+	found, without, err := m.searchWith(ctx, m.swap.Kind, arr.Delay{}, func() ([]arr.Release, error) { return m.searchFor(ctx, m.swap.Kind, m.swap.ID, p.Season, p.Episode) })
 	if err != nil {
 		return err
 	}
 	i := slices.IndexFunc(found, func(r arr.Release) bool { return r.GUID == p.Release.GUID && r.IndexerID == p.Release.IndexerID })
+	if i < 0 && paused(without) {
+		return errPaused
+	}
 	if i < 0 {
 		p.Why = "your indexers don't have it any more"
 		return nil

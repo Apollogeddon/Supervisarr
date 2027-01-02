@@ -18,7 +18,13 @@ func (h *handler) fail(w http.ResponseWriter, status int, f failure) {
 	h.render(w, status, "failed", f)
 }
 
+// wentAway reports whether the browser stopped waiting for a page, which cuts its reads short and is no fault.
+func wentAway(r *http.Request) bool { return r.Context().Err() != nil }
+
 func (h *handler) unreadable(w http.ResponseWriter, r *http.Request, tab string, err error) {
+	if wentAway(r) {
+		return
+	}
 	h.log.Error("could not load a page", "err", err)
 	h.fail(w, http.StatusInternalServerError, failure{
 		tab, "supervisarr couldn't read its database", "Try again in a moment. If it goes on, supervisarr's log has the details.", r.URL.RequestURI(), "Try again",

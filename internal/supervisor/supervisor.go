@@ -145,11 +145,17 @@ type Supervisor struct {
 	liveKnown bool
 	// full holds the kinds that the latest pass found too little free space for.
 	full map[string]bool
+	// pausedLock guards paused, by kind, and partly, by the key of the search.
+	pausedLock sync.Mutex
+	paused     map[string]pausedSet
+	partly     map[string]partly
+	// warned is when a warning that comes up again and again was last logged.
+	warned map[string]time.Time
 }
 
 // New returns a supervisor.
 func New(cfg config.Config, p *plex.Client, st *store.Store, log *slog.Logger) *Supervisor {
-	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, checked: map[titleKey]labelled{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, gave: map[string]bool{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}, leaves: map[string]leaves{}, viewed: map[string]viewed{}, looked: map[titleKey]looked{}, opens: map[shelfOf]bool{}, done: map[int]done{}}
+	s := &Supervisor{cfg: cfg, plex: p, catalogue: plex.New(plex.MetadataURL, cfg.Plex.Token), account: plex.New(plex.AccountURL, cfg.Plex.Token), store: st, log: log, now: time.Now, sleep: sleep, told: map[string]bool{}, checked: map[titleKey]labelled{}, progress: map[string]string{}, known: map[string]config.Details{}, found: map[titleKey]arr.Details{}, asked: map[titleKey]time.Time{}, named: map[string]map[titleKey]bool{}, unsure: map[string]bool{}, refused: map[string]time.Time{}, unfollowed: map[string]time.Time{}, rulesNext: map[string]time.Time{}, gave: map[string]bool{}, searching: make(chan struct{}, 1), read: map[string]readFiles{}, streams: map[string]*streamHunt{}, full: map[string]bool{}, hunts: map[titleKey]*hunt{}, fixes: map[string]fixing{}, late: map[string]lateStream{}, leaves: map[string]leaves{}, viewed: map[string]viewed{}, looked: map[titleKey]looked{}, opens: map[shelfOf]bool{}, done: map[int]done{}, paused: map[string]pausedSet{}, partly: map[string]partly{}, warned: map[string]time.Time{}}
 	if _, country, ok := strings.Cut(cfg.Plex.Language, "-"); ok && len(country) == 2 {
 		s.catalogue.Country = strings.ToUpper(country)
 	}
@@ -188,6 +194,7 @@ func (s *Supervisor) Pass(ctx context.Context) error {
 func (s *Supervisor) pass(ctx context.Context) (full bool, err error) {
 	// First, as the libraries need their folders in the apps, and whether or not plex.tv answers.
 	s.setUpApps(serverWide(ctx))
+	s.recheck(serverWide(ctx))
 	readAt := s.now()
 	items, err := s.plex.Watchlist(ctx)
 	s.heard(&s.plexHeard, err)

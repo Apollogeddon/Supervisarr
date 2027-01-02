@@ -50,6 +50,13 @@ func (s *Supervisor) findSeasons(ctx context.Context, lib *library, deadline tim
 			}
 			// It may have been turned on since the pass read them.
 			var did bool
+			key := s.findKey(ctx, sh.ID, f.Season)
+			if p, ok := s.waitsFor(key); ok {
+				if !s.back(ctx, p.kind, p.without) {
+					continue
+				}
+				s.noteWithout(key, p.kind, nil)
+			}
 			fresh, err := s.sonarr.One(ctx, sh.ID)
 			if err == nil {
 				did, err = s.findSeason(ctx, fresh, f.Season, queued)
@@ -57,6 +64,9 @@ func (s *Supervisor) findSeasons(ctx context.Context, lib *library, deadline tim
 			if searched = searched || did; err != nil {
 				s.log.Error("could not look for a season, trying again later", "title", sh.Title, "season", f.Season, "err", err)
 				continue
+			}
+			if _, ok := s.waitsFor(key); ok {
+				continue // once more when they are back
 			}
 		}
 		if err := s.store.DropFind(ctx, f); err != nil {
@@ -73,6 +83,7 @@ func (s *Supervisor) findSeason(ctx context.Context, sh arr.Series, n int, queue
 		return false, err
 	}
 	need, whole := map[int]bool{}, true
+	var without []string
 	for _, e := range episodes {
 		if e.Season != n {
 			continue
@@ -89,39 +100,49 @@ func (s *Supervisor) findSeason(ctx context.Context, sh arr.Series, n int, queue
 	// A pack for part of a season would bring back what was deleted, or is there.
 	if whole && len(need) > 1 {
 		searched = true
-		if done, err := s.findPack(ctx, sh, n, need); err != nil || done {
+		var done bool
+		if done, without, err = s.findPack(ctx, sh, n, need); err != nil || done {
 			return true, err
 		}
 	}
+	// Sonarr's own search goes without them too.
+	if off, err := s.lately(ctx, kindShow); err == nil {
+		without = union(without, off)
+	}
+	s.noteWithout(s.findKey(ctx, sh.ID, n), kindShow, without)
 	return searched, s.sonarr.StartSeasonSearch(ctx, sh.ID, n)
 }
 
+func (s *Supervisor) findKey(ctx context.Context, show, season int) string {
+	return s.key(ctx, "find/"+strconv.Itoa(season), show)
+}
+
 // findPack grabs the best pack of a season, and reports whether there is nothing more to do for it.
-func (s *Supervisor) findPack(ctx context.Context, sh arr.Series, n int, need map[int]bool) (bool, error) {
+func (s *Supervisor) findPack(ctx context.Context, sh arr.Series, n int, need map[int]bool) (done bool, without []string, err error) {
 	target := store.Target{Kind: kindShow, ID: sh.ID, Title: sh.Title, Season: n}
 	delay, err := s.sonarr.DelayFor(ctx, sh.Tags)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
-	found, err := s.searchWith(ctx, delay, func() ([]arr.Release, error) { return s.searchFor(ctx, kindShow, sh.ID, n, 0) })
+	found, without, err := s.searchWith(ctx, kindShow, delay, func() ([]arr.Release, error) { return s.searchFor(ctx, kindShow, sh.ID, n, 0) })
 	if err == nil {
 		found, err = s.withoutSwapped(ctx, kindShow, sh.ID, found)
 	}
 	if err != nil {
 		s.logSearch(ctx, target, nil, 0, 0, err)
 		s.log.Warn("could not search for a season, leaving it to Sonarr", "title", sh.Title, "season", n, "err", err)
-		return false, ctx.Err()
+		return false, without, ctx.Err()
 	}
 	packs := packsOf(found, need, s.cfg.Releases.MinSeeders)
 	if len(packs) > 0 {
 		// A search can take minutes, in which Sonarr may have found some by itself.
 		queued, err := s.sonarr.QueuedEpisodes(ctx)
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
 		for id := range need {
 			if queued.Has(id) {
-				return false, nil
+				return false, without, nil
 			}
 		}
 	}
@@ -133,15 +154,15 @@ func (s *Supervisor) findPack(ctx context.Context, sh arr.Series, n int, need ma
 		err := s.sendPack(ctx, target, r)
 		if err == nil || errors.Is(err, errUnheard) { // another would be a second copy
 			s.logSearch(ctx, target, found, 1, failed, nil)
-			return true, nil
+			return true, nil, nil
 		}
 		if errors.Is(err, errRemoved) {
-			return true, nil
+			return true, nil, nil
 		}
 		failed++
 	}
 	s.logSearch(ctx, target, found, 0, failed, nil)
-	return false, ctx.Err()
+	return false, without, ctx.Err()
 }
 
 // packsOf returns the packs that Sonarr approves of with just the episodes in need: those with enough seeders first, and

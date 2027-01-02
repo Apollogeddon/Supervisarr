@@ -115,7 +115,7 @@ func TestPrefersWantedLanguages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, ok, err := l.huntNow(t.Context(), &p); err != nil || !ok || c.Parts[0].Title != "sharp ITALIAN" {
+	if c, ok, _, err := l.huntNow(t.Context(), &p); err != nil || !ok || c.Parts[0].Title != "sharp ITALIAN" {
 		t.Errorf("chose %+v, %v, %v", c.Parts, ok, err)
 	}
 	// The one that the page shows can be picked.

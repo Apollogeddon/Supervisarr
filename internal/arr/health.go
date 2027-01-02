@@ -3,6 +3,7 @@ package arr
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -77,7 +78,7 @@ var indexerChecks = []string{"IndexerStatusCheck", "IndexerLongTermStatusCheck"}
 // SwitchedOff returns the names of the indexers that the app has switched off after failures. This is
 // the only place where it says so. ok is false when the message can't be read.
 func (m Message) SwitchedOff(indexers []Indexer) (names []string, ok bool) {
-	if !slices.Contains(indexerChecks, m.Source) {
+	if !m.AboutIndexers() {
 		return nil, false
 	}
 	var inUse []string
@@ -94,6 +95,14 @@ func (m Message) SwitchedOff(indexers []Indexer) (names []string, ok bool) {
 	}
 	// It's an error, and without names, when it's about all of them.
 	return inUse, m.Type == "error" && len(inUse) > 0
+}
+
+// AboutIndexers reports whether it's about indexers that the app has switched off.
+func (m Message) AboutIndexers() bool { return slices.Contains(indexerChecks, m.Source) }
+
+// Recheck has the app look for problems again, without waiting for it. Otherwise it may not do so for hours.
+func (c *Client) Recheck(ctx context.Context) error {
+	return c.do(ctx, callTimeout, http.MethodPost, "command", nil, map[string]any{"name": "CheckHealth"}, nil)
 }
 
 // Off returns the names of the indexers that supervisarr would search, but that the app has switched off.

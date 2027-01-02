@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -42,6 +43,14 @@ type haul struct {
 	releases []arr.Release
 	at       time.Time
 	err      error
+	// kind is what the search was for, and without the indexers that it went without.
+	kind    string
+	without []string
+}
+
+// missed reports whether a new search would ask indexers that this one went without.
+func (s *Supervisor) missed(ctx context.Context, h haul) bool {
+	return len(h.without) > 0 && s.now().Sub(h.at) > failedFor && s.back(ctx, h.kind, h.without)
 }
 
 func (h haul) old(now time.Time) bool {
@@ -92,6 +101,7 @@ func (p picker) pieces() []piece {
 // look has the pieces that aren't there yet searched for.
 func (s *Supervisor) look(ctx context.Context, kind string, id int, pieces []piece) {
 	key := titleKey{kind, id}
+	missed := s.missedOf(ctx, key)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := s.hunts[key]
@@ -100,7 +110,7 @@ func (s *Supervisor) look(ctx context.Context, kind string, id int, pieces []pie
 		s.hunts[key] = h
 	}
 	for _, p := range pieces {
-		if got, ok := h.got[p]; (!ok || got.old(s.now())) && !slices.Contains(h.todo, p) {
+		if got, ok := h.got[p]; (!ok || got.old(s.now()) || missed[p]) && !slices.Contains(h.todo, p) {
 			delete(h.got, p)
 			h.todo = append(h.todo, p)
 		}
@@ -114,6 +124,21 @@ func (s *Supervisor) look(ctx context.Context, kind string, id int, pieces []pie
 			delete(s.hunts, other)
 		}
 	}
+}
+
+// missedOf returns the searches of a title that are worth doing again, as an indexer is back.
+func (s *Supervisor) missedOf(ctx context.Context, key titleKey) map[piece]bool {
+	s.mu.Lock()
+	var got map[piece]haul
+	if h := s.hunts[key]; h != nil {
+		got = maps.Clone(h.got)
+	}
+	s.mu.Unlock()
+	out := map[piece]bool{}
+	for p, h := range got {
+		out[p] = s.missed(ctx, h)
+	}
+	return out
 }
 
 func values(m map[piece]haul) []haul {
@@ -134,17 +159,17 @@ func (s *Supervisor) hunt(ctx context.Context, key titleKey, h *hunt) {
 		}
 		p := h.todo[0]
 		s.mu.Unlock()
-		found, err := s.huntFor(ctx, key.kind, key.id, p)
+		found, without, err := s.huntFor(ctx, key.kind, key.id, p)
 		if err != nil {
 			s.log.Error("could not search for another copy", "kind", key.kind, "id", key.id, "err", err)
 		}
 		s.mu.Lock()
-		h.got[p], h.todo = haul{found, s.now(), err}, h.todo[1:]
+		h.got[p], h.todo = haul{found, s.now(), err, key.kind, without}, h.todo[1:]
 		s.mu.Unlock()
 	}
 }
 
-func (s *Supervisor) huntFor(ctx context.Context, kind string, id int, p piece) ([]arr.Release, error) {
+func (s *Supervisor) huntFor(ctx context.Context, kind string, id int, p piece) (found []arr.Release, without []string, err error) {
 	var app *arr.Client
 	if kind == kindFilm {
 		app = &s.radarr.Client
@@ -153,20 +178,20 @@ func (s *Supervisor) huntFor(ctx context.Context, kind string, id int, p piece) 
 	}
 	tag := 0
 	if !p.theirs {
-		var err error
 		if tag, err = app.Tag(ctx, s.cfg.Watchlist.Tag); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	delay, err := app.Delay(ctx, tag)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	found, err := s.searchWith(ctx, delay, func() ([]arr.Release, error) { return s.searchFor(ctx, kind, id, p.season, p.episode) })
+	found, without, err = s.searchWith(ctx, kind, delay, func() ([]arr.Release, error) { return s.searchFor(ctx, kind, id, p.season, p.episode) })
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return s.withoutSwapped(ctx, kind, id, found)
+	found, err = s.withoutSwapped(ctx, kind, id, found)
+	return found, without, err
 }
 
 // Offered is what a title can be swapped to.
@@ -450,11 +475,12 @@ func (s *Supervisor) lookForSwap(ctx context.Context, key string, r store.Replac
 	if err != nil {
 		return err
 	}
-	c, ok, err := s.huntNow(ctx, &p)
+	c, ok, without, err := s.huntNow(ctx, &p)
 	if err != nil {
 		return err
 	}
 	if !ok {
+		s.noteWithout(s.key(ctx, "swap/"+r.Kind, r.ID), r.Kind, without)
 		return s.act(ctx, "wait to swap", r.Kind, r.Title, "no other copy that your rules like", nil)
 	}
 	err = s.startSwap(ctx, p, c, r.Never)
@@ -466,34 +492,35 @@ func (s *Supervisor) lookForSwap(ctx context.Context, key string, r store.Replac
 
 // huntNow searches for everything that a picker is after, and returns the best that the rules like and that has
 // all of it.
-func (s *Supervisor) huntNow(ctx context.Context, p *picker) (c Choice, ok bool, err error) {
-	all, err := s.huntAll(ctx, *p)
+func (s *Supervisor) huntNow(ctx context.Context, p *picker) (c Choice, ok bool, without []string, err error) {
+	all, without, err := s.huntAll(ctx, *p)
 	if err != nil {
-		return c, false, err
+		return c, false, nil, err
 	}
 	if err := s.offers(ctx, p, all); err != nil {
-		return c, false, err
+		return c, false, nil, err
 	}
 	good, _ := p.choices()
 	i := slices.IndexFunc(good, func(c Choice) bool { return len(c.Missing) == 0 })
 	if i < 0 {
-		return c, false, nil
+		return c, false, without, nil
 	}
-	return good[i], true, nil
+	return good[i], true, without, nil
 }
 
 // huntAll does every search that a picker takes, and returns what they found.
-func (s *Supervisor) huntAll(ctx context.Context, p picker) (all []found, err error) {
+func (s *Supervisor) huntAll(ctx context.Context, p picker) (all []found, without []string, err error) {
 	for _, one := range p.pieces() {
-		got, err := s.huntFor(ctx, p.kind, p.id, one)
+		got, off, err := s.huntFor(ctx, p.kind, p.id, one)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		without = union(without, off)
 		for _, x := range got {
 			all = append(all, found{x, one.season, one.episode})
 		}
 	}
-	return all, nil
+	return all, without, nil
 }
 
 // SwapState is how a swap is going.

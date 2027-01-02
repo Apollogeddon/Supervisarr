@@ -757,6 +757,33 @@ func (p *Prowlarr) Kept(ctx context.Context, solver string) ([]SiteIndexer, erro
 	return out, nil
 }
 
+// Paused returns when Prowlarr tries each indexer again that it has paused after failures, by name.
+func (p *Prowlarr) Paused(ctx context.Context) (map[string]time.Time, error) {
+	var failing []struct {
+		Indexer int        `json:"indexerId"`
+		Until   *time.Time `json:"disabledTill"`
+	}
+	if err := p.get(ctx, "indexerstatus", nil, &failing); err != nil || len(failing) == 0 {
+		return nil, err
+	}
+	var all []struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := p.get(ctx, "indexer", nil, &all); err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	for _, f := range failing {
+		for _, i := range all {
+			if i.ID == f.Indexer && f.Until != nil {
+				out[i.Name] = *f.Until
+			}
+		}
+	}
+	return out, nil
+}
+
 // Try has Prowlarr search an indexer once, as it's to be. One that is there and works is no longer paused.
 func (p *Prowlarr) Try(ctx context.Context, want IndexerSetup, solver string) error {
 	var all []object

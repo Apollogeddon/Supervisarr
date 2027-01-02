@@ -43,7 +43,7 @@ func (s *Supervisor) inTheirClient(ctx context.Context) func(hash string) bool {
 	if s.torrents != nil {
 		var err error
 		if hashes, err = s.torrents.Hashes(ctx); err != nil {
-			s.log.Warn("could not see what the torrent client has", "err", err)
+			s.warnEvery("could not see what the torrent client has", "", "err", err)
 		}
 	}
 	return func(hash string) bool {

@@ -204,6 +204,7 @@ func (h *handler) title(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, supervisor.ErrUnknownTitle):
 		h.fail(w, http.StatusNotFound, gone("Titles"))
+	case err != nil && wentAway(r):
 	case err != nil:
 		h.log.Error("could not load a title", "path", r.URL.Path, "err", err)
 		why := noAnswer(appOf(r.PathValue("kind")))
@@ -261,6 +262,7 @@ func (h *handler) drawEpisode(w http.ResponseWriter, r *http.Request, app string
 	switch {
 	case errors.Is(err, supervisor.ErrUnknownTitle):
 		h.render(w, http.StatusNotFound, "episode-info", episodeInfo{Overview: "supervisarr doesn't know this episode."})
+	case err != nil && wentAway(r):
 	case err != nil:
 		h.log.Error("could not load an episode", "path", r.URL.Path, "err", err)
 		h.render(w, http.StatusOK, "episode-info", episodeInfo{Overview: app + " didn't answer. Close this and try again in a moment."})
