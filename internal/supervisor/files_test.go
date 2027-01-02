@@ -386,6 +386,26 @@ func TestChoosesLate(t *testing.T) {
 	}
 }
 
+// A group marks an episode it has corrected with a version, straight after its number.
+func TestChoosesCorrectedEpisodes(t *testing.T) {
+	t.Parallel()
+	for name, number := range map[string]string{"v2": "S01E0%dv2", "1x01v2": "1x0%dv2", "upper case": "S01E0%dV3"} {
+		t.Run(name, func(t *testing.T) {
+			torrents, names := oneSeason()
+			for id := 1; id <= 6; id++ {
+				torrents.files[id-1]["name"] = fmt.Sprintf("Pack/[ALPHA] Signal Hill - "+number+".mkv", id)
+				names[fmt.Sprintf("S 1x0%d", id)] = names[fmt.Sprintf("S S01E0%d", id)]
+			}
+			s := &fakeArr{
+				titles: []obj{series(1, nil)}, episodes: sixEpisodes(), names: names,
+				season: []obj{with(pack("s1", 50, allSix...), obj{"infoHash": "ABC"})},
+			}
+			newHarness(t, nil, s, []string{"s1"}, threeAhead(torrents.serve(t), config.Stream)).pass(t)
+			equal(t, "files", torrents.chosen(), []string{"0", "1", "2", "8"})
+		})
+	}
+}
+
 func TestLeavesAPackWholeWhenItCannotTell(t *testing.T) {
 	t.Parallel()
 	torrents, _ := oneSeason()
