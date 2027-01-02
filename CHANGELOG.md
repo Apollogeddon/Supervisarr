@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.48.0](https://github.com/Apollogeddon/supervisarr/compare/v0.47.1...v0.48.0) (2027-01-02)
+
+
+### Features
+
+* **web:** say when a download waits in the torrent client ([#160](https://github.com/Apollogeddon/supervisarr/issues/160)) ([e15bac6](https://github.com/Apollogeddon/supervisarr/commit/e15bac644691d22f93f28e5a209993793920e562))
+
 ## [0.47.1](https://github.com/Apollogeddon/supervisarr/compare/v0.47.0...v0.47.1) (2027-01-02)
 
 
