@@ -1,6 +1,7 @@
 package arr
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -195,15 +196,17 @@ func TestRenewsAPasswordThatChanged(t *testing.T) {
 	for name, test := range map[string]struct {
 		path, field, item, has, good, want string
 		says                               string
+		works, away                        bool
 	}{
-		"a client":               {"downloadclient", "password", client, "old-secret", "new-secret", "new-secret", "[{Torrent client password  the new one}]"},
-		"Plex":                   {"notification", "authToken", plex, "old-secret", "new-secret", "new-secret", "[{Plex token  the new one}]"},
-		"an app in Prowlarr":     {"applications", "apiKey", link, "old-secret", "new-secret", "new-secret", "[{Radarr key  the new one}]"},
-		"one that is good":       {"downloadclient", "password", client, "new-secret", "new-secret", "new-secret", "[]"},
-		"neither is good":        {"downloadclient", "password", client, "old-secret", "another", "old-secret", "[]"},
-		"the client is away":     {"downloadclient", "password", client, "old-secret", "", "old-secret", "[]"},
-		"one that isn't hidden":  {"downloadclient", "password", strings.ReplaceAll(client, hidden, "old-secret"), "old-secret", "", "new-secret", "[{Torrent client password  the new one}]"},
-		"the same, as it should": {"downloadclient", "password", strings.ReplaceAll(client, hidden, "new-secret"), "new-secret", "", "new-secret", "[]"},
+		"a client":               {"downloadclient", "password", client, "old-secret", "new-secret", "new-secret", "[{Torrent client password  the new one}]", false, false},
+		"Plex":                   {"notification", "authToken", plex, "old-secret", "new-secret", "new-secret", "[{Plex token  the new one}]", false, false},
+		"an app in Prowlarr":     {"applications", "apiKey", link, "old-secret", "new-secret", "new-secret", "[{Radarr key  the new one}]", false, false},
+		"one that is good":       {"downloadclient", "password", client, "new-secret", "new-secret", "new-secret", "[]", false, false},
+		"neither is good":        {"downloadclient", "password", client, "old-secret", "another", "old-secret", "[]", false, false},
+		"supervisarr gets in":    {"downloadclient", "password", client, "old-secret", "another", "new-secret", "[{Torrent client password  the new one}]", true, false},
+		"the client is away":     {"downloadclient", "password", client, "old-secret", "", "old-secret", "[]", true, true},
+		"one that isn't hidden":  {"downloadclient", "password", strings.ReplaceAll(client, hidden, "old-secret"), "old-secret", "", "new-secret", "[{Torrent client password  the new one}]", false, false},
+		"the same, as it should": {"downloadclient", "password", strings.ReplaceAll(client, hidden, "new-secret"), "new-secret", "", "new-secret", "[]", false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -214,17 +217,17 @@ func TestRenewsAPasswordThatChanged(t *testing.T) {
 				p, want := NewProwlarr(at, "k"), ProwlarrSetup{Address: "http://p", Apps: []LinkedApp{{"Radarr", "http://films", "new-secret"}}}
 				compare, setUp = func() ([]Difference, error) { return p.SetupDifferences(t.Context(), want) }, func() error { return p.SetUp(t.Context(), want) }
 			} else {
-				c, want := NewRadarr(at, "k"), Setup{Client: &TorrentClient{URL: "http://box", Password: "new-secret"}}
+				c, want := NewRadarr(at, "k"), Setup{Client: &TorrentClient{URL: "http://box", Password: "new-secret", Works: func(context.Context) bool { return test.works }}}
 				if test.path == "notification" {
 					want = Setup{Plex: &PlexLink{"http://plex", "new-secret"}}
 				}
 				compare, setUp = func() ([]Difference, error) { return c.SetupDifferences(t.Context(), want) }, func() error { return c.SetUp(t.Context(), want) }
 			}
 			found, err := compare()
-			if got := fmt.Sprint(append([]Difference{}, found...)); err != nil || got != test.says || now() != test.has {
+			if got := fmt.Sprint(append([]Difference{}, found...)); (err != nil) != test.away || got != test.says || now() != test.has {
 				t.Errorf("says %s, %v, and it has %s", got, err, now())
 			}
-			if err := setUp(); err != nil || now() != test.want {
+			if err := setUp(); (err != nil) != test.away || now() != test.want {
 				t.Errorf("has %s, %v", now(), err)
 			}
 		})

@@ -160,13 +160,15 @@ type handler struct {
 	now    func() time.Time
 	guard  *Guard
 	pages  *template.Template
-	paths  paths
+	// posters has a place for each that is held now.
+	posters chan struct{}
+	paths   paths
 }
 
 // New returns the pages' handler, which guard keeps behind its password. wake is called when a pass should run at
 // once.
 func New(source Source, guard *Guard, log *slog.Logger, wake func()) http.Handler {
-	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: guard}
+	h := &handler{source: source, log: log, wake: wake, now: time.Now, guard: guard, posters: make(chan struct{}, postersAtOnce)}
 	h.pages = template.Must(pages.Clone()).Funcs(template.FuncMap{"forYou": source.ForYouOn, "betterCopies": source.BetterCopiesOn, "quality": source.QualityOn})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.guard.protect(h.overview))
@@ -179,8 +181,7 @@ func New(source Source, guard *Guard, log *slog.Logger, wake func()) http.Handle
 	mux.HandleFunc("GET /title/{kind}/{id}", h.guard.protect(h.title))
 	mux.HandleFunc("GET /poster/{kind}/{id}", h.guard.protect(h.poster))
 	mux.HandleFunc("GET /plex/poster/{key}", h.guard.protect(func(w http.ResponseWriter, r *http.Request) {
-		image, err := h.source.PlexPoster(r.Context(), r.PathValue("key"))
-		h.sendPoster(w, r, image, err)
+		h.sendPoster(w, r, func() ([]byte, error) { return h.source.PlexPoster(r.Context(), r.PathValue("key")) })
 	}))
 	mux.HandleFunc("GET /logs", h.guard.protect(h.logs))
 	mux.HandleFunc("GET /activity", h.guard.protect(movedActivity))

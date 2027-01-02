@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,5 +94,53 @@ func TestSetsUpTheAppsWithoutPlexTV(t *testing.T) {
 	h.plex = plex.New("http://127.0.0.1:1", "t")
 	if err := h.Pass(t.Context()); err == nil || !asked {
 		t.Errorf("%v, and the app was asked: %v", err, asked)
+	}
+}
+
+// A client keeps an app out that tried the old password too often, whichever it tries.
+func TestGivesAnAppTheLoginThatWorksOnce(t *testing.T) {
+	t.Parallel()
+	saved := 0
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut:
+			saved++
+		case strings.HasSuffix(r.URL.Path, "/downloadclient/test"):
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`[{"errorMessage": "Authentication Failure"}]`))
+		case strings.HasSuffix(r.URL.Path, "/downloadclient"):
+			_, _ = w.Write([]byte(`[{"id": 1, "name": "Box", "implementation": "QBittorrent", "enable": true, "removeCompletedDownloads": true, "fields": [
+				{"name": "host", "value": "127.0.0.1"}, {"name": "port", "value": ` + r.Header.Get("X-Api-Key") + `}, {"name": "password", "value": "********"}]}]`))
+		case strings.HasSuffix(r.URL.Path, "/config/naming"):
+			_, _ = w.Write([]byte(`{"renameMovies": true}`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer app.Close()
+	up := true
+	client := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !up {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte("v5.0.0"))
+	}))
+	defer client.Close()
+	h := newHarness(t, nil, nil, nil, func(c *config.Config) {
+		c.Radarr.URL, c.Radarr.APIKey = app.URL, client.URL[strings.LastIndex(client.URL, ":")+1:]
+		c.Torrent.URL, c.Torrent.Password = client.URL, "new"
+		c.Apps.Manage = config.ManageOn
+	})
+	for _, step := range []struct {
+		up   bool
+		want int
+	}{{false, 0}, {true, 1}, {true, 1}} {
+		up = step.up
+		h.rulesNext = map[string]time.Time{}
+		h.setUpApps(t.Context())
+		if saved != step.want {
+			t.Errorf("with a login that works %v: saved %d times", step.up, saved)
+		}
 	}
 }

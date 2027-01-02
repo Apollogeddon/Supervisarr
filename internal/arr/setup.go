@@ -41,6 +41,9 @@ type Setup struct {
 type TorrentClient struct {
 	URL, Username, Password string
 	Category                string // "" leaves the one that is there
+	// Works reports whether supervisarr gets in with these itself, for when an app gets in with nothing. A client
+	// keeps out whoever tried an old password too often, with the new one as well. It may be nil.
+	Works func(context.Context) bool
 }
 
 // PlexLink is the server that is told of new files.
@@ -230,18 +233,23 @@ func (r *ruler) putAnyway(path string, o object) func(context.Context) error {
 const hidden = "********"
 
 // turnedDown reports whether the password that an app has for another is no longer good, and the one in secret is.
-// The apps don't say what they have, so they try both. One that can't be reached turns down neither.
-func (r *ruler) turnedDown(ctx context.Context, path string, has, secret object) bool {
+// The apps don't say what they have, so they try both. One that can't be reached turns down neither, and is an error.
+// When both are turned down, works has the last word.
+func (r *ruler) turnedDown(ctx context.Context, path string, has, secret object, works func(context.Context) bool) (bool, error) {
 	for key, value := range secret {
 		was, ok := fieldOf(has, key)
 		if !ok || text(value) == "" {
-			return false
+			return false, nil
 		}
 		if text(was) != hidden {
-			return text(was) != text(value)
+			return text(was) != text(value), nil
 		}
 	}
-	return r.try(ctx, path, has) == refused && r.try(ctx, path, with(has, secret)) == worked
+	if old, err := r.try(ctx, path, has); old != refused {
+		return false, err
+	}
+	now, err := r.try(ctx, path, with(has, secret))
+	return now == worked || now == refused && works != nil && works(ctx), err
 }
 
 type tried int
@@ -252,30 +260,30 @@ const (
 	refused
 )
 
-// try has the app try another out.
-func (r *ruler) try(ctx context.Context, path string, o object) tried {
+// try has the app try another out. Only what is unknown comes with an error.
+func (r *ruler) try(ctx context.Context, path string, o object) (tried, error) {
 	// Without a category, as an app adds one that the client lacks.
 	o = with(o, object{"tvCategory": "", "tvImportedCategory": "", "movieCategory": "", "movieImportedCategory": ""})
 	err := r.do(ctx, 15*time.Second, http.MethodPost, path+"/test", nil, o, nil)
 	if err == nil {
-		return worked
+		return worked, nil
 	}
 	reply, ok := errors.AsType[*StatusError](err)
 	if !ok || reply.Code != http.StatusBadRequest {
-		return unknown
+		return unknown, err
 	}
 	var faults []struct {
 		IsWarning bool `json:"isWarning"`
 	}
 	if json.Unmarshal([]byte(reply.Body), &faults) != nil {
-		return unknown
+		return unknown, err
 	}
 	for _, f := range faults {
 		if !f.IsWarning {
-			return refused
+			return refused, nil
 		}
 	}
-	return worked // such as that a category is recommended
+	return worked, nil // such as that a category is recommended
 }
 
 // isFilms reports whether the app is Radarr, by its settings of names.
@@ -310,8 +318,8 @@ func (r *ruler) compareFolders(ctx context.Context, want Setup) (out []change, e
 // --- The client and Plex ---
 
 // linked compares a server that the app has the details of: the one at the address, or else the one that supervisarr
-// added. set is what it must have besides the address, and made what a new one starts with.
-func (r *ruler) linked(ctx context.Context, path, implementation, name, address string, set, secret, top, made object) ([]change, error) {
+// added. set is what it must have besides the address, and made what a new one starts with. works is for turnedDown.
+func (r *ruler) linked(ctx context.Context, path, implementation, name, address string, set, secret, top, made object, works func(context.Context) bool) ([]change, error) {
 	at, err := serverParts(address)
 	if err != nil {
 		return nil, err
@@ -362,14 +370,17 @@ func (r *ruler) linked(ctx context.Context, path, implementation, name, address 
 			found = append(found, Difference{name, plainly(key), yes(was), yes(top[key])})
 		}
 	}
-	renew := !moved && r.turnedDown(ctx, path, with(has, values), secret)
+	var renew bool
+	if !moved {
+		renew, err = r.turnedDown(ctx, path, with(has, values), secret, works)
+	}
 	if renew {
 		for key := range secret {
 			found = append(found, Difference{name, plainly(key), "", "the new one"})
 		}
 	}
 	if len(found) == 0 {
-		return nil, nil
+		return nil, err
 	}
 	if moved || renew {
 		maps.Copy(values, secret) // the one that it has is for the server before, or no longer good
@@ -380,7 +391,7 @@ func (r *ruler) linked(ctx context.Context, path, implementation, name, address 
 			body[key] = value
 		}
 	}
-	return []change{{found, r.putAnyway(path, body)}}, nil
+	return []change{{found, r.putAnyway(path, body)}}, err
 }
 
 var plainNames = map[string]string{
@@ -416,7 +427,7 @@ func (r *ruler) compareClient(ctx context.Context, want Setup) ([]change, error)
 	if c.Username != "" {
 		set["username"] = c.Username
 	}
-	return r.linked(ctx, "downloadclient", "QBittorrent", torrentClientName, c.URL, set, object{"password": c.Password}, object{"enable": true, "removeCompletedDownloads": true}, made)
+	return r.linked(ctx, "downloadclient", "QBittorrent", torrentClientName, c.URL, set, object{"password": c.Password}, object{"enable": true, "removeCompletedDownloads": true}, made, c.Works)
 }
 
 func (r *ruler) comparePlex(ctx context.Context, want Setup) ([]change, error) {
@@ -424,7 +435,7 @@ func (r *ruler) comparePlex(ctx context.Context, want Setup) ([]change, error) {
 		return nil, nil
 	}
 	return r.linked(ctx, "notification", "PlexServer", "Plex", want.Plex.URL, object{"updateLibrary": true}, object{"authToken": want.Plex.Token},
-		object{"onDownload": true, "onUpgrade": true, "onRename": true}, nil)
+		object{"onDownload": true, "onUpgrade": true, "onRename": true}, nil, nil)
 }
 
 // --- Settings that there is one of ---
